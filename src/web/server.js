@@ -45,7 +45,13 @@ const OFFLINE_PAGE = `<!DOCTYPE html>
   <div class="glow"></div>
   <div class="card">
     <div class="badge"><span class="badge-dot"></span> System Alert</div>
-    <div class="shield">🛡️</div>
+    <div class="shield" style="display:flex;justify-content:center">
+      <svg width="58" height="58" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M32 4L56 14V31C56 46.2 45.6 56.8 32 60C18.4 56.8 8 46.2 8 31V14L32 4Z" stroke="#ef4444" stroke-width="2.5" fill="rgba(239,68,68,0.1)"/>
+        <path d="M22 24L32 18L42 24L39 39L32 45L25 39L22 24Z" stroke="#fca5a5" stroke-width="2" fill="none"/>
+        <circle cx="28" cy="29" r="2" fill="#ef4444"/><circle cx="36" cy="29" r="2" fill="#ef4444"/>
+      </svg>
+    </div>
     <h1>Athena Prime is Offline</h1>
     <p class="subtitle">The bot is currently unavailable or still connecting to Discord.<br>The control plane will resume automatically once the system comes back online.</p>
     <div class="divider"></div>
@@ -102,6 +108,7 @@ const PAGE_ROUTES = [
   '/quarantine',
   '/persona',
   '/morning',
+  '/owner',
   '/docs',
   '/login'
 ];

@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Athena Prime • Autonomous Discord Defense &amp; Control Plane</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0e14'/%3E%3Cpath d='M32 6L54 15V31C54 45 44 55 32 58C20 55 10 45 10 31V15L32 6Z' fill='rgba(0,240,255,0.12)' stroke='%2300f0ff' stroke-width='2.5'/%3E%3Cpath d='M22 25L32 19L42 25L39 40L32 45L25 40L22 25Z' stroke='%237dffa2' stroke-width='2' fill='none'/%3E%3Ccircle cx='28' cy='30' r='2.2' fill='%2300f0ff'/%3E%3Ccircle cx='36' cy='30' r='2.2' fill='%2300f0ff'/%3E%3C/svg%3E" />
   <script>
     (function () {
       try {
@@ -92,18 +93,23 @@
   <!-- ======================================================================= -->
   <!-- DESKTOP LEFT SIDEBAR + MOBILE SLIDE-IN DRAWER                           -->
   <!-- ======================================================================= -->
-  <aside id="appSidebar" class="hidden lg:flex fixed left-0 top-0 h-full w-80 bg-surface-container-lowest border-r border-outline-variant/25 z-40 flex-col justify-between">
+  <aside id="appSidebar" class="hidden lg:flex fixed left-0 top-0 h-[100dvh] max-h-[100dvh] w-80 bg-surface-container-lowest border-r border-outline-variant/25 z-40 flex-col justify-between">
     <div class="flex flex-col flex-1 min-h-0">
       <!-- Brand Header -->
       <div class="px-4 py-4 flex items-center justify-between bg-surface-container-low border-b border-outline-variant/20">
         <div class="flex items-center gap-2.5 min-w-0">
-        <div class="w-9 h-9 rounded-lg overflow-hidden bg-surface-container-high flex items-center justify-center shadow-[0_0_12px_rgba(var(--rgb-primary-container)/0.28)] shrink-0">
+          <div class="w-9 h-9 rounded-lg overflow-hidden bg-surface-container-high flex items-center justify-center shadow-[0_0_12px_rgba(var(--rgb-primary-container)/0.28)] shrink-0">
             <img id="sidebarBotAvatar" src="" alt="Athena Prime" class="w-full h-full object-cover rounded-lg" style="display:none"/>
-            <span id="sidebarBotAvatarFallback" class="material-symbols-outlined text-[20px] text-primary-container">security</span>
+            <svg id="sidebarBotAvatarFallback" viewBox="0 0 64 64" class="w-6 h-6 text-primary-container" fill="none" aria-hidden="true">
+              <path d="M32 6L54 15V31C54 45 44 55 32 58C20 55 10 45 10 31V15L32 6Z" stroke="currentColor" stroke-width="3" fill="rgba(0,240,255,0.1)"/>
+              <path d="M22 25L32 19L42 25L39 40L32 45L25 40L22 25Z" stroke="currentColor" stroke-width="2.5" fill="none"/>
+              <circle cx="28" cy="30" r="2.2" fill="currentColor"/>
+              <circle cx="36" cy="30" r="2.2" fill="currentColor"/>
+            </svg>
           </div>
           <div class="min-w-0">
             <div class="font-bold uppercase tracking-wider text-primary text-sm truncate">ATHENA PRIME</div>
-            <div class="font-mono text-[10px] text-on-surface-variant tracking-widest uppercase truncate">DISCORD SOC PROTOCOL</div>
+            <div class="font-mono text-[10px] text-on-surface-variant tracking-widest uppercase truncate">AEGIS SANCTUARY SOC</div>
           </div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
@@ -116,6 +122,7 @@
           </button>
         </div>
       </div>
+      <div class="athena-meander-strip shrink-0"></div>
 
       <!-- Active Guild Selector -->
       <div id="sidebarGuildBox" class="hidden px-4 py-3 bg-surface-container-low border-b border-outline-variant/20">
@@ -258,13 +265,26 @@
             <span>Sync Matrix &amp; Docs</span>
           </button>
         </div>
+
+        <!-- Bot Owner Exclusive Vault Navigation (Shown for Root Bot Owners or direct /owner link) -->
+        <div id="ownerNavGroup" class="hidden pt-3 space-y-1">
+          <div class="px-3 pb-1 font-mono text-[10px] text-rose-400 uppercase tracking-widest">Sovereign Command</div>
+          <button data-nav="owner" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-rose-300 hover:bg-rose-500/15 hover:text-rose-200 transition-all text-left border border-rose-500/25">
+            <span class="material-symbols-outlined text-[18px] text-rose-400">vpn_key</span>
+            <span>Owner Sovereign Vault</span>
+            <span class="ml-auto px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono text-[9px] font-bold">ROOT</span>
+          </button>
+        </div>
       </nav>
     </div>
 
     <!-- Bottom Theme Pills + Operator Identity Card -->
-    <div class="p-3 bg-surface-container-low border-t border-outline-variant/20 space-y-2.5">
+    <div class="p-3 bg-surface-container-low border-t border-outline-variant/20 space-y-2.5 shrink-0">
       <div class="px-1 flex items-center justify-between gap-2">
-        <span class="font-mono text-[10px] text-outline uppercase tracking-widest">Theme</span>
+        <button type="button" data-nav="owner" title="Bot Owner Sovereign Vault" class="inline-flex items-center gap-1 font-mono text-[10px] text-outline hover:text-rose-400 uppercase tracking-widest transition-colors">
+          <span class="material-symbols-outlined text-[13px]">vpn_key</span>
+          <span>Theme</span>
+        </button>
         <div class="flex items-center gap-1.5">
           <button type="button" data-theme-pick="dark" title="Cyber Dark" class="w-4 h-4 rounded-full bg-[#090d14] ring-1 ring-[#00f0ff]/70 transition-transform hover:scale-125"></button>
           <button type="button" data-theme-pick="midnight" title="Midnight Violet" class="w-4 h-4 rounded-full bg-[#130f26] ring-1 ring-[#a78bfa]/80 transition-transform hover:scale-125"></button>
@@ -301,7 +321,7 @@
   <!-- ======================================================================= -->
   <!-- MAIN SHELL (Top Fixed Header + Dynamic Views + Mobile Dock)             -->
   <!-- ======================================================================= -->
-  <div class="lg:pl-80 flex flex-col min-h-screen">
+  <div class="lg:pl-80 flex flex-col min-h-[100dvh]">
 
     <!-- Top Fixed Telemetry & Action Header -->
     <header id="appTopBar" class="fixed top-0 left-0 lg:left-80 right-0 h-16 bg-surface/85 backdrop-blur-xl border-b border-outline-variant/20 z-30 flex items-center justify-between px-2.5 sm:px-4 lg:px-6 gap-2 sm:gap-3">
@@ -375,23 +395,51 @@
     </header>
 
     <!-- Main View Viewport -->
-    <main class="flex-1 pt-20 px-3 sm:px-4 lg:px-6 pb-10 pb-mobile-dock tactical-grid-bg overflow-x-clip">
+    <main class="flex-1 pt-20 px-3 sm:px-4 lg:px-6 pb-36 lg:pb-14 pb-mobile-dock tactical-grid-bg overflow-x-clip">
       <div class="max-w-[1600px] mx-auto w-full">
 
         <!-- =============================================================== -->
         <!-- SECTION: PUBLIC LANDING SHOWCASE                                -->
         <!-- =============================================================== -->
         <section id="view-showcase" class="space-y-6 sm:space-y-8">
-          <div class="relative rounded-2xl bg-surface-container-low/90 border border-outline-variant/25 p-4 sm:p-6 lg:p-10 overflow-hidden shadow-2xl">
+          <div class="relative rounded-2xl bg-surface-container-low/90 border border-outline-variant/25 p-4 sm:p-6 lg:p-10 overflow-hidden shadow-2xl athena-temple-glow">
             <canvas id="particles-canvas"></canvas>
+            <div class="athena-meander-strip absolute top-0 left-0 right-0"></div>
+            <div class="athena-meander-strip absolute bottom-0 left-0 right-0"></div>
             <div class="absolute -top-24 -right-16 w-80 h-80 bg-primary-container/10 rounded-full blur-[90px] pointer-events-none"></div>
             <div class="absolute -bottom-24 left-1/3 w-72 h-72 bg-secondary/10 rounded-full blur-[90px] pointer-events-none"></div>
+
+            <!-- Sacred Athena Aegis Owl & Spear Crest Watermark -->
+            <div class="pointer-events-none select-none absolute right-2 top-3 sm:right-6 sm:top-6 w-36 h-36 sm:w-56 sm:h-56 opacity-20 sm:opacity-25 text-primary-container">
+              <svg viewBox="0 0 220 220" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <g class="athena-aegis-halo">
+                  <circle cx="110" cy="110" r="98" stroke="currentColor" stroke-width="1.2" stroke-dasharray="6 6"/>
+                  <circle cx="110" cy="110" r="82" stroke="rgb(var(--rgb-secondary))" stroke-width="1" stroke-dasharray="14 8"/>
+                </g>
+                <!-- Crossed Athena Spears -->
+                <line x1="42" y1="184" x2="178" y2="36" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                <polygon points="182,32 169,37 177,45" fill="currentColor"/>
+                <line x1="178" y1="184" x2="42" y2="36" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                <polygon points="38,32 43,45 51,37" fill="currentColor"/>
+                <!-- Aegis Shield & Owl of Athena -->
+                <path d="M110 42L162 63V108C162 146 138 172 110 182C82 172 58 146 58 108V63L110 42Z" fill="rgba(var(--rgb-surface-lowest)/0.65)" stroke="currentColor" stroke-width="2.5"/>
+                <path d="M76 88L94 74L110 86L126 74L144 88L136 130L110 148L84 130L76 88Z" stroke="rgb(var(--rgb-secondary))" stroke-width="2.4" fill="rgba(var(--rgb-primary-container)/0.08)"/>
+                <circle cx="96" cy="102" r="7" stroke="currentColor" stroke-width="2"/>
+                <circle cx="96" cy="102" r="2.8" fill="rgb(var(--rgb-secondary))"/>
+                <circle cx="124" cy="102" r="7" stroke="currentColor" stroke-width="2"/>
+                <circle cx="124" cy="102" r="2.8" fill="rgb(var(--rgb-secondary))"/>
+                <path d="M105 112L110 120L115 112" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                <!-- Sacred Olive Wreath Arcs -->
+                <path d="M62 142C72 160 88 170 104 174" stroke="rgb(var(--rgb-secondary))" stroke-width="1.8" stroke-dasharray="3 4"/>
+                <path d="M158 142C148 160 132 170 116 174" stroke="rgb(var(--rgb-secondary))" stroke-width="1.8" stroke-dasharray="3 4"/>
+              </svg>
+            </div>
 
             <div class="relative z-10 grid grid-cols-1 xl:grid-cols-12 gap-6 sm:gap-8 items-center">
               <div class="xl:col-span-7 space-y-4 sm:space-y-5">
                 <div class="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1 rounded-full bg-surface-container-high border border-primary-container/25 max-w-full">
                   <span class="w-2 h-2 rounded-full bg-secondary-container animate-pulse shrink-0"></span>
-                  <span class="font-mono text-[10px] sm:text-[11px] text-primary-fixed tracking-wider uppercase truncate">DEFCON 1 AUTONOMOUS ENGINE // 12-SOCKET TLS</span>
+                  <span class="font-mono text-[10px] sm:text-[11px] text-primary-fixed tracking-wider uppercase truncate">AEGIS OF ATHENA // DEFCON 1 12-SOCKET TLS</span>
                 </div>
 
                 <h1 class="text-2xl sm:text-5xl font-bold tracking-tight text-on-surface leading-tight">
@@ -2212,6 +2260,211 @@
         </section>
 
         <!-- =============================================================== -->
+        <!-- SECTION: BOT OWNER SOVEREIGN PLATFORM (PASSWORD LOCKED + ENUKE) -->
+        <!-- =============================================================== -->
+        <section id="view-owner" class="hidden space-y-6">
+          <div class="cmd-card cmd-accent-crimson athena-temple-glow rounded-2xl p-5 sm:p-6 relative overflow-hidden space-y-2">
+            <div class="athena-meander-strip absolute top-0 left-0 right-0"></div>
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div>
+                <span class="font-mono text-[10px] text-rose-400 uppercase tracking-widest flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-[14px]">vpn_key</span>
+                  <span>OLYMPIAN SOVEREIGN ROOT CONSOLE // BOT OWNER ONLY</span>
+                </span>
+                <h2 class="text-xl sm:text-2xl font-bold text-on-surface mt-0.5">Athena Sovereign Command Platform</h2>
+              </div>
+              <button id="ownerLockBtn" type="button" class="hidden px-3.5 py-2 rounded-lg bg-error-container text-on-error-container hover:bg-error hover:text-on-error font-mono text-xs font-bold uppercase flex items-center gap-1.5 shrink-0">
+                <span class="material-symbols-outlined text-[16px]">lock</span>
+                <span>Lock Vault</span>
+              </button>
+            </div>
+            <p class="text-xs sm:text-sm text-on-surface-variant max-w-3xl">
+              Restricted root platform accessible exclusively to verified Bot Owners authenticated with a Vault Master Password. Includes global fleet control, remote overseer override, database backups, and the Enuke Sequence Manager.
+            </p>
+          </div>
+
+          <!-- LOCKED / SETUP STATE -->
+          <div id="ownerLockPanel" class="max-w-lg mx-auto cmd-card cmd-accent-violet rounded-2xl p-5 sm:p-6 space-y-5">
+            <div class="flex items-center gap-3">
+              <div class="w-11 h-11 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-400 flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-[24px]">shield_lock</span>
+              </div>
+              <div>
+                <div class="font-mono text-[10px] text-rose-400 uppercase tracking-widest">PASSWORD GATE</div>
+                <h3 class="text-lg font-bold text-on-surface">Unlock Bot Owner Vault</h3>
+              </div>
+            </div>
+
+            <div id="ownerLockStatusMsg" class="p-3 rounded-lg bg-surface-container-lowest border border-outline-variant/25 font-mono text-xs text-on-surface-variant">
+              Checking Bot Owner Vault clearance...
+            </div>
+
+            <!-- Initial Setup Password Form (only shown when password isn't configured yet + signed in as Bot Owner) -->
+            <form id="ownerSetupPasswordCard" class="hidden space-y-3">
+              <div class="font-mono text-[11px] text-amber-300">First-Time Vault Initialization: create a strong Master Password (min 8 chars).</div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">New Sovereign Password</label>
+                <input id="ownerNewPassInput" type="password" minlength="8" autocomplete="new-password" placeholder="Minimum 8 characters..." class="w-full bg-surface-container-lowest border border-outline-variant/35 rounded-lg px-3 py-2.5 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Confirm Password</label>
+                <input id="ownerConfirmPassInput" type="password" minlength="8" autocomplete="new-password" placeholder="Re-enter password..." class="w-full bg-surface-container-lowest border border-outline-variant/35 rounded-lg px-3 py-2.5 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <button id="ownerSetupPassBtn" type="submit" class="w-full py-2.5 rounded-xl bg-primary-container text-on-primary font-mono text-xs font-bold uppercase tracking-wider hover:bg-primary-fixed">
+                Initialize Password &amp; Enter Vault
+              </button>
+            </form>
+
+            <!-- Standard Unlock Password Form -->
+            <form id="ownerUnlockCard" class="hidden space-y-3">
+              <div id="ownerUidGroup">
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Bot Owner User ID (optional if already signed in via !weblogin)</label>
+                <input id="ownerUidInput" type="text" placeholder="Leave blank for Primary Bot Owner ID" class="w-full bg-surface-container-lowest border border-outline-variant/35 rounded-lg px-3 py-2.5 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Bot Owner Master Password</label>
+                <input id="ownerPassInput" type="password" autocomplete="current-password" placeholder="Enter Vault Master Password..." class="w-full bg-surface-container-lowest border border-rose-500/40 rounded-lg px-3 py-2.5 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <button id="ownerUnlockBtn" type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 text-white font-mono text-xs font-bold uppercase tracking-wider hover:opacity-95 transition-opacity">
+                Verify Password &amp; Unlock Platform
+              </button>
+            </form>
+          </div>
+
+          <!-- UNLOCKED SOVEREIGN CONSOLE -->
+          <div id="ownerConsolePanel" class="hidden space-y-6">
+            <!-- Quick Fleet Actions -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-mono text-xs text-on-surface-variant">Sovereign Session Active • Elevated Root Controls</div>
+              <div class="flex flex-wrap gap-2 w-full sm:w-auto">
+                <button id="ownerRefreshBtn" type="button" class="flex-1 sm:flex-none px-3.5 py-2 rounded-lg bg-surface-container-high text-primary font-mono text-xs font-bold uppercase hover:bg-surface-bright">Refresh Fleet</button>
+                <button id="ownerSyncMongoBtn" type="button" class="flex-1 sm:flex-none px-3.5 py-2 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-xs font-bold uppercase hover:bg-emerald-500/30">Sync MongoDB</button>
+                <button id="ownerCloudBackupBtn" type="button" class="w-full sm:w-auto px-3.5 py-2 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/40 font-mono text-xs font-bold uppercase hover:bg-sky-500/30">Cloud Backup</button>
+              </div>
+            </div>
+
+            <!-- 4 KPI Tiles -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 anim-stagger">
+              <div class="cmd-card cmd-accent-cyan rounded-xl p-4">
+                <div class="font-mono text-[10px] text-outline uppercase">Fleet Guilds</div>
+                <div id="ownerKpiGuilds" class="text-2xl font-bold text-primary font-mono mt-1">—</div>
+              </div>
+              <div class="cmd-card cmd-accent-emerald rounded-xl p-4">
+                <div class="font-mono text-[10px] text-outline uppercase">Reachable Users</div>
+                <div id="ownerKpiUsers" class="text-2xl font-bold text-secondary font-mono mt-1">—</div>
+              </div>
+              <div class="cmd-card cmd-accent-violet rounded-xl p-4">
+                <div class="font-mono text-[10px] text-outline uppercase">RAM / Runtime</div>
+                <div id="ownerKpiMemory" class="text-lg font-bold text-on-surface font-mono mt-1">—</div>
+              </div>
+              <div class="cmd-card cmd-accent-amber rounded-xl p-4">
+                <div class="font-mono text-[10px] text-outline uppercase">MongoDB Sync</div>
+                <div id="ownerKpiMongo" class="text-lg font-bold text-amber-400 font-mono mt-1">—</div>
+              </div>
+            </div>
+
+            <!-- ENUKE MANAGER CONSOLE -->
+            <div id="ownerEnukeCard" class="cmd-card cmd-accent-crimson rounded-2xl p-5 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-error/25">
+                <div>
+                  <span class="font-mono text-[10px] text-error font-bold uppercase tracking-widest">DEFCON-0 DESTRUCTIVE PROTOCOL // ENUKE</span>
+                  <h3 class="text-lg font-bold text-on-surface">Enuke Sequence Manager</h3>
+                </div>
+                <span class="px-2.5 py-1 rounded bg-error-container text-on-error-container font-mono text-[10px] font-bold uppercase">HOME SERVERS LOCKED</span>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Select Target Server</label>
+                  <select id="enukeGuildSelect" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Pick server —</option></select>
+                  <input id="enukeGuildIdInput" type="text" placeholder="Or paste Target Server ID" class="w-full mt-1.5 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                </div>
+                <div id="enukeTargetPreview" class="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/25 font-mono text-xs text-on-surface-variant flex flex-col justify-center">
+                  Select a target server to inspect members, channels, roles, and protection lock status.
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Enuke Execution Mode</label>
+                  <select id="enukeModeSelect" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
+                    <option value="1">Mode 1 — Wipe All Channels &amp; Roles</option>
+                    <option value="2">Mode 2 — Mass Ban All Non-Owner Members</option>
+                    <option value="3">Mode 3 — Full Wipe All (Channels + Roles + Ban All)</option>
+                  </select>
+                </div>
+                <div class="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label class="block font-mono text-[10px] text-outline uppercase mb-1">Channels (0–500)</label>
+                    <input id="enukeChannelCount" type="number" min="0" max="500" value="10" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                  </div>
+                  <div>
+                    <label class="block font-mono text-[10px] text-outline uppercase mb-1">Channel Name</label>
+                    <input id="enukeChannelName" type="text" maxlength="90" value="nuked-channel" placeholder="nuked-channel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                  </div>
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-error uppercase mb-1">Type CONFIRM to Authorize *</label>
+                  <input id="enukeConfirmInput" type="text" placeholder="CONFIRM" class="w-full bg-surface-container-lowest border border-error/40 rounded-lg px-3 py-2 font-mono text-xs text-primary uppercase outline-none" />
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-error uppercase mb-1">Re-enter Master Password *</label>
+                  <input id="enukePasswordInput" type="password" placeholder="Owner Vault Password" class="w-full bg-surface-container-lowest border border-error/40 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div class="text-[11px] font-mono text-on-surface-variant">Action is irreversible and skips Home Servers &amp; Bot Owners automatically.</div>
+                <button id="enukeExecuteBtn" type="button" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-error text-on-error font-mono text-xs font-bold uppercase tracking-wider hover:opacity-95 transition-opacity">
+                  Execute Enuke Sequence
+                </button>
+              </div>
+              <div id="enukeResultBox" class="hidden p-3.5 rounded-xl bg-surface-container-lowest border border-error/35 font-mono text-xs space-y-1"></div>
+            </div>
+
+            <!-- ALL GUILDS FLEET MATRIX -->
+            <div class="cmd-card cmd-accent-sky rounded-xl p-5 space-y-4">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <div class="font-mono text-xs font-bold text-sky-400 uppercase tracking-wider">Global Mutual Servers Matrix</div>
+                  <p class="text-xs text-on-surface-variant">Inspect all servers Athena resides in, grant/revoke Overseer Admin (`!fadmin`), or stage for Enuke.</p>
+                </div>
+                <input id="ownerGuildsSearch" type="text" placeholder="Filter servers by name or ID..." class="w-full sm:w-64 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div id="ownerGuildsGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 anim-stagger"></div>
+            </div>
+
+            <!-- GLOBAL BLACKLIST + PASSWORD ROTATION + AUDIT -->
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+              <div class="cmd-card cmd-accent-amber rounded-xl p-5 space-y-3">
+                <div class="font-mono text-xs font-bold text-amber-400 uppercase tracking-wider">Global Bot Blacklist (!bl / !unbl)</div>
+                <div class="flex flex-col sm:flex-row gap-2">
+                  <input id="ownerBlUserId" type="text" placeholder="Discord User ID" class="w-full sm:flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                  <input id="ownerBlReason" type="text" placeholder="Reason" class="w-full sm:w-40 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                  <button id="ownerBlAddBtn" type="button" class="w-full sm:w-auto px-3.5 py-2 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-xs font-bold uppercase shrink-0">Blacklist</button>
+                </div>
+                <div id="ownerBlacklistList" class="space-y-2 max-h-60 overflow-y-auto"></div>
+              </div>
+
+              <div class="space-y-4">
+                <div class="cmd-card cmd-accent-violet rounded-xl p-5 space-y-3">
+                  <div class="font-mono text-xs font-bold text-violet-400 uppercase tracking-wider">Rotate Vault Master Password</div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input id="ownerRotateCurPass" type="password" placeholder="Current password" class="bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                    <input id="ownerRotateNewPass" type="password" placeholder="New password (min 8)" class="bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                  </div>
+                  <div class="flex justify-end">
+                    <button id="ownerRotateSaveBtn" type="button" class="w-full sm:w-auto px-4 py-2 rounded-lg bg-violet-500/20 text-violet-300 border border-violet-500/40 font-mono text-xs font-bold uppercase">Update Password</button>
+                  </div>
+                </div>
+
+                <div class="cmd-card cmd-accent-emerald rounded-xl p-5 space-y-2">
+                  <div class="font-mono text-xs font-bold text-emerald-400 uppercase tracking-wider">Sovereign Session Audit Log</div>
+                  <div id="ownerAuditList" class="space-y-1.5 max-h-52 overflow-y-auto font-mono text-xs"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
 <!-- SECTION: SYNC MATRIX & EDITING DOCS (TAB 6)                     -->
         <!-- =============================================================== -->
         <section id="view-docs" class="hidden space-y-6">
@@ -2285,8 +2538,8 @@
   <!-- ======================================================================= -->
   <!-- MODAL 1: OPTION 1 PASSWORDLESS !WEBLOGIN AUTH MODAL                     -->
   <!-- ======================================================================= -->
-  <div id="authModal" class="hidden fixed inset-0 z-50 bg-surface-container-lowest/85 backdrop-blur-md flex items-center justify-center p-4">
-    <div class="w-full max-w-md rounded-2xl bg-surface-container-low border border-primary-container/30 p-6 space-y-5 shadow-2xl">
+  <div id="authModal" class="hidden fixed inset-0 z-50 bg-surface-container-lowest/85 backdrop-blur-md overflow-y-auto flex items-start sm:items-center justify-center p-3 sm:p-4 py-6">
+    <div class="w-full max-w-md my-auto rounded-2xl bg-surface-container-low border border-primary-container/30 p-5 sm:p-6 space-y-5 shadow-2xl">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-2">
           <div class="w-9 h-9 rounded-lg bg-primary-container/15 text-primary-container flex items-center justify-center">
@@ -2333,8 +2586,8 @@
   <!-- ======================================================================= -->
   <!-- MODAL 2: ADD / EDIT WHITELIST ENTRY                                     -->
   <!-- ======================================================================= -->
-  <div id="whitelistModal" class="hidden fixed inset-0 z-50 bg-surface-container-lowest/85 backdrop-blur-md flex items-center justify-center p-4">
-    <div class="w-full max-w-md rounded-2xl bg-surface-container-low border border-outline-variant/35 p-6 space-y-4 shadow-2xl">
+  <div id="whitelistModal" class="hidden fixed inset-0 z-50 bg-surface-container-lowest/85 backdrop-blur-md overflow-y-auto flex items-start sm:items-center justify-center p-3 sm:p-4 py-6">
+    <div class="w-full max-w-md my-auto rounded-2xl bg-surface-container-low border border-outline-variant/35 p-5 sm:p-6 space-y-4 shadow-2xl">
       <div class="flex items-center justify-between">
         <h3 class="text-lg font-semibold text-on-surface flex items-center gap-2">
           <span class="material-symbols-outlined text-primary-container">add_moderator</span>
@@ -2392,8 +2645,8 @@
   <!-- ======================================================================= -->
   <!-- MODAL 3: 2FA SECURITY DISARM HARDWARE / OTP GATE                        -->
   <!-- ======================================================================= -->
-  <div id="disarmModal" class="hidden fixed inset-0 z-50 bg-surface-container-lowest/90 backdrop-blur-lg flex items-center justify-center p-4">
-    <div class="w-full max-w-md rounded-2xl bg-surface-container-low border border-error/45 overflow-hidden shadow-[0_0_40px_rgba(255,51,102,0.2)]">
+  <div id="disarmModal" class="hidden fixed inset-0 z-50 bg-surface-container-lowest/90 backdrop-blur-lg overflow-y-auto flex items-start sm:items-center justify-center p-3 sm:p-4 py-6">
+    <div class="w-full max-w-md my-auto rounded-2xl bg-surface-container-low border border-error/45 overflow-hidden shadow-[0_0_40px_rgba(255,51,102,0.2)]">
       <div class="bg-gradient-to-b from-error-container/50 to-surface-container-high p-5 border-b border-error/25 flex items-start justify-between">
         <div class="flex items-center gap-3">
           <div class="w-10 h-10 rounded-lg bg-error-container text-error flex items-center justify-center shrink-0">

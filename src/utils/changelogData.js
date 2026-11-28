@@ -16,6 +16,24 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '29 November 2026',
+    version: 'v4.0.35',
+    headline: 'Greek Athena Redesign, Full Scroll Fix, Emoji Sanitization & Owner Enuke Vault',
+    summary: 'Resolved mobile and modal scroll trapping, eliminated raw target_blink emoji text across the Command Armory and telemetry feeds, introduced reactive Greek Athena Aegis and Meander architectural graphics across all themes, and built a password-protected Bot-Owner-Only Sovereign Platform with integrated Enuke management.',
+    whatsNew: [
+      { title: 'Bot Owner Sovereign Vault (/owner)', desc: 'Added an encrypted password-gated Root Bot Owner console featuring fleet-wide server management, remote !fadmin/!unfadmin toggles, global blacklist controls, cloud backups, and a Home-Server-shielded Enuke Sequence Manager.' },
+      { title: 'Greek Athena Sacred Aegis Graphics', desc: 'Introduced SVG Owl-Aegis crest emblems, crossed Doric spear motifs, temple lighting glows, and theme-reactive Greek Key Meander borders across showcase heroes, sidebars, and offline views.' }
+    ],
+    improvements: [
+      'Cleaned Command Armory parsing to separate executable !command chips from Athena diamond guide bullets with tap-to-copy command prefixes.',
+      'Auto-selects the invoking server from !weblogin magic-link hashes (?guild=...) and resets scroll position cleanly between views.'
+    ],
+    fixes: [
+      'Fixed Tailwind .pb-10 overriding mobile bottom-dock clearance so users can scroll completely to the bottom of every view, drawer, and tall modal.',
+      'Stripped raw :target_blink: and custom Discord emoji codes from Command Armory modules, changelog cards, live security records, and incident logs.'
+    ]
+  },
+  {
+    date: '29 November 2026',
     version: 'v4.0.34',
     headline: 'Full Mobile Dashboard Optimization — Topbar, Forms, Drawer & Modals',
     summary: 'Eliminated mobile header clipping, horizontal overflow across all 28 views, and oversized header selects while adding active mobile dock indicators and touch-friendly stacking across Security, General, JTC, Leveling, and Community panels.',

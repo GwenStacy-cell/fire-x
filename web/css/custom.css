@@ -259,11 +259,14 @@
 html, body {
   margin: 0;
   padding: 0;
+  min-height: 100dvh;
   background-color: rgb(var(--rgb-surface));
   color: rgb(var(--rgb-on-surface));
-  overscroll-behavior: none;
+  overscroll-behavior-x: none;
+  overscroll-behavior-y: auto;
   scroll-behavior: smooth;
   overflow-x: clip;
+  -webkit-overflow-scrolling: touch;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   transition: background-color 0.28s ease, color 0.22s ease;
@@ -667,10 +670,44 @@ select {
   box-shadow: 0 0 10px rgba(var(--rgb-primary-container) / 0.7);
 }
 
-/* Mobile slide-out drawer & responsive ergonomics */
+/* ═══════════════════════════════════════════════════════════
+   GREEK ATHENA ARCHITECTURAL & AEGIS GRAPHICS
+   ═══════════════════════════════════════════════════════════ */
+.athena-meander-strip {
+  height: 8px;
+  width: 100%;
+  background-color: rgba(var(--rgb-primary-container) / 0.34);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 7h7V1h10v4h-6V3h4V2H9v5h15v1H0z' fill='black'/%3E%3C/svg%3E") repeat-x left center;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 7h7V1h10v4h-6V3h4V2H9v5h15v1H0z' fill='black'/%3E%3C/svg%3E") repeat-x left center;
+  pointer-events: none;
+}
+
+.athena-aegis-halo {
+  animation: radarSweep 42s linear infinite;
+  transform-origin: center;
+}
+
+.athena-temple-glow {
+  background:
+    radial-gradient(ellipse 65% 45% at 85% 18%, rgba(var(--rgb-primary-container) / 0.14), transparent 70%),
+    radial-gradient(ellipse 55% 40% at 12% 85%, rgba(var(--rgb-secondary) / 0.08), transparent 70%);
+}
+
+.discord-inline-emoji {
+  display: inline-block;
+  width: 1.05em;
+  height: 1.05em;
+  vertical-align: -0.15em;
+  object-fit: contain;
+  margin: 0 2px;
+}
+
+/* Mobile slide-out drawer & complete scroll fixes */
 @media (max-width: 1023px) {
   #appSidebar {
     display: flex !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
     transform: translateX(-105%);
     transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
     z-index: 60 !important;
@@ -678,14 +715,19 @@ select {
     box-shadow: 8px 0 36px rgba(0, 0, 0, 0.55);
   }
   #appSidebar nav {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
     -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+    padding-bottom: 1.5rem;
   }
   #appSidebar.drawer-open {
     transform: translateX(0);
   }
 
-  .pb-mobile-dock {
-    padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  main.pb-mobile-dock {
+    padding-bottom: calc(8.5rem + env(safe-area-inset-bottom, 0px)) !important;
   }
 
   /* Prevent iOS zoom in form editors/modals without bloating compact topbar controls */
@@ -718,14 +760,21 @@ select {
   #slModuleGrid {
     grid-template-columns: 1fr !important;
   }
+
+  #liveRecordsFeed,
+  #snapshotsHistoryList {
+    max-height: 55dvh;
+    overscroll-behavior-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
 }
 
 @media (max-width: 639px) {
   #authModal > div,
   #whitelistModal > div,
   #disarmModal > div {
-    max-height: 90dvh;
-    overflow-y: auto;
+    max-height: none;
+    overflow-y: visible;
     padding: 1rem !important;
   }
   .cmd-card {

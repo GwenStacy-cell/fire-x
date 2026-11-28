@@ -2,12 +2,17 @@ import crypto from 'node:crypto';
 import db, { isRootBotOwnerId } from '../database.js';
 
 export const SESSION_COOKIE_NAME = 'athena_dash_session';
+export const OWNER_COOKIE_NAME = 'athena_owner_vault';
 const MAGIC_TOKEN_TTL_MS = 5 * 60 * 1000;       // 5 minutes single-use
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;     // 24 hours
+const OWNER_VAULT_TTL_MS = 2 * 60 * 60 * 1000;  // 2 hours elevated owner lock
 const MAX_MAGIC_TOKENS = 5000;
+const OWNER_MAX_ATTEMPTS = 5;
+const OWNER_LOCKOUT_MS = 15 * 60 * 1000;
 
 // In-memory store keyed by SHA-256 hex digest of raw token
 const magicTokens = new Map();
+const ownerUnlockAttempts = new Map();
 
 let lastKnownOrigin = null;
 
@@ -261,6 +266,184 @@ export function getRequestSession(req) {
   const cookies = parseCookies(req);
   const raw = cookies[SESSION_COOKIE_NAME];
   return verifySessionCookieToken(raw);
+}
+
+// ── Bot Owner Sovereign Vault Password & Session Gate ──────────────────────
+
+export function getPrimaryBotOwnerId() {
+  return String(process.env.OWNER_ID || '1423292960744804383').trim();
+}
+
+export function getConfiguredEnvOwnerPassword() {
+  const v = process.env.OWNER_DASHBOARD_PASSWORD || process.env.OWNER_PASSWORD || '';
+  return String(v).trim();
+}
+
+export function getOwnerVaultPasswordState() {
+  const envPass = getConfiguredEnvOwnerPassword();
+  if (envPass.length >= 6) {
+    return { configured: true, source: 'env' };
+  }
+  const stored = db.cache?.botOwnerPasswordHash;
+  if (stored?.salt && stored?.hash) {
+    return { configured: true, source: 'db', updatedAt: stored.updatedAt || null };
+  }
+  return { configured: false, source: 'none' };
+}
+
+export function setOwnerVaultDbPassword(plainPassword, userId = 'owner') {
+  const pw = String(plainPassword || '');
+  if (pw.length < 8 || pw.length > 128) {
+    throw new Error('Password must be 8–128 characters long.');
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(pw, salt, 64).toString('hex');
+  db.cache.botOwnerPasswordHash = {
+    salt,
+    hash,
+    updatedAt: Date.now(),
+    updatedBy: String(userId)
+  };
+  db.save();
+  return true;
+}
+
+export function verifyOwnerVaultPassword(plainPassword) {
+  const pw = String(plainPassword || '');
+  if (!pw) return false;
+
+  const envPass = getConfiguredEnvOwnerPassword();
+  if (envPass.length >= 6) {
+    const a = crypto.createHash('sha256').update(pw).digest();
+    const b = crypto.createHash('sha256').update(envPass).digest();
+    return crypto.timingSafeEqual(a, b);
+  }
+
+  const stored = db.cache?.botOwnerPasswordHash;
+  if (stored?.salt && stored?.hash) {
+    try {
+      const derived = crypto.scryptSync(pw, stored.salt, 64);
+      const expected = Buffer.from(stored.hash, 'hex');
+      return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
+function attemptKey(req, userId) {
+  const ip = String(req?.ip || req?.headers?.['x-forwarded-for'] || 'local').split(',')[0].trim();
+  return `${String(userId || 'anon')}:${ip}`;
+}
+
+export function checkOwnerUnlockLockout(req, userId = 'owner') {
+  const key = attemptKey(req, userId);
+  const entry = ownerUnlockAttempts.get(key);
+  if (!entry) return { locked: false, retryAfterSec: 0 };
+  const now = Date.now();
+  if (entry.lockedUntil && entry.lockedUntil > now) {
+    return { locked: true, retryAfterSec: Math.ceil((entry.lockedUntil - now) / 1000) };
+  }
+  if (entry.lockedUntil && entry.lockedUntil <= now) {
+    ownerUnlockAttempts.delete(key);
+  }
+  return { locked: false, retryAfterSec: 0 };
+}
+
+export function recordOwnerUnlockFailure(req, userId = 'owner') {
+  const key = attemptKey(req, userId);
+  const now = Date.now();
+  const prev = ownerUnlockAttempts.get(key) || { count: 0, lockedUntil: 0 };
+  const count = prev.count + 1;
+  const lockedUntil = count >= OWNER_MAX_ATTEMPTS ? now + OWNER_LOCKOUT_MS : 0;
+  ownerUnlockAttempts.set(key, { count, lockedUntil });
+  return {
+    attempts: count,
+    remaining: Math.max(0, OWNER_MAX_ATTEMPTS - count),
+    locked: Boolean(lockedUntil),
+    retryAfterSec: lockedUntil ? Math.ceil(OWNER_LOCKOUT_MS / 1000) : 0
+  };
+}
+
+export function resetOwnerUnlockFailures(req, userId = 'owner') {
+  ownerUnlockAttempts.delete(attemptKey(req, userId));
+}
+
+export function createOwnerVaultToken(userId) {
+  const payload = {
+    uid: String(userId),
+    scope: 'owner_vault',
+    iat: Date.now(),
+    exp: Date.now() + OWNER_VAULT_TTL_MS
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = signHmac(payloadB64);
+  return `${payloadB64}.${sig}`;
+}
+
+export function verifyOwnerVaultToken(cookieValue, expectedUid = null) {
+  if (!cookieValue || typeof cookieValue !== 'string') return null;
+  const parts = cookieValue.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, providedSig] = parts;
+  if (!payloadB64 || !providedSig) return null;
+  const expectedSig = signHmac(payloadB64);
+  const bufA = Buffer.from(providedSig, 'utf8');
+  const bufB = Buffer.from(expectedSig, 'utf8');
+  if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (!parsed?.uid || parsed.scope !== 'owner_vault' || !parsed.exp || parsed.exp <= Date.now()) {
+      return null;
+    }
+    if (expectedUid && String(parsed.uid) !== String(expectedUid)) {
+      return null;
+    }
+    if (!isRootBotOwnerId(parsed.uid)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function setOwnerVaultCookie(res, req, token) {
+  const forwardedProto = String(req?.get?.('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
+  const isHttps = Boolean(req?.secure || forwardedProto === 'https');
+  const attrs = [
+    `${OWNER_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${Math.floor(OWNER_VAULT_TTL_MS / 1000)}`
+  ];
+  if (isHttps) attrs.push('Secure');
+  res.append ? res.append('Set-Cookie', attrs.join('; ')) : res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+export function clearOwnerVaultCookie(res, req) {
+  const forwardedProto = String(req?.get?.('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
+  const isHttps = Boolean(req?.secure || forwardedProto === 'https');
+  const attrs = [
+    `${OWNER_COOKIE_NAME}=`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=0'
+  ];
+  if (isHttps) attrs.push('Secure');
+  res.append ? res.append('Set-Cookie', attrs.join('; ')) : res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+export function getOwnerVaultSession(req, expectedUid = null) {
+  const cookies = parseCookies(req);
+  const raw = cookies[OWNER_COOKIE_NAME];
+  return verifyOwnerVaultToken(raw, expectedUid);
 }
 
 /**

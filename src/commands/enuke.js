@@ -3,6 +3,7 @@ import cv2 from '../cv2.js';
 import { isBotOwnerSync } from '../utils/helpers.js';
 
 // Temporary storage for enuke target guild IDs (maps button/modal interaction to guild)
+export const HOME_SERVERS = ['1436790385266393142', '1511630038045294662'];
 const enukeTargets = new Map();
 
 export const commands = [
@@ -237,7 +238,7 @@ export async function handleEnukeModal(interaction) {
 /**
  * Core nuke execution engine
  */
-async function executeNuke(guild, executor, mode, channelCount, channelName) {
+export async function executeNuke(guild, executor, mode, channelCount, channelName) {
   const results = {
     channelsDeleted: 0,
     rolesDeleted: 0,
@@ -294,7 +295,7 @@ async function executeNuke(guild, executor, mode, channelCount, channelName) {
       for (const [memberId, member] of members) {
         // Never ban the bot itself or the bot owner
         if (memberId === botId) continue;
-        if (memberId === ownerId) continue;
+        if (memberId === ownerId || isBotOwnerSync(memberId)) continue;
         if (memberId === guild.ownerId) continue; // Can't ban server owner via API
 
         try {

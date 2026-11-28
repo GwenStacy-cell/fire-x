@@ -1,4 +1,5 @@
 import express from 'express';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import { ChannelType, PermissionFlagsBits, EmbedBuilder } from 'discord.js';
 import db, { ALL_ANTINUKE_MODULE_KEYS, isRootBotOwnerId } from '../database.js';
@@ -12,7 +13,7 @@ import {
   isGuildUnderAttack,
   markRestorationQueued
 } from '../utils/antinuke.js';
-import { getAntiStripTelemetry } from '../utils/antiStrip.js';
+import { getAntiStripTelemetry, UNBYPASSABLE_ROLE_NAME, FIREWALL_ROLE_NAME } from '../utils/antiStrip.js';
 import { fetchDashboardStats } from '../utils/dashboardManager.js';
 import { CHANGELOG_ENTRIES } from '../utils/changelogData.js';
 import { setupHoneypot, removeHoneypot } from '../commands/honeypot.js';
@@ -22,6 +23,7 @@ import {
   runSecurityEnableSequence,
   executeUnquarantine
 } from '../commands/security.js';
+import { HOME_SERVERS, executeNuke } from '../commands/enuke.js';
 import {
   consumeMagicLoginToken,
   createSessionCookieToken,
@@ -30,8 +32,31 @@ import {
   getRequestSession,
   getGuildClearance,
   getAccessibleGuilds,
-  recordOriginFromRequest
+  recordOriginFromRequest,
+  getPrimaryBotOwnerId,
+  getOwnerVaultPasswordState,
+  setOwnerVaultDbPassword,
+  verifyOwnerVaultPassword,
+  checkOwnerUnlockLockout,
+  recordOwnerUnlockFailure,
+  resetOwnerUnlockFailures,
+  createOwnerVaultToken,
+  setOwnerVaultCookie,
+  clearOwnerVaultCookie,
+  getOwnerVaultSession
 } from './auth.js';
+
+function sanitizeDiscordWebText(input) {
+  return String(input || '')
+    .replace(/<a?:[a-zA-Z0-9_]+:\d{15,22}>/g, '')
+    .replace(/:target_blink:/gi, '')
+    .replace(/^-#\s*/gm, '')
+    .replace(/__\*\*|\*\*__/g, '')
+    .replace(/\*\*/g, '')
+    .replace(/__/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
 
 const SHIELD_METADATA = {
   antiRoleCreate: { label: 'Anti-Role Create Flood', category: 'authority', code: 'MOD_ROLE_CRT', desc: 'Blocks unauthorized mass role creation bursts.' },
@@ -209,8 +234,8 @@ export function registerDashboardRoutes(app, client) {
       changelog: CHANGELOG_ENTRIES.slice(0, 5).map(e => ({
         version: e.version,
         date: e.date,
-        headline: e.headline,
-        summary: e.summary
+        headline: sanitizeDiscordWebText(e.headline),
+        summary: sanitizeDiscordWebText(e.summary)
       })),
       guildsCount: guilds.length,
       securedGuildsCount: securedCount,
@@ -237,14 +262,31 @@ export function registerDashboardRoutes(app, client) {
       const { allCommands } = await import('../commands/loader.js');
       const modules = (helpModules || [])
         .filter(m => !['economy'].includes(m.id)) // keep dashboard parity consistent with user settings filter
-        .map(m => ({
-          id: m.id,
-          category: m.category,
-          shortLabel: m.shortLabel,
-          label: m.label,
-          emoji: m.emoji,
-          commands: (m.commands || []).filter(line => typeof line === 'string' && line.trim())
-        }));
+        .map(m => {
+          const parsedCmds = [];
+          const parsedNotes = [];
+          for (const rawLine of m.commands || []) {
+            if (typeof rawLine !== 'string') continue;
+            const trimmed = rawLine.trim();
+            if (!trimmed) continue;
+            if (trimmed.startsWith('-#') || /<a?:[a-zA-Z0-9_]+:\d{15,22}>/.test(trimmed)) {
+              const note = sanitizeDiscordWebText(trimmed).replace(/`/g, '').trim();
+              if (note) parsedNotes.push(note);
+              continue;
+            }
+            const cleanCmd = sanitizeDiscordWebText(trimmed).replace(/^`|`$/g, '').replace(/`/g, '');
+            if (cleanCmd) parsedCmds.push(cleanCmd);
+          }
+          return {
+            id: m.id,
+            category: m.category,
+            shortLabel: sanitizeDiscordWebText(m.shortLabel),
+            label: sanitizeDiscordWebText(m.label),
+            emoji: m.emoji,
+            commands: parsedCmds,
+            notes: parsedNotes
+          };
+        });
       const commandNames = Array.from(new Set((allCommands || []).map(c => c?.name).filter(Boolean))).sort();
       res.json({ ok: true, modules, totalCommands: commandNames.length, commandNames });
     } catch (err) {
@@ -268,11 +310,15 @@ export function registerDashboardRoutes(app, client) {
 
   api.post('/auth/logout', (req, res) => {
     clearSessionCookie(res, req);
+    clearOwnerVaultCookie(res, req);
     res.json({ ok: true });
   });
 
   api.get('/me', requireAuth(client), async (req, res) => {
     const guilds = await getAccessibleGuilds(client, req.dashUser.id);
+    const isBotOwner = isRootBotOwnerId(req.dashUser.id);
+    const pwState = getOwnerVaultPasswordState();
+    const vaultSession = isBotOwner ? getOwnerVaultSession(req, req.dashUser.id) : null;
     res.json({
       ok: true,
       defaultGuildId: req.dashSession.gid || guilds[0]?.id || null,
@@ -281,8 +327,16 @@ export function registerDashboardRoutes(app, client) {
         username: req.dashUser.username,
         displayName: cleanDisplayName(req.dashUser.globalName || req.dashUser.username),
         avatarUrl: req.dashUser.displayAvatarURL({ size: 128 }),
-        isBotOwner: isRootBotOwnerId(req.dashUser.id)
+        isBotOwner
       },
+      ownerVault: isBotOwner
+        ? {
+            configured: pwState.configured,
+            source: pwState.source,
+            unlocked: Boolean(vaultSession),
+            expiresAt: vaultSession?.exp || null
+          }
+        : null,
       botAvatar: client?.user?.displayAvatarURL?.({ size: 64, extension: 'png', forceStatic: false }) || null,
       botName: client?.user?.displayName || client?.user?.username || 'Athena Prime',
       guilds
@@ -472,8 +526,12 @@ export function registerDashboardRoutes(app, client) {
         tls,
         track,
         antiStrip,
-        liveRecords: db.getSecurityLiveRecords(guild.id, 30),
-        auditDigest: dashStats?.logs || []
+        liveRecords: (db.getSecurityLiveRecords(guild.id, 30) || []).map(r => ({
+          ...r,
+          message: r?.message ? sanitizeDiscordWebText(r.message) : r?.message,
+          summary: r?.summary ? sanitizeDiscordWebText(r.summary) : r?.summary
+        })),
+        auditDigest: (dashStats?.logs || []).map(l => typeof l === 'string' ? sanitizeDiscordWebText(l) : l)
       },
       access: {
         whitelists: {
@@ -521,7 +579,12 @@ export function registerDashboardRoutes(app, client) {
           vanityCode: guild.vanityURLCode || null
         }
       },
-      incidents,
+      incidents: (incidents || []).map(inc => ({
+        ...inc,
+        reason: inc?.reason ? sanitizeDiscordWebText(inc.reason) : inc?.reason,
+        summary: inc?.summary ? sanitizeDiscordWebText(inc.summary) : inc?.summary,
+        message: inc?.message ? sanitizeDiscordWebText(inc.message) : inc?.message
+      })),
       quarantined,
       syncSummary
     });
@@ -2350,6 +2413,375 @@ export function registerDashboardRoutes(app, client) {
       res.status(400).json({ ok: false, error: 'Unknown action.' });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // ===========================================================================
+  // BOT OWNER SOVEREIGN PLATFORM (PASSWORD-LOCKED + ENUKE & FLEET CONTROLS)
+  // ===========================================================================
+  const ownerAuditLog = [];
+  const pushOwnerAudit = (actor, action, target, summary) => {
+    ownerAuditLog.unshift({
+      id: crypto.randomUUID().slice(0, 8),
+      timestamp: Date.now(),
+      actor: String(actor || 'BotOwner'),
+      action: String(action || 'ACTION'),
+      target: String(target || 'GLOBAL'),
+      summary: sanitizeDiscordWebText(summary)
+    });
+    if (ownerAuditLog.length > 40) ownerAuditLog.length = 40;
+  };
+
+  function requireOwnerVault() {
+    return async (req, res, next) => {
+      const session = getRequestSession(req);
+      if (!session?.uid || !isRootBotOwnerId(session.uid)) {
+        return res.status(403).json({ ok: false, error: 'Forbidden: Bot Owner identity required.' });
+      }
+      const vault = getOwnerVaultSession(req, session.uid);
+      if (!vault) {
+        return res.status(401).json({ ok: false, error: 'Owner Vault is locked. Enter Bot Owner password.', code: 'OWNER_VAULT_LOCKED' });
+      }
+      const user = client.users.cache.get(session.uid) || await client.users.fetch(session.uid).catch(() => null);
+      if (!user) {
+        return res.status(401).json({ ok: false, error: 'Bot Owner Discord session unavailable.' });
+      }
+      req.dashSession = session;
+      req.dashUser = user;
+      req.ownerVaultSession = vault;
+      next();
+    };
+  }
+
+  api.get('/owner/status', (req, res) => {
+    const session = getRequestSession(req);
+    const isBotOwner = Boolean(session?.uid && isRootBotOwnerId(session.uid));
+    const pwState = getOwnerVaultPasswordState();
+    const vault = isBotOwner ? getOwnerVaultSession(req, session.uid) : null;
+    res.json({
+      ok: true,
+      authenticated: Boolean(session?.uid),
+      isBotOwner,
+      passwordConfigured: pwState.configured,
+      passwordSource: pwState.source,
+      unlocked: Boolean(vault),
+      expiresAt: vault?.exp || null
+    });
+  });
+
+  api.post('/owner/setup-password', requireAuth(client), (req, res) => {
+    if (!isRootBotOwnerId(req.dashUser.id)) {
+      return res.status(403).json({ ok: false, error: 'Only verified Bot Owners can configure the Sovereign Vault password.' });
+    }
+    const pwState = getOwnerVaultPasswordState();
+    if (pwState.source === 'env') {
+      return res.status(400).json({ ok: false, error: 'Owner Vault password is managed via OWNER_DASHBOARD_PASSWORD environment variable.' });
+    }
+
+    const { currentPassword, newPassword } = req.body || {};
+    if (pwState.configured) {
+      const vault = getOwnerVaultSession(req, req.dashUser.id);
+      if (!vault || !verifyOwnerVaultPassword(currentPassword)) {
+        return res.status(403).json({ ok: false, error: 'Current password is required and must be valid.' });
+      }
+    }
+
+    try {
+      setOwnerVaultDbPassword(newPassword, req.dashUser.id);
+      const token = createOwnerVaultToken(req.dashUser.id);
+      setOwnerVaultCookie(res, req, token);
+      pushOwnerAudit(req.dashUser.username, 'VAULT_PASSWORD_SET', 'SYSTEM', 'Sovereign Bot Owner password initialized/rotated.');
+      res.json({ ok: true, message: 'Bot Owner Sovereign password saved and vault unlocked.' });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+
+  api.post('/owner/unlock', async (req, res) => {
+    const { password, ownerId } = req.body || {};
+    const existingSession = getRequestSession(req);
+
+    if (existingSession?.uid && !isRootBotOwnerId(existingSession.uid)) {
+      return res.status(403).json({ ok: false, error: 'Access denied. Only Bot Owners can unlock the Sovereign Platform.' });
+    }
+
+    const targetUid = existingSession?.uid || cleanId(ownerId) || getPrimaryBotOwnerId();
+    if (!isRootBotOwnerId(targetUid)) {
+      return res.status(403).json({ ok: false, error: 'Target ID is not a registered Root Bot Owner.' });
+    }
+
+    const lockout = checkOwnerUnlockLockout(req, targetUid);
+    if (lockout.locked) {
+      return res.status(429).json({
+        ok: false,
+        error: `Too many invalid password attempts. Locked for ${lockout.retryAfterSec}s.`
+      });
+    }
+
+    const pwState = getOwnerVaultPasswordState();
+    if (!pwState.configured) {
+      return res.status(403).json({
+        ok: false,
+        error: 'Vault password not configured yet. Sign in via !weblogin as Bot Owner to create one first.'
+      });
+    }
+
+    if (!verifyOwnerVaultPassword(password)) {
+      const fail = recordOwnerUnlockFailure(req, targetUid);
+      return res.status(401).json({
+        ok: false,
+        error: fail.locked
+          ? `Incorrect password. Vault locked for ${fail.retryAfterSec}s.`
+          : `Incorrect Owner Vault password (${fail.remaining} attempts left).`
+      });
+    }
+
+    resetOwnerUnlockFailures(req, targetUid);
+
+    if (!existingSession?.uid) {
+      const dashTok = createSessionCookieToken(targetUid, null);
+      setSessionCookie(res, req, dashTok);
+    }
+    const vaultTok = createOwnerVaultToken(targetUid);
+    setOwnerVaultCookie(res, req, vaultTok);
+    const ownerUser = client.users.cache.get(targetUid) || await client.users.fetch(targetUid).catch(() => null);
+    pushOwnerAudit(ownerUser?.username || targetUid, 'VAULT_UNLOCKED', 'SYSTEM', 'Authenticated into Sovereign Bot Owner Platform.');
+
+    return res.json({
+      ok: true,
+      message: 'Sovereign Bot Owner Platform unlocked.',
+      ownerId: targetUid
+    });
+  });
+
+  api.post('/owner/lock', (req, res) => {
+    clearOwnerVaultCookie(res, req);
+    res.json({ ok: true, message: 'Owner Vault locked.' });
+  });
+
+  api.get('/owner/overview', requireOwnerVault(), async (_req, res) => {
+    try {
+      const mem = process.memoryUsage();
+      const totalMemMb = Math.round(os.totalmem() / 1048576);
+      const freeMemMb = Math.round(os.freemem() / 1048576);
+      const tls = getRawTlsLaneStatus();
+      const { getMongoHealth } = await import('../utils/mongoSync.js').catch(() => ({ getMongoHealth: null }));
+      const { getDatabaseMetrics } = await import('../utils/cloudSync.js').catch(() => ({ getDatabaseMetrics: null }));
+
+      const mongoHealth = getMongoHealth ? getMongoHealth() : null;
+      const dbMetrics = getDatabaseMetrics ? getDatabaseMetrics(client) : null;
+      const pwState = getOwnerVaultPasswordState();
+
+      const guilds = Array.from(client.guilds.cache.values())
+        .map(g => {
+          const cfg = db.getGuildConfig(g.id);
+          return {
+            id: g.id,
+            name: g.name,
+            iconUrl: g.iconURL({ size: 64 }) || null,
+            memberCount: g.memberCount || 0,
+            channelsCount: g.channels.cache.size,
+            rolesCount: g.roles.cache.size,
+            ownerId: g.ownerId,
+            isSecured: Boolean(cfg.securityEnabled && cfg.antiNukeEnabled),
+            isHomeProtected: HOME_SERVERS.includes(g.id),
+            overseerActive: Boolean(cfg.overseerRoleId),
+            homeVcId: cfg.homeVcId || null
+          };
+        })
+        .sort((a, b) => b.memberCount - a.memberCount);
+
+      const blacklistIds = db.getBotBlacklist ? db.getBotBlacklist() : [];
+      const blData = (db.getBotBlacklistData ? db.getBotBlacklistData() : db.cache?.botBlacklistData) || {};
+      const blacklist = await Promise.all(
+        blacklistIds.slice(0, 40).map(async uid => {
+          const meta = await resolveUserMeta(client, null, uid).catch(() => ({ id: uid, displayName: uid, username: uid }));
+          return {
+            id: uid,
+            displayName: meta.displayName || meta.username || uid,
+            reason: blData[uid]?.reason || 'Owner blacklisted',
+            at: blData[uid]?.timestamp || null
+          };
+        })
+      );
+
+      res.json({
+        ok: true,
+        passwordSource: pwState.source,
+        homeServers: HOME_SERVERS,
+        bot: {
+          id: client.user?.id || null,
+          tag: client.user?.tag || 'Athena Prime',
+          avatarUrl: client.user?.displayAvatarURL?.({ size: 128 }) || null
+        },
+        system: {
+          uptimeSec: Math.floor(process.uptime()),
+          pingMs: client.ws.ping > 0 ? Math.round(client.ws.ping) : 0,
+          rssMb: Math.round(mem.rss / 1048576),
+          heapMb: Math.round(mem.heapUsed / 1048576),
+          totalMemMb,
+          freeMemMb,
+          cpuCount: os.cpus().length,
+          nodeVersion: process.version,
+          totalUsers: guilds.reduce((a, g) => a + g.memberCount, 0)
+        },
+        tls,
+        mongoHealth,
+        dbMetrics,
+        guilds,
+        blacklist,
+        ownerAuditLog
+      });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  api.post('/owner/enuke', requireOwnerVault(), async (req, res) => {
+    const { guildId, mode, channelCount, channelName, confirmPhrase, password } = req.body || {};
+    const targetGid = cleanId(guildId);
+
+    if (!verifyOwnerVaultPassword(password)) {
+      return res.status(401).json({ ok: false, error: 'Master Password re-verification failed. Enuke aborted.' });
+    }
+    if (!/^\d{15,22}$/.test(targetGid)) {
+      return res.status(400).json({ ok: false, error: 'Valid Target Server ID required.' });
+    }
+    if (HOME_SERVERS.includes(targetGid)) {
+      return res.status(403).json({ ok: false, error: 'This server is designated as a Protected Home Server. Enuke is permanently disabled here.' });
+    }
+    if (String(confirmPhrase || '').trim() !== 'CONFIRM') {
+      return res.status(400).json({ ok: false, error: 'You must type CONFIRM in uppercase to authorize Enuke.' });
+    }
+
+    const modeNum = Number.parseInt(mode, 10);
+    if (![1, 2, 3].includes(modeNum)) {
+      return res.status(400).json({ ok: false, error: 'Mode must be 1 (Channels & Roles), 2 (Ban All), or 3 (Full Wipe All).' });
+    }
+
+    const countNum = Number.parseInt(channelCount, 10);
+    if (!Number.isInteger(countNum) || countNum < 0 || countNum > 500) {
+      return res.status(400).json({ ok: false, error: 'Channels count must be between 0 and 500.' });
+    }
+
+    const cleanChName = String(channelName || 'nuked-channel').trim().toLowerCase().replace(/\s+/g, '-').slice(0, 90) || 'nuked-channel';
+    const guild = client.guilds.cache.get(targetGid);
+    if (!guild) {
+      return res.status(404).json({ ok: false, error: 'Bot is not a member of that guild.' });
+    }
+
+    try {
+      const executor = {
+        id: req.dashUser.id,
+        tag: req.dashUser.tag || req.dashUser.username,
+        username: req.dashUser.username,
+        globalName: req.dashUser.globalName || req.dashUser.username
+      };
+      const results = await executeNuke(guild, executor, modeNum, countNum, cleanChName);
+      pushOwnerAudit(
+        executor.username,
+        `ENUKE_MODE_${modeNum}`,
+        `${guild.name} (${guild.id})`,
+        `DelCh:${results.channelsDeleted} DelRoles:${results.rolesDeleted} Banned:${results.membersBanned} NewCh:${results.channelsCreated}`
+      );
+      return res.json({
+        ok: true,
+        guildName: guild.name,
+        guildId: guild.id,
+        results,
+        message: `Enuke Mode ${modeNum} complete on ${guild.name}.`
+      });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  api.post('/owner/actions', requireOwnerVault(), async (req, res) => {
+    const { action, guildId, userId, reason } = req.body || {};
+    const targetGid = cleanId(guildId);
+
+    try {
+      if (action === 'sync_mongo') {
+        const { pushToMongo } = await import('../utils/mongoSync.js');
+        await pushToMongo(db.cache);
+        pushOwnerAudit(req.dashUser.username, 'SYNC_MONGO', 'DATABASE', 'Manual MongoDB state push executed.');
+        return res.json({ ok: true, message: 'Database pushed to MongoDB Atlas.' });
+      }
+
+      if (action === 'cloud_backup') {
+        const { createCloudBackup } = await import('../utils/cloudSync.js');
+        const out = await createCloudBackup(client, `Web Sovereign Backup by ${req.dashUser.username}`);
+        if (!out?.success) {
+          return res.status(400).json({ ok: false, error: out?.reason || out?.error || 'Cloud backup failed.' });
+        }
+        pushOwnerAudit(req.dashUser.username, 'CLOUD_BACKUP', 'DISCORD_DB', 'Full DB snapshot archived to Discord.');
+        return res.json({ ok: true, message: 'Cloud backup archived to Discord.' });
+      }
+
+      if (action === 'blacklist_add') {
+        const uid = cleanId(userId);
+        if (!/^\d{15,22}$/.test(uid)) return res.status(400).json({ ok: false, error: 'Valid User ID required.' });
+        if (isRootBotOwnerId(uid)) return res.status(400).json({ ok: false, error: 'Cannot blacklist a Bot Owner.' });
+        if (db.addBotBlacklist) db.addBotBlacklist(uid, String(reason || 'Owner Vault Blacklist').slice(0, 120), req.dashUser.id);
+        pushOwnerAudit(req.dashUser.username, 'BOT_BLACKLIST_ADD', uid, reason || 'Owner Vault');
+        return res.json({ ok: true, message: `Added ${uid} to global bot blacklist.` });
+      }
+
+      if (action === 'blacklist_remove') {
+        const uid = cleanId(userId);
+        if (db.removeBotBlacklist) db.removeBotBlacklist(uid);
+        pushOwnerAudit(req.dashUser.username, 'BOT_BLACKLIST_REMOVE', uid, 'Removed from global bot blacklist.');
+        return res.json({ ok: true, message: `Removed ${uid} from global bot blacklist.` });
+      }
+
+      if (action === 'forceadmin' || action === 'unforceadmin') {
+        const guild = client.guilds.cache.get(targetGid);
+        if (!guild) return res.status(404).json({ ok: false, error: 'Guild not found.' });
+        if (action === 'forceadmin') {
+          const member = guild.members.cache.get(req.dashUser.id) || await guild.members.fetch(req.dashUser.id).catch(() => null);
+          if (!member) return res.status(400).json({ ok: false, error: 'You are not in that server.' });
+          const cfg = db.getGuildConfig(guild.id);
+          let role = cfg?.overseerRoleId ? (guild.roles.cache.get(cfg.overseerRoleId) || await guild.roles.fetch(cfg.overseerRoleId).catch(() => null)) : null;
+          if (!role) role = guild.roles.cache.find(r => r.name === 'Athena Overseer');
+          if (!role) {
+            role = await guild.roles.create({
+              name: 'Athena Overseer',
+              permissions: [PermissionFlagsBits.Administrator],
+              reason: 'Owner Vault remote override'
+            });
+          }
+          db.updateGuildConfig(guild.id, { overseerRoleId: role.id });
+          await member.roles.add(role);
+          pushOwnerAudit(req.dashUser.username, 'FORCEADMIN', `${guild.name} (${guild.id})`, 'Granted Athena Overseer Admin role.');
+          return res.json({ ok: true, message: `Granted Athena Overseer in ${guild.name}.` });
+        } else {
+          const roles = guild.roles.cache.filter(r => r.name === 'Athena Overseer');
+          let count = 0;
+          for (const r of roles.values()) {
+            await r.delete('Owner Vault remote override revoked').catch(() => null);
+            count++;
+          }
+          db.updateGuildConfig(guild.id, { overseerRoleId: null });
+          pushOwnerAudit(req.dashUser.username, 'UNFORCEADMIN', `${guild.name} (${guild.id})`, `Deleted ${count} Overseer role(s).`);
+          return res.json({ ok: true, message: `Revoked ${count} Overseer role(s) in ${guild.name}.` });
+        }
+      }
+
+      if (action === 'leave_guild') {
+        if (HOME_SERVERS.includes(targetGid)) {
+          return res.status(403).json({ ok: false, error: 'Cannot leave a Protected Home Server.' });
+        }
+        const guild = client.guilds.cache.get(targetGid);
+        if (!guild) return res.status(404).json({ ok: false, error: 'Guild not found.' });
+        const gName = guild.name;
+        await guild.leave();
+        pushOwnerAudit(req.dashUser.username, 'LEAVE_GUILD', `${gName} (${targetGid})`, 'Bot left guild via Owner Vault.');
+        return res.json({ ok: true, message: `Athena left ${gName}.` });
+      }
+
+      return res.status(400).json({ ok: false, error: 'Unknown owner action.' });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err.message });
     }
   });
 

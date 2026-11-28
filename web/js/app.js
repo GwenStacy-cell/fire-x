@@ -40,6 +40,39 @@
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
 
+  const cleanEmojiText = (s) =>
+    String(s ?? '')
+      .replace(/<a?:target_blink:\d+>/gi, '◆')
+      .replace(/:target_blink:/gi, '◆')
+      .replace(/<a?:([a-zA-Z0-9_]+):(\d+)>/g, '')
+      .replace(/^\s*-#\s*/gm, '')
+      .replace(/[*_`~]/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+
+  const renderDiscordText = (s) => {
+    const raw = String(s ?? '').replace(/^\s*-#\s*/gm, '');
+    const tokens = [];
+    const tokenized = raw
+      .replace(/<a?:target_blink:\d+>/gi, '◆')
+      .replace(/:target_blink:/gi, '◆')
+      .replace(/<(a?):([a-zA-Z0-9_]+):(\d+)>/g, (_, anim, _name, id) => {
+        const idx = tokens.length;
+        const ext = anim ? 'gif' : 'webp';
+        tokens.push(
+          `<img src="https://cdn.discordapp.com/emojis/${id}.${ext}?size=32&quality=lossless" alt="" aria-hidden="true" loading="lazy" class="discord-inline-emoji" onerror="this.remove()" />`
+        );
+        return `@@DISCORDEJ_${idx}@@`;
+      });
+    let escaped = escHtml(tokenized)
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/__([^_]+)__/g, '$1');
+    tokens.forEach((html, idx) => {
+      escaped = escaped.replace(`@@DISCORDEJ_${idx}@@`, html);
+    });
+    return escaped;
+  };
+
   const COLOR_ACCENTS = [
     'cmd-accent-cyan',
     'cmd-accent-emerald',
@@ -89,6 +122,9 @@
     reactionDraftEntries: [],
     sectrackTimer: null,
     particleColorRgb: '0, 240, 255',
+    ownerStatus: null,
+    ownerData: null,
+    ownerSearch: '',
   };
 
   // --------------------------------------------------------------------------
@@ -505,16 +541,21 @@
     const filteredModules = (data.modules || [])
       .map((m, idx) => {
         const tier = inferClearance(m);
-        const cmds = (m.commands || []).filter((c) => {
-          if (!q) return true;
-          return `${c} ${m.label || ''} ${m.shortLabel || ''}`.toLowerCase().includes(q);
-        });
-        return { ...m, tier, cmds, idx };
+        const notes = (m.notes || [])
+          .map((n) => cleanEmojiText(n))
+          .filter(Boolean);
+        const cmds = (m.commands || [])
+          .filter((c) => !String(c || '').trim().startsWith('-#'))
+          .filter((c) => {
+            if (!q) return true;
+            return `${c} ${m.label || ''} ${m.shortLabel || ''} ${notes.join(' ')}`.toLowerCase().includes(q);
+          });
+        return { ...m, tier, cmds, notes, idx };
       })
       .filter((m) => {
         if (cat !== 'all' && m.id !== cat) return false;
         if (clr !== 'all' && m.tier !== clr) return false;
-        return m.cmds.length > 0;
+        return m.cmds.length > 0 || (q && m.notes.some((n) => n.toLowerCase().includes(q)));
       });
 
     const visibleTotal = filteredModules.reduce((acc, m) => acc + m.cmds.length, 0);
@@ -538,24 +579,33 @@
       .map((m) => {
         const accent = pickAccent(m.idx);
         const mappedView = MODULE_TO_VIEW[(m.id || '').toLowerCase()] || MODULE_TO_VIEW[(m.category || '').toLowerCase()] || '';
+        const pillsHtml = m.cmds
+          .map((c) => {
+            const cleaned = cleanEmojiText(c);
+            if (!cleaned) return '';
+            const cmdText = cleaned.startsWith('!') ? cleaned : `!${cleaned}`;
+            const copyTarget = cmdText.split(/\s+-\s+|\s+—\s+/)[0].trim() || cmdText;
+            return `<button type="button" data-copy-cmd="${escHtml(copyTarget)}" title="Tap to copy ${escHtml(copyTarget)}" class="px-2 py-1 rounded-md bg-surface-container-lowest/90 hover:bg-primary-container hover:text-on-primary border border-outline-variant/25 font-mono text-[11px] text-primary transition-colors text-left break-words">${escHtml(cmdText)}</button>`;
+          })
+          .filter(Boolean)
+          .join('');
+        const notesHtml = m.notes.length
+          ? `<ul class="space-y-1 pt-2 border-t border-outline-variant/15 text-[11px] text-on-surface-variant leading-relaxed">${m.notes
+              .map((note) => `<li class="flex items-start gap-1.5"><span class="text-primary shrink-0">◆</span><span>${renderDiscordText(note.replace(/^◆\s*/, ''))}</span></li>`)
+              .join('')}</ul>`
+          : '';
         return `
         <div class="cmd-card ${accent} rounded-xl p-5 flex flex-col justify-between gap-3" style="--i:${m.idx % 12}">
           <div class="space-y-3">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
-                <div class="font-mono text-[10px] text-outline uppercase tracking-widest truncate">${escHtml(m.category || m.id)}</div>
-                <h3 class="text-base font-bold text-on-surface truncate">${escHtml(m.shortLabel || m.label)}</h3>
+                <div class="font-mono text-[10px] text-outline uppercase tracking-widest truncate">${escHtml(cleanEmojiText(m.category || m.id))}</div>
+                <h3 class="text-base font-bold text-on-surface truncate">${escHtml(cleanEmojiText(m.shortLabel || m.label))}</h3>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">${tierBadge[m.tier] || ''}</div>
             </div>
-            <div class="flex flex-wrap gap-1.5">
-              ${m.cmds
-                .map((c) => {
-                  const cmdText = String(c).startsWith('!') ? c : `!${c}`;
-                  return `<button type="button" data-copy-cmd="${escHtml(cmdText)}" class="px-2 py-1 rounded-md bg-surface-container-lowest/90 hover:bg-primary-container hover:text-on-primary border border-outline-variant/25 font-mono text-[11px] text-primary transition-colors text-left">${escHtml(cmdText)}</button>`;
-                })
-                .join('')}
-            </div>
+            <div class="flex flex-wrap gap-1.5">${pillsHtml}</div>
+            ${notesHtml}
           </div>
           <div class="pt-2 border-t border-outline-variant/15 flex items-center justify-between font-mono text-[10px]">
             <span class="text-on-surface-variant">${m.cmds.length} commands • tap to copy</span>
@@ -609,7 +659,7 @@
   // NAVIGATION & VIEW ROUTER
   // --------------------------------------------------------------------------
   const ALL_VIEWS = [
-    'showcase', 'commands',
+    'showcase', 'commands', 'owner',
     'overview', 'access', 'sectrack', 'controls', 'incidents',
     'general', 'jtc', 'triggers',
     'tickets', 'welcome', 'serverlogs', 'msgdeletelog', 'autorole', 'verify',
@@ -626,7 +676,7 @@
 
   function setView(viewName, skipUrl = false) {
     let target = ALL_VIEWS.includes(viewName) ? viewName : 'showcase';
-    const isPublic = target === 'showcase' || target === 'commands';
+    const isPublic = target === 'showcase' || target === 'commands' || target === 'owner';
     if (!state.authenticated && !isPublic) target = 'showcase';
     state.activeView = target;
 
@@ -661,8 +711,10 @@
     }
 
     closeMobileDrawer();
+    try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch { window.scrollTo(0, 0); }
 
     if (target === 'commands') loadPublicCommands(false);
+    else if (target === 'owner') loadOwnerVault();
     else if (state.authenticated && state.currentGuildId && SETTINGS_VIEWS.has(target)) {
       loadSettingsPanel(target);
     }
@@ -863,7 +915,7 @@
                 <span class="text-primary font-bold">${escHtml(c.version || '')}</span>
                 <span class="text-[10px] text-outline">${escHtml(c.date || '')}</span>
               </div>
-              <div class="text-on-surface font-medium">${escHtml(c.headline || c.summary || '')}</div>
+              <div class="text-on-surface font-medium">${escHtml(cleanEmojiText(c.headline || c.summary || ''))}</div>
             </div>`
             )
             .join('')
@@ -880,7 +932,9 @@
 
   function applyAuthUi() {
     const loggedIn = Boolean(state.authenticated && state.user);
+    const isBotOwner = Boolean(loggedIn && state.user?.isBotOwner);
     $('dashNavGroup')?.classList.toggle('hidden', !loggedIn);
+    $('ownerNavGroup')?.classList.toggle('hidden', !isBotOwner);
     $('sidebarGuildBox')?.classList.toggle('hidden', !loggedIn);
     $('sidebarGuestCard')?.classList.toggle('hidden', loggedIn);
     $('sidebarUserCard')?.classList.toggle('hidden', !loggedIn);
@@ -898,7 +952,7 @@
 
     if (loggedIn) {
       setText('sidebarUserName', state.user.displayName || state.user.username || 'Operator');
-      setText('sidebarUserRole', state.user.isBotOwner ? 'Bot Owner' : 'Authorized Admin');
+      setText('sidebarUserRole', isBotOwner ? 'Bot Owner' : 'Authorized Admin');
       if (state.user.avatarUrl) {
         if ($('sidebarUserAvatar')) $('sidebarUserAvatar').src = state.user.avatarUrl;
         if ($('hdrAvatarImg')) $('hdrAvatarImg').src = state.user.avatarUrl;
@@ -919,11 +973,24 @@
   }
 
   async function initSession() {
+    const pathView = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+    const resolvePublicRoute = () => {
+      if (pathView === 'commands') return 'commands';
+      if (pathView === 'owner') return 'owner';
+      return 'showcase';
+    };
+
     try {
       if (window.location.hash === '#auth-expired') {
         $('authExpiredNotice')?.classList.remove('hidden');
         openAuthModal();
       }
+      const searchParams = new URLSearchParams(window.location.search || '');
+      const hashRaw = window.location.hash || '';
+      const hashQueryIdx = hashRaw.indexOf('?');
+      const hashParams = hashQueryIdx >= 0 ? new URLSearchParams(hashRaw.slice(hashQueryIdx + 1)) : null;
+      const explicitGuildId = cleanId(searchParams.get('guild') || hashParams?.get('guild') || '');
+
       const me = await api('/api/me');
       if (me.ok && me.user) {
         state.authenticated = true;
@@ -933,6 +1000,7 @@
           try { return localStorage.getItem('athena_last_guild'); } catch { return null; }
         })();
         state.currentGuildId =
+          (explicitGuildId && state.guilds.some((g) => g.id === explicitGuildId) && explicitGuildId) ||
           (savedGuild && state.guilds.some((g) => g.id === savedGuild) && savedGuild) ||
           me.defaultGuildId ||
           state.guilds[0]?.id ||
@@ -941,17 +1009,17 @@
         if (state.currentGuildId) {
           await switchGuild(state.currentGuildId);
         }
-        const pathView = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-        setView(pathView && ALL_VIEWS.includes(pathView) ? pathView : 'overview', true);
+        const targetView = pathView && ALL_VIEWS.includes(pathView) ? pathView : 'overview';
+        setView(targetView, !explicitGuildId);
       } else {
         state.authenticated = false;
         applyAuthUi();
+        setView(resolvePublicRoute(), true);
       }
     } catch {
       state.authenticated = false;
       applyAuthUi();
-      const pathView = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-      setView(pathView === 'commands' ? 'commands' : 'showcase', true);
+      setView(resolvePublicRoute(), true);
     }
   }
 
@@ -1217,8 +1285,8 @@
             .map(
               (r, i) => `
           <div class="cmd-card ${pickAccent(i)} p-2.5 rounded-lg space-y-0.5">
-            <div class="text-primary font-bold">${escHtml(r.type || r.action || 'EVENT')}</div>
-            <div class="text-on-surface-variant break-words">${escHtml(r.message || r.summary || JSON.stringify(r))}</div>
+            <div class="text-primary font-bold">${escHtml(cleanEmojiText(r.type || r.action || 'EVENT'))}</div>
+            <div class="text-on-surface-variant break-words">${renderDiscordText(r.message || r.summary || JSON.stringify(r))}</div>
           </div>`
             )
             .join('')
@@ -1436,10 +1504,10 @@
               (inc, i) => `
           <div class="cmd-card ${pickAccent(i)} rounded-xl p-4 space-y-1 cursor-pointer inc-card" data-inc-idx="${i}">
             <div class="flex items-center justify-between gap-2">
-              <span class="font-mono text-xs font-bold text-error">${escHtml(inc.type || inc.module || 'SECURITY EVENT')}</span>
+              <span class="font-mono text-xs font-bold text-error">${escHtml(cleanEmojiText(inc.type || inc.module || 'SECURITY EVENT'))}</span>
               <span class="font-mono text-[10px] text-outline">${escHtml(inc.timestamp ? new Date(inc.timestamp).toLocaleString() : '')}</span>
             </div>
-            <div class="text-xs text-on-surface">${escHtml(inc.reason || inc.message || inc.detail || 'Mitigation executed')}</div>
+            <div class="text-xs text-on-surface">${renderDiscordText(inc.reason || inc.message || inc.detail || 'Mitigation executed')}</div>
           </div>`
             )
             .join('')
@@ -2374,6 +2442,8 @@
       await api('/api/auth/logout', { method: 'POST' }).catch(() => null);
       state.authenticated = false;
       state.user = null;
+      state.ownerStatus = null;
+      state.ownerData = null;
       applyAuthUi();
       setView('showcase');
       showToast('Signed out', 'info');
@@ -3205,6 +3275,533 @@
         await api(`/api/guilds/${state.currentGuildId}/settings/morning`, { method: 'POST', body: { action: 'test' } });
         showToast('Test morning greeting sent!', 'success');
       } catch (e) { showToast(e.message, 'error'); }
+    });
+
+    bindOwnerVaultEvents();
+  }
+
+  // --------------------------------------------------------------------------
+  // BOT OWNER SOVEREIGN VAULT (/owner) & ENUKE SEQUENCE MANAGER
+  // --------------------------------------------------------------------------
+  function updateEnukePreview() {
+    const gid = cleanId($('enukeGuildIdInput')?.value || $('enukeGuildSelect')?.value || '');
+    const preview = $('enukeTargetPreview');
+    const execBtn = $('enukeExecuteBtn');
+    if (!preview) return;
+
+    if (!gid) {
+      preview.className = 'p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/25 font-mono text-xs text-on-surface-variant flex flex-col justify-center';
+      preview.textContent = 'Select a target server or paste a Guild ID to inspect members, channels, roles, and protection lock status.';
+      if (execBtn) execBtn.disabled = false;
+      return;
+    }
+
+    const guilds = state.ownerData?.guilds || [];
+    const g = guilds.find((x) => x.id === gid);
+    const homeProtected = Boolean(g?.isHomeProtected || (state.ownerData?.homeServers || []).includes(gid));
+
+    if (homeProtected) {
+      preview.className = 'p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/40 font-mono text-xs text-emerald-300 flex flex-col justify-center gap-1';
+      preview.innerHTML = `
+        <div class="font-bold uppercase tracking-wider">◆ HOME SERVER PERMANENT SHIELD ACTIVE</div>
+        <div>${escHtml(g?.name || gid)} (${escHtml(gid)}) is permanently immune to Enuke.${g ? ` ${g.memberCount} members • ${g.channelsCount} ch.` : ''}</div>
+      `;
+      if (execBtn) execBtn.disabled = true;
+      return;
+    }
+
+    if (execBtn) execBtn.disabled = false;
+    if (g) {
+      preview.className = 'p-3 rounded-xl bg-error/10 border border-error/40 font-mono text-xs text-on-surface flex flex-col justify-center gap-1';
+      preview.innerHTML = `
+        <div class="font-bold text-error uppercase tracking-wider">TARGET ACQUIRED: ${escHtml(g.name)}</div>
+        <div class="text-on-surface-variant">${escHtml(g.id)} • ${g.memberCount} members • ${g.channelsCount} channels • ${g.rolesCount} roles${g.overseerActive ? ' • Overseer Active' : ''}</div>
+      `;
+    } else {
+      preview.className = 'p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 font-mono text-xs text-amber-200 flex flex-col justify-center gap-1';
+      preview.innerHTML = `
+        <div class="font-bold uppercase tracking-wider">RAW TARGET ID STAGED</div>
+        <div>Guild ID: ${escHtml(gid)} (bot membership &amp; protection lock verified server-side on execute)</div>
+      `;
+    }
+  }
+
+  function renderOwnerGuilds() {
+    const grid = $('ownerGuildsGrid');
+    if (!grid) return;
+    const guilds = state.ownerData?.guilds || [];
+    const q = state.ownerSearch.trim().toLowerCase();
+    const list = guilds.filter((g) => {
+      if (!q) return true;
+      return `${g.name || ''} ${g.id}`.toLowerCase().includes(q);
+    });
+
+    if (!list.length) {
+      grid.innerHTML = '<div class="col-span-full p-6 text-center font-mono text-xs text-on-surface-variant">No mutual servers matched your search filter.</div>';
+      return;
+    }
+
+    grid.innerHTML = list
+      .map((g, idx) => {
+        const badges = [];
+        if (g.isHomeProtected) {
+          badges.push('<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[9px] font-bold uppercase">Home Shield</span>');
+        }
+        if (g.isSecured) {
+          badges.push('<span class="px-1.5 py-0.5 rounded bg-primary-container/20 text-primary border border-primary/30 text-[9px] font-bold uppercase">Secured</span>');
+        }
+        if (g.overseerActive) {
+          badges.push('<span class="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 border border-violet-500/35 text-[9px] font-bold uppercase">Overseer</span>');
+        }
+        const avatarHtml = g.iconUrl
+          ? `<img src="${escHtml(g.iconUrl)}" alt="" class="w-10 h-10 rounded-xl object-cover shrink-0 border border-outline-variant/30" />`
+          : `<div class="w-10 h-10 rounded-xl bg-surface-container flex items-center justify-center font-mono text-xs font-bold text-primary shrink-0 border border-outline-variant/30">${escHtml((g.name || 'G').slice(0, 2).toUpperCase())}</div>`;
+
+        return `
+        <div class="cmd-card ${pickAccent(idx)} rounded-xl p-4 flex flex-col justify-between gap-3" style="--i:${idx % 12}">
+          <div class="space-y-2.5">
+            <div class="flex items-start gap-3">
+              ${avatarHtml}
+              <div class="min-w-0 flex-1">
+                <h4 class="text-sm font-bold text-on-surface truncate">${escHtml(g.name)}</h4>
+                <div class="font-mono text-[10px] text-outline truncate">${escHtml(g.id)}</div>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-1.5 font-mono text-[10px]">${badges.join('')}</div>
+            <div class="grid grid-cols-3 gap-1.5 font-mono text-[10px] text-center bg-surface-container-lowest/80 rounded-lg p-2 border border-outline-variant/15">
+              <div><div class="text-outline">MEMBERS</div><div class="text-on-surface font-bold">${g.memberCount}</div></div>
+              <div><div class="text-outline">CHANS</div><div class="text-on-surface font-bold">${g.channelsCount}</div></div>
+              <div><div class="text-outline">ROLES</div><div class="text-on-surface font-bold">${g.rolesCount}</div></div>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-1.5 pt-2 border-t border-outline-variant/15 font-mono text-[10px]">
+            <button type="button" data-owner-open="${escHtml(g.id)}" class="flex-1 px-2 py-1.5 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-on-primary text-primary font-bold uppercase transition-colors">Inspect</button>
+            <button type="button" data-owner-fadmin="${escHtml(g.id)}" data-fadmin-active="${g.overseerActive ? '1' : '0'}" class="flex-1 px-2 py-1.5 rounded-lg ${g.overseerActive ? 'bg-violet-500/20 text-violet-300 border border-violet-500/35' : 'bg-surface-container-high text-on-surface-variant'} hover:opacity-90 font-bold uppercase">${g.overseerActive ? 'Revoke Admin' : '!fadmin'}</button>
+            <button type="button" data-owner-enuke-target="${escHtml(g.id)}" ${g.isHomeProtected ? 'disabled' : ''} class="px-2 py-1.5 rounded-lg ${g.isHomeProtected ? 'opacity-40 cursor-not-allowed bg-surface-container text-outline' : 'bg-rose-500/20 text-rose-300 border border-rose-500/35 hover:bg-rose-500/30'} font-bold uppercase">Enuke</button>
+            <button type="button" data-owner-leave="${escHtml(g.id)}" data-guild-name="${escHtml(g.name)}" ${g.isHomeProtected ? 'disabled' : ''} class="px-2 py-1.5 rounded-lg ${g.isHomeProtected ? 'opacity-40 cursor-not-allowed bg-surface-container text-outline' : 'bg-error-container/60 text-error hover:bg-error hover:text-on-error'} font-bold uppercase">Leave</button>
+          </div>
+        </div>`;
+      })
+      .join('');
+
+    grid.querySelectorAll('[data-owner-open]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const gid = btn.getAttribute('data-owner-open');
+        if (!gid) return;
+        await switchGuild(gid);
+        setView('overview');
+      });
+    });
+
+    grid.querySelectorAll('[data-owner-fadmin]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const gid = btn.getAttribute('data-owner-fadmin');
+        const active = btn.getAttribute('data-fadmin-active') === '1';
+        try {
+          const res = await api('/api/owner/actions', {
+            method: 'POST',
+            body: { action: active ? 'unforceadmin' : 'forceadmin', guildId: gid },
+          });
+          showToast(res.message || 'Overseer role updated', 'success');
+          await loadOwnerVault();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    });
+
+    grid.querySelectorAll('[data-owner-enuke-target]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const gid = btn.getAttribute('data-owner-enuke-target');
+        if (!gid) return;
+        if ($('enukeGuildSelect')) $('enukeGuildSelect').value = gid;
+        if ($('enukeGuildIdInput')) $('enukeGuildIdInput').value = gid;
+        updateEnukePreview();
+        $('ownerEnukeCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        $('enukeConfirmInput')?.focus();
+      });
+    });
+
+    grid.querySelectorAll('[data-owner-leave]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const gid = btn.getAttribute('data-owner-leave');
+        const gname = btn.getAttribute('data-guild-name') || gid;
+        if (!window.confirm(`Force Athena to leave server "${gname}" (${gid})?`)) return;
+        try {
+          const res = await api('/api/owner/actions', {
+            method: 'POST',
+            body: { action: 'leave_guild', guildId: gid },
+          });
+          showToast(res.message || 'Left guild', 'info');
+          await loadOwnerVault();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    });
+  }
+
+  function renderOwnerOverview(ov) {
+    state.ownerData = ov;
+    setText('ownerKpiGuilds', ov.guilds?.length ?? 0);
+    setText('ownerKpiUsers', Number(ov.system?.totalUsers || 0).toLocaleString());
+    setText('ownerKpiMemory', `${ov.system?.rssMb ?? 0} MB • ${ov.system?.cpuCount ?? '?'} CPU`);
+    setText(
+      'ownerKpiMongo',
+      `${ov.mongoHealth?.connected ? 'Connected' : (ov.mongoHealth?.status || 'Standby')} • ${ov.system?.pingMs ?? '—'}ms`
+    );
+
+    const sel = $('enukeGuildSelect');
+    if (sel) {
+      const curVal = cleanId($('enukeGuildIdInput')?.value || sel.value || '');
+      sel.innerHTML =
+        '<option value="">— Pick target server —</option>' +
+        (ov.guilds || [])
+          .map(
+            (g) =>
+              `<option value="${escHtml(g.id)}">${escHtml(g.name)} (${g.memberCount} members)${g.isHomeProtected ? ' [HOME PROTECTED]' : ''}</option>`
+          )
+          .join('');
+      if (curVal && (ov.guilds || []).some((g) => g.id === curVal)) sel.value = curVal;
+    }
+    updateEnukePreview();
+    renderOwnerGuilds();
+
+    const bl = ov.blacklist || [];
+    setHTML(
+      'ownerBlacklistList',
+      bl.length
+        ? bl
+            .map(
+              (b) => `
+          <div class="p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/20 flex items-center justify-between gap-2 font-mono text-xs">
+            <div class="min-w-0">
+              <div class="text-on-surface font-bold truncate">${escHtml(b.displayName || b.id)}</div>
+              <div class="text-[10px] text-outline truncate">${escHtml(b.id)} • ${escHtml(cleanEmojiText(b.reason || 'Blacklisted'))}</div>
+            </div>
+            <button type="button" data-owner-unbl="${escHtml(b.id)}" class="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[10px] font-bold uppercase shrink-0">Remove</button>
+          </div>`
+            )
+            .join('')
+        : '<div class="p-3 text-center font-mono text-xs text-on-surface-variant">Global blacklist is clean.</div>'
+    );
+    $('ownerBlacklistList')?.querySelectorAll('[data-owner-unbl]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const uid = btn.getAttribute('data-owner-unbl');
+        try {
+          const res = await api('/api/owner/actions', {
+            method: 'POST',
+            body: { action: 'blacklist_remove', userId: uid },
+          });
+          showToast(res.message || 'Removed from global blacklist', 'success');
+          await loadOwnerVault();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    });
+
+    const audit = ov.ownerAuditLog || [];
+    setHTML(
+      'ownerAuditList',
+      audit.length
+        ? audit
+            .slice(0, 30)
+            .map(
+              (a) => `
+          <div class="p-2 rounded bg-surface-container-lowest border border-outline-variant/15 space-y-0.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-primary font-bold">${escHtml(a.action || 'EVENT')}</span>
+              <span class="text-[10px] text-outline">${escHtml(a.timestamp ? new Date(a.timestamp).toLocaleString() : '')}</span>
+            </div>
+            <div class="text-[11px] text-on-surface-variant break-words">${escHtml(cleanEmojiText(a.summary || a.target || ''))}</div>
+          </div>`
+            )
+            .join('')
+        : '<div class="text-on-surface-variant p-2">No Sovereign Vault actions logged yet.</div>'
+    );
+  }
+
+  async function loadOwnerVault() {
+    try {
+      const st = await api('/api/owner/status');
+      state.ownerStatus = st;
+
+      const lockPanel = $('ownerLockPanel');
+      const consolePanel = $('ownerConsolePanel');
+      const setupForm = $('ownerSetupPasswordCard');
+      const unlockForm = $('ownerUnlockCard');
+      const uidGroup = $('ownerUidGroup');
+      const lockBtn = $('ownerLockBtn');
+
+      if (st.unlocked) {
+        lockPanel?.classList.add('hidden');
+        consolePanel?.classList.remove('hidden');
+        lockBtn?.classList.remove('hidden');
+        const ov = await api('/api/owner/overview');
+        if (ov.ok) renderOwnerOverview(ov);
+        return;
+      }
+
+      consolePanel?.classList.add('hidden');
+      lockBtn?.classList.add('hidden');
+      lockPanel?.classList.remove('hidden');
+
+      if (!st.passwordConfigured) {
+        unlockForm?.classList.add('hidden');
+        if (st.authenticated && st.isBotOwner) {
+          setupForm?.classList.remove('hidden');
+          setText(
+            'ownerLockStatusMsg',
+            'Signed in as Root Bot Owner. Create your initial Sovereign Vault Master Password below (min 8 characters) to activate the platform.'
+          );
+        } else {
+          setupForm?.classList.add('hidden');
+          setHTML(
+            'ownerLockStatusMsg',
+            `<span>Vault Master Password is not initialized yet. Sign in via <strong>!weblogin</strong> as a Root Bot Owner first to initialize it.</span>
+             <button type="button" id="ownerQuickLoginBtn" class="mt-2 px-3 py-1.5 rounded-lg bg-primary-container text-on-primary font-bold uppercase text-[11px] block">Open !weblogin Modal</button>`
+          );
+          $('ownerQuickLoginBtn')?.addEventListener('click', openAuthModal);
+        }
+        return;
+      }
+
+      setupForm?.classList.add('hidden');
+      unlockForm?.classList.remove('hidden');
+      uidGroup?.classList.toggle('hidden', Boolean(st.authenticated && st.isBotOwner));
+
+      if (st.authenticated && st.isBotOwner) {
+        setText('ownerLockStatusMsg', 'Bot Owner session verified. Enter your Sovereign Vault Master Password to unlock fleet & Enuke controls.');
+      } else if (st.authenticated && !st.isBotOwner) {
+        setText('ownerLockStatusMsg', 'Current web session lacks Root Bot Owner rank. Enter a Root Bot Owner Discord User ID and the Sovereign Master Password to elevate.');
+      } else {
+        setText('ownerLockStatusMsg', 'Vault Sealed. Enter a Root Bot Owner Discord User ID and Master Password, or sign in via !weblogin first.');
+      }
+    } catch (err) {
+      showToast(err.message || 'Failed to query Sovereign Vault status', 'error');
+    }
+  }
+
+  function bindOwnerVaultEvents() {
+    $('ownerSetupPasswordCard')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const newPassword = $('ownerNewPassInput')?.value || '';
+      const confirmPass = $('ownerConfirmPassInput')?.value || '';
+      if (newPassword.length < 8) {
+        showToast('Master password must be at least 8 characters.', 'error');
+        return;
+      }
+      if (newPassword !== confirmPass) {
+        showToast('Password confirmation does not match.', 'error');
+        return;
+      }
+      const btn = $('ownerSetupPassBtn');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await api('/api/owner/setup-password', {
+          method: 'POST',
+          body: { newPassword },
+        });
+        setVal('ownerNewPassInput', '');
+        setVal('ownerConfirmPassInput', '');
+        showToast(res.message || 'Vault password initialized!', 'success');
+        await loadOwnerVault();
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    $('ownerUnlockCard')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const password = $('ownerPassInput')?.value || '';
+      const ownerId = cleanId($('ownerUidInput')?.value || '');
+      if (!password) {
+        showToast('Enter your Vault Master Password.', 'error');
+        return;
+      }
+      const btn = $('ownerUnlockBtn');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await api('/api/owner/unlock', {
+          method: 'POST',
+          body: { password, ownerId: ownerId || undefined },
+        });
+        setVal('ownerPassInput', '');
+        showToast(res.message || 'Sovereign Vault unlocked!', 'success');
+        await initSession();
+        setView('owner', false);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    $('ownerLockBtn')?.addEventListener('click', async () => {
+      try {
+        await api('/api/owner/lock', { method: 'POST' });
+        state.ownerData = null;
+        showToast('Sovereign Vault sealed.', 'info');
+        await loadOwnerVault();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    $('ownerRefreshBtn')?.addEventListener('click', async () => {
+      await loadOwnerVault();
+      showToast('Fleet matrix refreshed.', 'info');
+    });
+
+    $('ownerSyncMongoBtn')?.addEventListener('click', async () => {
+      try {
+        const res = await api('/api/owner/actions', { method: 'POST', body: { action: 'sync_mongo' } });
+        showToast(res.message || 'MongoDB sync completed!', 'success');
+        await loadOwnerVault();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    $('ownerCloudBackupBtn')?.addEventListener('click', async () => {
+      try {
+        const res = await api('/api/owner/actions', { method: 'POST', body: { action: 'cloud_backup' } });
+        showToast(res.message || 'Cloud snapshot captured!', 'success');
+        await loadOwnerVault();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    $('enukeGuildSelect')?.addEventListener('change', (e) => {
+      const val = cleanId(e.target.value || '');
+      setVal('enukeGuildIdInput', val);
+      updateEnukePreview();
+    });
+    $('enukeGuildIdInput')?.addEventListener('input', () => {
+      const val = cleanId($('enukeGuildIdInput')?.value || '');
+      const sel = $('enukeGuildSelect');
+      if (sel && Array.from(sel.options).some((o) => o.value === val)) sel.value = val;
+      updateEnukePreview();
+    });
+
+    $('enukeExecuteBtn')?.addEventListener('click', async () => {
+      const guildId = cleanId($('enukeGuildIdInput')?.value || $('enukeGuildSelect')?.value || '');
+      const mode = Number($('enukeModeSelect')?.value || 1);
+      const channelCount = Number($('enukeChannelCount')?.value ?? 10);
+      const channelName = ($('enukeChannelName')?.value || 'nuked-channel').trim() || 'nuked-channel';
+      const confirmPhrase = ($('enukeConfirmInput')?.value || '').trim().toUpperCase();
+      const password = $('enukePasswordInput')?.value || '';
+
+      if (!guildId) {
+        showToast('Select or enter a target Server ID first.', 'error');
+        return;
+      }
+      const matched = (state.ownerData?.guilds || []).find((g) => g.id === guildId);
+      if (matched?.isHomeProtected || (state.ownerData?.homeServers || []).includes(guildId)) {
+        showToast('PROTECTED HOME SERVER: Enuke is permanently disabled for this server.', 'error');
+        return;
+      }
+      if (confirmPhrase !== 'CONFIRM') {
+        showToast('Type exact CONFIRM to authorize Enuke execution.', 'error');
+        return;
+      }
+      if (!password) {
+        showToast('Re-enter your Vault Master Password to execute Enuke.', 'error');
+        return;
+      }
+
+      const targetLabel = matched ? `${matched.name} (${guildId})` : guildId;
+      if (!window.confirm(`DEFCON-0 CONFIRMATION\n\nExecute ENUKE Mode ${mode} on ${targetLabel}?\nThis action permanently destroys channels/roles and/or bans members as configured.`)) {
+        return;
+      }
+
+      const btn = $('enukeExecuteBtn');
+      const box = $('enukeResultBox');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Executing Sequence...';
+      }
+      try {
+        const res = await api('/api/owner/enuke', {
+          method: 'POST',
+          body: { guildId, mode, channelCount, channelName, confirmPhrase, password },
+        });
+        setVal('enukeConfirmInput', '');
+        setVal('enukePasswordInput', '');
+        const r = res.results || {};
+        if (box) {
+          box.classList.remove('hidden');
+          box.innerHTML = `
+            <div class="text-error font-bold uppercase">${escHtml(res.message || 'Enuke Completed')}</div>
+            <div class="text-on-surface-variant">Channels Deleted: <span class="text-primary">${r.channelsDeleted ?? 0}</span> • Roles Deleted: <span class="text-primary">${r.rolesDeleted ?? 0}</span> • Members Banned: <span class="text-error">${r.membersBanned ?? 0}</span> • Channels Created: <span class="text-secondary">${r.channelsCreated ?? 0}</span></div>
+            ${r.errors?.length ? `<div class="text-amber-300 text-[11px]">Warnings (${r.errors.length}): ${escHtml(r.errors.slice(0, 5).join(' | '))}</div>` : ''}
+          `;
+        }
+        showToast(res.message || 'Enuke execution completed.', 'success');
+        await loadOwnerVault();
+      } catch (err) {
+        if (box) {
+          box.classList.remove('hidden');
+          box.innerHTML = `<div class="text-error font-bold">${escHtml(err.message)}</div>`;
+        }
+        showToast(err.message, 'error');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'Execute Enuke Sequence';
+        }
+        updateEnukePreview();
+      }
+    });
+
+    $('ownerGuildsSearch')?.addEventListener('input', (e) => {
+      state.ownerSearch = e.target.value || '';
+      renderOwnerGuilds();
+    });
+
+    $('ownerBlAddBtn')?.addEventListener('click', async () => {
+      const userId = cleanId($('ownerBlUserId')?.value || '');
+      const reason = ($('ownerBlReason')?.value || '').trim() || 'Globally blacklisted via Sovereign Vault';
+      if (!userId) {
+        showToast('Enter a valid Discord User ID.', 'error');
+        return;
+      }
+      try {
+        const res = await api('/api/owner/actions', {
+          method: 'POST',
+          body: { action: 'blacklist_add', userId, reason },
+        });
+        setVal('ownerBlUserId', '');
+        setVal('ownerBlReason', '');
+        showToast(res.message || 'User globally blacklisted.', 'success');
+        await loadOwnerVault();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    $('ownerRotateSaveBtn')?.addEventListener('click', async () => {
+      const currentPassword = $('ownerRotateCurPass')?.value || '';
+      const newPassword = $('ownerRotateNewPass')?.value || '';
+      if (!currentPassword || newPassword.length < 8) {
+        showToast('Enter current password and a new password (min 8 chars).', 'error');
+        return;
+      }
+      try {
+        const res = await api('/api/owner/setup-password', {
+          method: 'POST',
+          body: { currentPassword, newPassword },
+        });
+        setVal('ownerRotateCurPass', '');
+        setVal('ownerRotateNewPass', '');
+        showToast(res.message || 'Master password updated!', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
     });
   }
 
