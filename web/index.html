@@ -304,21 +304,21 @@
   <div class="lg:pl-80 flex flex-col min-h-screen">
 
     <!-- Top Fixed Telemetry & Action Header -->
-    <header id="appTopBar" class="fixed top-0 left-0 lg:left-80 right-0 h-16 bg-surface/85 backdrop-blur-xl border-b border-outline-variant/20 z-30 flex items-center justify-between px-3 sm:px-4 lg:px-6 gap-2 sm:gap-3">
-      <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+    <header id="appTopBar" class="fixed top-0 left-0 lg:left-80 right-0 h-16 bg-surface/85 backdrop-blur-xl border-b border-outline-variant/20 z-30 flex items-center justify-between px-2.5 sm:px-4 lg:px-6 gap-2 sm:gap-3">
+      <div class="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
         <!-- Mobile Hamburger Drawer Button -->
-        <button id="mobileMenuBtn" class="lg:hidden p-2 rounded-lg bg-surface-container-high border border-outline-variant/30 text-primary hover:bg-surface-bright transition-colors shrink-0" aria-label="Open Navigation Menu" title="Open All Features">
+        <button id="mobileMenuBtn" class="lg:hidden w-9 h-9 flex items-center justify-center rounded-lg bg-surface-container-high border border-outline-variant/30 text-primary hover:bg-surface-bright transition-colors shrink-0" aria-label="Open Navigation Menu" title="Open All Features">
           <span class="material-symbols-outlined text-[20px]">menu</span>
         </button>
 
         <!-- Mobile Guild Selector or Brand -->
-        <div class="flex lg:hidden items-center gap-2 min-w-0">
-          <div class="w-8 h-8 rounded bg-surface-container-high flex items-center justify-center text-primary-container shrink-0">
+        <div class="flex lg:hidden items-center gap-2 min-w-0 flex-1">
+          <div class="hidden sm:flex w-8 h-8 rounded bg-surface-container-high items-center justify-center text-primary-container shrink-0">
             <span class="material-symbols-outlined text-[18px]">security</span>
           </div>
-          <div class="min-w-0">
-            <div class="font-mono text-[11px] font-bold text-primary uppercase tracking-wider truncate">ATHENA PRIME</div>
-            <select id="mobileGuildSelect" class="hidden bg-transparent text-xs font-semibold text-on-surface outline-none max-w-[130px] truncate"></select>
+          <div class="min-w-0 flex-1">
+            <div id="mobileBrandTitle" class="font-mono text-xs font-bold text-primary uppercase tracking-wider truncate">ATHENA PRIME</div>
+            <select id="mobileGuildSelect" class="hidden w-full bg-surface-container-high/70 border border-outline-variant/25 rounded-lg px-2 py-1 text-xs font-semibold text-on-surface outline-none truncate"></select>
           </div>
         </div>
 
@@ -342,109 +342,109 @@
       <!-- Right Action Controls -->
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <!-- Theme Selector -->
-        <div class="flex items-center gap-1 px-2 py-1 rounded-lg bg-surface-container-high border border-outline-variant/30" title="Switch Dashboard Theme">
-          <span class="material-symbols-outlined text-[16px] text-primary-container">palette</span>
-          <select id="themeSelector" aria-label="Theme Selector" class="bg-transparent font-mono text-[11px] font-semibold text-on-surface outline-none cursor-pointer pr-1">
+        <div class="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-lg bg-surface-container-high border border-outline-variant/30 shrink-0" title="Switch Dashboard Theme">
+          <span class="material-symbols-outlined text-[15px] text-primary-container hidden sm:inline">palette</span>
+          <select id="themeSelector" aria-label="Theme Selector" class="bg-transparent font-mono text-[11px] font-semibold text-on-surface outline-none cursor-pointer max-w-[74px] sm:max-w-none">
             <option value="dark">Dark</option>
             <option value="midnight">Midnight</option>
             <option value="emerald">Emerald</option>
             <option value="crimson">Crimson</option>
             <option value="ocean">Ocean</option>
-            <option value="light">Frost Light</option>
+            <option value="light">Light</option>
           </select>
         </div>
 
-        <button id="hdrRefreshBtn" class="hidden p-2 rounded-lg bg-surface-container-high text-on-surface-variant hover:text-primary transition-colors" title="Refresh Live Data">
+        <button id="hdrRefreshBtn" class="hidden w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg bg-surface-container-high text-on-surface-variant hover:text-primary transition-colors" title="Refresh Live Data">
           <span class="material-symbols-outlined text-[18px]">refresh</span>
         </button>
 
-        <button id="hdrDisarmBtn" class="hidden px-2.5 sm:px-3 py-1.5 rounded-lg bg-error-container text-on-error-container hover:bg-error hover:text-on-error font-mono text-[11px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1.5">
-          <span class="material-symbols-outlined text-[15px]">power_settings_new</span>
+        <button id="hdrDisarmBtn" class="hidden w-8 h-8 sm:w-auto sm:h-9 sm:px-3 rounded-lg bg-error-container text-on-error-container hover:bg-error hover:text-on-error font-mono text-[11px] font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5" title="Disarm Security">
+          <span class="material-symbols-outlined text-[16px]">power_settings_new</span>
           <span class="hidden sm:inline">DISARM STATE</span>
         </button>
 
-        <button id="hdrLoginBtn" class="px-3 sm:px-3.5 py-2 rounded-lg bg-primary-container text-on-primary font-mono text-[11px] font-bold uppercase tracking-wider shadow-[0_0_14px_rgba(var(--rgb-primary-container)/0.35)] hover:bg-primary-fixed transition-all flex items-center gap-1.5">
-          <span class="material-symbols-outlined text-[16px]">key</span>
+        <button id="hdrLoginBtn" class="px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg bg-primary-container text-on-primary font-mono text-[11px] font-bold uppercase tracking-wider shadow-[0_0_14px_rgba(var(--rgb-primary-container)/0.35)] hover:bg-primary-fixed transition-all flex items-center gap-1">
+          <span class="material-symbols-outlined text-[15px]">key</span>
           <span>!weblogin</span>
         </button>
 
-        <button id="hdrProfileBtn" class="hidden w-8 h-8 rounded-full overflow-hidden border border-primary-container/60 bg-surface-container-high" title="Account">
+        <button id="hdrProfileBtn" class="hidden w-8 h-8 rounded-full overflow-hidden border border-primary-container/60 bg-surface-container-high shrink-0" title="Account">
           <img id="hdrAvatarImg" class="w-full h-full object-cover" alt="User" />
         </button>
       </div>
     </header>
 
     <!-- Main View Viewport -->
-    <main class="flex-1 pt-20 px-4 lg:px-6 pb-10 pb-mobile-dock tactical-grid-bg">
+    <main class="flex-1 pt-20 px-3 sm:px-4 lg:px-6 pb-10 pb-mobile-dock tactical-grid-bg overflow-x-clip">
       <div class="max-w-[1600px] mx-auto w-full">
 
         <!-- =============================================================== -->
         <!-- SECTION: PUBLIC LANDING SHOWCASE                                -->
         <!-- =============================================================== -->
-        <section id="view-showcase" class="space-y-8">
-          <div class="relative rounded-2xl bg-surface-container-low/90 border border-outline-variant/25 p-6 lg:p-10 overflow-hidden shadow-2xl">
+        <section id="view-showcase" class="space-y-6 sm:space-y-8">
+          <div class="relative rounded-2xl bg-surface-container-low/90 border border-outline-variant/25 p-4 sm:p-6 lg:p-10 overflow-hidden shadow-2xl">
             <canvas id="particles-canvas"></canvas>
             <div class="absolute -top-24 -right-16 w-80 h-80 bg-primary-container/10 rounded-full blur-[90px] pointer-events-none"></div>
             <div class="absolute -bottom-24 left-1/3 w-72 h-72 bg-secondary/10 rounded-full blur-[90px] pointer-events-none"></div>
 
-            <div class="relative z-10 grid grid-cols-1 xl:grid-cols-12 gap-8 items-center">
-              <div class="xl:col-span-7 space-y-5">
-                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-container-high border border-primary-container/25">
-                  <span class="w-2 h-2 rounded-full bg-secondary-container animate-pulse"></span>
-                  <span class="font-mono text-[11px] text-primary-fixed tracking-wider uppercase">DEFCON 1 AUTONOMOUS ENGINE // 12-SOCKET RAW TLS</span>
+            <div class="relative z-10 grid grid-cols-1 xl:grid-cols-12 gap-6 sm:gap-8 items-center">
+              <div class="xl:col-span-7 space-y-4 sm:space-y-5">
+                <div class="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1 rounded-full bg-surface-container-high border border-primary-container/25 max-w-full">
+                  <span class="w-2 h-2 rounded-full bg-secondary-container animate-pulse shrink-0"></span>
+                  <span class="font-mono text-[10px] sm:text-[11px] text-primary-fixed tracking-wider uppercase truncate">DEFCON 1 AUTONOMOUS ENGINE // 12-SOCKET TLS</span>
                 </div>
 
-                <h1 class="text-3xl sm:text-5xl font-bold tracking-tight text-on-surface leading-tight">
+                <h1 class="text-2xl sm:text-5xl font-bold tracking-tight text-on-surface leading-tight">
                   Military-Grade <br />
                   <span class="gradient-text drop-shadow-[0_0_20px_rgba(0,240,255,0.35)]">Autonomous Discord Defense</span>
                 </h1>
 
-                <p class="text-base text-on-surface-variant max-w-2xl leading-relaxed">
+                <p class="text-sm sm:text-base text-on-surface-variant max-w-2xl leading-relaxed">
                   Sub-millisecond gateway packet interception, O(1) hashed access governance, self-healing Time-Machine snapshots, and live web control synchronized directly with Athena Prime's database.
                 </p>
 
                 <!-- 4 Live Telemetry KPI Bento Pills -->
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-                  <div class="bg-surface-container-high/80 p-3.5 rounded-xl border border-outline-variant/20">
-                    <div class="flex items-center gap-2 text-primary-container mb-1">
-                      <span class="material-symbols-outlined text-[18px]">verified_user</span>
-                      <span class="font-mono text-xs font-bold" id="pubShieldCount">32 Shields</span>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 pt-1">
+                  <div class="bg-surface-container-high/80 p-3 sm:p-3.5 rounded-xl border border-outline-variant/20">
+                    <div class="flex items-center gap-1.5 sm:gap-2 text-primary-container mb-1">
+                      <span class="material-symbols-outlined text-[17px]">verified_user</span>
+                      <span class="font-mono text-xs font-bold truncate" id="pubShieldCount">32 Shields</span>
                     </div>
-                    <div class="font-mono text-[10px] text-on-surface-variant uppercase">Full Anti-Nuke Matrix</div>
+                    <div class="font-mono text-[9px] sm:text-[10px] text-on-surface-variant uppercase">Full Anti-Nuke Matrix</div>
                   </div>
-                  <div class="bg-surface-container-high/80 p-3.5 rounded-xl border border-outline-variant/20">
-                    <div class="flex items-center gap-2 text-secondary mb-1">
-                      <span class="material-symbols-outlined text-[18px]">hub</span>
-                      <span class="font-mono text-xs font-bold" id="pubTlsSockets">12/12 Sockets</span>
+                  <div class="bg-surface-container-high/80 p-3 sm:p-3.5 rounded-xl border border-outline-variant/20">
+                    <div class="flex items-center gap-1.5 sm:gap-2 text-secondary mb-1">
+                      <span class="material-symbols-outlined text-[17px]">hub</span>
+                      <span class="font-mono text-xs font-bold truncate" id="pubTlsSockets">12/12 Sockets</span>
                     </div>
-                    <div class="font-mono text-[10px] text-on-surface-variant uppercase">Raw TLS Pre-Warmed</div>
+                    <div class="font-mono text-[9px] sm:text-[10px] text-on-surface-variant uppercase">Raw TLS Pre-Warmed</div>
                   </div>
-                  <div class="bg-surface-container-high/80 p-3.5 rounded-xl border border-outline-variant/20">
-                    <div class="flex items-center gap-2 text-primary mb-1">
-                      <span class="material-symbols-outlined text-[18px]">dns</span>
-                      <span class="font-mono text-xs font-bold" id="pubGuildsCount">— Guilds</span>
+                  <div class="bg-surface-container-high/80 p-3 sm:p-3.5 rounded-xl border border-outline-variant/20">
+                    <div class="flex items-center gap-1.5 sm:gap-2 text-primary mb-1">
+                      <span class="material-symbols-outlined text-[17px]">dns</span>
+                      <span class="font-mono text-xs font-bold truncate" id="pubGuildsCount">— Guilds</span>
                     </div>
-                    <div class="font-mono text-[10px] text-on-surface-variant uppercase">Live Protected Nodes</div>
+                    <div class="font-mono text-[9px] sm:text-[10px] text-on-surface-variant uppercase">Live Protected Nodes</div>
                   </div>
-                  <div class="bg-surface-container-high/80 p-3.5 rounded-xl border border-outline-variant/20">
-                    <div class="flex items-center gap-2 text-secondary mb-1">
-                      <span class="material-symbols-outlined text-[18px]">bolt</span>
-                      <span class="font-mono text-xs font-bold" id="pubPing">—ms</span>
+                  <div class="bg-surface-container-high/80 p-3 sm:p-3.5 rounded-xl border border-outline-variant/20">
+                    <div class="flex items-center gap-1.5 sm:gap-2 text-secondary mb-1">
+                      <span class="material-symbols-outlined text-[17px]">bolt</span>
+                      <span class="font-mono text-xs font-bold truncate" id="pubPing">—ms</span>
                     </div>
-                    <div class="font-mono text-[10px] text-on-surface-variant uppercase">Gateway Latency</div>
+                    <div class="font-mono text-[9px] sm:text-[10px] text-on-surface-variant uppercase">Gateway Latency</div>
                   </div>
                 </div>
 
-                <div class="flex flex-wrap gap-3 pt-2">
-                  <button id="heroOpenAuthBtn" class="px-6 py-3 rounded-xl bg-primary-container text-on-primary font-mono text-xs font-bold uppercase tracking-wider shadow-[0_0_20px_rgba(var(--rgb-primary-container)/0.4)] hover:bg-primary-fixed transition-all flex items-center gap-2">
+                <div class="flex flex-col sm:flex-row sm:flex-wrap gap-2.5 sm:gap-3 pt-2">
+                  <button id="heroOpenAuthBtn" class="w-full sm:w-auto justify-center px-5 py-3 rounded-xl bg-primary-container text-on-primary font-mono text-xs font-bold uppercase tracking-wider shadow-[0_0_20px_rgba(var(--rgb-primary-container)/0.4)] hover:bg-primary-fixed transition-all flex items-center gap-2">
                     <span class="material-symbols-outlined text-[18px]">security</span>
-                    <span>Login via !weblogin &amp; Open Dashboard</span>
+                    <span id="heroOpenAuthText">Login via !weblogin &amp; Open Dashboard</span>
                   </button>
-                  <button id="heroOpenCommandsBtn" data-nav="commands" class="px-5 py-3 rounded-xl bg-gradient-to-r from-cyan-500/20 via-violet-500/20 to-pink-500/20 text-primary hover:from-cyan-500/30 hover:to-pink-500/30 font-mono text-xs font-bold uppercase tracking-wider border border-primary-container/40 transition-all flex items-center gap-2">
+                  <button id="heroOpenCommandsBtn" data-nav="commands" class="w-full sm:w-auto justify-center px-5 py-3 rounded-xl bg-gradient-to-r from-cyan-500/20 via-violet-500/20 to-pink-500/20 text-primary hover:from-cyan-500/30 hover:to-pink-500/30 font-mono text-xs font-bold uppercase tracking-wider border border-primary-container/40 transition-all flex items-center gap-2">
                     <span class="material-symbols-outlined text-[18px] text-sky-400">apps</span>
                     <span>Browse Command Armory</span>
                   </button>
-                  <a href="#feature-matrix" class="px-5 py-3 rounded-xl bg-surface-container-high text-primary hover:bg-surface-bright font-mono text-xs font-bold uppercase tracking-wider border border-outline-variant/30 transition-all flex items-center gap-2">
+                  <a href="#feature-matrix" class="w-full sm:w-auto justify-center px-5 py-3 rounded-xl bg-surface-container-high text-primary hover:bg-surface-bright font-mono text-xs font-bold uppercase tracking-wider border border-outline-variant/30 transition-all flex items-center gap-2">
                     <span class="material-symbols-outlined text-[18px]">terminal</span>
                     <span>Explore Defense Matrix</span>
                   </a>
@@ -697,12 +697,12 @@
           <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
             <!-- Left 7 Cols: Members & Roles Whitelist -->
             <div class="xl:col-span-7 bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
-              <div class="flex items-start justify-between gap-3">
+              <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <div>
                   <span class="font-mono text-[10px] text-primary-container uppercase tracking-widest">REGISTRY // O(1) HASH TABLE</span>
                   <h2 class="text-xl font-semibold text-on-surface">Members &amp; Roles Whitelist</h2>
                 </div>
-                <button id="openAddWhitelistBtn" class="px-3.5 py-2 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase flex items-center gap-1.5 shadow-[0_0_12px_rgba(0,240,255,0.3)] hover:bg-primary-fixed transition-all">
+                <button id="openAddWhitelistBtn" class="w-full sm:w-auto justify-center px-3.5 py-2 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase flex items-center gap-1.5 shadow-[0_0_12px_rgba(var(--rgb-primary-container)/0.3)] hover:bg-primary-fixed transition-all shrink-0">
                   <span class="material-symbols-outlined text-[16px]">add_moderator</span>
                   <span>NEW ENTRY</span>
                 </button>
@@ -733,9 +733,9 @@
                   Extra Owners can operate Extra Owner controls (arm shields, whitelists, bot approvals, AutoMod, blacklist, honeypot, snapshots, incidents), while <span class="text-error font-semibold">Server Owner Only controls (Extra Owners, Disarm, Snapshot Restore) remain restricted</span>.
                 </div>
 
-                <form id="addExtraOwnerForm" class="flex gap-2">
-                  <input id="extraOwnerIdInput" type="text" placeholder="Discord User ID (e.g. 782194819203)" class="flex-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
-                  <button type="submit" class="px-3.5 py-2 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-on-primary text-primary font-mono text-xs font-bold uppercase transition-colors shrink-0">AUTHORIZE</button>
+                <form id="addExtraOwnerForm" class="flex flex-col sm:flex-row gap-2">
+                  <input id="extraOwnerIdInput" type="text" placeholder="Discord User ID (e.g. 782194819203)" class="w-full sm:flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                  <button type="submit" class="w-full sm:w-auto px-3.5 py-2 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-on-primary text-primary font-mono text-xs font-bold uppercase transition-colors shrink-0">AUTHORIZE</button>
                 </form>
 
                 <div id="extraOwnersList" class="space-y-2"></div>
@@ -754,9 +754,9 @@
                   Unwhitelisted owner-added bots run with <strong class="text-error">ZERO IMMUNITY</strong>. Any destructive event triggers immediate Raw TLS ban + inviter cascade.
                 </div>
 
-                <form id="addBotWlForm" class="flex gap-2">
-                  <input id="botWlIdInput" type="text" placeholder="Bot Application / User ID" class="flex-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
-                  <button type="submit" class="px-3.5 py-2 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-on-primary text-primary font-mono text-xs font-bold uppercase transition-colors shrink-0">ADD BOT</button>
+                <form id="addBotWlForm" class="flex flex-col sm:flex-row gap-2">
+                  <input id="botWlIdInput" type="text" placeholder="Bot Application / User ID" class="w-full sm:flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                  <button type="submit" class="w-full sm:w-auto px-3.5 py-2 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-on-primary text-primary font-mono text-xs font-bold uppercase transition-colors shrink-0">ADD BOT</button>
                 </form>
 
                 <div id="botWhitelistContainer" class="space-y-2"></div>
@@ -846,14 +846,14 @@
 
               <div class="space-y-2 pt-2 border-t border-outline-variant/20">
                 <label class="block font-mono text-[11px] text-on-surface-variant uppercase tracking-wider">Blacklisted Words / Substrings</label>
-                <form id="addBlacklistWordForm" class="flex gap-2">
-                  <input id="blacklistWordInput" type="text" placeholder="Add blacklisted phrase..." class="flex-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
-                  <button type="submit" class="px-3.5 py-2 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">ADD</button>
+                <form id="addBlacklistWordForm" class="flex flex-col sm:flex-row gap-2">
+                  <input id="blacklistWordInput" type="text" placeholder="Add blacklisted phrase..." class="w-full sm:flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                  <button type="submit" class="w-full sm:w-auto px-3.5 py-2 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors shrink-0">ADD</button>
                 </form>
                 <div id="blacklistWordsChips" class="flex flex-wrap gap-1.5 p-3 rounded-lg bg-surface-container-lowest min-h-[54px]"></div>
 
                 <div class="relative pt-1">
-                  <input id="heuristicTesterInput" type="text" placeholder="Test message against active blacklist..." class="w-full bg-surface-container-lowest border border-outline-variant/25 rounded-lg px-3 py-2.5 pr-32 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                  <input id="heuristicTesterInput" type="text" placeholder="Test message against active blacklist..." class="w-full bg-surface-container-lowest border border-outline-variant/25 rounded-lg px-3 py-2.5 pr-24 sm:pr-32 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
                   <span id="heuristicTesterBadge" class="absolute right-2.5 top-3 px-2 py-0.5 rounded bg-secondary/15 text-secondary font-mono text-[10px]">CLEAN</span>
                 </div>
               </div>
@@ -874,13 +874,13 @@
                 <div id="hpDetailsGrid" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 font-mono text-xs"></div>
 
                 <div class="flex flex-wrap items-center gap-2">
-                  <select id="hpPunishmentSelect" class="bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
+                  <select id="hpPunishmentSelect" class="w-full sm:w-auto bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
                     <option value="ban">Punishment: BAN</option>
                     <option value="timeout">Punishment: 28D TIMEOUT</option>
                     <option value="kick">Punishment: KICK</option>
                   </select>
-                  <button id="hpDeployBtn" class="px-4 py-2 rounded-lg bg-secondary-container text-on-secondary font-mono text-xs font-bold uppercase hover:bg-secondary transition-colors">DEPLOY TRAP</button>
-                  <button id="hpRemoveBtn" class="px-4 py-2 rounded-lg bg-error-container text-on-error-container font-mono text-xs font-bold uppercase hover:bg-error hover:text-on-error transition-colors">DISARM TRAP</button>
+                  <button id="hpDeployBtn" class="flex-1 sm:flex-none px-4 py-2 rounded-lg bg-secondary-container text-on-secondary font-mono text-xs font-bold uppercase hover:bg-secondary transition-colors">DEPLOY TRAP</button>
+                  <button id="hpRemoveBtn" class="flex-1 sm:flex-none px-4 py-2 rounded-lg bg-error-container text-on-error-container font-mono text-xs font-bold uppercase hover:bg-error hover:text-on-error transition-colors">DISARM TRAP</button>
                 </div>
               </div>
 
@@ -893,9 +893,9 @@
                   </div>
                 </div>
                 <form id="addTagDragForm" class="flex flex-wrap gap-2">
-                  <input id="tdTagInput" type="text" maxlength="4" placeholder="Tag (e.g. ATN)" class="w-28 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface uppercase outline-none" />
+                  <input id="tdTagInput" type="text" maxlength="4" placeholder="Tag (e.g. ATN)" class="flex-1 min-w-[110px] sm:flex-none sm:w-28 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface uppercase outline-none" />
                   <input id="tdIntervalInput" type="number" min="1" max="60" value="2" class="w-24 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" title="Interval seconds" />
-                  <button type="submit" class="px-4 py-2 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">ADD RULE</button>
+                  <button type="submit" class="w-full sm:w-auto px-4 py-2 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">ADD RULE</button>
                 </form>
                 <div id="tagDragRulesList" class="space-y-2"></div>
               </div>
@@ -911,12 +911,12 @@
 
                 <div id="snapshotStatsMosaic" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
 
-                <div class="flex flex-wrap gap-2">
-                  <button id="btnManualSnapshot" class="px-4 py-2.5 rounded-lg bg-surface-container-high hover:bg-surface-bright text-primary font-mono text-xs font-bold uppercase flex items-center gap-1.5 transition-colors">
+                <div class="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+                  <button id="btnManualSnapshot" class="w-full sm:w-auto justify-center px-4 py-2.5 rounded-lg bg-surface-container-high hover:bg-surface-bright text-primary font-mono text-xs font-bold uppercase flex items-center gap-1.5 transition-colors">
                     <span class="material-symbols-outlined text-[16px]">history</span>
                     <span>CREATE SNAPSHOT</span>
                   </button>
-                  <button id="btnExportJson" class="px-4 py-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/30 hover:border-primary-container text-on-surface-variant hover:text-primary font-mono text-xs font-bold uppercase flex items-center gap-1.5 transition-colors">
+                  <button id="btnExportJson" class="w-full sm:w-auto justify-center px-4 py-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/30 hover:border-primary-container text-on-surface-variant hover:text-primary font-mono text-xs font-bold uppercase flex items-center gap-1.5 transition-colors">
                     <span class="material-symbols-outlined text-[16px]">download</span>
                     <span>DOWNLOAD STATE JSON</span>
                   </button>
@@ -1081,27 +1081,27 @@
                 <div>
                   <label class="block font-mono text-[10px] text-rose-400 uppercase mb-1">Admin Roles</label>
                   <div class="flex flex-wrap gap-2">
-                    <select id="genAuthAdminRole" class="flex-1 min-w-[160px] bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
-                    <input id="genAuthAdminRoleId" type="text" placeholder="Role ID" class="w-36 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
-                    <button id="genAuthAdminAddBtn" type="button" class="px-3 py-2 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 font-mono text-xs font-bold uppercase hover:bg-rose-500/30">Add</button>
+                    <select id="genAuthAdminRole" class="w-full sm:flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                    <input id="genAuthAdminRoleId" type="text" placeholder="Role ID" class="flex-1 sm:flex-none sm:w-36 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                    <button id="genAuthAdminAddBtn" type="button" class="px-3 py-2 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 font-mono text-xs font-bold uppercase hover:bg-rose-500/30 shrink-0">Add</button>
                   </div>
                   <div id="genAuthAdminList" class="flex flex-wrap gap-1.5 mt-2"></div>
                 </div>
                 <div>
                   <label class="block font-mono text-[10px] text-amber-400 uppercase mb-1">Moderator Roles</label>
                   <div class="flex flex-wrap gap-2">
-                    <select id="genAuthModRole" class="flex-1 min-w-[160px] bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
-                    <input id="genAuthModRoleId" type="text" placeholder="Role ID" class="w-36 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
-                    <button id="genAuthModAddBtn" type="button" class="px-3 py-2 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-xs font-bold uppercase hover:bg-amber-500/30">Add</button>
+                    <select id="genAuthModRole" class="w-full sm:flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                    <input id="genAuthModRoleId" type="text" placeholder="Role ID" class="flex-1 sm:flex-none sm:w-36 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                    <button id="genAuthModAddBtn" type="button" class="px-3 py-2 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-xs font-bold uppercase hover:bg-amber-500/30 shrink-0">Add</button>
                   </div>
                   <div id="genAuthModList" class="flex flex-wrap gap-1.5 mt-2"></div>
                 </div>
                 <div>
                   <label class="block font-mono text-[10px] text-emerald-400 uppercase mb-1">Staff Roles</label>
                   <div class="flex flex-wrap gap-2">
-                    <select id="genAuthStaffRole" class="flex-1 min-w-[160px] bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
-                    <input id="genAuthStaffRoleId" type="text" placeholder="Role ID" class="w-36 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
-                    <button id="genAuthStaffAddBtn" type="button" class="px-3 py-2 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-xs font-bold uppercase hover:bg-emerald-500/30">Add</button>
+                    <select id="genAuthStaffRole" class="w-full sm:flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                    <input id="genAuthStaffRoleId" type="text" placeholder="Role ID" class="flex-1 sm:flex-none sm:w-36 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                    <button id="genAuthStaffAddBtn" type="button" class="px-3 py-2 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-xs font-bold uppercase hover:bg-emerald-500/30 shrink-0">Add</button>
                   </div>
                   <div id="genAuthStaffList" class="flex flex-wrap gap-1.5 mt-2"></div>
                 </div>
@@ -1114,28 +1114,28 @@
                   <div class="font-mono text-xs font-bold text-rose-400 uppercase tracking-wider">!ignore Exclusions</div>
                   <p class="text-xs text-on-surface-variant mt-0.5">Prevent non-staff bot commands or XP inside specific channels or categories.</p>
                 </div>
-                <button id="genIgnoreClearBtn" type="button" class="px-3 py-1.5 rounded-lg bg-error-container text-on-error-container font-mono text-[10px] font-bold uppercase hover:bg-error hover:text-on-error">Clear All</button>
+                <button id="genIgnoreClearBtn" type="button" class="px-3 py-1.5 rounded-lg bg-error-container text-on-error-container font-mono text-[10px] font-bold uppercase hover:bg-error hover:text-on-error shrink-0">Clear All</button>
               </div>
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Ignore Text Channel</label>
                 <div class="flex flex-wrap gap-2">
-                  <select id="genIgnoreChan" class="flex-1 min-w-[160px] bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select channel —</option></select>
-                  <input id="genIgnoreChanId" type="text" placeholder="Channel ID" class="w-36 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
-                  <button id="genIgnoreChanAddBtn" type="button" class="px-3 py-2 rounded-lg bg-primary-container/20 text-primary-container border border-primary-container/40 font-mono text-xs font-bold uppercase">Add</button>
+                  <select id="genIgnoreChan" class="w-full sm:flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select channel —</option></select>
+                  <input id="genIgnoreChanId" type="text" placeholder="Channel ID" class="flex-1 sm:flex-none sm:w-36 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                  <button id="genIgnoreChanAddBtn" type="button" class="px-3 py-2 rounded-lg bg-primary-container/20 text-primary-container border border-primary-container/40 font-mono text-xs font-bold uppercase shrink-0">Add</button>
                 </div>
                 <div id="genIgnoreChanList" class="flex flex-wrap gap-1.5 mt-2"></div>
               </div>
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Ignore Category</label>
                 <div class="flex flex-wrap gap-2">
-                  <select id="genIgnoreCat" class="flex-1 min-w-[160px] bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select category —</option></select>
-                  <input id="genIgnoreCatId" type="text" placeholder="Category ID" class="w-36 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
-                  <button id="genIgnoreCatAddBtn" type="button" class="px-3 py-2 rounded-lg bg-primary-container/20 text-primary-container border border-primary-container/40 font-mono text-xs font-bold uppercase">Add</button>
+                  <select id="genIgnoreCat" class="w-full sm:flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select category —</option></select>
+                  <input id="genIgnoreCatId" type="text" placeholder="Category ID" class="flex-1 sm:flex-none sm:w-36 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                  <button id="genIgnoreCatAddBtn" type="button" class="px-3 py-2 rounded-lg bg-primary-container/20 text-primary-container border border-primary-container/40 font-mono text-xs font-bold uppercase shrink-0">Add</button>
                 </div>
                 <div id="genIgnoreCatList" class="flex flex-wrap gap-1.5 mt-2"></div>
               </div>
               <div class="pt-2 flex justify-end">
-                <button id="genSaveBtn" type="button" class="px-6 py-2.5 rounded-xl bg-primary-container text-on-primary font-mono text-xs font-bold uppercase tracking-wider hover:bg-primary-fixed transition-colors">Save General Config</button>
+                <button id="genSaveBtn" type="button" class="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-primary-container text-on-primary font-mono text-xs font-bold uppercase tracking-wider hover:bg-primary-fixed transition-colors">Save General Config</button>
               </div>
             </div>
           </div>
@@ -1214,14 +1214,14 @@
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Disboard Bump Ping Roles</label>
                 <div class="flex flex-wrap gap-2">
-                  <select id="jtcBumpRole" class="flex-1 min-w-[160px] bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
-                  <input id="jtcBumpRoleId" type="text" placeholder="Role ID" class="w-36 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
-                  <button id="jtcBumpRoleAddBtn" type="button" class="px-3 py-2 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-xs font-bold uppercase">Add</button>
+                  <select id="jtcBumpRole" class="w-full sm:flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                  <input id="jtcBumpRoleId" type="text" placeholder="Role ID" class="flex-1 sm:flex-none sm:w-36 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                  <button id="jtcBumpRoleAddBtn" type="button" class="px-3 py-2 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-xs font-bold uppercase shrink-0">Add</button>
                 </div>
                 <div id="jtcBumpRoleList" class="flex flex-wrap gap-1.5 mt-2"></div>
               </div>
               <div class="flex justify-end">
-                <button id="jtcMiscSaveBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed">Save Voice &amp; Bump Settings</button>
+                <button id="jtcMiscSaveBtn" type="button" class="w-full sm:w-auto px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed">Save Voice &amp; Bump Settings</button>
               </div>
             </div>
           </div>
@@ -1814,9 +1814,9 @@
                 <div class="font-mono text-xs font-bold text-amber-400 uppercase tracking-wider">Level Role Rewards</div>
                 <div class="flex flex-wrap gap-2">
                   <input id="lvRewardLevel" type="number" min="1" max="500" placeholder="Lvl" class="w-20 bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
-                  <select id="lvRewardRole" class="flex-1 min-w-[140px] bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Role —</option></select>
-                  <input id="lvRewardRoleId" type="text" placeholder="Role ID" class="w-32 bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
-                  <button id="lvRewardAddBtn" type="button" class="px-3 py-2 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-xs font-bold uppercase">Add</button>
+                  <select id="lvRewardRole" class="flex-1 min-w-[120px] bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Role —</option></select>
+                  <input id="lvRewardRoleId" type="text" placeholder="Role ID" class="w-full sm:w-32 min-w-0 bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                  <button id="lvRewardAddBtn" type="button" class="w-full sm:w-auto px-3 py-2 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-xs font-bold uppercase shrink-0">Add</button>
                 </div>
                 <div id="lvRewardsList" class="space-y-1.5"></div>
               </div>
@@ -1826,9 +1826,9 @@
                 <div class="font-mono text-xs font-bold text-emerald-400 uppercase tracking-wider">Role XP Multipliers</div>
                 <div class="flex flex-wrap gap-2">
                   <input id="lvMultRate" type="number" min="0.5" max="10" step="0.5" placeholder="2.0" class="w-20 bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
-                  <select id="lvMultRole" class="flex-1 min-w-[140px] bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Role —</option></select>
-                  <input id="lvMultRoleId" type="text" placeholder="Role ID" class="w-32 bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
-                  <button id="lvMultAddBtn" type="button" class="px-3 py-2 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-xs font-bold uppercase">Add</button>
+                  <select id="lvMultRole" class="flex-1 min-w-[120px] bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Role —</option></select>
+                  <input id="lvMultRoleId" type="text" placeholder="Role ID" class="w-full sm:w-32 min-w-0 bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                  <button id="lvMultAddBtn" type="button" class="w-full sm:w-auto px-3 py-2 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-xs font-bold uppercase shrink-0">Add</button>
                 </div>
                 <div id="lvMultipliersList" class="space-y-1.5"></div>
               </div>
@@ -1923,9 +1923,9 @@
             <!-- CCMD Managers -->
             <div class="pt-4 border-t border-outline-variant/20 space-y-3">
               <div class="font-mono text-xs font-bold text-amber-400 uppercase tracking-wider">Granted Shortcut Managers (!ccmd grant)</div>
-              <div class="flex flex-wrap gap-2">
-                <input id="ccManagerId" type="text" placeholder="Paste Discord User ID to grant CCMD permission" class="flex-1 min-w-[200px] bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
-                <button id="ccManagerAddBtn" type="button" class="px-4 py-2 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-xs font-bold uppercase hover:bg-amber-500/30">Grant Manager</button>
+              <div class="flex flex-col sm:flex-row gap-2">
+                <input id="ccManagerId" type="text" placeholder="Paste Discord User ID to grant CCMD permission" class="w-full sm:flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                <button id="ccManagerAddBtn" type="button" class="w-full sm:w-auto px-4 py-2 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-xs font-bold uppercase hover:bg-amber-500/30 shrink-0">Grant Manager</button>
               </div>
               <div id="ccManagersList" class="flex flex-wrap gap-2"></div>
             </div>

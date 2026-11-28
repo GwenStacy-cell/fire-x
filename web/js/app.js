@@ -64,6 +64,7 @@
     guildRoles: [],
     activeView: 'showcase',
     theme: 'dark',
+    wlFilter: 'all',
     publicCommands: null,
     cmdSearch: '',
     cmdCategory: 'all',
@@ -644,6 +645,9 @@
       const on = el.getAttribute('data-nav') === target;
       el.classList.toggle('nav-active', on);
       el.classList.toggle('text-primary-container', on);
+      if (el.classList.contains('mob-nav-btn')) {
+        el.classList.toggle('mob-active', on);
+      }
     });
 
     clearInterval(state.sectrackTimer);
@@ -884,7 +888,9 @@
     $('hdrDisarmBtn')?.classList.toggle('hidden', !loggedIn);
     $('hdrLoginBtn')?.classList.toggle('hidden', loggedIn);
     $('hdrProfileBtn')?.classList.toggle('hidden', !loggedIn);
+    $('mobileBrandTitle')?.classList.toggle('hidden', loggedIn);
     $('mobileGuildSelect')?.classList.toggle('hidden', !loggedIn);
+    setText('heroOpenAuthText', loggedIn ? 'Open Security Dashboard' : 'Login via !weblogin & Open Dashboard');
 
     document.querySelectorAll('.mob-nav-btn[data-nav="overview"], .mob-nav-btn[data-nav="access"], .mob-nav-btn[data-nav="sectrack"]').forEach((b) => {
       b.classList.toggle('hidden', !loggedIn);
@@ -1065,10 +1071,11 @@
   function renderAccessView(access) {
     const wlUsers = access.whitelists?.users || [];
     const wlRoles = access.whitelists?.roles || [];
-    const combined = [
+    const allCombined = [
       ...wlUsers.map((u, i) => ({ ...u, _kind: 'users', _idx: i })),
       ...wlRoles.map((r, i) => ({ ...r, _kind: 'roles', _idx: i + wlUsers.length })),
     ];
+    const combined = state.wlFilter === 'all' ? allCombined : allCombined.filter((x) => x._kind === state.wlFilter);
 
     setHTML(
       'whitelistContainer',
@@ -2327,7 +2334,28 @@
       btn.addEventListener('click', () => setView(btn.getAttribute('data-nav')));
     });
 
-    [$('sidebarOpenLoginBtn'), $('hdrLoginBtn'), $('heroOpenAuthBtn')].forEach((b) => b?.addEventListener('click', openAuthModal));
+    [$('sidebarOpenLoginBtn'), $('hdrLoginBtn')].forEach((b) => b?.addEventListener('click', openAuthModal));
+    $('heroOpenAuthBtn')?.addEventListener('click', () => {
+      if (state.authenticated) setView('overview');
+      else openAuthModal();
+    });
+    $('hdrProfileBtn')?.addEventListener('click', () => {
+      if (window.innerWidth < 1024) openMobileDrawer();
+      else if (state.authenticated) setView('overview');
+    });
+    document.querySelectorAll('.wl-tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.wlFilter = btn.dataset.wl || 'all';
+        document.querySelectorAll('.wl-tab-btn').forEach((b) => {
+          const on = b === btn;
+          b.classList.toggle('bg-surface-container', on);
+          b.classList.toggle('text-primary-container', on);
+          b.classList.toggle('font-bold', on);
+          b.classList.toggle('text-on-surface-variant', !on);
+        });
+        renderAccessView(state.guildData?.access || {});
+      });
+    });
     $('closeAuthModalBtn')?.addEventListener('click', closeAuthModal);
 
     $('manualTokenForm')?.addEventListener('submit', async (e) => {

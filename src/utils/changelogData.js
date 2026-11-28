@@ -16,6 +16,24 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '29 November 2026',
+    version: 'v4.0.34',
+    headline: 'Full Mobile Dashboard Optimization — Topbar, Forms, Drawer & Modals',
+    summary: 'Eliminated mobile header clipping, horizontal overflow across all 28 views, and oversized header selects while adding active mobile dock indicators and touch-friendly stacking across Security, General, JTC, Leveling, and Community panels.',
+    whatsNew: [
+      { title: 'Clean Mobile Header Layout', desc: 'Scoped iOS 16px zoom rules strictly to main content forms and modals so #themeSelector and #mobileGuildSelect fit compactly without clipping server names.' },
+      { title: 'Zero-Overflow Responsive Forms', desc: 'Updated Access, Controls, General, JTC, Leveling, and Custom Command rows to stack cleanly on 320px–480px screens.' }
+    ],
+    improvements: [
+      'Smart Hero CTA switches to Open Security Dashboard when already signed in via !weblogin.',
+      'Added full-height scrollable modal limits (90dvh), smooth touch scrolling in #appSidebar, and active .mob-active pill highlight on #mobileBottomNav.',
+      'Wired All / Members / Roles whitelist filter tabs (.wl-tab-btn) on mobile and desktop.'
+    ],
+    fixes: [
+      'Fixed topbar crowding on narrow phones by hiding redundant brand/shield labels when authenticated so #mobileGuildSelect stays readable.'
+    ]
+  },
+  {
+    date: '29 November 2026',
     version: 'v4.0.33',
     headline: 'Web Dashboard Overhaul — Themes, Command Armory, Mobile Drawer & Feature Parity',
     summary: 'Complete bug-fix, theme-engine, and feature-parity release for the !weblogin Web Dashboard: fixed broken save handlers, unguarded DOM errors, mobile drawer access, added Dark + 5 custom themes, interactive Command Armory, General/Auth/Ignore, JTC/Voice/Bump, and Trigger panels with vivid animations.',
