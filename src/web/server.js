@@ -3,6 +3,9 @@ import fs from 'node:fs';
 import express from 'express';
 import { registerDashboardRoutes } from './api.js';
 import { resolveWebPort, getDashboardBaseUrl } from './auth.js';
+import { CHANGELOG_ENTRIES } from '../utils/changelogData.js';
+
+const BOT_VERSION = CHANGELOG_ENTRIES[0]?.version || 'v4.0.33';
 
 // ── Standalone offline page (no external deps — served even when bot is booting) ──
 const OFFLINE_PAGE = `<!DOCTYPE html>
@@ -60,7 +63,7 @@ const OFFLINE_PAGE = `<!DOCTYPE html>
     </div>
     <div class="divider"></div>
     <p class="subtitle" style="margin-bottom:0;font-size:12.5px">If this persists for more than a few minutes, the host server may require a manual restart via the Pterodactyl panel.</p>
-    <div class="footer" style="margin-top:20px"><strong>ATHENA PRIME</strong> &nbsp;·&nbsp; Discord SOC Protocol &nbsp;·&nbsp; v4.0.28</div>
+    <div class="footer" style="margin-top:20px"><strong>ATHENA PRIME</strong> &nbsp;·&nbsp; Discord SOC Protocol &nbsp;·&nbsp; ${BOT_VERSION}</div>
   </div>
   <div class="footer" style="margin-top:20px">Auto-refresh in <span id="cd">30</span>s</div>
   <script>
@@ -78,6 +81,27 @@ const PAGE_ROUTES = [
   '/sectrack',
   '/controls',
   '/incidents',
+  '/commands',
+  '/general',
+  '/jtc',
+  '/triggers',
+  '/tickets',
+  '/welcome',
+  '/serverlogs',
+  '/msgdeletelog',
+  '/autorole',
+  '/verify',
+  '/counting',
+  '/leveling',
+  '/reactionroles',
+  '/ccmds',
+  '/youtube',
+  '/serverstats',
+  '/autoreact',
+  '/media',
+  '/quarantine',
+  '/persona',
+  '/morning',
   '/docs',
   '/login'
 ];

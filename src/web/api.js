@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
-import { ChannelType, PermissionFlagsBits } from 'discord.js';
+import { ChannelType, PermissionFlagsBits, EmbedBuilder } from 'discord.js';
 import db, { ALL_ANTINUKE_MODULE_KEYS, isRootBotOwnerId } from '../database.js';
 import cv2 from '../cv2.js';
 import { TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI, BULLET_EMOJI } from '../utils/emojis.js';
@@ -9,7 +9,8 @@ import { getRawTlsLaneStatus } from '../utils/rawTlsBanLane.js';
 import {
   getSecurityTrackingSnapshot,
   snapshotGuildInfrastructure,
-  isGuildUnderAttack
+  isGuildUnderAttack,
+  markRestorationQueued
 } from '../utils/antinuke.js';
 import { getAntiStripTelemetry } from '../utils/antiStrip.js';
 import { fetchDashboardStats } from '../utils/dashboardManager.js';
@@ -191,7 +192,7 @@ export function registerDashboardRoutes(app, client) {
   // ---------------------------------------------------------------------------
   api.get('/public/overview', (_req, res) => {
     const tls = getRawTlsLaneStatus();
-    const latestChangelog = CHANGELOG_ENTRIES[0] || { version: 'v4.0.21', headline: 'Athena Web Control Plane', date: '' };
+    const latestChangelog = CHANGELOG_ENTRIES[0] || { version: 'v4.0.33', headline: 'Athena Web Control Plane', date: '' };
     const guilds = Array.from(client?.guilds?.cache?.values?.() || []);
     let securedCount = 0;
     for (const g of guilds) {
@@ -227,6 +228,28 @@ export function registerDashboardRoutes(app, client) {
         rateLimitHits: tls.rateLimitHits
       }
     });
+  });
+
+  // Public + Authenticated Bot Command Directory (read-only metadata from helpModules + loader)
+  api.get('/public/commands', async (_req, res) => {
+    try {
+      const { helpModules } = await import('../commands/utility.js');
+      const { allCommands } = await import('../commands/loader.js');
+      const modules = (helpModules || [])
+        .filter(m => !['economy'].includes(m.id)) // keep dashboard parity consistent with user settings filter
+        .map(m => ({
+          id: m.id,
+          category: m.category,
+          shortLabel: m.shortLabel,
+          label: m.label,
+          emoji: m.emoji,
+          commands: (m.commands || []).filter(line => typeof line === 'string' && line.trim())
+        }));
+      const commandNames = Array.from(new Set((allCommands || []).map(c => c?.name).filter(Boolean))).sort();
+      res.json({ ok: true, modules, totalCommands: commandNames.length, commandNames });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
   });
 
   api.post('/auth/exchange', (req, res) => {
@@ -1073,93 +1096,350 @@ export function registerDashboardRoutes(app, client) {
   });
 
   // ---------------------------------------------------------------------------
+  // SETTINGS HELPERS
+  // ---------------------------------------------------------------------------
+  const cleanId = (val) => String(val || '').replace(/[<#@!&>]/g, '').trim();
+  const cleanIdArr = (arr) => Array.isArray(arr)
+    ? Array.from(new Set(arr.map(cleanId).filter(id => /^\d{15,22}$/.test(id))))
+    : [];
+
+  // ---------------------------------------------------------------------------
   // AUTOROLE & VANITY
   // ---------------------------------------------------------------------------
   api.get('/guilds/:guildId/settings/autorole', requireAuth(client), requireGuildAccess(client), (req, res) => {
     const cfg = db.getGuildConfig(req.targetGuild.id);
-    res.json({ ok: true, autoroleHuman: cfg.autoroleHuman || [], autoroleBot: cfg.autoroleBot || [], vanityRole: cfg.vanityRole || [], vanityString: cfg.vanityString || '' });
+    res.json({
+      ok: true,
+      autoroleHuman: Array.isArray(cfg.autoroleHuman) ? cfg.autoroleHuman : (cfg.autoroleHuman ? [cfg.autoroleHuman] : []),
+      autoroleBot: Array.isArray(cfg.autoroleBot) ? cfg.autoroleBot : (cfg.autoroleBot ? [cfg.autoroleBot] : []),
+      vanityRole: Array.isArray(cfg.vanityRole) ? cfg.vanityRole : (cfg.vanityRole ? [cfg.vanityRole] : []),
+      vanityString: cfg.vanityString || ''
+    });
   });
 
   api.post('/guilds/:guildId/settings/autorole', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
     const { autoroleHuman, autoroleBot, vanityRole, vanityString } = req.body || {};
     db.updateGuildConfig(req.targetGuild.id, {
-      autoroleHuman: Array.isArray(autoroleHuman) ? autoroleHuman.map(String) : [],
-      autoroleBot: Array.isArray(autoroleBot) ? autoroleBot.map(String) : [],
-      vanityRole: Array.isArray(vanityRole) ? vanityRole.map(String) : [],
+      autoroleHuman: cleanIdArr(autoroleHuman),
+      autoroleBot: cleanIdArr(autoroleBot),
+      vanityRole: cleanIdArr(vanityRole),
       vanityString: String(vanityString || '').trim()
     });
-    res.json({ ok: true, message: 'AutoRole settings saved.' });
+    res.json({ ok: true, message: 'AutoRole & Vanity settings saved.' });
   });
 
   // ---------------------------------------------------------------------------
-  // WELCOME & LEAVE
+  // WELCOME & LEAVE (synced with db.setWelcomeConfig / db.setLeaveConfig)
   // ---------------------------------------------------------------------------
   api.get('/guilds/:guildId/settings/welcome', requireAuth(client), requireGuildAccess(client), (req, res) => {
-    const welcome = db.getWelcomeConfig(req.targetGuild.id) || {};
-    const leave = db.getLeaveConfig(req.targetGuild.id) || {};
-    res.json({ ok: true, welcome, leave });
+    const guild = req.targetGuild;
+    const cfg = db.getGuildConfig(guild.id);
+    const welcome = db.getWelcomeConfig(guild.id) || {};
+    const leave = db.getLeaveConfig(guild.id) || {};
+    res.json({
+      ok: true,
+      accentColor: cfg.accentColor || '#00f0ff',
+      welcome: {
+        ...welcome,
+        title: welcome.title || welcome.embedTitle || '',
+        description: welcome.description || '',
+        message: welcome.message || '',
+        footer: welcome.footer || welcome.embedFooter || '',
+        image: welcome.image || welcome.embedImage || '',
+        thumbnailUrl: welcome.thumbnailUrl || '',
+        from: welcome.from || '',
+        avatarPos: welcome.avatarPos || 'thumbnail',
+        nameFormat: welcome.nameFormat || 'mention',
+        timestamp: welcome.timestamp !== false
+      },
+      leave: {
+        ...leave,
+        title: leave.title || leave.embedTitle || '',
+        description: leave.description || '',
+        message: leave.message || '',
+        footer: leave.footer || leave.embedFooter || '',
+        image: leave.image || leave.embedImage || '',
+        thumbnailUrl: leave.thumbnailUrl || '',
+        from: leave.from || '',
+        avatarPos: leave.avatarPos || 'thumbnail',
+        nameFormat: leave.nameFormat || 'mention',
+        timestamp: leave.timestamp !== false,
+        showDetails: Boolean(leave.showDetails)
+      }
+    });
   });
 
   api.post('/guilds/:guildId/settings/welcome', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
-    const { type, enabled, channelId, message, embedTitle, embedColor, embedImage, embedFooter } = req.body || {};
-    const patch = { enabled: Boolean(enabled), channelId: String(channelId || ''), message: String(message || ''), embedTitle: String(embedTitle || ''), embedColor: String(embedColor || ''), embedImage: String(embedImage || ''), embedFooter: String(embedFooter || '') };
-    if (type === 'leave') {
-      if (db.updateLeaveConfig) db.updateLeaveConfig(req.targetGuild.id, patch);
-      else db.updateGuildConfig(req.targetGuild.id, { leaveConfig: patch });
-    } else {
-      if (db.updateWelcomeConfig) db.updateWelcomeConfig(req.targetGuild.id, patch);
-      else db.updateGuildConfig(req.targetGuild.id, { welcomeConfig: patch });
+    const guild = req.targetGuild;
+    const body = req.body || {};
+    const type = body.type === 'leave' ? 'leave' : 'welcome';
+
+    if (body.action === 'test') {
+      try {
+        const { executeWelcomeTest } = await import('../commands/welcome.js');
+        const member = guild.members.cache.get(req.dashUser.id) || await guild.members.fetch(req.dashUser.id).catch(() => null) || {
+          id: req.dashUser.id,
+          user: req.dashUser,
+          displayName: req.dashUser.username,
+          guild
+        };
+        const result = await executeWelcomeTest(guild, member, type);
+        if (!result?.success) {
+          return res.status(400).json({ ok: false, error: result?.error || `Failed to dispatch ${type} test.` });
+        }
+        return res.json({ ok: true, message: `Test ${type} message dispatched to Discord!` });
+      } catch (err) {
+        return res.status(500).json({ ok: false, error: err.message });
+      }
     }
+
+    const existing = (type === 'leave' ? db.getLeaveConfig(guild.id) : db.getWelcomeConfig(guild.id)) || {};
+    const patch = {
+      ...existing,
+      enabled: body.enabled !== undefined ? Boolean(body.enabled) : Boolean(existing.enabled),
+      channelId: body.channelId !== undefined ? cleanId(body.channelId) : (existing.channelId || ''),
+      message: body.message !== undefined ? String(body.message || '') : (existing.message || ''),
+      from: body.from !== undefined ? String(body.from || '') : (existing.from || ''),
+      title: body.title !== undefined ? String(body.title || '') : (body.embedTitle !== undefined ? String(body.embedTitle || '') : (existing.title || '')),
+      description: body.description !== undefined ? String(body.description || '') : (existing.description || ''),
+      image: body.image !== undefined ? String(body.image || '').trim() : (body.embedImage !== undefined ? String(body.embedImage || '').trim() : (existing.image || '')),
+      thumbnailUrl: body.thumbnailUrl !== undefined ? String(body.thumbnailUrl || '').trim() : (existing.thumbnailUrl || ''),
+      footer: body.footer !== undefined ? String(body.footer || '') : (body.embedFooter !== undefined ? String(body.embedFooter || '') : (existing.footer || '')),
+      avatarPos: ['thumbnail', 'author', 'image', 'footer', 'off'].includes(body.avatarPos) ? body.avatarPos : (existing.avatarPos || 'thumbnail'),
+      nameFormat: ['mention', 'user_link', 'nick_link'].includes(body.nameFormat) ? body.nameFormat : (existing.nameFormat || 'mention'),
+      timestamp: body.timestamp !== undefined ? Boolean(body.timestamp) : (existing.timestamp !== false)
+    };
+    if (type === 'leave') {
+      patch.showDetails = body.showDetails !== undefined ? Boolean(body.showDetails) : Boolean(existing.showDetails);
+      db.setLeaveConfig(guild.id, patch);
+    } else {
+      db.setWelcomeConfig(guild.id, patch);
+    }
+
+    if (body.embedColor && /^#[0-9a-f]{6}$/i.test(String(body.embedColor).trim())) {
+      db.updateGuildConfig(guild.id, { accentColor: String(body.embedColor).trim().toUpperCase() });
+    }
+
     res.json({ ok: true, message: `${type === 'leave' ? 'Leave' : 'Welcome'} config saved.` });
   });
 
   // ---------------------------------------------------------------------------
-  // SERVER LOGS
+  // SERVER LOGS (all 13 modules + category + auto-setup + test log)
   // ---------------------------------------------------------------------------
   api.get('/guilds/:guildId/settings/serverlogs', requireAuth(client), requireGuildAccess(client), (req, res) => {
     const cfg = db.getGuildConfig(req.targetGuild.id);
     res.json({ ok: true, ...(cfg.serverLogs || { enabled: false, defaultChannelId: '', categoryId: '', modules: {} }) });
   });
 
-  api.post('/guilds/:guildId/settings/serverlogs', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
-    const { enabled, defaultChannelId, categoryId, modules } = req.body || {};
-    const existing = db.getGuildConfig(req.targetGuild.id).serverLogs || {};
-    db.updateGuildConfig(req.targetGuild.id, { serverLogs: { ...existing, enabled: Boolean(enabled), defaultChannelId: String(defaultChannelId || ''), categoryId: String(categoryId || ''), modules: modules || existing.modules || {} } });
+  api.post('/guilds/:guildId/settings/serverlogs', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
+    const guild = req.targetGuild;
+    const { action, enabled, defaultChannelId, categoryId, modules } = req.body || {};
+
+    if (action === 'autosetup') {
+      try {
+        const { setupServerLogsChannel } = await import('../commands/serverlogs.js');
+        const { category, logChannel } = await setupServerLogsChannel(guild);
+        return res.json({
+          ok: true,
+          message: `Server Logs auto-setup complete (#${logChannel.name}).`,
+          categoryId: category?.id || '',
+          defaultChannelId: logChannel?.id || ''
+        });
+      } catch (err) {
+        return res.status(500).json({ ok: false, error: err.message });
+      }
+    }
+
+    if (action === 'test') {
+      try {
+        const { buildServerLogEmbed, logServerEvent } = await import('../utils/serverLogger.js');
+        const embed = buildServerLogEmbed({
+          title: 'Web Dashboard Test Log',
+          color: '#00f0ff',
+          attributes: {
+            Status: 'Signal Verified',
+            Operator: formatUserLink(req.dashUser, guild),
+            Source: 'Athena Prime Web Dashboard'
+          },
+          client
+        });
+        await logServerEvent(guild, 'channels', embed);
+        return res.json({ ok: true, message: 'Test log embed dispatched.' });
+      } catch (err) {
+        return res.status(500).json({ ok: false, error: err.message });
+      }
+    }
+
+    const existing = db.getGuildConfig(guild.id).serverLogs || {};
+    const sanitizedModules = { ...(existing.modules || {}) };
+    if (modules && typeof modules === 'object') {
+      for (const [k, v] of Object.entries(modules)) {
+        sanitizedModules[k] = {
+          enabled: Boolean(v?.enabled),
+          channelId: cleanId(v?.channelId) || null
+        };
+      }
+    }
+
+    db.updateGuildConfig(guild.id, {
+      serverLogs: {
+        ...existing,
+        enabled: Boolean(enabled),
+        defaultChannelId: cleanId(defaultChannelId),
+        categoryId: cleanId(categoryId),
+        modules: sanitizedModules
+      }
+    });
     res.json({ ok: true, message: 'Server Logs config saved.' });
   });
 
   // ---------------------------------------------------------------------------
-  // TICKETS
+  // TICKETS & INTERACTIVE !ticketpanel BUILDER
   // ---------------------------------------------------------------------------
-  api.get('/guilds/:guildId/settings/tickets', requireAuth(client), requireGuildAccess(client), (req, res) => {
-    const tickets = db.getTickets ? db.getTickets(req.targetGuild.id) : { config: {}, activeTickets: {} };
-    const cfg = tickets.config || {};
-    res.json({ ok: true, categoryId: cfg.categoryId || '', staffRoleIds: cfg.staffRoleIds || [], panelChannelId: cfg.panelChannelId || '', aiTriage: Boolean(cfg.aiTriage), activeCount: Object.keys(tickets.activeTickets || {}).length });
+  api.get('/guilds/:guildId/settings/tickets', requireAuth(client), requireGuildAccess(client), async (req, res) => {
+    const guild = req.targetGuild;
+    const tickets = db.getTickets ? db.getTickets(guild.id) : { activeTickets: {} };
+    const activeEntries = await Promise.all(
+      Object.entries(tickets.activeTickets || {}).map(async ([id, t]) => {
+        const owner = await resolveUserMeta(client, guild, t.ownerId).catch(() => ({ id: t.ownerId, displayName: t.ownerId }));
+        const ch = guild.channels.cache.get(t.textId);
+        return {
+          id,
+          textId: t.textId,
+          channelName: ch?.name || `ticket-${id}`,
+          ownerId: t.ownerId,
+          ownerName: owner.displayName,
+          createdAt: t.createdAt || null
+        };
+      })
+    );
+    res.json({
+      ok: true,
+      categoryId: tickets.categoryId || '',
+      staffRoleIds: tickets.staffRoleIds || [],
+      closeTicketRoleIds: tickets.closeTicketRoleIds || [],
+      panelChannelId: tickets.panelChannelId || tickets.targetChannelId || '',
+      targetChannelId: tickets.targetChannelId || tickets.panelChannelId || '',
+      logChannelId: tickets.logChannelId || '',
+      aiTriage: Boolean(tickets.aiTriage),
+      panelTitle: tickets.panelTitle || 'Support Tickets',
+      panelDescription: tickets.panelDescription || 'Need help? Select an option from the dropdown below to open a private ticket.',
+      panelPlaceholder: tickets.panelPlaceholder || 'Select the reason for your ticket...',
+      panelImage: tickets.panelImage || '',
+      panelThumbnail: tickets.panelThumbnail || '',
+      panelOptions: Array.isArray(tickets.panelOptions) ? tickets.panelOptions : [],
+      activeCount: activeEntries.length,
+      activeTickets: activeEntries,
+      closedCount: Object.keys(tickets.closedTickets || {}).length
+    });
   });
 
-  api.post('/guilds/:guildId/settings/tickets', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
-    const { categoryId, staffRoleIds, panelChannelId, aiTriage } = req.body || {};
-    const ticketCfg = { categoryId: String(categoryId || ''), staffRoleIds: Array.isArray(staffRoleIds) ? staffRoleIds.map(String) : [], panelChannelId: String(panelChannelId || ''), aiTriage: Boolean(aiTriage) };
-    if (db.updateTicketConfig) db.updateTicketConfig(req.targetGuild.id, ticketCfg);
-    else db.updateGuildConfig(req.targetGuild.id, { ticketConfig: ticketCfg });
-    res.json({ ok: true, message: 'Ticket config saved.' });
+  api.post('/guilds/:guildId/settings/tickets', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
+    const guild = req.targetGuild;
+    const body = req.body || {};
+
+    if (body.action === 'deploy' || body.action === 'test') {
+      try {
+        const cfg = db.getTickets(guild.id);
+        const deployChId = cleanId(body.panelChannelId || body.targetChannelId || cfg.targetChannelId || cfg.panelChannelId);
+        if (!deployChId) {
+          return res.status(400).json({ ok: false, error: 'Select a Panel Deployment Channel first.' });
+        }
+        const ch = guild.channels.cache.get(deployChId) || await guild.channels.fetch(deployChId).catch(() => null);
+        if (!ch || !ch.isTextBased()) {
+          return res.status(404).json({ ok: false, error: 'Deployment channel not found or not text-based.' });
+        }
+        const { buildTicketPanelPayload } = await import('../commands/ticketpanel.js');
+        const payload = buildTicketPanelPayload(guild.id);
+        const sent = await ch.send(payload);
+        if (body.action === 'deploy') {
+          db.updateTicketConfig(guild.id, {
+            panelChannelId: ch.id,
+            targetChannelId: ch.id,
+            panelMessageId: sent.id
+          });
+        }
+        return res.json({ ok: true, message: `${body.action === 'test' ? 'Test' : 'Live'} ticket panel posted to #${ch.name}!` });
+      } catch (err) {
+        return res.status(500).json({ ok: false, error: err.message });
+      }
+    }
+
+    const existing = db.getTickets(guild.id);
+    const channelVal = body.panelChannelId !== undefined
+      ? cleanId(body.panelChannelId)
+      : (body.targetChannelId !== undefined ? cleanId(body.targetChannelId) : (existing.panelChannelId || existing.targetChannelId || ''));
+
+    const cleanOptions = Array.isArray(body.panelOptions)
+      ? body.panelOptions
+          .filter(o => o && String(o.label || '').trim())
+          .slice(0, 5)
+          .map(o => ({
+            label: String(o.label).trim().slice(0, 80),
+            description: String(o.description || 'Open a ticket for this category').trim().slice(0, 100)
+          }))
+      : (existing.panelOptions || []);
+
+    const ticketCfg = {
+      categoryId: body.categoryId !== undefined ? cleanId(body.categoryId) : (existing.categoryId || ''),
+      staffRoleIds: body.staffRoleIds !== undefined ? cleanIdArr(body.staffRoleIds) : (existing.staffRoleIds || []),
+      closeTicketRoleIds: body.closeTicketRoleIds !== undefined ? cleanIdArr(body.closeTicketRoleIds) : (existing.closeTicketRoleIds || []),
+      panelChannelId: channelVal,
+      targetChannelId: channelVal,
+      logChannelId: body.logChannelId !== undefined ? cleanId(body.logChannelId) : (existing.logChannelId || ''),
+      aiTriage: body.aiTriage !== undefined ? Boolean(body.aiTriage) : Boolean(existing.aiTriage),
+      panelTitle: body.panelTitle !== undefined ? String(body.panelTitle || 'Support Tickets').trim().slice(0, 100) : (existing.panelTitle || 'Support Tickets'),
+      panelDescription: body.panelDescription !== undefined ? String(body.panelDescription || '').trim().slice(0, 1000) : existing.panelDescription,
+      panelPlaceholder: body.panelPlaceholder !== undefined ? String(body.panelPlaceholder || 'Select the reason for your ticket...').trim().slice(0, 100) : existing.panelPlaceholder,
+      panelImage: body.panelImage !== undefined ? String(body.panelImage || '').trim() : (existing.panelImage || ''),
+      panelThumbnail: body.panelThumbnail !== undefined ? String(body.panelThumbnail || '').trim() : (existing.panelThumbnail || ''),
+      panelOptions: cleanOptions
+    };
+
+    db.updateTicketConfig(guild.id, ticketCfg);
+    res.json({ ok: true, message: 'Ticket configuration & !ticketpanel layout saved.' });
   });
 
   // ---------------------------------------------------------------------------
-  // COUNTING
+  // COUNTING (fixed: writes to db.updateCounting instead of guild config)
   // ---------------------------------------------------------------------------
-  api.get('/guilds/:guildId/settings/counting', requireAuth(client), requireGuildAccess(client), (req, res) => {
+  api.get('/guilds/:guildId/settings/counting', requireAuth(client), requireGuildAccess(client), async (req, res) => {
     const counting = db.getCounting(req.targetGuild.id) || {};
-    res.json({ ok: true, channelId: counting.channelId || '', currentCount: counting.currentCount || 0, allowMath: Boolean(counting.allowMath), autoTopic: Boolean(counting.autoTopic), saves: counting.saves || 0 });
+    const topCounters = Object.entries(counting.users || {})
+      .map(([uid, d]) => ({ userId: uid, count: d?.count || 0, ruins: d?.ruins || 0 }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
+    res.json({
+      ok: true,
+      channelId: counting.channelId || '',
+      currentCount: counting.currentCount || 0,
+      highScore: counting.highScore || 0,
+      allowMath: counting.allowMath !== false,
+      autoTopic: counting.autoTopic !== false,
+      saves: counting.saves ?? 2,
+      maxSaves: counting.maxSaves ?? 2,
+      topCounters
+    });
   });
 
   api.post('/guilds/:guildId/settings/counting', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
-    const { action, channelId, allowMath, autoTopic } = req.body || {};
+    const guild = req.targetGuild;
+    const { action, channelId, allowMath, autoTopic, saves } = req.body || {};
     if (action === 'reset') {
-      if (db.resetCounting) db.resetCounting(req.targetGuild.id);
-      return res.json({ ok: true, message: 'Counting reset.' });
+      db.resetCounting(guild.id);
+      return res.json({ ok: true, message: 'Counting reset to 0.' });
     }
-    db.updateGuildConfig(req.targetGuild.id, { counting: { channelId: String(channelId || ''), allowMath: Boolean(allowMath), autoTopic: Boolean(autoTopic) } });
+    const patch = {
+      channelId: cleanId(channelId) || null,
+      allowMath: Boolean(allowMath),
+      autoTopic: Boolean(autoTopic)
+    };
+    if (saves !== undefined && saves !== '') {
+      const parsedSaves = Math.max(0, Math.min(20, Number.parseInt(saves, 10) || 0));
+      patch.saves = parsedSaves;
+      patch.maxSaves = Math.max(parsedSaves, 2);
+    }
+    db.updateCounting(guild.id, patch);
     res.json({ ok: true, message: 'Counting config saved.' });
   });
 
@@ -1171,196 +1451,386 @@ export function registerDashboardRoutes(app, client) {
     res.json({ ok: true, roleId: v?.roleId || '', channelId: v?.channelId || '', mode: v?.mode || 'button', messageId: v?.messageId || '' });
   });
 
-  api.post('/guilds/:guildId/settings/verify', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
+  api.post('/guilds/:guildId/settings/verify', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
+    const guild = req.targetGuild;
     const { action, roleId, channelId, mode } = req.body || {};
     if (action === 'delete') {
-      if (db.deleteVerification) db.deleteVerification(req.targetGuild.id);
+      const v = db.getVerification(guild.id);
+      if (v?.channelId && v?.messageId) {
+        const ch = guild.channels.cache.get(v.channelId) || await guild.channels.fetch(v.channelId).catch(() => null);
+        if (ch) {
+          const msg = await ch.messages.fetch(v.messageId).catch(() => null);
+          if (msg) await msg.delete().catch(() => null);
+        }
+      }
+      db.deleteVerification(guild.id);
       return res.json({ ok: true, message: 'Verification gate removed.' });
     }
-    if (!['button', 'captcha', 'math'].includes(mode)) return res.status(400).json({ ok: false, error: 'Invalid verification mode.' });
-    if (db.updateVerification) db.updateVerification(req.targetGuild.id, { roleId: String(roleId || ''), channelId: String(channelId || ''), mode });
-    res.json({ ok: true, message: 'Verification gate saved.' });
+
+    const cleanRoleId = cleanId(roleId);
+    const cleanChannelId = cleanId(channelId);
+    const safeMode = ['button', 'captcha', 'math'].includes(mode) ? mode : 'button';
+    const existing = db.getVerification(guild.id) || {};
+
+    if (action === 'deploy') {
+      const targetRoleId = cleanRoleId || existing.roleId;
+      const targetChId = cleanChannelId || existing.channelId;
+      if (!targetRoleId || !targetChId) {
+        return res.status(400).json({ ok: false, error: 'Select both a Verification Role and a Channel to deploy the panel.' });
+      }
+      const role = guild.roles.cache.get(targetRoleId) || await guild.roles.fetch(targetRoleId).catch(() => null);
+      const ch = guild.channels.cache.get(targetChId) || await guild.channels.fetch(targetChId).catch(() => null);
+      if (!role) return res.status(404).json({ ok: false, error: 'Verification role not found.' });
+      if (!ch || !ch.isTextBased()) return res.status(404).json({ ok: false, error: 'Verification channel not found.' });
+      const { getRandomHeadingGlyph } = await import('../utils/emojis.js');
+      const panelMsg = await ch.send({
+        content: '',
+        components: [
+          {
+            type: 17,
+            components: [{ type: 10, content: `# ${getRandomHeadingGlyph()} **System Authentication**\n\n-# **Welcome to the server! Access to standard channels is currently restricted.**\n-# **To gain entry, you must verify your identity by clicking the authentication button below.**\n\n<:info_jtc:1524111455404953663> **__Authentication Details__**\n-# **\u2022 Verification Challenge: ${safeMode.toUpperCase()}**\n-# **\u2022 Role Granted: ${role.name}**\n-# **\u2022 Blocks automated bot raids and malicious accounts.**` }]
+          },
+          {
+            type: 1,
+            components: [
+              { type: 2, custom_id: 'verify_button', label: 'Authenticate Identity', style: 2, emoji: { id: '1524120618864214206' } }
+            ]
+          }
+        ],
+        flags: 32768
+      });
+      db.updateVerification(guild.id, { roleId: role.id, channelId: ch.id, messageId: panelMsg.id, mode: safeMode });
+      return res.json({ ok: true, message: `Verification panel deployed to #${ch.name}!` });
+    }
+
+    db.updateVerification(guild.id, {
+      ...existing,
+      roleId: cleanRoleId || existing.roleId || '',
+      channelId: cleanChannelId || existing.channelId || '',
+      mode: safeMode
+    });
+    res.json({ ok: true, message: 'Verification gate settings saved.' });
   });
 
   // ---------------------------------------------------------------------------
-  // XP / LEVELING
+  // XP / LEVELING (fixed: uses db.setXpSystem, resolves leaderboard names, rewards & multipliers)
   // ---------------------------------------------------------------------------
   api.get('/guilds/:guildId/settings/leveling', requireAuth(client), requireGuildAccess(client), async (req, res) => {
-    const xp = db.getXpSystem ? db.getXpSystem(req.targetGuild.id) : {};
-    const topUsers = db.getTopUsersXp ? await Promise.resolve(db.getTopUsersXp(req.targetGuild.id, 10)).catch(() => []) : [];
-    res.json({ ok: true, enabled: Boolean(xp.enabled), announceMode: xp.announceMode || 'current', announceChannelId: xp.announceChannelId || '', cmdChannelId: xp.cmdChannelId || '', roleRewards: xp.roleRewards || {}, multipliers: xp.multipliers || {}, topUsers });
+    const guild = req.targetGuild;
+    const xp = db.getXpSystem(guild.id);
+    const rawTop = db.getTopUsersXp(guild.id, 10) || [];
+    const leaderboard = await Promise.all(rawTop.map(async u => {
+      const meta = await resolveUserMeta(client, guild, u.userId).catch(() => ({ displayName: u.userId, username: u.userId }));
+      return { ...u, username: meta.displayName || meta.username };
+    }));
+    const rawMode = xp.announceMode || (xp.announceChannelId ? 'channel' : 'current');
+    const announceMode = rawMode === 'same' ? 'current' : rawMode;
+    res.json({
+      ok: true,
+      enabled: Boolean(xp.enabled),
+      announceMode,
+      announceChannelId: xp.announceChannelId || '',
+      cmdChannelId: xp.cmdChannelId || '',
+      roleRewards: xp.roleRewards || {},
+      multipliers: xp.multipliers || {},
+      topUsers: leaderboard,
+      leaderboard
+    });
   });
 
   api.post('/guilds/:guildId/settings/leveling', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
-    const { enabled, announceMode, announceChannelId, cmdChannelId, roleRewards, multipliers } = req.body || {};
-    if (db.updateXpSystem) db.updateXpSystem(req.targetGuild.id, { enabled: Boolean(enabled), announceMode: String(announceMode || 'current'), announceChannelId: String(announceChannelId || ''), cmdChannelId: String(cmdChannelId || ''), roleRewards: roleRewards || {}, multipliers: multipliers || {} });
-    res.json({ ok: true, message: 'XP/Leveling config saved.' });
-  });
+    const guild = req.targetGuild;
+    const existing = db.getXpSystem(guild.id);
+    const { action, enabled, announceMode, announceChannelId, cmdChannelId, roleRewards, multipliers, level, roleId, multiplier } = req.body || {};
 
-  // ---------------------------------------------------------------------------
-  // GIVEAWAYS
-  // ---------------------------------------------------------------------------
-  api.get('/guilds/:guildId/settings/giveaways', requireAuth(client), requireGuildAccess(client), async (req, res) => {
-    const gws = db.getGiveaways ? db.getGiveaways(req.targetGuild.id) : [];
-    const active = gws.filter(g => !g.ended);
-    const ended = gws.filter(g => g.ended).slice(0, 20);
-    res.json({ ok: true, active, ended });
-  });
-
-  api.post('/guilds/:guildId/settings/giveaways', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
-    const { action, messageId } = req.body || {};
-    const gws = db.getGiveaways ? db.getGiveaways(req.targetGuild.id) : [];
-    const gw = gws.find(g => g.messageId === messageId);
-    if (!gw) return res.status(404).json({ ok: false, error: 'Giveaway not found.' });
-    if (action === 'end') {
-      try {
-        const { endGiveaway } = await import('../commands/giveaway.js').catch(() => ({}));
-        if (endGiveaway) await endGiveaway(client, messageId, gw);
-        else { gw.ended = true; if (db.saveGiveaway) db.saveGiveaway(messageId, gw); }
-      } catch { gw.ended = true; if (db.saveGiveaway) db.saveGiveaway(messageId, gw); }
-      return res.json({ ok: true, message: 'Giveaway ended.' });
+    if (action === 'addReward') {
+      const lvl = Number.parseInt(level, 10);
+      const rid = cleanId(roleId);
+      if (!Number.isInteger(lvl) || lvl < 1 || lvl > 500 || !rid) {
+        return res.status(400).json({ ok: false, error: 'Valid level (1-500) and Role required.' });
+      }
+      const nextRewards = { ...(existing.roleRewards || {}), [String(lvl)]: rid };
+      db.setXpSystem(guild.id, { ...existing, roleRewards: nextRewards });
+      return res.json({ ok: true, message: `Added Lv.${lvl} reward role.` });
     }
-    res.status(400).json({ ok: false, error: 'Invalid giveaway action.' });
+
+    if (action === 'removeReward') {
+      const nextRewards = { ...(existing.roleRewards || {}) };
+      delete nextRewards[String(level)];
+      db.setXpSystem(guild.id, { ...existing, roleRewards: nextRewards });
+      return res.json({ ok: true, message: `Removed Lv.${level} reward.` });
+    }
+
+    if (action === 'addMultiplier') {
+      const rid = cleanId(roleId);
+      const mult = Math.max(0.5, Math.min(10, Number.parseFloat(multiplier) || 1.5));
+      if (!rid) return res.status(400).json({ ok: false, error: 'Select a valid Role.' });
+      const nextMults = { ...(existing.multipliers || {}), [rid]: mult };
+      db.setXpSystem(guild.id, { ...existing, multipliers: nextMults });
+      return res.json({ ok: true, message: `Added ${mult}x XP boost.` });
+    }
+
+    if (action === 'removeMultiplier') {
+      const rid = cleanId(roleId);
+      const nextMults = { ...(existing.multipliers || {}) };
+      delete nextMults[rid];
+      db.setXpSystem(guild.id, { ...existing, multipliers: nextMults });
+      return res.json({ ok: true, message: 'Multiplier removed.' });
+    }
+
+    const normalizedMode = announceMode === 'same' ? 'current' : (['current', 'dm', 'channel', 'disabled'].includes(announceMode) ? announceMode : (existing.announceMode || 'current'));
+    db.setXpSystem(guild.id, {
+      ...existing,
+      enabled: enabled !== undefined ? Boolean(enabled) : Boolean(existing.enabled),
+      announceMode: normalizedMode,
+      announceChannelId: announceChannelId !== undefined ? (cleanId(announceChannelId) || null) : existing.announceChannelId,
+      cmdChannelId: cmdChannelId !== undefined ? (cleanId(cmdChannelId) || null) : existing.cmdChannelId,
+      roleRewards: roleRewards !== undefined ? roleRewards : (existing.roleRewards || {}),
+      multipliers: multipliers !== undefined ? multipliers : (existing.multipliers || {})
+    });
+    res.json({ ok: true, message: 'XP / Leveling config saved.' });
   });
 
   // ---------------------------------------------------------------------------
-  // REACTION ROLES
+  // REACTION ROLES (fixed: reads db.cache.reactionRoles & creates live panels)
   // ---------------------------------------------------------------------------
   api.get('/guilds/:guildId/settings/reactionroles', requireAuth(client), requireGuildAccess(client), (req, res) => {
-    const panels = db.getReactionRoles ? db.getReactionRoles(req.targetGuild.id) : [];
-    const panelArr = Array.isArray(panels) ? panels : Object.values(panels || {});
-    res.json({ ok: true, panels: panelArr });
+    const guildId = req.targetGuild.id;
+    const all = db.cache?.reactionRoles || {};
+    const panels = Object.entries(all)
+      .filter(([, p]) => p && p.guildId === guildId)
+      .map(([messageId, p]) => {
+        const mappingsObj = p.mappings && !Array.isArray(p.mappings) ? p.mappings : {};
+        const entries = Array.isArray(p.mappings)
+          ? p.mappings
+          : Object.entries(mappingsObj).map(([emoji, roleId]) => ({ emoji, roleId }));
+        return {
+          messageId,
+          channelId: p.channelId || '',
+          title: p.title || 'Reaction Role Panel',
+          mappings: mappingsObj,
+          entries
+        };
+      });
+    res.json({ ok: true, panels });
   });
 
-  api.post('/guilds/:guildId/settings/reactionroles', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
-    const { action, messageId, panelData } = req.body || {};
+  api.post('/guilds/:guildId/settings/reactionroles', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
+    const guild = req.targetGuild;
+    const { action, messageId, channelId, title, description, entries } = req.body || {};
     if (action === 'delete') {
-      if (db.deleteReactionRole) db.deleteReactionRole(req.targetGuild.id, messageId);
+      const mid = String(messageId || '').trim();
+      const existing = db.getReactionRoleMenu(mid);
+      if (existing?.channelId) {
+        const ch = guild.channels.cache.get(existing.channelId) || await guild.channels.fetch(existing.channelId).catch(() => null);
+        if (ch) {
+          const msg = await ch.messages.fetch(mid).catch(() => null);
+          if (msg) await msg.delete().catch(() => null);
+        }
+      }
+      db.deleteReactionRoleMenu(mid);
       return res.json({ ok: true, message: 'Reaction role panel deleted.' });
     }
-    if (action === 'add' && panelData) {
-      if (db.saveReactionRole) db.saveReactionRole(req.targetGuild.id, panelData);
-      return res.json({ ok: true, message: 'Reaction role panel saved.' });
+    if (action === 'create') {
+      const chId = cleanId(channelId);
+      const ch = chId ? (guild.channels.cache.get(chId) || await guild.channels.fetch(chId).catch(() => null)) : null;
+      if (!ch || !ch.isTextBased()) {
+        return res.status(400).json({ ok: false, error: 'Select a valid text channel to post the panel.' });
+      }
+      const cleanEntries = Array.isArray(entries)
+        ? entries.map(e => ({
+            emojiRaw: String(e?.emoji || '').trim(),
+            roleId: cleanId(e?.roleId),
+            desc: String(e?.desc || '').trim()
+          })).filter(e => e.emojiRaw && /^\d{15,22}$/.test(e.roleId))
+        : [];
+      if (cleanEntries.length === 0) {
+        return res.status(400).json({ ok: false, error: 'Add at least one valid emoji + role pair.' });
+      }
+      try {
+        let descText = description ? `${String(description).trim()}\n\n` : '';
+        const dbMappings = {};
+        for (const item of cleanEntries) {
+          const customMatch = item.emojiRaw.match(/<a?:.+:(\d+)>/);
+          const emojiKey = customMatch ? customMatch[1] : item.emojiRaw;
+          dbMappings[emojiKey] = item.roleId;
+          descText += item.desc
+            ? `${item.emojiRaw} | <@&${item.roleId}> **${item.desc}**\n\n`
+            : `${item.emojiRaw} | <@&${item.roleId}>\n\n`;
+        }
+        const cfg = db.getGuildConfig(guild.id);
+        const embed = new EmbedBuilder()
+          .setTitle(String(title || 'Reaction Roles').slice(0, 256))
+          .setDescription(descText.slice(0, 4096))
+          .setColor(cfg.accentColor || '#00f0ff');
+        const postedMsg = await ch.send({ embeds: [embed] });
+        db.saveReactionRoleMenu(postedMsg.id, {
+          guildId: guild.id,
+          channelId: ch.id,
+          title: String(title || 'Reaction Roles'),
+          mappings: dbMappings
+        });
+        for (const emojiKey of Object.keys(dbMappings)) {
+          await postedMsg.react(emojiKey).catch(() => null);
+        }
+        return res.json({ ok: true, message: `Reaction role panel posted in #${ch.name}!`, messageId: postedMsg.id });
+      } catch (err) {
+        return res.status(500).json({ ok: false, error: err.message });
+      }
     }
     res.status(400).json({ ok: false, error: 'Invalid reaction roles action.' });
   });
 
   // ---------------------------------------------------------------------------
-  // CUSTOM COMMANDS
+  // CUSTOM COMMANDS / SHORTCUTS (!ccmd) — fixed command/response keys + managers
   // ---------------------------------------------------------------------------
-  api.get('/guilds/:guildId/settings/ccmds', requireAuth(client), requireGuildAccess(client), (req, res) => {
-    const cfg = db.getGuildConfig(req.targetGuild.id);
-    res.json({ ok: true, commands: cfg.customCommands || {} });
+  api.get('/guilds/:guildId/settings/ccmds', requireAuth(client), requireGuildAccess(client), async (req, res) => {
+    const guild = req.targetGuild;
+    const cfg = db.getGuildConfig(guild.id);
+    const { default: commandMap, allCommands } = await import('../commands/loader.js').catch(() => ({ default: new Map(), allCommands: [] }));
+    const managersRaw = Array.isArray(cfg.ccmdManagers) ? cfg.ccmdManagers : [];
+    const managers = await Promise.all(managersRaw.map(uid => resolveUserMeta(client, guild, uid)));
+    const availableCommands = Array.from(new Set((allCommands || []).map(c => c?.name).filter(Boolean))).sort();
+    const commandsList = cfg.customCommands || {};
+    res.json({
+      ok: true,
+      commands: commandsList,
+      customCommands: commandsList,
+      managers,
+      availableCommands,
+      prefix: cfg.prefix || '!'
+    });
   });
 
-  api.post('/guilds/:guildId/settings/ccmds', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
-    const { action, alias, response } = req.body || {};
-    const cfg = db.getGuildConfig(req.targetGuild.id);
+  api.post('/guilds/:guildId/settings/ccmds', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
+    const guild = req.targetGuild;
+    const { action, alias, command, response, userId } = req.body || {};
+    const cfg = db.getGuildConfig(guild.id);
     const cmds = { ...(cfg.customCommands || {}) };
+
     if (action === 'add') {
-      const cleanAlias = String(alias || '').trim().toLowerCase().slice(0, 32);
-      if (!cleanAlias) return res.status(400).json({ ok: false, error: 'Alias required.' });
-      cmds[cleanAlias] = String(response || '').trim();
-      db.updateGuildConfig(req.targetGuild.id, { customCommands: cmds });
-      return res.json({ ok: true, message: `Command !${cleanAlias} saved.` });
+      const cleanAlias = String(alias || '').trim().toLowerCase().replace(/^!/, '').slice(0, 32);
+      const targetVal = String(command ?? response ?? '').trim().toLowerCase().replace(/^!/, '');
+      if (!cleanAlias || !targetVal) return res.status(400).json({ ok: false, error: 'Shortcut alias and target Athena command are required.' });
+      const { default: commandMap } = await import('../commands/loader.js').catch(() => ({ default: new Map() }));
+      if (commandMap?.size && !commandMap.has(targetVal.split(/\s+/)[0])) {
+        return res.status(400).json({ ok: false, error: `Target command "!${targetVal.split(/\s+/)[0]}" was not found in Athena's command list. Use Auto-Reply Triggers for custom text replies.` });
+      }
+      if (commandMap?.size && commandMap.has(cleanAlias)) {
+        return res.status(400).json({ ok: false, error: `"!${cleanAlias}" is already a built-in Athena command.` });
+      }
+      cmds[cleanAlias] = targetVal;
+      db.updateGuildConfig(guild.id, { customCommands: cmds });
+      return res.json({ ok: true, message: `Shortcut !${cleanAlias} -> !${targetVal} saved.` });
     }
     if (action === 'delete') {
       delete cmds[String(alias || '').trim().toLowerCase()];
-      db.updateGuildConfig(req.targetGuild.id, { customCommands: cmds });
-      return res.json({ ok: true, message: 'Command deleted.' });
+      db.updateGuildConfig(guild.id, { customCommands: cmds });
+      return res.json({ ok: true, message: 'Shortcut deleted.' });
+    }
+    if (action === 'grant') {
+      const uid = cleanId(userId);
+      if (!/^\d{15,22}$/.test(uid)) return res.status(400).json({ ok: false, error: 'Valid Discord User ID required.' });
+      const managers = Array.isArray(cfg.ccmdManagers) ? [...cfg.ccmdManagers] : [];
+      if (!managers.includes(uid)) {
+        managers.push(uid);
+        db.updateGuildConfig(guild.id, { ccmdManagers: managers });
+      }
+      return res.json({ ok: true, message: 'Custom command manager access granted.' });
+    }
+    if (action === 'revoke') {
+      const uid = cleanId(userId);
+      const managers = (cfg.ccmdManagers || []).filter(id => id !== uid);
+      db.updateGuildConfig(guild.id, { ccmdManagers: managers });
+      return res.json({ ok: true, message: 'Manager access revoked.' });
     }
     res.status(400).json({ ok: false, error: 'Invalid ccmd action.' });
   });
 
   // ---------------------------------------------------------------------------
-  // BIRTHDAY
-  // ---------------------------------------------------------------------------
-  api.get('/guilds/:guildId/settings/birthday', requireAuth(client), requireGuildAccess(client), (req, res) => {
-    const bCfg = db.getBirthdayConfig ? db.getBirthdayConfig(req.targetGuild.id) : {};
-    const bdays = db.getBirthdays ? db.getBirthdays(req.targetGuild.id) : {};
-    const birthdayArr = Object.entries(bdays || {}).map(([userId, v]) => ({ userId, day: v.day, month: v.month }));
-    res.json({ ok: true, channelId: bCfg.channelId || '', birthdays: birthdayArr });
-  });
-
-  api.post('/guilds/:guildId/settings/birthday', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
-    const { action, channelId, userId, day, month } = req.body || {};
-    if (action === 'setChannel') {
-      if (db.setBirthdayChannel) db.setBirthdayChannel(req.targetGuild.id, String(channelId || ''));
-      return res.json({ ok: true, message: 'Birthday channel set.' });
-    }
-    if (action === 'set') {
-      if (db.setBirthday) db.setBirthday(req.targetGuild.id, String(userId || ''), Number(day), Number(month));
-      return res.json({ ok: true, message: 'Birthday set.' });
-    }
-    res.status(400).json({ ok: false, error: 'Invalid birthday action.' });
-  });
-
-  // ---------------------------------------------------------------------------
-  // YOUTUBE NOTIFIER
+  // YOUTUBE NOTIFIER (fixed: auto-resolves URL/@handle + supports test alert)
   // ---------------------------------------------------------------------------
   api.get('/guilds/:guildId/settings/youtube', requireAuth(client), requireGuildAccess(client), (req, res) => {
     const notifiers = db.getYouTubeNotifiers ? db.getYouTubeNotifiers(req.targetGuild.id) : [];
     res.json({ ok: true, notifiers: notifiers || [] });
   });
 
-  api.post('/guilds/:guildId/settings/youtube', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
-    const { action, youtubeId, youtubeUrl, channelName, discordChannelId, customMessage } = req.body || {};
+  api.post('/guilds/:guildId/settings/youtube', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
+    const guild = req.targetGuild;
+    const { action, youtubeId, youtubeUrl, discordChannelId, customMessage } = req.body || {};
+
     if (action === 'add') {
-      if (!youtubeId || !discordChannelId) return res.status(400).json({ ok: false, error: 'youtubeId and discordChannelId required.' });
-      if (db.addYouTubeNotifier) db.addYouTubeNotifier(req.targetGuild.id, { youtubeId: String(youtubeId), youtubeUrl: String(youtubeUrl || ''), channelName: String(channelName || ''), discordChannelId: String(discordChannelId), customMessage: String(customMessage || '') });
-      return res.json({ ok: true, message: 'YouTube notifier added.' });
+      const targetUrl = String(youtubeUrl || youtubeId || '').trim();
+      const chId = cleanId(discordChannelId);
+      if (!targetUrl || !chId) return res.status(400).json({ ok: false, error: 'YouTube URL/@handle and Discord channel are required.' });
+      try {
+        const { resolveYouTubeChannel, getLatestVideo } = await import('../utils/youtubeNotifier.js');
+        const { manageWebSubSubscription } = await import('../utils/websub.js').catch(() => ({}));
+        const resolved = await resolveYouTubeChannel(targetUrl);
+        if (!resolved?.channelId) {
+          return res.status(400).json({ ok: false, error: 'Could not resolve a YouTube channel from that URL/@handle.' });
+        }
+        const current = db.getYouTubeNotifiers(guild.id) || [];
+        if (current.some(n => n.youtubeId === resolved.channelId)) {
+          return res.status(400).json({ ok: false, error: 'This YouTube channel is already tracked in this server.' });
+        }
+        const latestVideo = await getLatestVideo(resolved.channelId).catch(() => null);
+        const channelName = resolved.channelName || latestVideo?.channelName || latestVideo?.author || 'YouTube Channel';
+        db.addYouTubeNotifier(guild.id, {
+          youtubeId: resolved.channelId,
+          youtubeUrl: resolved.channelUrl || targetUrl,
+          channelName,
+          discordChannelId: chId,
+          customMessage: String(customMessage || '').trim(),
+          lastVideoId: latestVideo?.id || null,
+          recentVideoIds: latestVideo?.id ? [latestVideo.id] : []
+        });
+        if (manageWebSubSubscription) manageWebSubSubscription(resolved.channelId, 'subscribe');
+        return res.json({ ok: true, message: `YouTube notifier added for ${channelName}!` });
+      } catch (err) {
+        return res.status(500).json({ ok: false, error: err.message });
+      }
     }
+
     if (action === 'remove') {
-      if (db.removeYouTubeNotifier) db.removeYouTubeNotifier(req.targetGuild.id, String(youtubeId || ''));
+      const { manageWebSubSubscription } = await import('../utils/websub.js').catch(() => ({}));
+      const idToRemove = String(youtubeId || '').trim();
+      db.removeYouTubeNotifier(guild.id, idToRemove);
+      if (manageWebSubSubscription) manageWebSubSubscription(idToRemove, 'unsubscribe');
       return res.json({ ok: true, message: 'YouTube notifier removed.' });
     }
+
+    if (action === 'test') {
+      try {
+        const { getLatestVideo, sendYouTubeNotification } = await import('../utils/youtubeNotifier.js');
+        const list = db.getYouTubeNotifiers(guild.id) || [];
+        const n = list.find(x => x.youtubeId === youtubeId) || list[0];
+        if (!n) return res.status(404).json({ ok: false, error: 'No YouTube notifier configured to test.' });
+        let video = await getLatestVideo(n.youtubeId).catch(() => null);
+        if (!video?.id) {
+          video = {
+            id: 'dQw4w9WgXcQ',
+            title: 'Sample Test Video Alert',
+            link: n.youtubeUrl,
+            author: n.channelName || 'YouTube Creator',
+            pubDate: new Date(),
+            thumbnail: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+            channelName: n.channelName || 'YouTube Channel'
+          };
+        }
+        const ok = await sendYouTubeNotification(client, guild, n, video, true);
+        if (!ok) return res.status(400).json({ ok: false, error: 'Could not send test alert. Verify bot permissions in target channel.' });
+        return res.json({ ok: true, message: `Test notification sent for ${n.channelName || n.youtubeId}!` });
+      } catch (err) {
+        return res.status(500).json({ ok: false, error: err.message });
+      }
+    }
+
     res.status(400).json({ ok: false, error: 'Invalid youtube action.' });
   });
 
   // ---------------------------------------------------------------------------
-  // SERVER STATS CHANNELS
-  // ---------------------------------------------------------------------------
-  api.get('/guilds/:guildId/settings/statstats', requireAuth(client), requireGuildAccess(client), (req, res) => {
-    const cfg = db.getGuildConfig(req.targetGuild.id);
-    res.json({ ok: true, statChannels: cfg.statChannels || { members: '', bots: '', boosts: '', users: '' } });
-  });
-
-  api.post('/guilds/:guildId/settings/statstats', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
-    const { statChannels } = req.body || {};
-    const sc = statChannels || {};
-    db.updateGuildConfig(req.targetGuild.id, { statChannels: { members: String(sc.members || ''), bots: String(sc.bots || ''), boosts: String(sc.boosts || ''), users: String(sc.users || '') } });
-    res.json({ ok: true, message: 'Server stat channels saved.' });
-  });
-
-  // ---------------------------------------------------------------------------
-  // ECONOMY & SHOP
-  // ---------------------------------------------------------------------------
-  api.get('/guilds/:guildId/settings/economy', requireAuth(client), requireGuildAccess(client), async (req, res) => {
-    const topRaw = db.getTopUsersEconomy ? await Promise.resolve(db.getTopUsersEconomy(req.targetGuild.id, 10)).catch(() => []) : [];
-    const shopItems = db.getCustomShopItems ? db.getCustomShopItems(req.targetGuild.id) : [];
-    const topUsers = await Promise.all((topRaw || []).map(async u => {
-      const meta = await resolveUserMeta(client, req.targetGuild, u.id);
-      return { ...u, displayName: meta.displayName };
-    }));
-    res.json({ ok: true, topUsers, shopItems: shopItems || [] });
-  });
-
-  api.post('/guilds/:guildId/settings/economy', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
-    const { action, item, itemId } = req.body || {};
-    if (action === 'addItem') {
-      if (!item || !item.name || item.price == null) return res.status(400).json({ ok: false, error: 'name and price required.' });
-      if (db.addCustomShopItem) db.addCustomShopItem(req.targetGuild.id, item);
-      return res.json({ ok: true, message: 'Shop item added.' });
-    }
-    if (action === 'removeItem') {
-      if (db.removeCustomShopItem) db.removeCustomShopItem(req.targetGuild.id, String(itemId || ''));
-      return res.json({ ok: true, message: 'Shop item removed.' });
-    }
-    res.status(400).json({ ok: false, error: 'Invalid economy action.' });
-  });
-
-  // ---------------------------------------------------------------------------
-  // AUTO REACT
+  // AUTO REACT (fixed: supports action: 'save' | 'remove' | 'clear')
   // ---------------------------------------------------------------------------
   api.get('/guilds/:guildId/settings/autoreact', requireAuth(client), requireGuildAccess(client), (req, res) => {
     const cfg = db.getGuildConfig(req.targetGuild.id);
@@ -1368,30 +1838,34 @@ export function registerDashboardRoutes(app, client) {
   });
 
   api.post('/guilds/:guildId/settings/autoreact', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
-    const { reacts } = req.body || {};
-    db.updateGuildConfig(req.targetGuild.id, { autoReacts: reacts || {} });
-    res.json({ ok: true, message: 'Auto react settings saved.' });
-  });
+    const guild = req.targetGuild;
+    const { action, channelId, emojis, reacts } = req.body || {};
+    const cfg = db.getGuildConfig(guild.id);
+    const current = { ...(cfg.autoReacts || {}) };
 
-  // ---------------------------------------------------------------------------
-  // STICKY MESSAGES
-  // ---------------------------------------------------------------------------
-  api.get('/guilds/:guildId/settings/sticky', requireAuth(client), requireGuildAccess(client), (req, res) => {
-    const all = db.getAllStickyMessages ? db.getAllStickyMessages(req.targetGuild.id) : {};
-    const stickies = Object.entries(all || {}).map(([channelId, v]) => ({ channelId, content: v.content || '', footer: v.footer || '' }));
-    res.json({ ok: true, stickies });
-  });
-
-  api.post('/guilds/:guildId/settings/sticky', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
-    const { action, channelId, content, footer } = req.body || {};
-    if (!channelId) return res.status(400).json({ ok: false, error: 'channelId required.' });
-    if (action === 'remove') {
-      if (db.removeStickyMessage) db.removeStickyMessage(req.targetGuild.id, String(channelId));
-      return res.json({ ok: true, message: 'Sticky message removed.' });
+    if (action === 'clear') {
+      db.updateGuildConfig(guild.id, { autoReacts: {} });
+      return res.json({ ok: true, message: 'All auto-react rules cleared.' });
     }
-    if (db.setStickyMessage) db.setStickyMessage(req.targetGuild.id, String(channelId), String(content || ''));
-    if (footer !== undefined && db.setStickyFooter) db.setStickyFooter(req.targetGuild.id, String(channelId), String(footer));
-    res.json({ ok: true, message: 'Sticky message saved.' });
+    if (action === 'remove') {
+      const cid = cleanId(channelId);
+      delete current[cid];
+      db.updateGuildConfig(guild.id, { autoReacts: current });
+      return res.json({ ok: true, message: 'Auto-react rule removed.' });
+    }
+    if (action === 'save') {
+      const cid = cleanId(channelId);
+      const list = Array.isArray(emojis) ? emojis.map(e => String(e).trim()).filter(Boolean).slice(0, 10) : [];
+      if (!/^\d{15,22}$/.test(cid) || list.length === 0) {
+        return res.status(400).json({ ok: false, error: 'Valid Channel and at least one emoji are required.' });
+      }
+      current[cid] = list;
+      db.updateGuildConfig(guild.id, { autoReacts: current });
+      return res.json({ ok: true, message: 'Auto-react rule saved.' });
+    }
+
+    db.updateGuildConfig(guild.id, { autoReacts: reacts || current });
+    res.json({ ok: true, message: 'Auto react settings saved.' });
   });
 
   // ---------------------------------------------------------------------------
@@ -1418,38 +1892,93 @@ export function registerDashboardRoutes(app, client) {
   });
 
   // ---------------------------------------------------------------------------
-  // MORNING DISPATCHER
+  // MORNING DISPATCHER (full options: ping, footerText, test send live)
   // ---------------------------------------------------------------------------
   api.get('/guilds/:guildId/settings/morning', requireAuth(client), requireGuildAccess(client), (req, res) => {
-    const cfg = db.getMorningConfig ? db.getMorningConfig(req.targetGuild.id) : {};
-    res.json({ ok: true, enabled: Boolean(cfg.enabled), channelId: cfg.channelId || '', timezone: cfg.timezone || 'Asia/Kolkata' });
+    const cfg = db.getMorningConfig(req.targetGuild.id);
+    res.json({
+      ok: true,
+      enabled: Boolean(cfg.enabled),
+      channelId: cfg.channelId || '',
+      timezone: cfg.timezone || 'Asia/Kolkata',
+      ping: cfg.ping || 'none',
+      footerText: cfg.footerText || '',
+      customQuotes: Array.isArray(cfg.customQuotes) ? cfg.customQuotes : [],
+      lastSentDate: cfg.lastSentDate || null
+    });
   });
 
-  api.post('/guilds/:guildId/settings/morning', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
-    const { enabled, channelId, timezone } = req.body || {};
-    if (db.updateMorningConfig) db.updateMorningConfig(req.targetGuild.id, { enabled: Boolean(enabled), channelId: String(channelId || ''), timezone: String(timezone || 'Asia/Kolkata') });
+  api.post('/guilds/:guildId/settings/morning', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
+    const guild = req.targetGuild;
+    const { action, enabled, channelId, timezone, ping, footerText, customQuotes } = req.body || {};
+
+    if (action === 'test') {
+      try {
+        const { dispatchMorningMessage } = await import('../utils/morningEngine.js');
+        const ok = await dispatchMorningMessage(guild, client, true);
+        if (!ok) return res.status(400).json({ ok: false, error: 'Failed to dispatch test morning thought (check channel/permissions).' });
+        return res.json({ ok: true, message: 'Live morning thought sent to Discord!' });
+      } catch (err) {
+        return res.status(500).json({ ok: false, error: err.message });
+      }
+    }
+
+    const patch = {
+      enabled: Boolean(enabled),
+      channelId: cleanId(channelId) || null,
+      timezone: String(timezone || 'Asia/Kolkata').trim() || 'Asia/Kolkata'
+    };
+    if (ping !== undefined) {
+      const cleanPing = cleanId(ping);
+      patch.ping = (ping === 'here' || ping === 'none') ? ping : (cleanPing || 'none');
+    }
+    if (footerText !== undefined) {
+      patch.footerText = String(footerText || '').trim().slice(0, 200);
+    }
+    if (Array.isArray(customQuotes)) {
+      patch.customQuotes = customQuotes.map(q => String(q).trim()).filter(Boolean).slice(0, 50);
+    }
+    db.updateMorningConfig(guild.id, patch);
     res.json({ ok: true, message: 'Morning dispatcher saved.' });
   });
 
   // ---------------------------------------------------------------------------
-  // ALL GUILD CHANNELS (for dashboard dropdowns)
+  // ALL GUILD CHANNELS & ROLES (lightweight fresh endpoints for dropdowns)
   // ---------------------------------------------------------------------------
   api.get('/guilds/:guildId/channels', requireAuth(client), requireGuildAccess(client), async (req, res) => {
     try {
       const guild = req.targetGuild;
-      // Try to fetch fresh channels (bypasses cache gaps)
       await guild.channels.fetch().catch(() => {});
       const channels = guild.channels.cache
-        .filter(c => [0, 2, 4, 5, 10, 11, 12, 13, 14, 15].includes(c.type)) // text, voice, category, news, threads, stage, forum
+        .filter(c => [0, 2, 4, 5, 10, 11, 12, 13, 14, 15].includes(c.type))
         .map(c => ({
           id: c.id,
           name: c.name,
-          type: c.type, // 0=text,2=voice,4=category,5=news
+          type: c.type,
           parentId: c.parentId || null,
           position: c.rawPosition || 0
         }))
         .sort((a, b) => a.position - b.position);
       res.json({ ok: true, channels });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  api.get('/guilds/:guildId/roles', requireAuth(client), requireGuildAccess(client), async (req, res) => {
+    try {
+      const guild = req.targetGuild;
+      await guild.roles.fetch().catch(() => {});
+      const roles = guild.roles.cache
+        .filter(r => r.id !== guild.roles.everyone.id && !r.managed)
+        .sort((a, b) => b.position - a.position)
+        .map(r => ({
+          id: r.id,
+          name: r.name,
+          color: r.hexColor && r.hexColor !== '#000000' ? r.hexColor : '#00f0ff',
+          position: r.position
+        }));
+      res.json({ ok: true, roles });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
     }
@@ -1470,14 +1999,14 @@ export function registerDashboardRoutes(app, client) {
   api.post('/guilds/:guildId/settings/media', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
     const { mediaChannelId, autoMediaAll } = req.body || {};
     db.updateGuildConfig(req.targetGuild.id, {
-      mediaChannelId: String(mediaChannelId || '').trim() || null,
+      mediaChannelId: cleanId(mediaChannelId) || null,
       autoMediaAll: Boolean(autoMediaAll)
     });
     res.json({ ok: true, message: 'Media downloader settings saved.' });
   });
 
   // ---------------------------------------------------------------------------
-  // MESSAGE DELETE LOG (quick-set for msgDeletes module)
+  // MESSAGE DELETE LOG
   // ---------------------------------------------------------------------------
   api.get('/guilds/:guildId/settings/msgdeletelog', requireAuth(client), requireGuildAccess(client), (req, res) => {
     const cfg = db.getGuildConfig(req.targetGuild.id);
@@ -1497,21 +2026,20 @@ export function registerDashboardRoutes(app, client) {
     if (!sl.modules) sl.modules = {};
     if (!sl.modules.msgDeletes) sl.modules.msgDeletes = {};
     sl.modules.msgDeletes.enabled = Boolean(enabled);
-    sl.modules.msgDeletes.channelId = String(channelId || '').trim() || null;
-    if (Boolean(enabled)) sl.enabled = true; // auto-enable master switch
+    sl.modules.msgDeletes.channelId = cleanId(channelId) || null;
+    if (Boolean(enabled)) sl.enabled = true;
     db.updateGuildConfig(req.targetGuild.id, { serverLogs: sl });
     res.json({ ok: true, message: 'Message delete log saved.' });
   });
 
   // ---------------------------------------------------------------------------
-  // QUARANTINE SETUP
+  // QUARANTINE SETUP (fixed gatekeeper preservation & array length)
   // ---------------------------------------------------------------------------
   api.get('/guilds/:guildId/settings/quarantine', requireAuth(client), requireGuildAccess(client), (req, res) => {
     const cfg = db.getGuildConfig(req.targetGuild.id);
     const guild = req.targetGuild;
-    // Current quarantined users count
-    const quarantinedUsers = db.getQuarantinedInGuild ? db.getQuarantinedInGuild(guild.id) : {};
-    const count = Object.keys(quarantinedUsers).length;
+    const quarantinedUsers = db.getQuarantinedInGuild ? db.getQuarantinedInGuild(guild.id) : [];
+    const count = Array.isArray(quarantinedUsers) ? quarantinedUsers.length : Object.keys(quarantinedUsers || {}).length;
     res.json({
       ok: true,
       quarantineRoleId: cfg.quarantineRoleId || '',
@@ -1532,35 +2060,242 @@ export function registerDashboardRoutes(app, client) {
     const guild = req.targetGuild;
 
     if (action === 'autosetup') {
-      // Trigger auto-setup of quarantine infrastructure
       try {
-        const { autoSetupQuarantine } = await import('../utils/helpers.js').catch(() => ({}));
-        if (autoSetupQuarantine) {
-          await autoSetupQuarantine(guild);
-          const cfg2 = db.getGuildConfig(guild.id);
-          return res.json({ ok: true, message: 'Quarantine auto-setup complete.', quarantineRoleId: cfg2.quarantineRoleId, quarantineChannelId: cfg2.quarantineChannelId, quarantineCategoryId: cfg2.quarantineCategoryId });
-        }
-        return res.status(501).json({ ok: false, error: 'Auto-setup not available.' });
+        const { autoSetupQuarantine } = await import('../utils/helpers.js');
+        await autoSetupQuarantine(guild);
+        const cfg2 = db.getGuildConfig(guild.id);
+        return res.json({
+          ok: true,
+          message: 'Quarantine auto-setup complete.',
+          quarantineRoleId: cfg2.quarantineRoleId,
+          quarantineChannelId: cfg2.quarantineChannelId,
+          quarantineVcId: cfg2.quarantineVcId,
+          quarantineCategoryId: cfg2.quarantineCategoryId
+        });
       } catch (err) {
         return res.status(500).json({ ok: false, error: err.message });
       }
     }
 
-    // Manual save
     const updates = {};
-    if (quarantineRoleId !== undefined) updates.quarantineRoleId = String(quarantineRoleId || '').trim() || null;
-    if (quarantineChannelId !== undefined) updates.quarantineChannelId = String(quarantineChannelId || '').trim() || null;
-    if (quarantineVcId !== undefined) updates.quarantineVcId = String(quarantineVcId || '').trim() || null;
-    if (quarantineCategoryId !== undefined) updates.quarantineCategoryId = String(quarantineCategoryId || '').trim() || null;
-    const cfg = db.getGuildConfig(guild.id);
-    const gk = { ...(cfg.gatekeeper || {}), enabled: false, minAgeHours: 24, requireAvatar: false, action: 'quarantine' };
-    if (gatekeeperEnabled !== undefined) gk.enabled = Boolean(gatekeeperEnabled);
-    if (gatekeeperMinAge !== undefined) gk.minAgeHours = Math.max(0, parseInt(gatekeeperMinAge) || 0);
-    if (gatekeeperRequireAvatar !== undefined) gk.requireAvatar = Boolean(gatekeeperRequireAvatar);
-    if (gatekeeperAction !== undefined) gk.action = ['quarantine', 'kick', 'ban'].includes(gatekeeperAction) ? gatekeeperAction : 'quarantine';
-    updates.gatekeeper = gk;
+    if (quarantineRoleId !== undefined) updates.quarantineRoleId = cleanId(quarantineRoleId) || null;
+    if (quarantineChannelId !== undefined) updates.quarantineChannelId = cleanId(quarantineChannelId) || null;
+    if (quarantineVcId !== undefined) updates.quarantineVcId = cleanId(quarantineVcId) || null;
+    if (quarantineCategoryId !== undefined) updates.quarantineCategoryId = cleanId(quarantineCategoryId) || null;
+
+    if (gatekeeperEnabled !== undefined || gatekeeperMinAge !== undefined || gatekeeperRequireAvatar !== undefined || gatekeeperAction !== undefined) {
+      const cfg = db.getGuildConfig(guild.id);
+      const gk = { enabled: false, minAgeHours: 24, requireAvatar: false, action: 'quarantine', ...(cfg.gatekeeper || {}) };
+      if (gatekeeperEnabled !== undefined) gk.enabled = Boolean(gatekeeperEnabled);
+      if (gatekeeperMinAge !== undefined) gk.minAgeHours = Math.max(0, Number.parseInt(gatekeeperMinAge, 10) || 0);
+      if (gatekeeperRequireAvatar !== undefined) gk.requireAvatar = Boolean(gatekeeperRequireAvatar);
+      if (gatekeeperAction !== undefined) gk.action = ['quarantine', 'kick', 'ban'].includes(gatekeeperAction) ? gatekeeperAction : 'quarantine';
+      updates.gatekeeper = gk;
+    }
+
     db.updateGuildConfig(guild.id, updates);
     res.json({ ok: true, message: 'Quarantine settings saved.' });
+  });
+
+  // ---------------------------------------------------------------------------
+  // BOT GENERAL & CORE CHANNELS, AUTH TIERS (!auth), IGNORE (!ignore)
+  // ---------------------------------------------------------------------------
+  api.get('/guilds/:guildId/settings/general', requireAuth(client), requireGuildAccess(client), (req, res) => {
+    const guild = req.targetGuild;
+    const cfg = db.getGuildConfig(guild.id);
+    const authRoles = db.getAuthRoles(guild.id);
+    res.json({
+      ok: true,
+      prefix: cfg.prefix || '!',
+      accentColor: cfg.accentColor || '#00f0ff',
+      shortcutsEnabled: cfg.shortcutsEnabled !== false,
+      maxWarnings: cfg.maxWarnings ?? 3,
+      antiNukePunishment: cfg.antiNukePunishment || 'ban',
+      antiNukeThreshold: cfg.antiNukeThreshold ?? 1,
+      aiModeEnabled: Boolean(cfg.aiModeEnabled),
+      aiChannelId: cfg.aiChannelId || '',
+      rateChannelId: db.getRateChannel(guild.id) || '',
+      quoteChannelId: cfg.quoteChannelId || '',
+      suggestionChannelId: cfg.suggestionChannelId || '',
+      starboardChannelId: cfg.starboardChannelId || '',
+      starboardThreshold: cfg.starboardThreshold ?? 3,
+      securityLogChannelId: cfg.securityLogChannelId || cfg.logChannel || '',
+      inviteChannelId: cfg.inviteChannelId || '',
+      homeVcId: cfg.homeVcId || '',
+      authRoles,
+      ignoredChannels: db.getIgnoredChannels(guild.id) || [],
+      ignoredCategories: db.getIgnoredCategories(guild.id) || []
+    });
+  });
+
+  api.post('/guilds/:guildId/settings/general', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
+    const guild = req.targetGuild;
+    const b = req.body || {};
+    const updates = {};
+
+    if (b.prefix !== undefined) {
+      const p = String(b.prefix || '!').trim().slice(0, 5);
+      if (p) updates.prefix = p;
+    }
+    if (b.accentColor !== undefined) {
+      const c = String(b.accentColor || '').trim();
+      updates.accentColor = /^#[0-9a-f]{6}$/i.test(c) ? c.toUpperCase() : null;
+    }
+    if (b.shortcutsEnabled !== undefined) updates.shortcutsEnabled = Boolean(b.shortcutsEnabled);
+    if (b.maxWarnings !== undefined) updates.maxWarnings = Math.max(1, Math.min(25, Number.parseInt(b.maxWarnings, 10) || 3));
+    if (b.antiNukePunishment !== undefined && ['ban', 'kick', 'strip'].includes(b.antiNukePunishment)) {
+      updates.antiNukePunishment = b.antiNukePunishment;
+    }
+    if (b.antiNukeThreshold !== undefined) {
+      updates.antiNukeThreshold = Math.max(1, Math.min(20, Number.parseInt(b.antiNukeThreshold, 10) || 1));
+    }
+    if (b.aiModeEnabled !== undefined) updates.aiModeEnabled = Boolean(b.aiModeEnabled);
+    if (b.aiChannelId !== undefined) updates.aiChannelId = cleanId(b.aiChannelId) || null;
+    if (b.rateChannelId !== undefined) db.setRateChannel(guild.id, cleanId(b.rateChannelId) || null);
+    if (b.quoteChannelId !== undefined) updates.quoteChannelId = cleanId(b.quoteChannelId) || null;
+    if (b.suggestionChannelId !== undefined) updates.suggestionChannelId = cleanId(b.suggestionChannelId) || null;
+    if (b.starboardChannelId !== undefined) updates.starboardChannelId = cleanId(b.starboardChannelId) || null;
+    if (b.starboardThreshold !== undefined) updates.starboardThreshold = Math.max(1, Math.min(50, Number.parseInt(b.starboardThreshold, 10) || 3));
+    if (b.securityLogChannelId !== undefined) updates.securityLogChannelId = cleanId(b.securityLogChannelId) || null;
+    if (b.inviteChannelId !== undefined) updates.inviteChannelId = cleanId(b.inviteChannelId) || null;
+    if (b.homeVcId !== undefined) updates.homeVcId = cleanId(b.homeVcId) || null;
+
+    if (b.authRoles && typeof b.authRoles === 'object') {
+      if (b.authRoles.admin !== undefined) db.updateAuthRoles(guild.id, 'admin', cleanIdArr(b.authRoles.admin));
+      if (b.authRoles.mod !== undefined) db.updateAuthRoles(guild.id, 'mod', cleanIdArr(b.authRoles.mod));
+      if (b.authRoles.staff !== undefined) db.updateAuthRoles(guild.id, 'staff', cleanIdArr(b.authRoles.staff));
+    }
+
+    if (b.ignoredChannels !== undefined) {
+      const chs = Array.isArray(b.ignoredChannels) ? b.ignoredChannels : [];
+      if (chs.includes('ALL')) db.updateIgnoredChannels(guild.id, ['ALL']);
+      else db.updateIgnoredChannels(guild.id, cleanIdArr(chs));
+    }
+    if (b.ignoredCategories !== undefined) {
+      db.updateIgnoredCategories(guild.id, cleanIdArr(b.ignoredCategories));
+    }
+
+    if (Object.keys(updates).length > 0) db.updateGuildConfig(guild.id, updates);
+    res.json({ ok: true, message: 'General bot & channel configuration saved.' });
+  });
+
+  // ---------------------------------------------------------------------------
+  // VOICE HUBS & JOIN-TO-CREATE (!jtc, !voicerole, !autovcstatus, !bump)
+  // ---------------------------------------------------------------------------
+  api.get('/guilds/:guildId/settings/jtc', requireAuth(client), requireGuildAccess(client), (req, res) => {
+    const guild = req.targetGuild;
+    const cfg = db.getGuildConfig(guild.id);
+    const jtc = db.getJtcConfig(guild.id) || {};
+    const tiered = db.getTieredJtcConfig(guild.id) || null;
+    res.json({
+      ok: true,
+      jtc: {
+        lobbyChannelId: jtc.lobbyChannelId || '',
+        categoryId: jtc.categoryId || '',
+        panelChannelId: jtc.panelChannelId || '',
+        secondaryLobbyChannelId: jtc.secondaryLobbyChannelId || ''
+      },
+      tiered,
+      voiceRoleId: db.getVoiceRole(guild.id) || '',
+      autoVcStatus: Boolean(cfg.autoVcStatus),
+      customVcStatuses: Array.isArray(cfg.customVcStatuses) ? cfg.customVcStatuses : [],
+      bumpDisabled: Boolean(cfg.bumpDisabled),
+      bumpRoleIds: Array.isArray(cfg.bumpRoleIds) ? cfg.bumpRoleIds : []
+    });
+  });
+
+  api.post('/guilds/:guildId/settings/jtc', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
+    const guild = req.targetGuild;
+    const b = req.body || {};
+
+    if (b.action === 'saveJtc') {
+      const lobby = cleanId(b.lobbyChannelId);
+      const cat = cleanId(b.categoryId);
+      const panelCh = cleanId(b.panelChannelId);
+      const secLobby = cleanId(b.secondaryLobbyChannelId);
+      if (lobby || cat || panelCh) {
+        db.setJtcConfig(guild.id, lobby || null, cat || null, panelCh || null);
+      }
+      if (b.secondaryLobbyChannelId !== undefined) {
+        db.setSecondaryJtcConfig(guild.id, secLobby || null);
+      }
+      return res.json({ ok: true, message: 'Join-to-Create bindings saved.' });
+    }
+
+    if (b.action === 'clearJtc') {
+      db.clearJtcConfig(guild.id);
+      return res.json({ ok: true, message: 'Standard Join-to-Create config cleared.' });
+    }
+
+    if (b.action === 'syncTierStatuses') {
+      try {
+        const { syncJtcLobbyStatuses } = await import('../commands/jtc.js');
+        const result = await syncJtcLobbyStatuses(guild);
+        return res.json({ ok: true, message: `Synced ${result.updated || 0} JTC lobby voice statuses.` });
+      } catch (err) {
+        return res.status(500).json({ ok: false, error: err.message });
+      }
+    }
+
+    if (b.action === 'saveVoiceMisc') {
+      if (b.voiceRoleId !== undefined) {
+        db.setVoiceRole(guild.id, cleanId(b.voiceRoleId) || null);
+      }
+      const updates = {};
+      if (b.autoVcStatus !== undefined) updates.autoVcStatus = Boolean(b.autoVcStatus);
+      if (Array.isArray(b.customVcStatuses)) updates.customVcStatuses = b.customVcStatuses.map(s => String(s).trim()).filter(Boolean).slice(0, 40);
+      if (b.bumpDisabled !== undefined) updates.bumpDisabled = Boolean(b.bumpDisabled);
+      if (b.bumpRoleIds !== undefined) updates.bumpRoleIds = cleanIdArr(b.bumpRoleIds);
+      if (Object.keys(updates).length > 0) db.updateGuildConfig(guild.id, updates);
+      return res.json({ ok: true, message: 'Voice & Bump settings saved.' });
+    }
+
+    res.status(400).json({ ok: false, error: 'Invalid voice hub action.' });
+  });
+
+  // ---------------------------------------------------------------------------
+  // AUTO-REPLY TRIGGERS (!trigger / !autoreply)
+  // ---------------------------------------------------------------------------
+  api.get('/guilds/:guildId/settings/triggers', requireAuth(client), requireGuildAccess(client), (req, res) => {
+    const guild = req.targetGuild;
+    const autoReplies = db.getAutoReplies ? db.getAutoReplies(guild.id) : [];
+    res.json({ ok: true, triggers: autoReplies });
+  });
+
+  api.post('/guilds/:guildId/settings/triggers', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
+    const guild = req.targetGuild;
+    const { action, match, heading, content, gif, footer, reaction, ghost, rewardXp } = req.body || {};
+
+    if (action === 'add') {
+      const m = String(match || '').trim();
+      const bodyTxt = String(content || '').trim();
+      if (!m || (!bodyTxt && !gif && !heading)) {
+        return res.status(400).json({ ok: false, error: 'Trigger phrase and response text (or heading/image) are required.' });
+      }
+      db.setTrigger(guild.id, {
+        match: m,
+        heading: heading ? String(heading).trim() : null,
+        content: bodyTxt,
+        gif: gif ? String(gif).trim() : null,
+        footer: footer ? String(footer).trim() : null,
+        reaction: reaction ? String(reaction).trim() : null,
+        ghost: ghost ? (Number.parseInt(ghost, 10) || null) : null,
+        rewardXp: rewardXp ? (Number.parseInt(rewardXp, 10) || null) : null
+      });
+      return res.json({ ok: true, message: `Auto-reply trigger "${m}" saved.` });
+    }
+
+    if (action === 'delete') {
+      db.removeTrigger(guild.id, String(match || '').trim());
+      return res.json({ ok: true, message: 'Trigger removed.' });
+    }
+
+    if (action === 'clear') {
+      db.clearAutoReplies(guild.id);
+      return res.json({ ok: true, message: 'All server auto-reply triggers cleared.' });
+    }
+
+    res.status(400).json({ ok: false, error: 'Invalid triggers action.' });
   });
 
   // ---------------------------------------------------------------------------
@@ -1577,7 +2312,6 @@ export function registerDashboardRoutes(app, client) {
     const guild = req.targetGuild;
     try {
       if (action === 'disable') {
-        const { markRestorationQueued } = await import('../utils/antinuke.js').catch(() => ({}));
         const stats = db.getServerStats ? db.getServerStats(guild.id) : null;
         if (stats) {
           for (const id of [stats.categoryId, stats.serverStatsId, stats.voiceStatsId, stats.totalId, stats.humansId, stats.botsId, stats.boosterId]) {

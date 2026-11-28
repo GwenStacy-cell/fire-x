@@ -15,6 +15,29 @@ import { sanitizeCV2Payload } from '../cv2.js';
  */
 export const CHANGELOG_ENTRIES = [
   {
+    date: '29 November 2026',
+    version: 'v4.0.33',
+    headline: 'Web Dashboard Overhaul — Themes, Command Armory, Mobile Drawer & Feature Parity',
+    summary: 'Complete bug-fix, theme-engine, and feature-parity release for the !weblogin Web Dashboard: fixed broken save handlers, unguarded DOM errors, mobile drawer access, added Dark + 5 custom themes, interactive Command Armory, General/Auth/Ignore, JTC/Voice/Bump, and Trigger panels with vivid animations.',
+    whatsNew: [
+      { title: '6-Theme Dashboard Selector', desc: 'Instant CSS RGB-variable theme switcher supporting Cyber Dark (default), Midnight Violet, Emerald Ops, Crimson Tactical, Abyssal Ocean, and Frost Light with persistent local preference and live particle sync.' },
+      { title: 'Interactive Command Armory', desc: 'Publicly browsable Athena Prime command matrix synced via GET /api/public/commands with real-time search, category & clearance filters, click-to-copy syntax, and direct panel links.' },
+      { title: 'Missing Feature Panels Added', desc: 'Added General & Bot Config (!auth roles, !ignore channels/categories, prefix, accent, anti-nuke & starboard channels), Join-to-Create & Voice (!jtcsetup, !tier, !voicerole, !autovcstatus, !bump), and Auto Triggers (!trigger).' },
+      { title: 'Mobile Slide-In Drawer', desc: 'Added hamburger trigger and Mobile Dock All menu so mobile users can reach every Enforcement, Server, Voice, and Community configuration screen smoothly.' },
+      { title: 'Expanded Designers & Live Deploys', desc: 'Full !ticketpanel appearance & multi-role closer config + Deploy/Test buttons, full Welcome/Leave field parity + test dispatch, 13-stream Server Logs + Auto-Setup, Leveling Rewards/Multipliers, and Reaction Role menu builder.' }
+    ],
+    improvements: [
+      'Preloads guild channels and roles together via GET /api/guilds/:id/channels and GET /api/guilds/:id/roles with automatic retry and hybrid Dropdown + ID sync.',
+      'Vibrant color-coded animated cards (.cmd-card with cyan, emerald, violet, amber, crimson, sky, and pink accents) across Shield Matrix, Showcase Feature Matrix, Command Armory, and Community settings.',
+      'Removed extra 44px height override breaking small checkboxes cleanly preserving mobile touch accessibility elsewhere.'
+    ],
+    fixes: [
+      'Removed stray extra </section> tag in web/index.html that corrupted Community view layout.',
+      'Replaced all unguarded .innerHTML calls in web/js/app.js with null-safe setHTML/setText/setVal helpers preventing TypeError toasts.',
+      'Fixed backend database persistence for Welcome/Leave (setWelcomeConfig/setLeaveConfig), Counting (updateCounting), Leveling (setXpSystem + current mode), Reaction Roles (mappings cache), Custom Commands (alias + triggers split), YouTube resolver, AutoReact rules, and Quarantine Gatekeeper defaults.'
+    ]
+  },
+  {
     date: '28 November 2026',
     version: 'v4.0.32',
     headline: 'Mobile Optimization & Visual Animations',

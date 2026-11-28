@@ -1,9 +1,20 @@
 ﻿<!DOCTYPE html>
-<html class="dark" lang="en">
+<html class="dark" data-theme="dark" lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Athena Prime • Autonomous Discord Defense &amp; Control Plane</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('athena_dash_theme') || 'dark';
+        var valid = ['dark', 'midnight', 'emerald', 'crimson', 'ocean', 'light'];
+        if (valid.indexOf(t) === -1) t = 'dark';
+        document.documentElement.dataset.theme = t;
+        document.documentElement.classList.toggle('dark', t !== 'light');
+      } catch (e) {}
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -15,40 +26,40 @@
       theme: {
         extend: {
           colors: {
-            "surface-bright": "#363940",
+            "surface-bright": "rgb(var(--rgb-surface-bright) / <alpha-value>)",
             "on-secondary-fixed-variant": "#005226",
             "inverse-surface": "#e1e2eb",
-            "surface-container-high": "#272a31",
-            "surface-container-highest": "#32353c",
-            "surface": "#10131a",
+            "surface-container-high": "rgb(var(--rgb-surface-high) / <alpha-value>)",
+            "surface-container-highest": "rgb(var(--rgb-surface-highest) / <alpha-value>)",
+            "surface": "rgb(var(--rgb-surface) / <alpha-value>)",
             "on-tertiary-fixed-variant": "#6700b5",
-            "on-primary": "#00363a",
-            "primary-container": "#00f0ff",
-            "on-secondary": "#003918",
-            "tertiary-container": "#e9d0ff",
-            "surface-container-lowest": "#0b0e14",
-            "on-error": "#690005",
+            "on-primary": "rgb(var(--rgb-on-primary) / <alpha-value>)",
+            "primary-container": "rgb(var(--rgb-primary-container) / <alpha-value>)",
+            "on-secondary": "rgb(var(--rgb-on-secondary) / <alpha-value>)",
+            "tertiary-container": "rgb(var(--rgb-tertiary-container) / <alpha-value>)",
+            "surface-container-lowest": "rgb(var(--rgb-surface-lowest) / <alpha-value>)",
+            "on-error": "rgb(var(--rgb-on-error) / <alpha-value>)",
             "on-tertiary": "#480081",
-            "outline-variant": "#3b494b",
-            "surface-variant": "#32353c",
-            "secondary-container": "#05e777",
-            "error": "#ffb4ab",
-            "error-container": "#93000a",
-            "on-secondary-container": "#00622e",
-            "surface-container-low": "#191c22",
+            "outline-variant": "rgb(var(--rgb-outline-variant) / <alpha-value>)",
+            "surface-variant": "rgb(var(--rgb-surface-highest) / <alpha-value>)",
+            "secondary-container": "rgb(var(--rgb-secondary-container) / <alpha-value>)",
+            "error": "rgb(var(--rgb-error) / <alpha-value>)",
+            "error-container": "rgb(var(--rgb-error-container) / <alpha-value>)",
+            "on-secondary-container": "rgb(var(--rgb-on-secondary-container) / <alpha-value>)",
+            "surface-container-low": "rgb(var(--rgb-surface-low) / <alpha-value>)",
             "tertiary-fixed": "#efdbff",
             "on-primary-container": "#006970",
             "surface-tint": "#00dbe9",
-            "primary-fixed": "#7df4ff",
-            "on-error-container": "#ffdad6",
-            "tertiary": "#fdf3ff",
+            "primary-fixed": "rgb(var(--rgb-primary-fixed) / <alpha-value>)",
+            "on-error-container": "rgb(var(--rgb-on-error-container) / <alpha-value>)",
+            "tertiary": "rgb(var(--rgb-tertiary) / <alpha-value>)",
             "inverse-on-surface": "#2d3037",
-            "background": "#10131a",
-            "outline": "#849495",
-            "on-surface": "#e1e2eb",
-            "primary": "#dbfcff",
-            "on-background": "#e1e2eb",
-            "secondary": "#7dffa2",
+            "background": "rgb(var(--rgb-surface) / <alpha-value>)",
+            "outline": "rgb(var(--rgb-outline) / <alpha-value>)",
+            "on-surface": "rgb(var(--rgb-on-surface) / <alpha-value>)",
+            "primary": "rgb(var(--rgb-primary) / <alpha-value>)",
+            "on-background": "rgb(var(--rgb-on-surface) / <alpha-value>)",
+            "secondary": "rgb(var(--rgb-secondary) / <alpha-value>)",
             "on-tertiary-fixed": "#2c0051",
             "on-tertiary-container": "#8523dd",
             "tertiary-fixed-dim": "#dcb8ff",
@@ -56,10 +67,10 @@
             "secondary-fixed-dim": "#00e475",
             "inverse-primary": "#006970",
             "secondary-fixed": "#62ff96",
-            "surface-dim": "#10131a",
-            "surface-container": "#1d2026",
+            "surface-dim": "rgb(var(--rgb-surface-dim) / <alpha-value>)",
+            "surface-container": "rgb(var(--rgb-surface-card) / <alpha-value>)",
             "primary-fixed-dim": "#00dbe9",
-            "on-surface-variant": "#b9cacb",
+            "on-surface-variant": "rgb(var(--rgb-on-surface-variant) / <alpha-value>)",
             "on-primary-fixed-variant": "#004f54",
             "on-primary-fixed": "#002022"
           },
@@ -75,15 +86,18 @@
 </head>
 <body class="bg-surface text-on-surface font-sans antialiased selection:bg-primary-container selection:text-on-primary min-h-screen">
 
+  <!-- Mobile Sidebar Drawer Backdrop -->
+  <div id="mobileDrawerBackdrop" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-sm lg:hidden"></div>
+
   <!-- ======================================================================= -->
-  <!-- DESKTOP LEFT SIDEBAR (Shown on lg+, visible when navigating platform)   -->
+  <!-- DESKTOP LEFT SIDEBAR + MOBILE SLIDE-IN DRAWER                           -->
   <!-- ======================================================================= -->
   <aside id="appSidebar" class="hidden lg:flex fixed left-0 top-0 h-full w-80 bg-surface-container-lowest border-r border-outline-variant/25 z-40 flex-col justify-between">
     <div class="flex flex-col flex-1 min-h-0">
       <!-- Brand Header -->
-      <div class="px-4 py-5 flex items-center justify-between bg-surface-container-low border-b border-outline-variant/20">
+      <div class="px-4 py-4 flex items-center justify-between bg-surface-container-low border-b border-outline-variant/20">
         <div class="flex items-center gap-2.5 min-w-0">
-        <div class="w-9 h-9 rounded-lg overflow-hidden bg-surface-container-high flex items-center justify-center shadow-[0_0_12px_rgba(0,240,255,0.25)] shrink-0">
+        <div class="w-9 h-9 rounded-lg overflow-hidden bg-surface-container-high flex items-center justify-center shadow-[0_0_12px_rgba(var(--rgb-primary-container)/0.28)] shrink-0">
             <img id="sidebarBotAvatar" src="" alt="Athena Prime" class="w-full h-full object-cover rounded-lg" style="display:none"/>
             <span id="sidebarBotAvatarFallback" class="material-symbols-outlined text-[20px] text-primary-container">security</span>
           </div>
@@ -92,9 +106,14 @@
             <div class="font-mono text-[10px] text-on-surface-variant tracking-widest uppercase truncate">DISCORD SOC PROTOCOL</div>
           </div>
         </div>
-        <div id="sidebarDefconBadge" class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-secondary-container/20 text-secondary shrink-0">
-          <span class="w-1.5 h-1.5 rounded-full bg-secondary animate-ping"></span>
-          <span class="font-mono text-[10px] font-bold tracking-wider">LIVE</span>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <div id="sidebarDefconBadge" class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-secondary-container/20 text-secondary shrink-0">
+            <span class="w-1.5 h-1.5 rounded-full bg-secondary animate-ping"></span>
+            <span class="font-mono text-[10px] font-bold tracking-wider">LIVE</span>
+          </div>
+          <button id="mobileDrawerCloseBtn" class="lg:hidden p-1.5 rounded-lg text-on-surface-variant hover:text-primary" aria-label="Close Menu">
+            <span class="material-symbols-outlined text-[20px]">close</span>
+          </button>
         </div>
       </div>
 
@@ -117,114 +136,145 @@
       <nav class="flex-1 px-2.5 py-4 overflow-y-auto space-y-1">
         <div class="px-3 pb-1 font-mono text-[10px] text-outline uppercase tracking-widest">Platform</div>
         <button data-nav="showcase" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-          <span class="material-symbols-outlined text-[18px]">verified_user</span>
+          <span class="material-symbols-outlined text-[18px] text-cyan-400">verified_user</span>
           <span>Showcase &amp; Auth</span>
+        </button>
+        <button data-nav="commands" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+          <span class="material-symbols-outlined text-[18px] text-sky-400">apps</span>
+          <span>Command Armory</span>
+          <span class="ml-auto px-1.5 py-0.5 rounded bg-primary-container/15 text-primary-container font-mono text-[9px] font-bold">ALL</span>
         </button>
 
         <div id="dashNavGroup" class="hidden pt-3 space-y-1">
           <div class="px-3 pb-1 font-mono text-[10px] text-outline uppercase tracking-widest">Enforcement Matrix</div>
           <button data-nav="overview" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">dashboard</span>
+            <span class="material-symbols-outlined text-[18px] text-cyan-400">dashboard</span>
             <span>Overview &amp; 2FA Gate</span>
           </button>
           <button data-nav="access" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">admin_panel_settings</span>
+            <span class="material-symbols-outlined text-[18px] text-emerald-400">admin_panel_settings</span>
             <span>Whitelists &amp; Access</span>
           </button>
           <button data-nav="sectrack" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">radar</span>
+            <span class="material-symbols-outlined text-[18px] text-violet-400">radar</span>
             <span>Live Telemetry !sectrack</span>
           </button>
           <button data-nav="controls" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">tune</span>
+            <span class="material-symbols-outlined text-[18px] text-amber-400">tune</span>
             <span>Extra Controls &amp; Backups</span>
           </button>
           <button data-nav="incidents" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">crisis_alert</span>
+            <span class="material-symbols-outlined text-[18px] text-rose-400">crisis_alert</span>
             <span>Incident Inspector</span>
+          </button>
+
+          <div class="pt-3 px-3 pb-1 font-mono text-[10px] text-outline uppercase tracking-widest">Server &amp; Voice</div>
+          <button data-nav="general" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+            <span class="material-symbols-outlined text-[18px] text-cyan-400">settings_applications</span>
+            <span>General &amp; Bot Config</span>
+          </button>
+          <button data-nav="jtc" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+            <span class="material-symbols-outlined text-[18px] text-emerald-400">headset_mic</span>
+            <span>Join to Create &amp; Voice</span>
+          </button>
+          <button data-nav="triggers" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+            <span class="material-symbols-outlined text-[18px] text-pink-400">bolt</span>
+            <span>Auto Triggers &amp; Replies</span>
           </button>
 
           <div class="pt-3 px-3 pb-1 font-mono text-[10px] text-outline uppercase tracking-widest">Community Features</div>
           <button data-nav="tickets" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">confirmation_number</span>
+            <span class="material-symbols-outlined text-[18px] text-amber-400">confirmation_number</span>
             <span>Ticket Setup</span>
           </button>
           <button data-nav="welcome" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">waving_hand</span>
+            <span class="material-symbols-outlined text-[18px] text-pink-400">waving_hand</span>
             <span>Welcome &amp; Leave</span>
           </button>
           <button data-nav="serverlogs" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">manage_history</span>
+            <span class="material-symbols-outlined text-[18px] text-sky-400">manage_history</span>
             <span>Server Logs</span>
           </button>
           <button data-nav="msgdeletelog" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">delete_sweep</span>
+            <span class="material-symbols-outlined text-[18px] text-rose-400">delete_sweep</span>
             <span>Message Delete Log</span>
           </button>
           <button data-nav="autorole" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">manage_accounts</span>
+            <span class="material-symbols-outlined text-[18px] text-violet-400">manage_accounts</span>
             <span>Auto Role &amp; Vanity</span>
           </button>
           <button data-nav="verify" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">verified_user</span>
+            <span class="material-symbols-outlined text-[18px] text-emerald-400">verified_user</span>
             <span>Verification Gate</span>
           </button>
           <button data-nav="counting" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">pin</span>
+            <span class="material-symbols-outlined text-[18px] text-cyan-400">pin</span>
             <span>Counting Channel</span>
           </button>
           <button data-nav="leveling" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">trending_up</span>
+            <span class="material-symbols-outlined text-[18px] text-amber-400">trending_up</span>
             <span>XP &amp; Leveling</span>
           </button>
           <button data-nav="reactionroles" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">emoji_emotions</span>
+            <span class="material-symbols-outlined text-[18px] text-pink-400">emoji_emotions</span>
             <span>Reaction Roles</span>
           </button>
           <button data-nav="ccmds" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">terminal</span>
+            <span class="material-symbols-outlined text-[18px] text-violet-400">terminal</span>
             <span>Custom Commands</span>
           </button>
           <button data-nav="youtube" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">play_circle</span>
+            <span class="material-symbols-outlined text-[18px] text-rose-400">play_circle</span>
             <span>YouTube Notifier</span>
           </button>
           <button data-nav="serverstats" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">bar_chart</span>
+            <span class="material-symbols-outlined text-[18px] text-sky-400">bar_chart</span>
             <span>Server Stats</span>
           </button>
           <button data-nav="autoreact" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">add_reaction</span>
+            <span class="material-symbols-outlined text-[18px] text-emerald-400">add_reaction</span>
             <span>Auto React</span>
           </button>
           <button data-nav="media" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">download</span>
+            <span class="material-symbols-outlined text-[18px] text-cyan-400">download</span>
             <span>Media Downloader</span>
           </button>
           <button data-nav="quarantine" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">security</span>
+            <span class="material-symbols-outlined text-[18px] text-rose-400">security</span>
             <span>Quarantine Setup</span>
           </button>
           <button data-nav="persona" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">psychology</span>
+            <span class="material-symbols-outlined text-[18px] text-violet-400">psychology</span>
             <span>AI Persona</span>
           </button>
           <button data-nav="morning" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">wb_sunny</span>
+            <span class="material-symbols-outlined text-[18px] text-amber-400">wb_sunny</span>
             <span>Morning Dispatch</span>
           </button>
 
           <div class="pt-3 px-3 pb-1 font-mono text-[10px] text-outline uppercase tracking-widest">System Archives</div>
           <button data-nav="docs" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px]">terminal</span>
+            <span class="material-symbols-outlined text-[18px] text-primary-container">menu_book</span>
             <span>Sync Matrix &amp; Docs</span>
           </button>
         </div>
       </nav>
     </div>
 
-    <!-- Bottom Operator Identity Card -->
-    <div class="p-3 bg-surface-container-low border-t border-outline-variant/20">
+    <!-- Bottom Theme Pills + Operator Identity Card -->
+    <div class="p-3 bg-surface-container-low border-t border-outline-variant/20 space-y-2.5">
+      <div class="px-1 flex items-center justify-between gap-2">
+        <span class="font-mono text-[10px] text-outline uppercase tracking-widest">Theme</span>
+        <div class="flex items-center gap-1.5">
+          <button type="button" data-theme-pick="dark" title="Cyber Dark" class="w-4 h-4 rounded-full bg-[#090d14] ring-1 ring-[#00f0ff]/70 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="midnight" title="Midnight Violet" class="w-4 h-4 rounded-full bg-[#130f26] ring-1 ring-[#a78bfa]/80 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="emerald" title="Emerald Ops" class="w-4 h-4 rounded-full bg-[#061812] ring-1 ring-[#10b981]/80 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="crimson" title="Crimson Tactical" class="w-4 h-4 rounded-full bg-[#1c0910] ring-1 ring-[#fb7185]/80 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="ocean" title="Abyssal Ocean" class="w-4 h-4 rounded-full bg-[#071525] ring-1 ring-[#38bdf8]/80 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="light" title="Frost Light" class="w-4 h-4 rounded-full bg-[#f4f7fc] ring-1 ring-[#0284c7]/80 transition-transform hover:scale-125"></button>
+        </div>
+      </div>
+
       <div id="sidebarGuestCard" class="p-3 rounded-lg bg-surface-container flex items-center justify-between gap-2">
         <div class="min-w-0">
           <div class="font-mono text-xs font-semibold text-primary truncate">GUEST VISITOR</div>
@@ -254,8 +304,13 @@
   <div class="lg:pl-80 flex flex-col min-h-screen">
 
     <!-- Top Fixed Telemetry & Action Header -->
-    <header class="fixed top-0 left-0 lg:left-80 right-0 h-16 bg-surface/85 backdrop-blur-xl border-b border-outline-variant/20 z-30 flex items-center justify-between px-4 lg:px-6 gap-3">
-      <div class="flex items-center gap-3 min-w-0">
+    <header id="appTopBar" class="fixed top-0 left-0 lg:left-80 right-0 h-16 bg-surface/85 backdrop-blur-xl border-b border-outline-variant/20 z-30 flex items-center justify-between px-3 sm:px-4 lg:px-6 gap-2 sm:gap-3">
+      <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+        <!-- Mobile Hamburger Drawer Button -->
+        <button id="mobileMenuBtn" class="lg:hidden p-2 rounded-lg bg-surface-container-high border border-outline-variant/30 text-primary hover:bg-surface-bright transition-colors shrink-0" aria-label="Open Navigation Menu" title="Open All Features">
+          <span class="material-symbols-outlined text-[20px]">menu</span>
+        </button>
+
         <!-- Mobile Guild Selector or Brand -->
         <div class="flex lg:hidden items-center gap-2 min-w-0">
           <div class="w-8 h-8 rounded bg-surface-container-high flex items-center justify-center text-primary-container shrink-0">
@@ -263,7 +318,7 @@
           </div>
           <div class="min-w-0">
             <div class="font-mono text-[11px] font-bold text-primary uppercase tracking-wider truncate">ATHENA PRIME</div>
-            <select id="mobileGuildSelect" class="hidden bg-transparent text-xs font-semibold text-on-surface outline-none max-w-[140px] truncate"></select>
+            <select id="mobileGuildSelect" class="hidden bg-transparent text-xs font-semibold text-on-surface outline-none max-w-[130px] truncate"></select>
           </div>
         </div>
 
@@ -285,17 +340,30 @@
       </div>
 
       <!-- Right Action Controls -->
-      <div class="flex items-center gap-2 shrink-0">
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <!-- Theme Selector -->
+        <div class="flex items-center gap-1 px-2 py-1 rounded-lg bg-surface-container-high border border-outline-variant/30" title="Switch Dashboard Theme">
+          <span class="material-symbols-outlined text-[16px] text-primary-container">palette</span>
+          <select id="themeSelector" aria-label="Theme Selector" class="bg-transparent font-mono text-[11px] font-semibold text-on-surface outline-none cursor-pointer pr-1">
+            <option value="dark">Dark</option>
+            <option value="midnight">Midnight</option>
+            <option value="emerald">Emerald</option>
+            <option value="crimson">Crimson</option>
+            <option value="ocean">Ocean</option>
+            <option value="light">Frost Light</option>
+          </select>
+        </div>
+
         <button id="hdrRefreshBtn" class="hidden p-2 rounded-lg bg-surface-container-high text-on-surface-variant hover:text-primary transition-colors" title="Refresh Live Data">
           <span class="material-symbols-outlined text-[18px]">refresh</span>
         </button>
 
-        <button id="hdrDisarmBtn" class="hidden px-3 py-1.5 rounded-lg bg-error-container text-on-error-container hover:bg-error hover:text-on-error font-mono text-[11px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1.5">
+        <button id="hdrDisarmBtn" class="hidden px-2.5 sm:px-3 py-1.5 rounded-lg bg-error-container text-on-error-container hover:bg-error hover:text-on-error font-mono text-[11px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1.5">
           <span class="material-symbols-outlined text-[15px]">power_settings_new</span>
           <span class="hidden sm:inline">DISARM STATE</span>
         </button>
 
-        <button id="hdrLoginBtn" class="px-3.5 py-2 rounded-lg bg-primary-container text-on-primary font-mono text-[11px] font-bold uppercase tracking-wider shadow-[0_0_14px_rgba(0,240,255,0.35)] hover:bg-primary-fixed transition-all flex items-center gap-1.5">
+        <button id="hdrLoginBtn" class="px-3 sm:px-3.5 py-2 rounded-lg bg-primary-container text-on-primary font-mono text-[11px] font-bold uppercase tracking-wider shadow-[0_0_14px_rgba(var(--rgb-primary-container)/0.35)] hover:bg-primary-fixed transition-all flex items-center gap-1.5">
           <span class="material-symbols-outlined text-[16px]">key</span>
           <span>!weblogin</span>
         </button>
@@ -368,9 +436,13 @@
                 </div>
 
                 <div class="flex flex-wrap gap-3 pt-2">
-                  <button id="heroOpenAuthBtn" class="px-6 py-3 rounded-xl bg-primary-container text-on-primary font-mono text-xs font-bold uppercase tracking-wider shadow-[0_0_20px_rgba(0,240,255,0.4)] hover:bg-primary-fixed transition-all flex items-center gap-2">
+                  <button id="heroOpenAuthBtn" class="px-6 py-3 rounded-xl bg-primary-container text-on-primary font-mono text-xs font-bold uppercase tracking-wider shadow-[0_0_20px_rgba(var(--rgb-primary-container)/0.4)] hover:bg-primary-fixed transition-all flex items-center gap-2">
                     <span class="material-symbols-outlined text-[18px]">security</span>
                     <span>Login via !weblogin &amp; Open Dashboard</span>
+                  </button>
+                  <button id="heroOpenCommandsBtn" data-nav="commands" class="px-5 py-3 rounded-xl bg-gradient-to-r from-cyan-500/20 via-violet-500/20 to-pink-500/20 text-primary hover:from-cyan-500/30 hover:to-pink-500/30 font-mono text-xs font-bold uppercase tracking-wider border border-primary-container/40 transition-all flex items-center gap-2">
+                    <span class="material-symbols-outlined text-[18px] text-sky-400">apps</span>
+                    <span>Browse Command Armory</span>
                   </button>
                   <a href="#feature-matrix" class="px-5 py-3 rounded-xl bg-surface-container-high text-primary hover:bg-surface-bright font-mono text-xs font-bold uppercase tracking-wider border border-outline-variant/30 transition-all flex items-center gap-2">
                     <span class="material-symbols-outlined text-[18px]">terminal</span>
@@ -459,6 +531,61 @@
 
             <div id="featureMatrixContent" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
           </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- SECTION: COMMAND ARMORY (PUBLIC + DASHBOARD DEEP LINKING)       -->
+        <!-- =============================================================== -->
+        <section id="view-commands" class="hidden space-y-6">
+          <div class="cmd-card cmd-accent-cyan rounded-2xl p-6 space-y-4">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <div class="font-mono text-[11px] text-primary-container uppercase tracking-widest flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-secondary animate-ping"></span>
+                  <span>ATHENA PRIME COMMAND MATRIX</span>
+                </div>
+                <h2 class="text-2xl sm:text-3xl font-bold text-on-surface mt-1">
+                  Interactive Bot <span class="gradient-text">Command Armory</span>
+                </h2>
+                <p class="text-sm text-on-surface-variant mt-1 max-w-2xl">
+                  Search all live Athena Prime prefix modules synced from the bot. Click any command pill to copy syntax, filter by module category or clearance tier, or jump straight to its dashboard editor when logged in.
+                </p>
+              </div>
+              <div class="flex items-center gap-3 shrink-0 font-mono text-xs">
+                <div class="px-3.5 py-2.5 rounded-xl bg-surface-container-lowest/90 border border-primary-container/30 text-center">
+                  <div id="cmdVisibleCount" class="text-lg font-bold text-primary-container">—</div>
+                  <div class="text-[10px] text-outline uppercase">Shown</div>
+                </div>
+                <div class="px-3.5 py-2.5 rounded-xl bg-surface-container-lowest/90 border border-secondary/30 text-center">
+                  <div id="cmdTotalCount" class="text-lg font-bold text-secondary">—</div>
+                  <div class="text-[10px] text-outline uppercase">Total Cmds</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-3 pt-1">
+              <div class="md:col-span-8 relative">
+                <span class="material-symbols-outlined text-[18px] text-outline absolute left-3 top-2.5 pointer-events-none">search</span>
+                <input id="cmdSearchInput" type="text" placeholder="Search commands, modules, or keywords (e.g. ticket, warn, nuke, vc, trigger)..." class="w-full bg-surface-container-lowest border border-outline-variant/35 rounded-xl pl-10 pr-4 py-2.5 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+              </div>
+              <div class="md:col-span-4">
+                <select id="cmdCategorySelect" class="w-full bg-surface-container-lowest border border-outline-variant/35 rounded-xl px-3 py-2.5 font-mono text-xs text-on-surface outline-none focus:border-primary-container">
+                  <option value="all">All Categories</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="cmdClearanceFilters" class="flex flex-wrap gap-1.5 pt-1">
+              <button type="button" data-clearance="all" class="cmd-filter-pill px-3 py-1 rounded-full bg-primary-container text-on-primary font-mono text-[10px] font-bold uppercase tracking-wider">All Tiers</button>
+              <button type="button" data-clearance="owner" class="cmd-filter-pill px-3 py-1 rounded-full bg-surface-container-high text-rose-400 hover:bg-surface-bright font-mono text-[10px] font-bold uppercase tracking-wider">Owner / Extra</button>
+              <button type="button" data-clearance="admin" class="cmd-filter-pill px-3 py-1 rounded-full bg-surface-container-high text-amber-400 hover:bg-surface-bright font-mono text-[10px] font-bold uppercase tracking-wider">Admin</button>
+              <button type="button" data-clearance="mod" class="cmd-filter-pill px-3 py-1 rounded-full bg-surface-container-high text-violet-400 hover:bg-surface-bright font-mono text-[10px] font-bold uppercase tracking-wider">Moderator</button>
+              <button type="button" data-clearance="community" class="cmd-filter-pill px-3 py-1 rounded-full bg-surface-container-high text-emerald-400 hover:bg-surface-bright font-mono text-[10px] font-bold uppercase tracking-wider">Utility &amp; Community</button>
+              <button type="button" data-clearance="ai" class="cmd-filter-pill px-3 py-1 rounded-full bg-surface-container-high text-sky-400 hover:bg-surface-bright font-mono text-[10px] font-bold uppercase tracking-wider">AI &amp; Voice</button>
+            </div>
+          </div>
+
+          <div id="cmdArmoryGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 anim-stagger"></div>
         </section>
 
         <!-- =============================================================== -->
@@ -835,41 +962,353 @@
           </div>
         </section>
 
+        <!-- =============================================================== -->
+        <!-- SECTION: GENERAL & BOT CONFIG                                   -->
+        <!-- =============================================================== -->
+        <section id="view-general" class="hidden space-y-6">
+          <div class="cmd-card cmd-accent-cyan rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-primary-container uppercase tracking-widest">CORE BOT RUNTIME &amp; PERMISSIONS</span>
+            <h2 class="text-xl font-semibold text-on-surface">General, Channels &amp; Auth Matrix</h2>
+            <p class="text-sm text-on-surface-variant">Configure bot prefix, embed accent color, anti-nuke &amp; warning limits, AI channel mode, core utility channels, <code class="font-mono bg-surface-container px-1 rounded">!auth</code> clearance tiers, and <code class="font-mono bg-surface-container px-1 rounded">!ignore</code> exclusions — synced live to MongoDB by exact Discord ID.</p>
+          </div>
+
+          <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            <!-- Core Bot Behavior -->
+            <div class="cmd-card cmd-accent-violet rounded-xl p-5 space-y-4">
+              <div class="font-mono text-xs font-bold text-violet-400 uppercase tracking-wider">Bot Behaviour &amp; Safety</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Command Prefix</label>
+                  <input id="genPrefix" type="text" maxlength="5" placeholder="!" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Embed Accent Color</label>
+                  <div class="flex items-center gap-2">
+                    <input id="genAccentColor" type="color" value="#00f0ff" class="h-9 w-14 rounded-lg cursor-pointer border border-outline-variant/30 bg-surface-container-lowest shrink-0" />
+                    <input id="genAccentHex" type="text" placeholder="#00f0ff" class="flex-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                  </div>
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Max Warnings Before Action</label>
+                  <input id="genMaxWarnings" type="number" min="1" max="50" placeholder="3" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Anti-Nuke Punishment</label>
+                  <select id="genAntiNukePunishment" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
+                    <option value="ban">Ban Striker</option>
+                    <option value="kick">Kick Striker</option>
+                    <option value="strip">Strip Dangerous Roles</option>
+                    <option value="quarantine">Move to Quarantine</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Anti-Nuke Strike Threshold</label>
+                  <input id="genAntiNukeThreshold" type="number" min="1" max="20" placeholder="1" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Starboard Star Threshold</label>
+                  <input id="genStarboardThreshold" type="number" min="1" max="100" placeholder="3" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <label class="flex items-center gap-3 p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/20 cursor-pointer">
+                  <input id="genShortcutsEnabled" type="checkbox" class="rounded accent-cyan-400" />
+                  <span class="text-xs text-on-surface">Enable Shortcut Commands</span>
+                </label>
+                <label class="flex items-center gap-3 p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/20 cursor-pointer">
+                  <input id="genAiModeEnabled" type="checkbox" class="rounded accent-cyan-400" />
+                  <span class="text-xs text-on-surface">Dedicated AI Chat Mode</span>
+                </label>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">AI Dedicated Channel</label>
+                <select id="genAiChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading —</option></select>
+                <input id="genAiChannelId" type="text" placeholder="Or paste channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+              </div>
+            </div>
+
+            <!-- Feature Channel Bindings -->
+            <div class="cmd-card cmd-accent-sky rounded-xl p-5 space-y-3">
+              <div class="font-mono text-xs font-bold text-sky-400 uppercase tracking-wider">Feature Channel Bindings</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Security Log Channel</label>
+                  <select id="genSecurityLogChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading —</option></select>
+                  <input id="genSecurityLogChannelId" type="text" placeholder="Channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Starboard Channel</label>
+                  <select id="genStarboardChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading —</option></select>
+                  <input id="genStarboardChannelId" type="text" placeholder="Channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Suggestions Channel</label>
+                  <select id="genSuggestionChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading —</option></select>
+                  <input id="genSuggestionChannelId" type="text" placeholder="Channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Invite Log Channel</label>
+                  <select id="genInviteChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading —</option></select>
+                  <input id="genInviteChannelId" type="text" placeholder="Channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Rate Media Channel (!rate)</label>
+                  <select id="genRateChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading —</option></select>
+                  <input id="genRateChannelId" type="text" placeholder="Channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Quotes Channel (!quote)</label>
+                  <select id="genQuoteChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading —</option></select>
+                  <input id="genQuoteChannelId" type="text" placeholder="Channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Bot Home Voice Channel (!joinvc)</label>
+                  <select id="genHomeVc" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading voice channels —</option></select>
+                  <input id="genHomeVcId" type="text" placeholder="Or paste voice channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Auth Roles & Ignore Matrix -->
+          <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            <div class="cmd-card cmd-accent-amber rounded-xl p-5 space-y-4">
+              <div>
+                <div class="font-mono text-xs font-bold text-amber-400 uppercase tracking-wider">!auth Role Clearance Tiers</div>
+                <p class="text-xs text-on-surface-variant mt-0.5">Grant Admin, Moderator, or Staff command authority by Role ID.</p>
+              </div>
+              <div class="space-y-3">
+                <div>
+                  <label class="block font-mono text-[10px] text-rose-400 uppercase mb-1">Admin Roles</label>
+                  <div class="flex flex-wrap gap-2">
+                    <select id="genAuthAdminRole" class="flex-1 min-w-[160px] bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                    <input id="genAuthAdminRoleId" type="text" placeholder="Role ID" class="w-36 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                    <button id="genAuthAdminAddBtn" type="button" class="px-3 py-2 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 font-mono text-xs font-bold uppercase hover:bg-rose-500/30">Add</button>
+                  </div>
+                  <div id="genAuthAdminList" class="flex flex-wrap gap-1.5 mt-2"></div>
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-amber-400 uppercase mb-1">Moderator Roles</label>
+                  <div class="flex flex-wrap gap-2">
+                    <select id="genAuthModRole" class="flex-1 min-w-[160px] bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                    <input id="genAuthModRoleId" type="text" placeholder="Role ID" class="w-36 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                    <button id="genAuthModAddBtn" type="button" class="px-3 py-2 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-xs font-bold uppercase hover:bg-amber-500/30">Add</button>
+                  </div>
+                  <div id="genAuthModList" class="flex flex-wrap gap-1.5 mt-2"></div>
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-emerald-400 uppercase mb-1">Staff Roles</label>
+                  <div class="flex flex-wrap gap-2">
+                    <select id="genAuthStaffRole" class="flex-1 min-w-[160px] bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                    <input id="genAuthStaffRoleId" type="text" placeholder="Role ID" class="w-36 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                    <button id="genAuthStaffAddBtn" type="button" class="px-3 py-2 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-xs font-bold uppercase hover:bg-emerald-500/30">Add</button>
+                  </div>
+                  <div id="genAuthStaffList" class="flex flex-wrap gap-1.5 mt-2"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="cmd-card cmd-accent-crimson rounded-xl p-5 space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <div class="font-mono text-xs font-bold text-rose-400 uppercase tracking-wider">!ignore Exclusions</div>
+                  <p class="text-xs text-on-surface-variant mt-0.5">Prevent non-staff bot commands or XP inside specific channels or categories.</p>
+                </div>
+                <button id="genIgnoreClearBtn" type="button" class="px-3 py-1.5 rounded-lg bg-error-container text-on-error-container font-mono text-[10px] font-bold uppercase hover:bg-error hover:text-on-error">Clear All</button>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Ignore Text Channel</label>
+                <div class="flex flex-wrap gap-2">
+                  <select id="genIgnoreChan" class="flex-1 min-w-[160px] bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select channel —</option></select>
+                  <input id="genIgnoreChanId" type="text" placeholder="Channel ID" class="w-36 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                  <button id="genIgnoreChanAddBtn" type="button" class="px-3 py-2 rounded-lg bg-primary-container/20 text-primary-container border border-primary-container/40 font-mono text-xs font-bold uppercase">Add</button>
+                </div>
+                <div id="genIgnoreChanList" class="flex flex-wrap gap-1.5 mt-2"></div>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Ignore Category</label>
+                <div class="flex flex-wrap gap-2">
+                  <select id="genIgnoreCat" class="flex-1 min-w-[160px] bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select category —</option></select>
+                  <input id="genIgnoreCatId" type="text" placeholder="Category ID" class="w-36 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                  <button id="genIgnoreCatAddBtn" type="button" class="px-3 py-2 rounded-lg bg-primary-container/20 text-primary-container border border-primary-container/40 font-mono text-xs font-bold uppercase">Add</button>
+                </div>
+                <div id="genIgnoreCatList" class="flex flex-wrap gap-1.5 mt-2"></div>
+              </div>
+              <div class="pt-2 flex justify-end">
+                <button id="genSaveBtn" type="button" class="px-6 py-2.5 rounded-xl bg-primary-container text-on-primary font-mono text-xs font-bold uppercase tracking-wider hover:bg-primary-fixed transition-colors">Save General Config</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- SECTION: JOIN TO CREATE & VOICE (!jtc / !tier / !bump)          -->
+        <!-- =============================================================== -->
+        <section id="view-jtc" class="hidden space-y-6">
+          <div class="cmd-card cmd-accent-emerald rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-emerald-400 uppercase tracking-widest">DYNAMIC VOICE AUTOMATION</span>
+            <h2 class="text-xl font-semibold text-on-surface">Join-to-Create, Tiered VC &amp; Bump Reminders</h2>
+            <p class="text-sm text-on-surface-variant">Configure <code class="font-mono bg-surface-container px-1 rounded">!jtcsetup</code> temporary voice lobbies, view <code class="font-mono bg-surface-container px-1 rounded">!tier</code> ranked VC hubs, assign a <code class="font-mono bg-surface-container px-1 rounded">!voicerole</code>, automate VC status tags (<code class="font-mono bg-surface-container px-1 rounded">!autovcstatus</code>), and configure Disboard <code class="font-mono bg-surface-container px-1 rounded">!bump</code> role pings.</p>
+          </div>
+
+          <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <div class="font-mono text-xs font-bold text-primary-container uppercase tracking-wider">Standard Join-to-Create</div>
+                <button id="jtcClearBtn" type="button" class="px-3 py-1 rounded-lg bg-error-container text-on-error-container font-mono text-[10px] font-bold uppercase hover:bg-error hover:text-on-error">Clear JTC</button>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Primary Lobby Voice Channel</label>
+                  <select id="jtcLobbyChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading voice —</option></select>
+                  <input id="jtcLobbyChannelId" type="text" placeholder="Or paste VC ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Secondary Lobby Voice Channel</label>
+                  <select id="jtcSecondaryLobbyChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading voice —</option></select>
+                  <input id="jtcSecondaryLobbyChannelId" type="text" placeholder="Optional 2nd VC ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Spawn Category</label>
+                  <select id="jtcCategory" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading categories —</option></select>
+                  <input id="jtcCategoryId" type="text" placeholder="Or paste Category ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Interface Control Channel</label>
+                  <select id="jtcPanelChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading text —</option></select>
+                  <input id="jtcPanelChannelId" type="text" placeholder="Or paste Channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                </div>
+              </div>
+              <div class="flex justify-end">
+                <button id="jtcSaveBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed">Save JTC Setup</button>
+              </div>
+            </div>
+
+            <div class="cmd-card cmd-accent-violet rounded-xl p-5 space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <div class="font-mono text-xs font-bold text-violet-400 uppercase tracking-wider">Voice Role, Auto Status &amp; Disboard Bump</div>
+                <button id="jtcSyncTierBtn" type="button" class="px-3 py-1.5 rounded-lg bg-violet-500/20 text-violet-300 border border-violet-500/40 font-mono text-[10px] font-bold uppercase hover:bg-violet-500/30">Sync Tier Statuses</button>
+              </div>
+              <div id="jtcTierList" class="text-xs font-mono text-on-surface-variant p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/20">No tiered VC hubs active.</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">In-Voice Temporary Role</label>
+                  <select id="jtcVoiceRole" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                  <input id="jtcVoiceRoleId" type="text" placeholder="Or paste Role ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                </div>
+                <div class="space-y-2 pt-4">
+                  <label class="flex items-center gap-3 cursor-pointer">
+                    <input id="jtcAutoVcStatus" type="checkbox" class="rounded accent-violet-400" />
+                    <span class="text-xs text-on-surface">Auto VC Status Subtitles</span>
+                  </label>
+                  <label class="flex items-center gap-3 cursor-pointer">
+                    <input id="jtcBumpDisabled" type="checkbox" class="rounded accent-rose-400" />
+                    <span class="text-xs text-on-surface">Disable Disboard Bump Reminders</span>
+                  </label>
+                </div>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Custom VC Status Pool (comma or newline separated)</label>
+                <textarea id="jtcCustomVcStatuses" rows="2" placeholder="gaming, chilling, music, studying" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none resize-none"></textarea>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Disboard Bump Ping Roles</label>
+                <div class="flex flex-wrap gap-2">
+                  <select id="jtcBumpRole" class="flex-1 min-w-[160px] bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                  <input id="jtcBumpRoleId" type="text" placeholder="Role ID" class="w-36 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                  <button id="jtcBumpRoleAddBtn" type="button" class="px-3 py-2 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-xs font-bold uppercase">Add</button>
+                </div>
+                <div id="jtcBumpRoleList" class="flex flex-wrap gap-1.5 mt-2"></div>
+              </div>
+              <div class="flex justify-end">
+                <button id="jtcMiscSaveBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed">Save Voice &amp; Bump Settings</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- SECTION: AUTO TRIGGERS & REPLIES (!trigger)                     -->
+        <!-- =============================================================== -->
+        <section id="view-triggers" class="hidden space-y-6">
+          <div class="cmd-card cmd-accent-pink rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-pink-400 uppercase tracking-widest">KEYWORD AUTO-RESPONDER ENGINE</span>
+            <h2 class="text-xl font-semibold text-on-surface">Auto Triggers &amp; Rich Replies</h2>
+            <p class="text-sm text-on-surface-variant">Create rich automatic replies whenever someone types a matching word or phrase — powered by Athena's <code class="font-mono bg-surface-container px-1 rounded">!trigger</code> system (text, embed heading, GIF, footer, reaction emoji, ghost delete, or XP bonus).</p>
+          </div>
+
+          <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Trigger Keyword / Phrase *</label>
+                <input id="trgMatch" type="text" placeholder="ip, rules, nitro..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Embed Heading (Optional)</label>
+                <input id="trgHeading" type="text" placeholder="Server Rules Summary" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Auto Reaction Emoji (Optional)</label>
+                <input id="trgReaction" type="text" placeholder="🔥 or <:name:id>" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+              </div>
+              <div class="sm:col-span-2 lg:col-span-3">
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Reply Content *</label>
+                <textarea id="trgContent" rows="2" placeholder="Supports {user}, {server}, and Discord markdown..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container resize-none"></textarea>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Image / GIF URL (Optional)</label>
+                <input id="trgGif" type="url" placeholder="https://media.giphy.com/..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Footer Text (Optional)</label>
+                <input id="trgFooter" type="text" placeholder="Athena Prime Auto-Reply" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+              </div>
+              <div class="flex items-end gap-3">
+                <div class="w-28">
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Bonus XP</label>
+                  <input id="trgRewardXp" type="number" min="0" max="5000" value="0" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                </div>
+                <label class="flex items-center gap-2 pb-2 cursor-pointer">
+                  <input id="trgGhost" type="checkbox" class="rounded accent-pink-400" />
+                  <span class="text-xs text-on-surface">Ghost Delete</span>
+                </label>
+              </div>
+            </div>
+            <div class="flex flex-wrap justify-between gap-2">
+              <button id="trgClearBtn" type="button" class="px-4 py-2 rounded-lg bg-error-container text-on-error-container font-mono text-xs font-bold uppercase hover:bg-error hover:text-on-error">Clear All Triggers</button>
+              <button id="trgAddBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed">Save Trigger</button>
+            </div>
+            <div class="font-mono text-[11px] text-outline uppercase tracking-widest pt-2">Active Auto Triggers</div>
+            <div id="trgList" class="grid grid-cols-1 md:grid-cols-2 gap-3 anim-stagger"></div>
+          </div>
         </section>
 
         <!-- =============================================================== -->
         <!-- SECTION: TICKET SETUP                                           -->
         <!-- =============================================================== -->
         <section id="view-tickets" class="hidden space-y-6">
-          <!-- Guide -->
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-2">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">HOW TICKETS WORK</span>
-            <h2 class="text-xl font-semibold text-on-surface">Ticket Setup</h2>
-            <p class="text-sm text-on-surface-variant">The ticket system lets members open private support threads. Use <code class="font-mono bg-surface-container px-1 rounded">!ticketsetup</code> in Discord to post the panel, or <code class="font-mono bg-surface-container px-1 rounded">!ticketpanel</code> to create a dropdown panel with multiple categories. Configure the destination category, the staff role that gets access, and the channel where the ticket panel button appears.</p>
-            <ul class="text-xs text-on-surface-variant space-y-1 mt-2">
-              <li>• <b>Category ID</b> — The Discord category channel ID where new ticket channels are created under.</li>
-              <li>• <b>Panel Channel</b> — The channel where the "Open a Ticket" button embed will be posted.</li>
-              <li>• <b>Staff Role</b> — This role is auto-added to every new ticket for visibility.</li>
-              <li>• <b>AI Triage</b> — When enabled, Athena's AI analyzes the ticket content and suggests the right staff to ping.</li>
-            </ul>
+          <div class="cmd-card cmd-accent-amber rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-amber-400 uppercase tracking-widest">SUPPORT OPERATIONS</span>
+            <h2 class="text-xl font-semibold text-on-surface">Ticket Setup &amp; Multi-Option Panel Builder</h2>
+            <p class="text-sm text-on-surface-variant">Configure <code class="font-mono bg-surface-container px-1 rounded">!ticketsetup</code> &amp; <code class="font-mono bg-surface-container px-1 rounded">!ticketpanel</code> categories, multi-role Staff &amp; Closer permissions, Transcript Logs, custom dropdown choices, and deploy directly to Discord.</p>
           </div>
-          <!-- Config -->
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
+
+          <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-5">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Category ID</label>
-                <input id="tkCategoryId" type="text" placeholder="Right-click category → Copy ID" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
-                <p class="text-[10px] text-on-surface-variant mt-1">Or enter the category channel ID manually</p>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Ticket Category</label>
+                <select id="tkCategory" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading categories —</option></select>
+                <input id="tkCategoryId" type="text" placeholder="Or paste Category ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
               </div>
               <div>
-                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Panel Channel</label>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Panel Deploy Channel</label>
                 <select id="tkPanelChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading channels —</option></select>
-                <input id="tkPanelChannelId" type="text" placeholder="Or paste channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                <input id="tkPanelChannelId" type="text" placeholder="Or paste Channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
               </div>
               <div>
-                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Staff Role</label>
-                <select id="tkStaffRole" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading roles —</option></select>
-                <input id="tkStaffRoleId" type="text" placeholder="Or paste role ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Transcript Log Channel</label>
+                <select id="tkLogChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading channels —</option></select>
+                <input id="tkLogChannelId" type="text" placeholder="Or paste Log Channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
               </div>
               <div class="flex items-center gap-3 pt-5">
                 <label class="relative inline-flex items-center cursor-pointer">
@@ -877,13 +1316,72 @@
                   <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
                   <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
                 </label>
-                <span class="text-sm text-on-surface-variant">AI Triage (Smart staff ping)</span>
+                <span class="text-sm text-on-surface-variant">AI Triage (Smart staff routing)</span>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Staff Access Roles</label>
+                <div class="flex gap-2">
+                  <select id="tkStaffRole" class="flex-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                  <button id="tkStaffAddBtn" type="button" class="px-3 py-2 rounded-lg bg-primary-container/20 text-primary-container border border-primary-container/40 font-mono text-xs font-bold uppercase">Add</button>
+                </div>
+                <input id="tkStaffRoleId" type="text" placeholder="Or paste Staff Role ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                <div id="tkStaffRolesList" class="flex flex-wrap gap-1.5 mt-2"></div>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Close-Only Permission Roles</label>
+                <div class="flex gap-2">
+                  <select id="tkCloseRole" class="flex-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                  <button id="tkCloseAddBtn" type="button" class="px-3 py-2 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-xs font-bold uppercase">Add</button>
+                </div>
+                <input id="tkCloseRoleId" type="text" placeholder="Or paste Closer Role ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                <div id="tkCloseRolesList" class="flex flex-wrap gap-1.5 mt-2"></div>
               </div>
             </div>
-            <div class="text-xs text-on-surface-variant">Active tickets: <span id="tkActiveCount" class="font-mono text-primary">—</span></div>
-            <div class="flex justify-end">
-              <button id="tkSaveBtn" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Config</button>
+
+            <!-- !ticketpanel customization -->
+            <div class="pt-3 border-t border-outline-variant/20 space-y-3">
+              <div class="font-mono text-xs font-bold text-amber-400 uppercase tracking-wider">!ticketpanel Appearance &amp; Dropdown Categories</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Panel Embed Title</label>
+                  <input id="tkPanelTitle" type="text" placeholder="Support Center" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Dropdown Placeholder</label>
+                  <input id="tkPanelPlaceholder" type="text" placeholder="Choose a ticket category..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Panel Description</label>
+                  <textarea id="tkPanelDescription" rows="2" placeholder="Select the option that matches your request below." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none resize-none"></textarea>
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Banner Image URL (Optional)</label>
+                  <input id="tkPanelImage" type="url" placeholder="https://..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Thumbnail URL (Optional)</label>
+                  <input id="tkPanelThumbnail" type="url" placeholder="https://..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                <input id="tkOptLabel" type="text" placeholder="Option Label (e.g. Report Player)" class="sm:col-span-4 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                <input id="tkOptDesc" type="text" placeholder="Short description for dropdown" class="sm:col-span-6 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                <button id="tkOptAddBtn" type="button" class="sm:col-span-2 px-3 py-2 rounded-lg bg-violet-500/20 text-violet-300 border border-violet-500/40 font-mono text-xs font-bold uppercase">Add Option</button>
+              </div>
+              <div id="tkPanelOptionsList" class="space-y-1.5"></div>
             </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-outline-variant/20">
+              <div class="text-xs text-on-surface-variant font-mono">
+                Active: <span id="tkActiveCount" class="text-primary font-bold">0</span> • Closed Total: <span id="tkClosedCount" class="text-secondary font-bold">0</span>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button id="tkTestBtn" type="button" class="px-4 py-2 rounded-lg bg-surface-container-high text-on-surface font-mono text-xs font-bold uppercase hover:bg-surface-bright">Test Ping</button>
+                <button id="tkDeployBtn" type="button" class="px-4 py-2 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-xs font-bold uppercase hover:bg-emerald-500/30">Deploy Panel Live</button>
+                <button id="tkSaveBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed">Save Config</button>
+              </div>
+            </div>
+            <div id="tkActiveTicketsList" class="space-y-1.5"></div>
           </div>
         </section>
 
@@ -891,64 +1389,183 @@
         <!-- SECTION: WELCOME & LEAVE                                        -->
         <!-- =============================================================== -->
         <section id="view-welcome" class="hidden space-y-6">
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-2">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">HOW IT WORKS</span>
-            <h2 class="text-xl font-semibold text-on-surface">Welcome &amp; Leave</h2>
-            <p class="text-sm text-on-surface-variant">Post a custom embed when members join or leave. Supports template variables in the message fields: <code class="font-mono bg-surface-container px-1 rounded">{user}</code> (mention), <code class="font-mono bg-surface-container px-1 rounded">{server}</code>, <code class="font-mono bg-surface-container px-1 rounded">{count}</code> (member count), <code class="font-mono bg-surface-container px-1 rounded">{ordinal}</code> (1st, 2nd…). The embed colour is a hex code.</p>
-          </div>
-          <!-- Welcome -->
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
-            <div class="flex items-center gap-3">
-              <label class="relative inline-flex items-center cursor-pointer">
-                <input id="wlWelcomeEnabled" type="checkbox" class="sr-only peer" />
-                <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
-                <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
-              </label>
-              <span class="font-mono text-xs text-on-surface uppercase tracking-widest">Welcome Messages</span>
+          <div class="cmd-card cmd-accent-pink rounded-2xl p-5 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <span class="font-mono text-[10px] text-pink-400 uppercase tracking-widest">MEMBER GREETING ENGINE</span>
+                <h2 class="text-xl font-semibold text-on-surface">Welcome &amp; Leave Designer</h2>
+                <p class="text-sm text-on-surface-variant mt-0.5">Matches every <code class="font-mono bg-surface-container px-1 rounded">!welcome</code> / <code class="font-mono bg-surface-container px-1 rounded">!leave</code> option: top ping message, embed heading/description/footer, banner image &amp; thumbnail, avatar position, and test dispatch.</p>
+              </div>
+              <div class="shrink-0 flex items-center gap-2 bg-surface-container-lowest/90 px-3 py-2 rounded-xl border border-outline-variant/25">
+                <label class="font-mono text-[10px] text-outline uppercase">Embed Colour</label>
+                <input id="wlWelcomeColor" type="color" value="#00f0ff" class="h-8 w-12 rounded cursor-pointer border border-outline-variant/30 bg-transparent" />
+              </div>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="flex flex-wrap gap-1.5 font-mono text-[10px]">
+              <button type="button" class="wl-var-chip px-2 py-1 rounded bg-surface-container text-primary-container hover:bg-surface-container-high" data-var="{user}">{user}</button>
+              <button type="button" class="wl-var-chip px-2 py-1 rounded bg-surface-container text-primary-container hover:bg-surface-container-high" data-var="{username}">{username}</button>
+              <button type="button" class="wl-var-chip px-2 py-1 rounded bg-surface-container text-primary-container hover:bg-surface-container-high" data-var="{server}">{server}</button>
+              <button type="button" class="wl-var-chip px-2 py-1 rounded bg-surface-container text-primary-container hover:bg-surface-container-high" data-var="{count}">{count}</button>
+              <button type="button" class="wl-var-chip px-2 py-1 rounded bg-surface-container text-primary-container hover:bg-surface-container-high" data-var="{ordinal}">{ordinal}</button>
+              <button type="button" class="wl-var-chip px-2 py-1 rounded bg-surface-container text-primary-container hover:bg-surface-container-high" data-var="{inviter}">{inviter}</button>
+              <span class="text-on-surface-variant self-center ml-1">(click variable to copy)</span>
+            </div>
+          </div>
+
+          <!-- Welcome Card -->
+          <div class="cmd-card cmd-accent-emerald rounded-xl p-5 space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-3">
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input id="wlWelcomeEnabled" type="checkbox" class="sr-only peer" />
+                  <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
+                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+                </label>
+                <span class="font-mono text-xs font-bold text-emerald-400 uppercase tracking-widest">Welcome Dispatch</span>
+              </div>
+              <button id="wlWelcomeTestBtn" type="button" class="px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-[10px] font-bold uppercase hover:bg-emerald-500/30">Send Test Welcome</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Channel</label>
                 <select id="wlWelcomeChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading —</option></select>
-                <input id="wlWelcomeChannelId" type="text" placeholder="Or paste channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                <input id="wlWelcomeChannelId" type="text" placeholder="Or paste Channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Outside Message (Ping Line)</label>
+                <input id="wlWelcomeMessage" type="text" placeholder="Welcome {user}!" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
               </div>
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Embed Title</label>
-                <input id="wlWelcomeTitle" type="text" placeholder="Welcome to {server}!" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                <input id="wlWelcomeTitle" type="text" placeholder="Welcome to {server}!" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
               </div>
-              <div class="sm:col-span-2">
-                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Message Body</label>
-                <textarea id="wlWelcomeMsg" rows="3" placeholder="Hey {user}! You are our {ordinal} member." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container resize-none"></textarea>
+              <div class="sm:col-span-2 lg:col-span-3">
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Embed Description Body</label>
+                <textarea id="wlWelcomeMsg" rows="2" placeholder="Hey {user}! You are our {ordinal} member." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none resize-none"></textarea>
               </div>
               <div>
-                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Embed Colour</label>
-                <input id="wlWelcomeColor" type="color" value="#00f0ff" class="h-10 w-full rounded-lg cursor-pointer border border-outline-variant/30 bg-surface-container-lowest" />
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">From / Author Label</label>
+                <input id="wlWelcomeFrom" type="text" placeholder="{server} Security" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Footer Text</label>
+                <input id="wlWelcomeFooter" type="text" placeholder="Member #{count}" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Avatar Position</label>
+                <select id="wlWelcomeAvatarPos" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
+                  <option value="thumbnail">Thumbnail (Right)</option>
+                  <option value="author">Author Icon</option>
+                  <option value="image">Large Image</option>
+                  <option value="footer">Footer Icon</option>
+                  <option value="off">Hidden</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Name Format</label>
+                <select id="wlWelcomeNameFormat" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
+                  <option value="mention">@Mention</option>
+                  <option value="user_link">Username Link</option>
+                  <option value="nick_link">Nickname Link</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Banner Image URL</label>
+                <input id="wlWelcomeImage" type="url" placeholder="https://..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Custom Thumbnail URL</label>
+                <input id="wlWelcomeThumb" type="url" placeholder="https://... (optional)" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
               </div>
             </div>
-            <div class="flex justify-end"><button id="wlWelcomeSave" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Welcome</button></div>
-          </div>
-          <!-- Leave -->
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
-            <div class="flex items-center gap-3">
-              <label class="relative inline-flex items-center cursor-pointer">
-                <input id="wlLeaveEnabled" type="checkbox" class="sr-only peer" />
-                <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
-                <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <label class="flex items-center gap-2 cursor-pointer text-xs text-on-surface-variant">
+                <input id="wlWelcomeTimestamp" type="checkbox" class="rounded accent-emerald-400" />
+                <span>Include Embed Timestamp</span>
               </label>
-              <span class="font-mono text-xs text-on-surface uppercase tracking-widest">Leave Messages</span>
+              <button id="wlWelcomeSave" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Welcome</button>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          </div>
+
+          <!-- Leave Card -->
+          <div class="cmd-card cmd-accent-crimson rounded-xl p-5 space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-3">
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input id="wlLeaveEnabled" type="checkbox" class="sr-only peer" />
+                  <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
+                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+                </label>
+                <span class="font-mono text-xs font-bold text-rose-400 uppercase tracking-widest">Leave Dispatch</span>
+              </div>
+              <button id="wlLeaveTestBtn" type="button" class="px-3 py-1.5 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 font-mono text-[10px] font-bold uppercase hover:bg-rose-500/30">Send Test Leave</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Channel</label>
                 <select id="wlLeaveChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading —</option></select>
-                <input id="wlLeaveChannelId" type="text" placeholder="Or paste channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                <input id="wlLeaveChannelId" type="text" placeholder="Or paste Channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
               </div>
-              <div class="sm:col-span-2">
-                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Leave Message</label>
-                <textarea id="wlLeaveMsg" rows="2" placeholder="{user} has left {server}. We now have {count} members." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container resize-none"></textarea>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Outside Message</label>
+                <input id="wlLeaveMessage" type="text" placeholder="{user} departed." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Embed Title</label>
+                <input id="wlLeaveTitle" type="text" placeholder="Member Left {server}" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div class="sm:col-span-2 lg:col-span-3">
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Leave Description</label>
+                <textarea id="wlLeaveMsg" rows="2" placeholder="{user} has left {server}. We now have {count} members." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none resize-none"></textarea>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">From / Author Label</label>
+                <input id="wlLeaveFrom" type="text" placeholder="{server} Logs" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Footer Text</label>
+                <input id="wlLeaveFooter" type="text" placeholder="Remaining: {count}" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Avatar Position</label>
+                <select id="wlLeaveAvatarPos" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
+                  <option value="thumbnail">Thumbnail (Right)</option>
+                  <option value="author">Author Icon</option>
+                  <option value="image">Large Image</option>
+                  <option value="footer">Footer Icon</option>
+                  <option value="off">Hidden</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Name Format</label>
+                <select id="wlLeaveNameFormat" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
+                  <option value="mention">@Mention</option>
+                  <option value="user_link">Username Link</option>
+                  <option value="nick_link">Nickname Link</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Banner Image URL</label>
+                <input id="wlLeaveImage" type="url" placeholder="https://..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Custom Thumbnail URL</label>
+                <input id="wlLeaveThumb" type="url" placeholder="https://..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
               </div>
             </div>
-            <div class="flex justify-end"><button id="wlLeaveSave" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Leave</button></div>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap gap-4">
+                <label class="flex items-center gap-2 cursor-pointer text-xs text-on-surface-variant">
+                  <input id="wlLeaveTimestamp" type="checkbox" class="rounded accent-rose-400" />
+                  <span>Include Timestamp</span>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer text-xs text-on-surface-variant">
+                  <input id="wlLeaveShowDetails" type="checkbox" class="rounded accent-rose-400" />
+                  <span>Show Roles &amp; Join Tenure</span>
+                </label>
+              </div>
+              <button id="wlLeaveSave" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Leave</button>
+            </div>
           </div>
         </section>
 
@@ -956,30 +1573,41 @@
         <!-- SECTION: SERVER LOGS                                            -->
         <!-- =============================================================== -->
         <section id="view-serverlogs" class="hidden space-y-6">
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-2">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">HOW IT WORKS</span>
-            <h2 class="text-xl font-semibold text-on-surface">Server Logs</h2>
-            <p class="text-sm text-on-surface-variant">Log any combination of server events to a default channel, or override individual modules to send to separate channels. Enable the master switch first. Each module can be toggled on/off independently. If a module has no channel set, it falls back to the default log channel.</p>
+          <div class="cmd-card cmd-accent-sky rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-sky-400 uppercase tracking-widest">AUDIT LOGGING MATRIX</span>
+            <h2 class="text-xl font-semibold text-on-surface">Server Logs (All 13 Telemetry Streams)</h2>
+            <p class="text-sm text-on-surface-variant">Configure default log channel, parent log category, route individual streams, or run one-click <code class="font-mono bg-surface-container px-1 rounded">Auto-Setup</code> to build all dedicated log channels cleanly in Discord.</p>
           </div>
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
-            <div class="flex items-center justify-between">
+          <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
               <div class="flex items-center gap-3">
                 <label class="relative inline-flex items-center cursor-pointer">
                   <input id="slEnabled" type="checkbox" class="sr-only peer" />
                   <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
                   <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
                 </label>
-                <span class="text-sm text-on-surface">Master Switch</span>
+                <span class="text-sm font-semibold text-on-surface">Master Switch</span>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button id="slTestBtn" type="button" class="px-3.5 py-2 rounded-lg bg-surface-container-high text-on-surface font-mono text-xs font-bold uppercase hover:bg-surface-bright">Test Log</button>
+                <button id="slAutoSetupBtn" type="button" class="px-4 py-2 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-xs font-bold uppercase hover:bg-emerald-500/30">Auto-Setup Channels</button>
               </div>
             </div>
-            <div>
-              <label class="block font-mono text-[10px] text-outline uppercase mb-1">Default Log Channel</label>
-              <select id="slDefaultChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading —</option></select>
-              <input id="slDefaultChannelId" type="text" placeholder="Or paste channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Default Log Channel</label>
+                <select id="slDefaultChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading —</option></select>
+                <input id="slDefaultChannelId" type="text" placeholder="Or paste Channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Logs Category</label>
+                <select id="slCategory" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading categories —</option></select>
+                <input id="slCategoryId" type="text" placeholder="Or paste Category ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+              </div>
             </div>
-            <div class="text-xs text-on-surface-variant">Log modules — toggle each on/off and optionally override its channel:</div>
-            <div id="slModuleGrid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
-            <div class="flex justify-end"><button id="slSaveBtn" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Log Config</button></div>
+            <div class="text-xs text-on-surface-variant font-mono uppercase tracking-wider">13 Real-Time Log Streams</div>
+            <div id="slModuleGrid" class="grid grid-cols-1 md:grid-cols-2 gap-3 anim-stagger"></div>
+            <div class="flex justify-end"><button id="slSaveBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Log Config</button></div>
           </div>
         </section>
 
@@ -987,12 +1615,12 @@
         <!-- SECTION: MESSAGE DELETE LOG                                     -->
         <!-- =============================================================== -->
         <section id="view-msgdeletelog" class="hidden space-y-6">
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-2">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">GHOST PING &amp; SNIPE LOGS</span>
+          <div class="cmd-card cmd-accent-crimson rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-rose-400 uppercase tracking-widest">GHOST PING &amp; SNIPE LOGS</span>
             <h2 class="text-xl font-semibold text-on-surface">Message Delete Log</h2>
-            <p class="text-sm text-on-surface-variant">Routes all deleted messages (ghost pings, sniped messages) to a dedicated log channel. This powers the <code class="font-mono bg-surface-container px-1 rounded">!snipe</code> command and ghost-ping detection. Enabling this automatically turns on the Server Logs master switch. You can also run <code class="font-mono bg-surface-container px-1 rounded">!setdeletelog #channel</code> in Discord for the same effect.</p>
+            <p class="text-sm text-on-surface-variant">Routes deleted messages (ghost pings &amp; <code class="font-mono bg-surface-container px-1 rounded">!snipe</code> evidence) to a dedicated log channel. Equivalent to <code class="font-mono bg-surface-container px-1 rounded">!setdeletelog #channel</code>.</p>
           </div>
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
+          <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-4">
             <div class="flex items-center gap-3">
               <label class="relative inline-flex items-center cursor-pointer">
                 <input id="mdlEnabled" type="checkbox" class="sr-only peer" />
@@ -1006,7 +1634,7 @@
               <select id="mdlChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading channels —</option></select>
               <input id="mdlChannelId" type="text" placeholder="Or paste channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
             </div>
-            <div class="flex justify-end"><button id="mdlSaveBtn" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save</button></div>
+            <div class="flex justify-end"><button id="mdlSaveBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save</button></div>
           </div>
         </section>
 
@@ -1014,38 +1642,47 @@
         <!-- SECTION: AUTO ROLE & VANITY                                     -->
         <!-- =============================================================== -->
         <section id="view-autorole" class="hidden space-y-6">
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-2">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">HOW IT WORKS</span>
+          <div class="cmd-card cmd-accent-violet rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-violet-400 uppercase tracking-widest">ONBOARDING &amp; VANITY REWARDS</span>
             <h2 class="text-xl font-semibold text-on-surface">Auto Role &amp; Vanity</h2>
-            <p class="text-sm text-on-surface-variant">Automatically assign roles when members join. Human roles go to real users; Bot roles go to bots. The Vanity role is granted to anyone whose status contains the vanity invite string (e.g. discord.gg/yourserver) — perfect for rewarding server boosters who rep your server.</p>
+            <p class="text-sm text-on-surface-variant">Automatically assign roles when humans or bots join, plus reward members carrying your custom status vanity invite string.</p>
           </div>
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
+          <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-4">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Human Auto-Role</label>
-                <select id="arHumanRole" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                <div class="flex gap-2">
+                  <select id="arHumanRole" class="flex-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                  <button id="arHumanAddBtn" type="button" class="px-3 py-2 rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-mono text-xs font-bold uppercase">Add</button>
+                </div>
                 <input id="arHumanRoleId" type="text" placeholder="Or paste role ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
-                <div id="arHumanList" class="mt-2 space-y-1"></div>
+                <div id="arHumanList" class="mt-2 flex flex-wrap gap-1.5"></div>
               </div>
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Bot Auto-Role</label>
-                <select id="arBotRole" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                <div class="flex gap-2">
+                  <select id="arBotRole" class="flex-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                  <button id="arBotAddBtn" type="button" class="px-3 py-2 rounded-lg bg-violet-500/20 text-violet-300 border border-violet-500/40 font-mono text-xs font-bold uppercase">Add</button>
+                </div>
                 <input id="arBotRoleId" type="text" placeholder="Or paste role ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
-                <div id="arBotList" class="mt-2 space-y-1"></div>
+                <div id="arBotList" class="mt-2 flex flex-wrap gap-1.5"></div>
               </div>
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Vanity Role</label>
-                <select id="arVanityRole" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                <div class="flex gap-2">
+                  <select id="arVanityRole" class="flex-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                  <button id="arVanityAddBtn" type="button" class="px-3 py-2 rounded-lg bg-pink-500/20 text-pink-300 border border-pink-500/40 font-mono text-xs font-bold uppercase">Add</button>
+                </div>
                 <input id="arVanityRoleId" type="text" placeholder="Or paste role ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
-                <div id="arVanityList" class="mt-2 space-y-1"></div>
+                <div id="arVanityList" class="mt-2 flex flex-wrap gap-1.5"></div>
               </div>
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Vanity String</label>
                 <input id="arVanityString" type="text" placeholder="/discord.gg/yourserver" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
-                <p class="text-[10px] text-on-surface-variant mt-1">Exact text that must appear in a member's status to receive the vanity role.</p>
+                <p class="text-[10px] text-on-surface-variant mt-1">Exact status text required to receive the vanity role.</p>
               </div>
             </div>
-            <div class="flex justify-end"><button id="arSaveBtn" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Config</button></div>
+            <div class="flex justify-end"><button id="arSaveBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Config</button></div>
           </div>
         </section>
 
@@ -1053,17 +1690,22 @@
         <!-- SECTION: VERIFICATION GATE                                      -->
         <!-- =============================================================== -->
         <section id="view-verify" class="hidden space-y-6">
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-2">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">HOW IT WORKS</span>
+          <div class="cmd-card cmd-accent-emerald rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-emerald-400 uppercase tracking-widest">ACCESS CHALLENGE GATE</span>
             <h2 class="text-xl font-semibold text-on-surface">Verification Gate</h2>
-            <p class="text-sm text-on-surface-variant">Force new members to verify before accessing the server. Run <code class="font-mono bg-surface-container px-1 rounded">!verify setup</code> in a channel to post the verification embed, or configure here. Three modes available:<br><br><b>Button Click</b> — instant, one-click verify. <b>Captcha</b> — sends a typed captcha via DM. <b>Math</b> — sends a simple math problem via DM. The chosen role is granted on successful verification.</p>
+            <p class="text-sm text-on-surface-variant">Require members to verify via Button Click, DM Captcha, or DM Math before receiving access — or deploy the Verification Embed straight from here.</p>
           </div>
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Verification Role</label>
                 <select id="vrRole" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading roles —</option></select>
-                <input id="vrRoleId" type="text" placeholder="Or paste role ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                <input id="vrRoleId" type="text" placeholder="Or paste Role ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Verification Channel</label>
+                <select id="vrChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading channels —</option></select>
+                <input id="vrChannelId" type="text" placeholder="Or paste Channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
               </div>
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Verification Mode</label>
@@ -1074,10 +1716,13 @@
                 </select>
               </div>
             </div>
-            <div id="vrChannelInfo" class="text-xs text-on-surface-variant p-3 bg-surface-container-lowest rounded-lg border border-outline-variant/20"></div>
-            <div class="flex justify-between gap-3">
-              <button id="vrDeleteBtn" class="px-4 py-2.5 rounded-lg bg-error-container text-on-error-container font-mono text-xs font-bold uppercase hover:bg-error hover:text-on-error transition-colors">Remove Setup</button>
-              <button id="vrSaveBtn" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save</button>
+            <div id="vrChannelInfo" class="text-xs text-on-surface-variant p-3 bg-surface-container-lowest rounded-lg border border-outline-variant/20 font-mono"></div>
+            <div class="flex flex-wrap justify-between gap-3">
+              <button id="vrDeleteBtn" type="button" class="px-4 py-2.5 rounded-lg bg-error-container text-on-error-container font-mono text-xs font-bold uppercase hover:bg-error hover:text-on-error transition-colors">Remove Setup</button>
+              <div class="flex flex-wrap gap-2">
+                <button id="vrDeployBtn" type="button" class="px-4 py-2.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-xs font-bold uppercase hover:bg-emerald-500/30">Deploy Panel Live</button>
+                <button id="vrSaveBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save</button>
+              </div>
             </div>
           </div>
         </section>
@@ -1086,39 +1731,38 @@
         <!-- SECTION: COUNTING CHANNEL                                       -->
         <!-- =============================================================== -->
         <section id="view-counting" class="hidden space-y-6">
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-2">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">HOW IT WORKS</span>
+          <div class="cmd-card cmd-accent-cyan rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-primary-container uppercase tracking-widest">COMMUNITY MINI-GAME</span>
             <h2 class="text-xl font-semibold text-on-surface">Counting Channel</h2>
-            <p class="text-sm text-on-surface-variant">Designate a channel where members must count upward in order. If someone sends the wrong number, the count resets. <b>Allow Math</b> lets members send expressions like <code class="font-mono bg-surface-container px-1 rounded">50+1</code> instead of just <code class="font-mono bg-surface-container px-1 rounded">51</code>. <b>Auto Topic</b> updates the channel topic with the current count after each message. Saves are checkpoints — the bot will reset to the last save instead of zero on a fail.</p>
+            <p class="text-sm text-on-surface-variant">Sequential number game with optional math expressions, checkpoint saves, auto-topic counter, high-score tracking, and top counters leaderboard.</p>
           </div>
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="cmd-card cmd-accent-sky rounded-xl p-5 space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Counting Channel</label>
                 <select id="ctChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading —</option></select>
                 <input id="ctChannelId" type="text" placeholder="Or paste channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
               </div>
-              <div class="text-xs text-on-surface-variant pt-5">Current count: <span id="ctCurrentCount" class="font-mono text-primary font-bold">—</span><br>Saves used: <span id="ctSaves" class="font-mono text-primary">—</span></div>
-              <div class="flex items-center gap-3">
-                <label class="relative inline-flex items-center cursor-pointer">
-                  <input id="ctAllowMath" type="checkbox" class="sr-only peer" />
-                  <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
-                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
-                </label>
-                <span class="text-sm text-on-surface-variant">Allow Math Expressions</span>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Guild Checkpoint Saves</label>
+                <input id="ctSavesInput" type="number" min="0" max="50" value="0" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                <div class="text-[11px] font-mono text-on-surface-variant mt-1.5">Current: <span id="ctCurrentCount" class="text-primary font-bold">0</span> • High Score: <span id="ctHighScore" class="text-secondary font-bold">0</span> • Saves: <span id="ctSaves" class="text-amber-400 font-bold">0</span></div>
               </div>
-              <div class="flex items-center gap-3">
-                <label class="relative inline-flex items-center cursor-pointer">
-                  <input id="ctAutoTopic" type="checkbox" class="sr-only peer" />
-                  <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
-                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+              <div class="space-y-2 pt-4">
+                <label class="flex items-center gap-3 cursor-pointer">
+                  <input id="ctAllowMath" type="checkbox" class="rounded accent-cyan-400" />
+                  <span class="text-sm text-on-surface-variant">Allow Math Expressions</span>
                 </label>
-                <span class="text-sm text-on-surface-variant">Auto-Update Channel Topic</span>
+                <label class="flex items-center gap-3 cursor-pointer">
+                  <input id="ctAutoTopic" type="checkbox" class="rounded accent-cyan-400" />
+                  <span class="text-sm text-on-surface-variant">Auto-Update Channel Topic</span>
+                </label>
               </div>
             </div>
+            <div id="ctTopCountersList" class="space-y-1.5"></div>
             <div class="flex justify-between gap-3">
-              <button id="ctResetBtn" class="px-4 py-2.5 rounded-lg bg-error-container text-on-error-container font-mono text-xs font-bold uppercase hover:bg-error hover:text-on-error transition-colors">Reset Count</button>
-              <button id="ctSaveBtn" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Config</button>
+              <button id="ctResetBtn" type="button" class="px-4 py-2.5 rounded-lg bg-error-container text-on-error-container font-mono text-xs font-bold uppercase hover:bg-error hover:text-on-error transition-colors">Reset Count</button>
+              <button id="ctSaveBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Config</button>
             </div>
           </div>
         </section>
@@ -1127,43 +1771,71 @@
         <!-- SECTION: XP & LEVELING                                          -->
         <!-- =============================================================== -->
         <section id="view-leveling" class="hidden space-y-6">
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-2">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">HOW IT WORKS</span>
-            <h2 class="text-xl font-semibold text-on-surface">XP &amp; Leveling</h2>
-            <p class="text-sm text-on-surface-variant">Members earn XP by sending messages. When they level up, Athena announces it. <b>Announce Mode</b>: <i>same</i> = same channel as the message, <i>dm</i> = direct message, <i>channel</i> = a dedicated announce channel (set below). The <b>Command Channel</b> restricts <code class="font-mono bg-surface-container px-1 rounded">!rank</code> and <code class="font-mono bg-surface-container px-1 rounded">!lb</code> commands to one channel.</p>
+          <div class="cmd-card cmd-accent-amber rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-amber-400 uppercase tracking-widest">PROGRESSION &amp; LEADERBOARD</span>
+            <h2 class="text-xl font-semibold text-on-surface">XP, Leveling, Role Rewards &amp; Multipliers</h2>
+            <p class="text-sm text-on-surface-variant">Configure XP announcements (<code class="font-mono bg-surface-container px-1 rounded">current</code> / <code class="font-mono bg-surface-container px-1 rounded">dm</code> / <code class="font-mono bg-surface-container px-1 rounded">channel</code> / <code class="font-mono bg-surface-container px-1 rounded">disabled</code>), restrict rank commands, stack role rewards per level, and set XP multipliers.</p>
           </div>
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
+          <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-5">
             <div class="flex items-center gap-3">
               <label class="relative inline-flex items-center cursor-pointer">
                 <input id="lvEnabled" type="checkbox" class="sr-only peer" />
                 <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
                 <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
               </label>
-              <span class="text-sm text-on-surface">Enable XP System</span>
+              <span class="text-sm font-semibold text-on-surface">Enable XP System</span>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Level-Up Announce Mode</label>
                 <select id="lvAnnounceMode" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
-                  <option value="same">Same Channel</option>
+                  <option value="current">Current Channel</option>
                   <option value="dm">Direct Message</option>
                   <option value="channel">Dedicated Channel</option>
+                  <option value="disabled">Silent (Disabled)</option>
                 </select>
               </div>
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Level-Up Channel</label>
                 <select id="lvAnnounceChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading —</option></select>
-                <input id="lvAnnounceChannelId" type="text" placeholder="Or paste channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                <input id="lvAnnounceChannelId" type="text" placeholder="Or paste Channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
               </div>
               <div>
-                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Command Channel</label>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Command Channel (!rank/!lb)</label>
                 <select id="lvCmdChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading —</option></select>
-                <input id="lvCmdChannelId" type="text" placeholder="Or paste channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                <input id="lvCmdChannelId" type="text" placeholder="Or paste Channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
               </div>
             </div>
-            <div class="text-xs text-on-surface-variant">Top 5 leaderboard:</div>
-            <div id="lvLeaderboard" class="space-y-1"></div>
-            <div class="flex justify-end"><button id="lvSaveBtn" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Config</button></div>
+            <div class="flex justify-end"><button id="lvSaveBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Core XP Settings</button></div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t border-outline-variant/20">
+              <!-- Role Rewards -->
+              <div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/20 space-y-3">
+                <div class="font-mono text-xs font-bold text-amber-400 uppercase tracking-wider">Level Role Rewards</div>
+                <div class="flex flex-wrap gap-2">
+                  <input id="lvRewardLevel" type="number" min="1" max="500" placeholder="Lvl" class="w-20 bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                  <select id="lvRewardRole" class="flex-1 min-w-[140px] bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Role —</option></select>
+                  <input id="lvRewardRoleId" type="text" placeholder="Role ID" class="w-32 bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                  <button id="lvRewardAddBtn" type="button" class="px-3 py-2 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-xs font-bold uppercase">Add</button>
+                </div>
+                <div id="lvRewardsList" class="space-y-1.5"></div>
+              </div>
+
+              <!-- XP Multipliers -->
+              <div class="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/20 space-y-3">
+                <div class="font-mono text-xs font-bold text-emerald-400 uppercase tracking-wider">Role XP Multipliers</div>
+                <div class="flex flex-wrap gap-2">
+                  <input id="lvMultRate" type="number" min="0.5" max="10" step="0.5" placeholder="2.0" class="w-20 bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                  <select id="lvMultRole" class="flex-1 min-w-[140px] bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Role —</option></select>
+                  <input id="lvMultRoleId" type="text" placeholder="Role ID" class="w-32 bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                  <button id="lvMultAddBtn" type="button" class="px-3 py-2 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-xs font-bold uppercase">Add</button>
+                </div>
+                <div id="lvMultipliersList" class="space-y-1.5"></div>
+              </div>
+            </div>
+
+            <div class="text-xs text-on-surface-variant font-mono uppercase tracking-wider">Top XP Leaderboard</div>
+            <div id="lvLeaderboard" class="space-y-1.5"></div>
           </div>
         </section>
 
@@ -1171,13 +1843,44 @@
         <!-- SECTION: REACTION ROLES                                         -->
         <!-- =============================================================== -->
         <section id="view-reactionroles" class="hidden space-y-6">
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-2">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">HOW IT WORKS</span>
-            <h2 class="text-xl font-semibold text-on-surface">Reaction Roles</h2>
-            <p class="text-sm text-on-surface-variant">Reaction role panels are created with <code class="font-mono bg-surface-container px-1 rounded">!rr create</code> in Discord. Each panel is tied to a message. Members click an emoji reaction to self-assign a role. Here you can view all existing panels and delete any you no longer need.</p>
+          <div class="cmd-card cmd-accent-pink rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-pink-400 uppercase tracking-widest">SELF-SERVICE ROLES</span>
+            <h2 class="text-xl font-semibold text-on-surface">Reaction Role Menu Builder &amp; Inspector</h2>
+            <p class="text-sm text-on-surface-variant">Build &amp; post live interactive role menus directly into any channel, or inspect and remove existing menus synced from <code class="font-mono bg-surface-container px-1 rounded">!rr</code>.</p>
           </div>
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-3">
-            <div id="rrList" class="space-y-2"><p class="text-xs text-on-surface-variant">Loading...</p></div>
+          <div class="cmd-card cmd-accent-violet rounded-xl p-5 space-y-4">
+            <div class="font-mono text-xs font-bold text-violet-400 uppercase tracking-wider">Create &amp; Deploy New Role Panel</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Target Channel</label>
+                <select id="rrChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading channels —</option></select>
+                <input id="rrChannelId" type="text" placeholder="Or paste Channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Panel Embed Title</label>
+                <input id="rrTitle" type="text" placeholder="Self-Assign Roles" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Description</label>
+                <input id="rrDesc" type="text" placeholder="Select the roles you want from the menu below:" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <input id="rrEntryEmoji" type="text" placeholder="Emoji (optional)" class="sm:col-span-2 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+              <select id="rrEntryRole" class="sm:col-span-3 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+              <input id="rrEntryRoleId" type="text" placeholder="Role ID" class="sm:col-span-3 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+              <input id="rrEntryDesc" type="text" placeholder="Short description" class="sm:col-span-2 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+              <button id="rrAddEntryBtn" type="button" class="sm:col-span-2 px-3 py-2 rounded-lg bg-pink-500/20 text-pink-300 border border-pink-500/40 font-mono text-xs font-bold uppercase">Add Role</button>
+            </div>
+            <div id="rrDraftEntriesList" class="flex flex-wrap gap-2"></div>
+            <div class="flex justify-end">
+              <button id="rrCreateBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed">Post Role Menu Live</button>
+            </div>
+          </div>
+
+          <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-3">
+            <div class="font-mono text-xs font-bold text-primary-container uppercase tracking-wider">Active Role Menus</div>
+            <div id="rrList" class="space-y-2 anim-stagger"><p class="text-xs text-on-surface-variant">Loading...</p></div>
           </div>
         </section>
 
@@ -1185,25 +1888,47 @@
         <!-- SECTION: CUSTOM COMMANDS                                        -->
         <!-- =============================================================== -->
         <section id="view-ccmds" class="hidden space-y-6">
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-2">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">HOW IT WORKS</span>
-            <h2 class="text-xl font-semibold text-on-surface">Custom Commands</h2>
-            <p class="text-sm text-on-surface-variant">Create custom text commands that the bot responds to with any message. Add a <b>Command Alias</b> (what members type after the prefix, e.g. <code class="font-mono bg-surface-container px-1 rounded">!rules</code>) and the <b>Response</b> the bot sends. Supports all Discord markdown. Use <code class="font-mono bg-surface-container px-1 rounded">!ccmd add &lt;alias&gt; &lt;response&gt;</code> in Discord as an alternative.</p>
-          </div>
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="cmd-card cmd-accent-violet rounded-2xl p-5 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Command Alias</label>
-                <input id="ccAlias" type="text" placeholder="rules" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                <span class="font-mono text-[10px] text-violet-400 uppercase tracking-widest">PREFIX ALIAS &amp; SHORTCUT BINDINGS</span>
+                <h2 class="text-xl font-semibold text-on-surface">Custom Command Shortcuts (!ccmd)</h2>
+              </div>
+              <button type="button" data-nav="triggers" class="px-3 py-1.5 rounded-lg bg-pink-500/20 text-pink-300 border border-pink-500/40 font-mono text-[10px] font-bold uppercase hover:bg-pink-500/30">Need keyword text replies? Open !trigger →</button>
+            </div>
+            <p class="text-sm text-on-surface-variant">Create fast custom command shortcuts (for example aliasing <code class="font-mono bg-surface-container px-1 rounded">!p</code> → <code class="font-mono bg-surface-container px-1 rounded">ping</code>, or <code class="font-mono bg-surface-container px-1 rounded">!q</code> → <code class="font-mono bg-surface-container px-1 rounded">quarantine</code>), and authorize trusted CCMD Managers.</p>
+          </div>
+          <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-4">
+            <datalist id="ccTargetCommandsList"></datalist>
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+              <div class="sm:col-span-4">
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Shortcut Alias (No Prefix)</label>
+                <input id="ccAlias" type="text" placeholder="e.g. p or nuke" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+              </div>
+              <div class="sm:col-span-6">
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Target Bot Command (Pick or Type)</label>
+                <input id="ccCommand" type="text" list="ccTargetCommandsList" placeholder="e.g. ping, purge, quarantine, userinfo..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
               </div>
               <div class="sm:col-span-2">
-                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Response</label>
-                <textarea id="ccCommand" rows="3" placeholder="1. Be respectful&#10;2. No spam" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container resize-none"></textarea>
+                <button id="ccAddBtn" type="button" class="w-full px-4 py-2 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Add Alias</button>
               </div>
             </div>
-            <div class="flex justify-end"><button id="ccAddBtn" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Add Command</button></div>
-            <div class="text-xs text-on-surface-variant font-mono uppercase tracking-widest mt-2">Existing Commands</div>
-            <div id="ccList" class="space-y-2"></div>
+
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-outline-variant/20">
+              <div class="text-xs text-on-surface-variant font-mono uppercase tracking-widest">Configured Shortcuts</div>
+              <input id="ccSearch" type="text" placeholder="Filter aliases..." class="sm:w-64 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+            </div>
+            <div id="ccList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 anim-stagger"></div>
+
+            <!-- CCMD Managers -->
+            <div class="pt-4 border-t border-outline-variant/20 space-y-3">
+              <div class="font-mono text-xs font-bold text-amber-400 uppercase tracking-wider">Granted Shortcut Managers (!ccmd grant)</div>
+              <div class="flex flex-wrap gap-2">
+                <input id="ccManagerId" type="text" placeholder="Paste Discord User ID to grant CCMD permission" class="flex-1 min-w-[200px] bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                <button id="ccManagerAddBtn" type="button" class="px-4 py-2 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-xs font-bold uppercase hover:bg-amber-500/30">Grant Manager</button>
+              </div>
+              <div id="ccManagersList" class="flex flex-wrap gap-2"></div>
+            </div>
           </div>
         </section>
 
@@ -1211,16 +1936,16 @@
         <!-- SECTION: YOUTUBE NOTIFIER                                       -->
         <!-- =============================================================== -->
         <section id="view-youtube" class="hidden space-y-6">
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-2">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">HOW IT WORKS</span>
+          <div class="cmd-card cmd-accent-crimson rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-rose-400 uppercase tracking-widest">UPLOAD FEED MONITOR</span>
             <h2 class="text-xl font-semibold text-on-surface">YouTube Notifier</h2>
-            <p class="text-sm text-on-surface-variant">Athena polls YouTube channels and posts a notification in the chosen Discord channel when a new video is published. Add the YouTube channel URL and the Discord channel to post in. The <b>Custom Message</b> supports <code class="font-mono bg-surface-container px-1 rounded">{title}</code>, <code class="font-mono bg-surface-container px-1 rounded">{url}</code>, <code class="font-mono bg-surface-container px-1 rounded">{channel}</code> variables.</p>
+            <p class="text-sm text-on-surface-variant">Supports <code class="font-mono bg-surface-container px-1 rounded">@handle</code>, <code class="font-mono bg-surface-container px-1 rounded">UC...</code> ID, or full YouTube channel URLs. Variables: <code class="font-mono bg-surface-container px-1 rounded">{title}</code>, <code class="font-mono bg-surface-container px-1 rounded">{url}</code>, <code class="font-mono bg-surface-container px-1 rounded">{channel}</code>.</p>
           </div>
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
+          <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-4">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div class="sm:col-span-2">
-                <label class="block font-mono text-[10px] text-outline uppercase mb-1">YouTube Channel URL</label>
-                <input id="ytUrl" type="text" placeholder="https://youtube.com/@ChannelName" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">YouTube Channel URL / Handle / ID</label>
+                <input id="ytUrl" type="text" placeholder="https://youtube.com/@ChannelName or UC..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
               </div>
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Post To Channel</label>
@@ -1229,12 +1954,12 @@
               </div>
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Custom Message</label>
-                <input id="ytMsg" type="text" placeholder="🎥 New video: {title} — {url}" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                <input id="ytMsg" type="text" placeholder="New upload: {title} — {url}" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
               </div>
             </div>
-            <div class="flex justify-end"><button id="ytAddBtn" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Add Notifier</button></div>
+            <div class="flex justify-end"><button id="ytAddBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Add Notifier</button></div>
             <div class="text-xs text-on-surface-variant font-mono uppercase tracking-widest mt-2">Active Notifiers</div>
-            <div id="ytList" class="space-y-2"></div>
+            <div id="ytList" class="space-y-2 anim-stagger"></div>
           </div>
         </section>
 
@@ -1242,12 +1967,12 @@
         <!-- SECTION: SERVER STATS (AUTO-SETUP)                              -->
         <!-- =============================================================== -->
         <section id="view-serverstats" class="hidden space-y-6">
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-2">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">AUTO-SETUP SYSTEM</span>
+          <div class="cmd-card cmd-accent-sky rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-sky-400 uppercase tracking-widest">AUTO-SETUP SYSTEM</span>
             <h2 class="text-xl font-semibold text-on-surface">Server Stats Channels</h2>
-            <p class="text-sm text-on-surface-variant">Automatically creates a <code class="font-mono bg-surface-container px-1 rounded">╭・Statistics</code> category with live-updating voice channels showing member counts. Two modes:<br><br><b>Status</b> — 2 compact voice channels using Discord's voice status feature (sub-title text under channel name). Best for small footprint.<br><b>Classic</b> — 3 renamed voice channels: Total Members, Humans, Bots. Best for traditional dashboards.<br><br>Discord limits channel renames to 2 per 10 minutes — updates queue automatically in the background.</p>
+            <p class="text-sm text-on-surface-variant">Automatically creates a <code class="font-mono bg-surface-container px-1 rounded">Statistics</code> category with live-updating voice channels using either Compact Status subtitles (2 channels) or Classic Counters (3 channels).</p>
           </div>
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
+          <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-4">
             <div id="ssStatus" class="text-sm text-on-surface-variant p-3 bg-surface-container-lowest rounded-lg border border-outline-variant/20">Loading status…</div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -1269,9 +1994,9 @@
               </div>
             </div>
             <div class="flex flex-wrap gap-2 justify-end">
-              <button id="ssRefreshBtn" class="px-4 py-2.5 rounded-lg bg-surface-container text-on-surface font-mono text-xs font-bold uppercase hover:bg-surface-container-high transition-colors">Refresh Counts</button>
-              <button id="ssDisableBtn" class="px-4 py-2.5 rounded-lg bg-error-container text-on-error-container font-mono text-xs font-bold uppercase hover:bg-error hover:text-on-error transition-colors">Remove Stats</button>
-              <button id="ssSetupBtn" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Setup / Re-deploy</button>
+              <button id="ssRefreshBtn" type="button" class="px-4 py-2.5 rounded-lg bg-surface-container text-on-surface font-mono text-xs font-bold uppercase hover:bg-surface-container-high transition-colors">Refresh Counts</button>
+              <button id="ssDisableBtn" type="button" class="px-4 py-2.5 rounded-lg bg-error-container text-on-error-container font-mono text-xs font-bold uppercase hover:bg-error hover:text-on-error transition-colors">Remove Stats</button>
+              <button id="ssSetupBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Setup / Re-deploy</button>
             </div>
           </div>
         </section>
@@ -1280,12 +2005,12 @@
         <!-- SECTION: AUTO REACT                                             -->
         <!-- =============================================================== -->
         <section id="view-autoreact" class="hidden space-y-6">
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-2">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">HOW IT WORKS</span>
+          <div class="cmd-card cmd-accent-emerald rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-emerald-400 uppercase tracking-widest">ENGAGEMENT AUTOMATION</span>
             <h2 class="text-xl font-semibold text-on-surface">Auto React</h2>
-            <p class="text-sm text-on-surface-variant">Automatically add emoji reactions to every message posted in designated channels. Select a channel and type the emojis you want added (separated by spaces or commas). Supports Discord custom emojis in the format <code class="font-mono bg-surface-container px-1 rounded">&lt;:name:id&gt;</code>. Use <code class="font-mono bg-surface-container px-1 rounded">!autoreact #channel ✅ ❤️</code> in Discord as an alternative.</p>
+            <p class="text-sm text-on-surface-variant">Automatically add reactions to every message posted in selected channels (supports Unicode &amp; custom <code class="font-mono bg-surface-container px-1 rounded">&lt;:name:id&gt;</code> emojis).</p>
           </div>
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
+          <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-4">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Channel</label>
@@ -1297,9 +2022,12 @@
                 <input id="arctEmojis" type="text" placeholder="👍 👎 ❤️" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
               </div>
             </div>
-            <div class="flex justify-end"><button id="arctAddBtn" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Add Rule</button></div>
+            <div class="flex flex-wrap justify-between gap-2">
+              <button id="arctClearBtn" type="button" class="px-4 py-2 rounded-lg bg-error-container text-on-error-container font-mono text-xs font-bold uppercase hover:bg-error hover:text-on-error">Clear All Rules</button>
+              <button id="arctAddBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Add Rule</button>
+            </div>
             <div class="text-xs text-on-surface-variant font-mono uppercase tracking-widest mt-2">Active Rules</div>
-            <div id="arctRulesList" class="space-y-2"></div>
+            <div id="arctRulesList" class="space-y-2 anim-stagger"></div>
           </div>
         </section>
 
@@ -1307,12 +2035,12 @@
         <!-- SECTION: MEDIA DOWNLOADER                                       -->
         <!-- =============================================================== -->
         <section id="view-media" class="hidden space-y-6">
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-2">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">AUTO MEDIA DOWNLOAD</span>
+          <div class="cmd-card cmd-accent-cyan rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-primary-container uppercase tracking-widest">AUTO MEDIA DOWNLOAD</span>
             <h2 class="text-xl font-semibold text-on-surface">Media Downloader</h2>
-            <p class="text-sm text-on-surface-variant">When a member posts a TikTok, Instagram Reel, Twitter/X video, YouTube Short, Reddit video, Pinterest image, or Facebook video link in a designated channel, Athena automatically downloads and re-uploads it as a native Discord attachment — no watermarks, no redirects.<br><br><b>Channel Mode</b> — only triggers in the specific channel you set.<br><b>All Channels Mode</b> — triggers in every channel in the server (use with care on large servers).</p>
+            <p class="text-sm text-on-surface-variant">Automatically downloads and embeds TikTok, Instagram Reels, X/Twitter, YouTube Shorts, Reddit, Pinterest, or Facebook videos cleanly inside Discord.</p>
           </div>
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
+          <div class="cmd-card cmd-accent-violet rounded-xl p-5 space-y-4">
             <div class="flex items-center gap-3">
               <label class="relative inline-flex items-center cursor-pointer">
                 <input id="mdAutoAll" type="checkbox" class="sr-only peer" />
@@ -1325,9 +2053,8 @@
               <label class="block font-mono text-[10px] text-outline uppercase mb-1">Dedicated Media Channel (single channel mode)</label>
               <select id="mdChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading —</option></select>
               <input id="mdChannelId" type="text" placeholder="Or paste channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
-              <p class="text-[10px] text-on-surface-variant mt-1">If "All Channels" is on, this field is ignored.</p>
             </div>
-            <div class="flex justify-end"><button id="mdSaveBtn" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save</button></div>
+            <div class="flex justify-end"><button id="mdSaveBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save</button></div>
           </div>
         </section>
 
@@ -1335,22 +2062,18 @@
         <!-- SECTION: QUARANTINE SETUP                                       -->
         <!-- =============================================================== -->
         <section id="view-quarantine" class="hidden space-y-6">
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-2">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">CONTAINMENT VAULT</span>
-            <h2 class="text-xl font-semibold text-on-surface">Quarantine Setup</h2>
-            <p class="text-sm text-on-surface-variant">Quarantine strips all roles from a member and assigns a restricted "Quarantine" role that only has access to a single text/VC channel. Used for raid containment, suspicious account holds, and gatekeeper actions.<br><br><b>Auto Setup</b> — Athena creates the category, role, text channel and VC automatically with correct permissions locked.<br><b>Manual Setup</b> — You pick existing role/channels from your server.</p>
-            <p class="text-sm text-on-surface-variant mt-1"><b>Gatekeeper</b> — Automatically quarantines (or kicks/bans) accounts that are too new or have no avatar, as a raid prevention measure.</p>
+          <div class="cmd-card cmd-accent-crimson rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-rose-400 uppercase tracking-widest">CONTAINMENT VAULT</span>
+            <h2 class="text-xl font-semibold text-on-surface">Quarantine &amp; Gatekeeper Setup</h2>
+            <p class="text-sm text-on-surface-variant">Run one-click Auto Setup, bind existing category/role/channels manually, and tune Gatekeeper new-account protection.</p>
           </div>
-          <!-- Auto Setup -->
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-3">
+          <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-3">
             <span class="font-mono text-[10px] text-primary uppercase tracking-widest">Auto Setup</span>
-            <p class="text-xs text-on-surface-variant">Click the button below and Athena will create everything needed in your server. Any existing quarantine channels will be reused.</p>
             <div id="qtStatus" class="text-xs text-on-surface-variant p-3 bg-surface-container-lowest rounded-lg border border-outline-variant/20 font-mono"></div>
-            <button id="qtAutoSetupBtn" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Run Auto Setup</button>
+            <button id="qtAutoSetupBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Run Auto Setup</button>
           </div>
-          <!-- Manual Config -->
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">Manual Configuration</span>
+          <div class="cmd-card cmd-accent-amber rounded-xl p-5 space-y-4">
+            <span class="font-mono text-[10px] text-amber-400 uppercase tracking-widest">Manual Configuration</span>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Quarantine Role</label>
@@ -1358,8 +2081,9 @@
                 <input id="qtRoleId" type="text" placeholder="Or paste role ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
               </div>
               <div>
-                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Quarantine Category ID</label>
-                <input id="qtCategoryId" type="text" placeholder="Right-click category → Copy ID" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Quarantine Category</label>
+                <select id="qtCategory" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading categories —</option></select>
+                <input id="qtCategoryId" type="text" placeholder="Or paste Category ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
               </div>
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Quarantine Text Channel</label>
@@ -1372,11 +2096,10 @@
                 <input id="qtVcChannelId" type="text" placeholder="Or paste VC channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
               </div>
             </div>
-            <div class="flex justify-end"><button id="qtManualSaveBtn" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Manual Config</button></div>
+            <div class="flex justify-end"><button id="qtManualSaveBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Manual Config</button></div>
           </div>
-          <!-- Gatekeeper -->
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">Gatekeeper (New Account Filter)</span>
+          <div class="cmd-card cmd-accent-violet rounded-xl p-5 space-y-4">
+            <span class="font-mono text-[10px] text-violet-400 uppercase tracking-widest">Gatekeeper (New Account Filter)</span>
             <div class="flex items-center gap-3">
               <label class="relative inline-flex items-center cursor-pointer">
                 <input id="gkEnabled" type="checkbox" class="sr-only peer" />
@@ -1389,7 +2112,6 @@
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Minimum Account Age (hours)</label>
                 <input id="gkMinAge" type="number" min="0" max="8760" placeholder="24" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
-                <p class="text-[10px] text-on-surface-variant mt-1">Accounts younger than this are actioned. 0 = disabled.</p>
               </div>
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Action</label>
@@ -1405,14 +2127,13 @@
                   <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
                   <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
                 </label>
-                <span class="text-sm text-on-surface-variant">Also require avatar (action if no avatar set)</span>
+                <span class="text-sm text-on-surface-variant">Require Profile Avatar</span>
               </div>
             </div>
-            <div class="flex justify-end"><button id="gkSaveBtn" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Gatekeeper</button></div>
-          </div>
-          <!-- Currently quarantined -->
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25">
-            <div class="text-xs text-on-surface-variant">Currently quarantined: <span id="qtCount" class="font-mono text-primary font-bold">—</span> members</div>
+            <div class="flex justify-between items-center gap-2">
+              <div class="text-xs text-on-surface-variant">Currently quarantined: <span id="qtCount" class="font-mono text-primary font-bold">0</span></div>
+              <button id="gkSaveBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Gatekeeper</button>
+            </div>
           </div>
         </section>
 
@@ -1420,31 +2141,34 @@
         <!-- SECTION: AI PERSONA                                             -->
         <!-- =============================================================== -->
         <section id="view-persona" class="hidden space-y-6">
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-2">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">AI IDENTITY</span>
+          <div class="cmd-card cmd-accent-violet rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-violet-400 uppercase tracking-widest">AI IDENTITY</span>
             <h2 class="text-xl font-semibold text-on-surface">AI Persona</h2>
-            <p class="text-sm text-on-surface-variant">Change how Athena's AI responds to <code class="font-mono bg-surface-container px-1 rounded">!ask</code> and <code class="font-mono bg-surface-container px-1 rounded">!athena</code> commands. The persona affects tone, vocabulary, and style — not facts or permissions. Click a card to activate it.</p>
+            <p class="text-sm text-on-surface-variant">Select Athena Prime's conversational personality for <code class="font-mono bg-surface-container px-1 rounded">!ask</code> and <code class="font-mono bg-surface-container px-1 rounded">!athena</code>.</p>
           </div>
-          <div id="personaGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+          <div id="personaGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 anim-stagger"></div>
         </section>
 
         <!-- =============================================================== -->
         <!-- SECTION: MORNING DISPATCH                                       -->
         <!-- =============================================================== -->
         <section id="view-morning" class="hidden space-y-6">
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-2">
-            <span class="font-mono text-[10px] text-primary uppercase tracking-widest">DAILY DISPATCHER</span>
+          <div class="cmd-card cmd-accent-amber rounded-2xl p-5 space-y-2">
+            <span class="font-mono text-[10px] text-amber-400 uppercase tracking-widest">DAILY DISPATCHER</span>
             <h2 class="text-xl font-semibold text-on-surface">Morning Dispatch</h2>
-            <p class="text-sm text-on-surface-variant">Athena sends a daily morning message to your chosen channel with a greeting, motivational quote, and optionally tags <code class="font-mono bg-surface-container px-1 rounded">@everyone</code> or <code class="font-mono bg-surface-container px-1 rounded">@here</code>. The time is randomized slightly within the morning window. Set the timezone so "morning" is correct for your server's region.</p>
+            <p class="text-sm text-on-surface-variant">Automated daily morning greeting, custom motivational quote bank, role/everyone ping, and live test trigger.</p>
           </div>
-          <div class="bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 space-y-4">
-            <div class="flex items-center gap-3">
-              <label class="relative inline-flex items-center cursor-pointer">
-                <input id="mnEnabled" type="checkbox" class="sr-only peer" />
-                <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
-                <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
-              </label>
-              <span class="text-sm text-on-surface">Enable Morning Dispatch</span>
+          <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-3">
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input id="mnEnabled" type="checkbox" class="sr-only peer" />
+                  <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
+                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+                </label>
+                <span class="text-sm font-semibold text-on-surface">Enable Morning Dispatch</span>
+              </div>
+              <button id="mnTestBtn" type="button" class="px-3.5 py-2 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-xs font-bold uppercase hover:bg-amber-500/30">Send Test Morning</button>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -1455,10 +2179,35 @@
               <div>
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Timezone</label>
                 <input id="mnTimezone" type="text" placeholder="Asia/Kolkata" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
-                <p class="text-[10px] text-on-surface-variant mt-1">IANA timezone e.g. America/New_York, Europe/London</p>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Mention / Ping Target</label>
+                <select id="mnPing" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
+                  <option value="none">No Ping</option>
+                  <option value="everyone">@everyone</option>
+                  <option value="here">@here</option>
+                  <option value="role">Specific Role</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Ping Role (if Specific Role)</label>
+                <select id="mnPingRole" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select role —</option></select>
+                <input id="mnPingRoleId" type="text" placeholder="Or paste Role ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Footer Text (Optional)</label>
+                <input id="mnFooterText" type="text" placeholder="Stay focused &amp; energized!" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Last Sent Date</label>
+                <div id="mnLastSent" class="p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/20 font-mono text-xs text-on-surface-variant">Never</div>
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Custom Quotes (one per line)</label>
+                <textarea id="mnCustomQuotes" rows="3" placeholder="Make today count.&#10;Small steps every single day." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none resize-none"></textarea>
               </div>
             </div>
-            <div class="flex justify-end"><button id="mnSaveBtn" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Config</button></div>
+            <div class="flex justify-end"><button id="mnSaveBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Save Config</button></div>
           </div>
         </section>
 
@@ -1511,6 +2260,10 @@
       <span class="material-symbols-outlined text-[20px]">verified_user</span>
       <span class="font-mono text-[9px] uppercase">Home</span>
     </button>
+    <button data-nav="commands" class="mob-nav-btn flex flex-col items-center justify-center gap-0.5 px-2 py-1 text-sky-400">
+      <span class="material-symbols-outlined text-[20px]">apps</span>
+      <span class="font-mono text-[9px] uppercase">Commands</span>
+    </button>
     <button data-nav="overview" class="mob-nav-btn hidden flex flex-col items-center justify-center gap-0.5 px-2 py-1 text-on-surface-variant">
       <span class="material-symbols-outlined text-[20px]">shield</span>
       <span class="font-mono text-[9px] uppercase">Shield</span>
@@ -1523,13 +2276,9 @@
       <span class="material-symbols-outlined text-[20px]">radar</span>
       <span class="font-mono text-[9px] uppercase">!sectrack</span>
     </button>
-    <button data-nav="controls" class="mob-nav-btn hidden flex flex-col items-center justify-center gap-0.5 px-2 py-1 text-on-surface-variant">
-      <span class="material-symbols-outlined text-[20px]">tune</span>
-      <span class="font-mono text-[9px] uppercase">Controls</span>
-    </button>
-    <button data-nav="incidents" class="mob-nav-btn hidden flex flex-col items-center justify-center gap-0.5 px-2 py-1 text-on-surface-variant">
-      <span class="material-symbols-outlined text-[20px]">crisis_alert</span>
-      <span class="font-mono text-[9px] uppercase">Logs</span>
+    <button id="mobileDockMoreBtn" type="button" class="flex flex-col items-center justify-center gap-0.5 px-2 py-1 text-amber-400">
+      <span class="material-symbols-outlined text-[20px]">menu_open</span>
+      <span class="font-mono text-[9px] uppercase">All</span>
     </button>
   </nav>
 
