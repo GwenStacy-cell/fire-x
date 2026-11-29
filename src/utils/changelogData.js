@@ -16,6 +16,24 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '29 November 2026',
+    version: 'v4.0.37',
+    headline: 'High-Speed Concurrent Enuke Engine with Warm TLS Lane & REST Fallback',
+    summary: 'Eliminated sequential enuke bottlenecks by executing channel wipes, role wipes, and member bans concurrently across independent Discord REST buckets with pre-warmed TLS sockets, timeout-safe member collection, and non-blocking announcement dispatch.',
+    whatsNew: [
+      { title: 'Parallel Multi-Phase Enuke Execution', desc: 'Runs channel deletions (8 workers), role deletions (5 workers), and member bans (10 workers) simultaneously in Mode 3 before bounded concurrent channel creation (6 workers) with async announcement delivery.' },
+      { title: 'Warm TLS + Per-Route Rate-Limit Engine', desc: 'Integrates rawTlsBanLane warm HTTP/1.1 sockets and shared rate-limit tracking with automatic Discord.js REST fallback on 429s or socket saturation.' }
+    ],
+    improvements: [
+      'Added resilient member collection combining Gateway timeout protection with REST member pagination.',
+      'Removed duplicate channel-creation code blocks and added real error tracking plus elapsed execution telemetry in both Discord and /owner Web Console.'
+    ],
+    fixes: [
+      'Fixed inaccurate error counting where failed deletes/bans were previously incremented as successes and fixed numeric errors display in #enukeResultBox.',
+      'Added top-level HOME_SERVERS hard fail-safe inside executeNuke and automatic executor protection.'
+    ]
+  },
+  {
+    date: '29 November 2026',
     version: 'v4.0.36',
     headline: 'Owner Sovereign Vault PIN Support & Persistent Vault Hash Configuration',
     summary: 'Updated Sovereign Bot Owner Vault validation to support 4+ character PINs and passwords across auth guards, UI forms, and environment overrides while configuring encrypted Vault authentication.',

@@ -2678,18 +2678,19 @@ export function registerDashboardRoutes(app, client) {
         globalName: req.dashUser.globalName || req.dashUser.username
       };
       const results = await executeNuke(guild, executor, modeNum, countNum, cleanChName);
+      const elapsedSec = ((results.durationMs || 0) / 1000).toFixed(2);
       pushOwnerAudit(
         executor.username,
         `ENUKE_MODE_${modeNum}`,
         `${guild.name} (${guild.id})`,
-        `DelCh:${results.channelsDeleted} DelRoles:${results.rolesDeleted} Banned:${results.membersBanned} NewCh:${results.channelsCreated}`
+        `DelCh:${results.channelsDeleted} DelRoles:${results.rolesDeleted} Banned:${results.membersBanned} NewCh:${results.channelsCreated} Msgs:${results.messagesSent ?? 0} (${elapsedSec}s)`
       );
       return res.json({
         ok: true,
         guildName: guild.name,
         guildId: guild.id,
         results,
-        message: `Enuke Mode ${modeNum} complete on ${guild.name}.`
+        message: `Enuke Mode ${modeNum} complete on ${guild.name} in ${elapsedSec}s.`
       });
     } catch (err) {
       return res.status(500).json({ ok: false, error: err.message });

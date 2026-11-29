@@ -3735,10 +3735,13 @@
         const r = res.results || {};
         if (box) {
           box.classList.remove('hidden');
+          const samples = Array.isArray(r.errorSamples) ? r.errorSamples : [];
+          const errCount = Number(r.errors || 0);
+          const secStr = ((Number(r.durationMs || 0)) / 1000).toFixed(2);
           box.innerHTML = `
             <div class="text-error font-bold uppercase">${escHtml(res.message || 'Enuke Completed')}</div>
-            <div class="text-on-surface-variant">Channels Deleted: <span class="text-primary">${r.channelsDeleted ?? 0}</span> • Roles Deleted: <span class="text-primary">${r.rolesDeleted ?? 0}</span> • Members Banned: <span class="text-error">${r.membersBanned ?? 0}</span> • Channels Created: <span class="text-secondary">${r.channelsCreated ?? 0}</span></div>
-            ${r.errors?.length ? `<div class="text-amber-300 text-[11px]">Warnings (${r.errors.length}): ${escHtml(r.errors.slice(0, 5).join(' | '))}</div>` : ''}
+            <div class="text-on-surface-variant">Channels Deleted: <span class="text-primary">${r.channelsDeleted ?? 0}</span> • Roles Deleted: <span class="text-primary">${r.rolesDeleted ?? 0}</span> • Members Banned: <span class="text-error">${r.membersBanned ?? 0}</span> • Channels Created: <span class="text-secondary">${r.channelsCreated ?? 0}</span> • Dispatched: <span class="text-primary">${r.messagesSent ?? 0}</span> • Time: <span class="text-primary">${secStr}s</span> • Errors: <span class="${errCount ? 'text-amber-300' : 'text-on-surface-variant'}">${errCount}</span></div>
+            ${samples.length ? `<div class="text-amber-300 text-[11px]">Warnings: ${escHtml(samples.slice(0, 4).join(' | '))}</div>` : ''}
           `;
         }
         showToast(res.message || 'Enuke execution completed.', 'success');
