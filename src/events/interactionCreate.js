@@ -2121,7 +2121,7 @@ export default {
         return interaction.reply({ content: `Channel renamed to \`${newName}\`.`, flags: MessageFlags.Ephemeral });
       }
       
-      if (interaction.customId.startsWith('enuke_modal_') || interaction.customId.startsWith('enuke_brand_modal_')) {
+      if (interaction.customId.startsWith('enuke_modal_') || interaction.customId.startsWith('enuke_brand_modal_') || interaction.customId.startsWith('enuke_wipe_all_modal_')) {
         const { handleEnukeModal } = await import('../commands/enuke.js');
         return handleEnukeModal(interaction);
       }
@@ -2795,8 +2795,8 @@ export default {
         
         return await interaction.update(payload).catch(() => null);
       }
-      // ENUKE BUTTONS (Launcher, Branding & Options Modal, Ping Toggle)
-      if (interaction.customId.startsWith('enuke_open_')) {
+      // ENUKE BUTTONS (Launcher, Branding & Options Modal, Ping Toggle, Wipe-All)
+      if (interaction.customId.startsWith('enuke_open_') || interaction.customId.startsWith('enuke_wipe_all_')) {
         const { handleEnukeButton } = await import('../commands/enuke.js');
         return handleEnukeButton(interaction);
       }
