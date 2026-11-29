@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '29 November 2026',
+    version: 'v4.0.46',
+    headline: 'Theme-Reactive Toggle Switches, Full 8-Theme Greek Pantheon Unification & Per-Realm FX',
+    summary: 'Replaced pale-white toggle tracks with vivid per-theme gradient switches across every shield, AutoMod, and feature toggle, themed dropdown chevrons and shield status indicators dynamically, and unified all 8 dashboard themes under classical Greek Pantheon aesthetics.',
+    whatsNew: [
+      { title: 'Theme-Reactive Gradient Toggle Switches', desc: 'Added --switch-track-on, --switch-glow-on, and --switch-thumb-on tokens per theme (Molten Orange-Red with luminous gold bead in Hades Hellfire, Imperial Gold in Mount Olympus, Cyber Cyan-Mint in Athena Aegis, plus unique gradients for Nyx, Artemis, Ares, Poseidon, and Acropolis).' },
+      { title: 'Greek Pantheon 8-Theme Unification', desc: 'Renamed and stylized all 8 themes after Greek mythos (Athena Aegis, Mount Olympus, Hades Hellfire, Nyx Astral, Artemis Grove, Ares Phalanx, Poseidon Trident, Acropolis Marble) with bespoke atmospheric lighting, ambient canvas particles, Cinzel serif titles, sidebar codex rules, and astrolabe background filigree.' }
+    ],
+    improvements: [
+      'Synchronized shield status indicator dots in Shields Matrix to use dynamic theme secondary RGB glow instead of hardcoded #00e676.',
+      'Styled native select dropdown chevrons per theme to match each realm palette across all 8 themes.'
+    ],
+    fixes: [
+      'Fixed checked toggle switches blending into pale cream/white on dark fiery (Hellfire) and golden (Olympus) themes.'
+    ]
+  },
+  {
+    date: '29 November 2026',
     version: 'v4.0.45',
     headline: 'Advanced Greek Classical UI, Volumetric Olympus Rays & Multi-Layer Hellfire Forge Engine',
     summary: 'Upgraded dashboard aesthetics with engraved Cinzel classical Greek typography, temple corner-bracket frames (.athena-temple-card), sculpted fluted Doric capitals, volumetric Olympus Apollo sunbeams with starburst sparkles, and a 4-layer Tartarus Hellfire engine (ash flakes, magma heat plumes, high-speed sparks, and interactive cursor ember trails).',

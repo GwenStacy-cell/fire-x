@@ -132,14 +132,14 @@
   // --------------------------------------------------------------------------
   const THEMES = ['dark', 'olympus', 'inferno', 'midnight', 'emerald', 'crimson', 'ocean', 'light'];
   const THEME_LABELS = {
-    dark: 'CYBER DARK',
-    olympus: 'OLYMPUS (GREEK GOLD)',
-    inferno: 'HELLFIRE (TARTARUS SPARKS)',
-    midnight: 'MIDNIGHT VIOLET',
-    emerald: 'EMERALD OPS',
-    crimson: 'CRIMSON TACTICAL',
-    ocean: 'ABYSSAL OCEAN',
-    light: 'FROST LIGHT',
+    dark: 'ATHENA AEGIS • CYBER DARK',
+    olympus: 'MOUNT OLYMPUS • IMPERIAL GOLD',
+    inferno: 'HADES TARTARUS • HELLFIRE SPARKS',
+    midnight: 'NYX ASTRAL • MIDNIGHT VIOLET',
+    emerald: 'ARTEMIS GROVE • EMERALD SANCTUARY',
+    crimson: 'ARES PHALANX • SPARTAN CRIMSON',
+    ocean: 'POSEIDON TRIDENT • ABYSSAL OCEAN',
+    light: 'ACROPOLIS • MARBLE LIGHT',
   };
 
   function syncParticleColorFromCss() {
@@ -579,13 +579,15 @@
           }
         }
 
-        /* Layer C: Shooting Sparks / Golden Olympus Ambrosia Motes */
+        /* Layer C: Shooting Sparks / Golden Olympus Motes / Hellenic Theme Particles */
         for (let i = 0; i < activeCount; i += 1) {
           const p = embers[i];
-          const speedScale = inferno ? 1 : (olympus ? 0.36 : 0.24);
-          p.x += (p.vx + Math.sin(t * p.freq + p.phase) * (inferno ? p.turbulence : 0.22)) * speedScale;
+          const spartan = theme === 'crimson';
+          const astral = theme === 'midnight';
+          const speedScale = inferno ? 1 : (spartan ? 0.55 : (olympus ? 0.38 : 0.28));
+          p.x += (p.vx + Math.sin(t * p.freq + p.phase) * (inferno ? p.turbulence : 0.24)) * speedScale;
           p.y += p.vy * speedScale;
-          p.life -= inferno ? 1 : 0.42;
+          p.life -= inferno ? 1 : (spartan ? 0.62 : 0.42);
 
           if (p.y < -30 || p.life <= 0) {
             embers[i] = spawnEmber(false);
@@ -594,11 +596,17 @@
 
           const alphaLife = Math.min(1, p.life / (p.maxLife * 0.32));
           const flicker = inferno ? (0.72 + Math.sin(t * 0.22 + p.phase) * 0.28) : (0.65 + Math.sin(t * 0.08 + p.phase) * 0.35);
-          const alpha = (inferno ? (0.36 + alphaLife * 0.62) : (olympus ? (0.18 + alphaLife * 0.34) : (0.08 + alphaLife * 0.14))) * flicker;
-          const colorRgb = inferno ? p.color : (olympus ? (i % 3 === 0 ? '255, 244, 210' : '245, 185, 66') : primaryRgb);
+          const baseVis = inferno ? (0.36 + alphaLife * 0.62) : (olympus ? (0.19 + alphaLife * 0.34) : (spartan ? (0.2 + alphaLife * 0.32) : (0.1 + alphaLife * 0.16)));
+          const alpha = baseVis * flicker;
 
-          if (inferno && p.streak) {
-            ctx.strokeStyle = `rgba(${colorRgb}, ${Math.min(1, alpha * 0.92)})`;
+          let colorRgb = primaryRgb;
+          if (inferno) colorRgb = p.color;
+          else if (olympus) colorRgb = i % 3 === 0 ? '255, 244, 210' : '245, 185, 66';
+          else if (spartan) colorRgb = i % 3 === 0 ? '251, 191, 36' : '251, 113, 133';
+          else if (astral) colorRgb = i % 2 === 0 ? '216, 180, 254' : '56, 239, 212';
+
+          if ((inferno || spartan) && p.streak) {
+            ctx.strokeStyle = `rgba(${colorRgb}, ${Math.min(1, alpha * (inferno ? 0.92 : 0.65))})`;
             ctx.lineWidth = Math.max(0.85, p.size * 0.78);
             ctx.beginPath();
             ctx.moveTo(p.x, p.y);
@@ -606,14 +614,14 @@
             ctx.stroke();
           }
 
-          if ((inferno || olympus) && p.size > 1.55) {
+          if ((inferno || olympus || spartan) && p.size > 1.55) {
             ctx.fillStyle = `rgba(${colorRgb}, ${alpha * 0.24})`;
             ctx.beginPath();
             ctx.arc(p.x, p.y, p.size * 2.8, 0, Math.PI * 2);
             ctx.fill();
           }
 
-          if (olympus && p.star && flicker > 0.78) {
+          if ((olympus || astral) && p.star && flicker > 0.78) {
             drawStarburst(p.x, p.y, p.size * 3.1, colorRgb, alpha * 0.85);
           }
 
@@ -1409,7 +1417,7 @@
           <div class="cmd-card ${accent} rounded-xl p-4 flex items-start justify-between gap-3" style="--i:${idx % 12}">
             <div class="min-w-0 space-y-1">
               <div class="flex items-center gap-2">
-                <span class="w-2 h-2 rounded-full ${on ? 'bg-secondary shadow-[0_0_8px_#00e676]' : 'bg-error'}"></span>
+                <span class="w-2 h-2 rounded-full ${on ? 'bg-secondary shadow-[0_0_8px_rgb(var(--rgb-secondary))]' : 'bg-error'}"></span>
                 <span class="font-mono text-xs font-bold text-on-surface truncate">${escHtml(s.label || s.key)}</span>
               </div>
               <div class="font-mono text-[9px] text-outline uppercase tracking-wider">${escHtml(s.code || s.category || '')}</div>
@@ -1417,8 +1425,8 @@
             </div>
             <label class="relative inline-flex items-center cursor-pointer shrink-0">
               <input type="checkbox" class="sr-only peer shield-mod-cb" data-module-key="${escHtml(s.key)}" ${on ? 'checked' : ''} />
-              <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
-              <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+              <div class="w-9 h-5 bg-surface-highest rounded-full peer peer-checked:bg-primary-container transition-colors"></div>
+              <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-on-surface-variant rounded-full transition-transform peer-checked:translate-x-4"></div>
             </label>
           </div>`;
         })
@@ -1641,8 +1649,8 @@
           <span class="font-mono text-xs text-on-surface font-semibold">${escHtml(label)}</span>
           <label class="relative inline-flex items-center cursor-pointer">
             <input type="checkbox" class="sr-only peer automod-toggle-cb" data-am-key="${escHtml(key)}" ${on ? 'checked' : ''} />
-            <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
-            <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+            <div class="w-9 h-5 bg-surface-highest rounded-full peer peer-checked:bg-primary-container transition-colors"></div>
+            <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-on-surface-variant rounded-full transition-transform peer-checked:translate-x-4"></div>
           </label>
         </div>`;
       }).join('')

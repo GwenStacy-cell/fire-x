@@ -92,6 +92,16 @@
   <canvas id="ambient-fx-canvas" aria-hidden="true"></canvas>
   <div class="athena-hellfire-horizon" aria-hidden="true"></div>
   <div class="athena-realm-aura" aria-hidden="true"></div>
+  <!-- Subtle Hellenic Temple Astrolabe Watermark across all views -->
+  <div class="pointer-events-none select-none fixed inset-0 z-0 flex items-center justify-end overflow-hidden opacity-[0.032] text-primary-container" aria-hidden="true">
+    <svg viewBox="0 0 400 400" class="w-[520px] h-[520px] -mr-28 sm:-mr-16" fill="none">
+      <circle cx="200" cy="200" r="185" stroke="currentColor" stroke-width="1.2" stroke-dasharray="10 8"/>
+      <circle cx="200" cy="200" r="154" stroke="currentColor" stroke-width="0.9" stroke-dasharray="4 6"/>
+      <circle cx="200" cy="200" r="112" stroke="currentColor" stroke-width="1"/>
+      <polygon points="200,32 232,168 368,200 232,232 200,368 168,232 32,200 168,168" stroke="currentColor" stroke-width="1.1"/>
+      <path d="M200 72L276 112V196C276 260 242 302 200 322C158 302 124 260 124 196V112L200 72Z" stroke="currentColor" stroke-width="1.4"/>
+    </svg>
+  </div>
 
   <!-- Mobile Sidebar Drawer Backdrop -->
   <div id="mobileDrawerBackdrop" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-sm lg:hidden"></div>
@@ -289,17 +299,17 @@
       <div class="px-1 flex items-center justify-between gap-2">
         <button type="button" data-nav="owner" title="Bot Owner Sovereign Vault" class="inline-flex items-center gap-1 font-mono text-[10px] text-outline hover:text-rose-400 uppercase tracking-widest transition-colors">
           <span class="material-symbols-outlined text-[13px]">vpn_key</span>
-          <span>Theme</span>
+          <span>Realm</span>
         </button>
         <div class="flex flex-wrap items-center justify-end gap-1.5 max-w-[168px]">
-          <button type="button" data-theme-pick="dark" title="Cyber Dark" class="w-4 h-4 rounded-full bg-[#090d14] ring-1 ring-[#00f0ff]/70 transition-transform hover:scale-125"></button>
-          <button type="button" data-theme-pick="olympus" title="Olympus Gold (Greek Parthenon)" class="w-4 h-4 rounded-full bg-gradient-to-br from-[#231d14] to-[#f5b942] ring-1 ring-[#f5b942]/90 transition-transform hover:scale-125"></button>
-          <button type="button" data-theme-pick="inferno" title="Tartarus Hellfire (Sparks & Embers)" class="w-4 h-4 rounded-full bg-gradient-to-tr from-[#260606] via-[#ff3b1a] to-[#ffba3b] ring-1 ring-[#ff581a]/95 shadow-[0_0_8px_rgba(255,88,26,0.5)] transition-transform hover:scale-125"></button>
-          <button type="button" data-theme-pick="midnight" title="Midnight Violet" class="w-4 h-4 rounded-full bg-[#130f26] ring-1 ring-[#a78bfa]/80 transition-transform hover:scale-125"></button>
-          <button type="button" data-theme-pick="emerald" title="Emerald Ops" class="w-4 h-4 rounded-full bg-[#061812] ring-1 ring-[#10b981]/80 transition-transform hover:scale-125"></button>
-          <button type="button" data-theme-pick="crimson" title="Crimson Tactical" class="w-4 h-4 rounded-full bg-[#1c0910] ring-1 ring-[#fb7185]/80 transition-transform hover:scale-125"></button>
-          <button type="button" data-theme-pick="ocean" title="Abyssal Ocean" class="w-4 h-4 rounded-full bg-[#071525] ring-1 ring-[#38bdf8]/80 transition-transform hover:scale-125"></button>
-          <button type="button" data-theme-pick="light" title="Frost Light" class="w-4 h-4 rounded-full bg-[#f4f7fc] ring-1 ring-[#0284c7]/80 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="dark" title="Athena Aegis (Cyber Dark)" class="w-4 h-4 rounded-full bg-[#090d14] ring-1 ring-[#00f0ff]/75 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="olympus" title="Mount Olympus (Imperial Gold)" class="w-4 h-4 rounded-full bg-gradient-to-br from-[#231d14] to-[#f5b942] ring-1 ring-[#f5b942]/90 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="inferno" title="Hades Tartarus (Hellfire & Sparks)" class="w-4 h-4 rounded-full bg-gradient-to-tr from-[#260606] via-[#ff3b1a] to-[#ffba3b] ring-1 ring-[#ff581a]/95 shadow-[0_0_8px_rgba(255,88,26,0.5)] transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="midnight" title="Nyx Astral (Midnight Violet)" class="w-4 h-4 rounded-full bg-[#130f26] ring-1 ring-[#a78bfa]/85 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="emerald" title="Artemis Grove (Emerald Sanctuary)" class="w-4 h-4 rounded-full bg-[#061812] ring-1 ring-[#10b981]/85 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="crimson" title="Ares Phalanx (Spartan Crimson)" class="w-4 h-4 rounded-full bg-[#1c0910] ring-1 ring-[#fb7185]/85 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="ocean" title="Poseidon Trident (Abyssal Ocean)" class="w-4 h-4 rounded-full bg-[#071525] ring-1 ring-[#38bdf8]/85 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="light" title="Acropolis Marble (Frost Light)" class="w-4 h-4 rounded-full bg-[#f4f7fc] ring-1 ring-[#0284c7]/85 transition-transform hover:scale-125"></button>
         </div>
       </div>
 
@@ -370,17 +380,17 @@
       <!-- Right Action Controls -->
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <!-- Theme Selector -->
-        <div class="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-lg bg-surface-container-high border border-outline-variant/30 shrink-0" title="Switch Dashboard Theme">
+        <div class="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-lg bg-surface-container-high border border-outline-variant/30 shrink-0" title="Switch Hellenic Pantheon Theme">
           <span class="material-symbols-outlined text-[15px] text-primary-container hidden sm:inline">palette</span>
-          <select id="themeSelector" aria-label="Theme Selector" class="bg-transparent font-mono text-[11px] font-semibold text-on-surface outline-none cursor-pointer max-w-[82px] sm:max-w-none">
-            <option value="dark">Dark</option>
-            <option value="olympus">Olympus</option>
-            <option value="inferno">Hellfire</option>
-            <option value="midnight">Midnight</option>
-            <option value="emerald">Emerald</option>
-            <option value="crimson">Crimson</option>
-            <option value="ocean">Ocean</option>
-            <option value="light">Light</option>
+          <select id="themeSelector" aria-label="Theme Selector" class="bg-transparent font-mono text-[11px] font-semibold text-on-surface outline-none cursor-pointer max-w-[96px] sm:max-w-none">
+            <option value="dark">Athena • Aegis</option>
+            <option value="olympus">Olympus • Gold</option>
+            <option value="inferno">Hades • Hellfire</option>
+            <option value="midnight">Nyx • Astral</option>
+            <option value="emerald">Artemis • Grove</option>
+            <option value="crimson">Ares • Spartan</option>
+            <option value="ocean">Poseidon • Abyss</option>
+            <option value="light">Acropolis • Light</option>
           </select>
         </div>
 
@@ -725,11 +735,11 @@
         <section id="view-overview" class="hidden space-y-6">
           <!-- KPI Row -->
           <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4 anim-stagger">
-            <div class="xl:col-span-2 bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 flex flex-col justify-between relative overflow-hidden card-hover">
+            <div class="xl:col-span-2 bg-surface-container-low rounded-xl p-5 border border-outline-variant/25 flex flex-col justify-between relative overflow-hidden card-hover athena-temple-card">
               <div class="flex items-center justify-between">
                 <span class="font-mono text-[11px] text-on-surface-variant uppercase tracking-wider flex items-center gap-1.5">
                   <span class="material-symbols-outlined text-[16px] text-primary-container">shield</span>
-                  SHIELD MATRIX // STATUS FEED
+                  ΑΙΓΙΣ • SHIELD MATRIX STATUS FEED
                 </span>
                 <span id="ovStatusBadge" class="px-2.5 py-0.5 rounded font-mono text-[11px] font-bold bg-secondary-container/20 text-secondary">CHECKING...</span>
               </div>
@@ -1444,8 +1454,8 @@
               <div class="flex items-center gap-3 pt-5">
                 <label class="relative inline-flex items-center cursor-pointer">
                   <input id="tkAiTriage" type="checkbox" class="sr-only peer" />
-                  <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
-                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+                  <div class="w-9 h-5 bg-surface-highest rounded-full peer peer-checked:bg-primary-container transition-colors"></div>
+                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-on-surface-variant rounded-full transition-transform peer-checked:translate-x-4"></div>
                 </label>
                 <span class="text-sm text-on-surface-variant">AI Triage (Smart staff routing)</span>
               </div>
@@ -1549,8 +1559,8 @@
               <div class="flex items-center gap-3">
                 <label class="relative inline-flex items-center cursor-pointer">
                   <input id="wlWelcomeEnabled" type="checkbox" class="sr-only peer" />
-                  <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
-                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+                  <div class="w-9 h-5 bg-surface-highest rounded-full peer peer-checked:bg-primary-container transition-colors"></div>
+                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-on-surface-variant rounded-full transition-transform peer-checked:translate-x-4"></div>
                 </label>
                 <span class="font-mono text-xs font-bold text-emerald-400 uppercase tracking-widest">Welcome Dispatch</span>
               </div>
@@ -1624,8 +1634,8 @@
               <div class="flex items-center gap-3">
                 <label class="relative inline-flex items-center cursor-pointer">
                   <input id="wlLeaveEnabled" type="checkbox" class="sr-only peer" />
-                  <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
-                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+                  <div class="w-9 h-5 bg-surface-highest rounded-full peer peer-checked:bg-primary-container transition-colors"></div>
+                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-on-surface-variant rounded-full transition-transform peer-checked:translate-x-4"></div>
                 </label>
                 <span class="font-mono text-xs font-bold text-rose-400 uppercase tracking-widest">Leave Dispatch</span>
               </div>
@@ -1714,8 +1724,8 @@
               <div class="flex items-center gap-3">
                 <label class="relative inline-flex items-center cursor-pointer">
                   <input id="slEnabled" type="checkbox" class="sr-only peer" />
-                  <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
-                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+                  <div class="w-9 h-5 bg-surface-highest rounded-full peer peer-checked:bg-primary-container transition-colors"></div>
+                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-on-surface-variant rounded-full transition-transform peer-checked:translate-x-4"></div>
                 </label>
                 <span class="text-sm font-semibold text-on-surface">Master Switch</span>
               </div>
@@ -1755,8 +1765,8 @@
             <div class="flex items-center gap-3">
               <label class="relative inline-flex items-center cursor-pointer">
                 <input id="mdlEnabled" type="checkbox" class="sr-only peer" />
-                <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
-                <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+                <div class="w-9 h-5 bg-surface-highest rounded-full peer peer-checked:bg-primary-container transition-colors"></div>
+                <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-on-surface-variant rounded-full transition-transform peer-checked:translate-x-4"></div>
               </label>
               <span class="text-sm text-on-surface">Enable Message Delete Logging</span>
             </div>
@@ -1911,8 +1921,8 @@
             <div class="flex items-center gap-3">
               <label class="relative inline-flex items-center cursor-pointer">
                 <input id="lvEnabled" type="checkbox" class="sr-only peer" />
-                <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
-                <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+                <div class="w-9 h-5 bg-surface-highest rounded-full peer peer-checked:bg-primary-container transition-colors"></div>
+                <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-on-surface-variant rounded-full transition-transform peer-checked:translate-x-4"></div>
               </label>
               <span class="text-sm font-semibold text-on-surface">Enable XP System</span>
             </div>
@@ -2175,8 +2185,8 @@
             <div class="flex items-center gap-3">
               <label class="relative inline-flex items-center cursor-pointer">
                 <input id="mdAutoAll" type="checkbox" class="sr-only peer" />
-                <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
-                <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+                <div class="w-9 h-5 bg-surface-highest rounded-full peer peer-checked:bg-primary-container transition-colors"></div>
+                <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-on-surface-variant rounded-full transition-transform peer-checked:translate-x-4"></div>
               </label>
               <span class="text-sm text-on-surface">Enable in ALL Channels (server-wide)</span>
             </div>
@@ -2234,8 +2244,8 @@
             <div class="flex items-center gap-3">
               <label class="relative inline-flex items-center cursor-pointer">
                 <input id="gkEnabled" type="checkbox" class="sr-only peer" />
-                <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
-                <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+                <div class="w-9 h-5 bg-surface-highest rounded-full peer peer-checked:bg-primary-container transition-colors"></div>
+                <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-on-surface-variant rounded-full transition-transform peer-checked:translate-x-4"></div>
               </label>
               <span class="text-sm text-on-surface">Enable Gatekeeper</span>
             </div>
@@ -2255,8 +2265,8 @@
               <div class="flex items-center gap-3">
                 <label class="relative inline-flex items-center cursor-pointer">
                   <input id="gkRequireAvatar" type="checkbox" class="sr-only peer" />
-                  <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
-                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+                  <div class="w-9 h-5 bg-surface-highest rounded-full peer peer-checked:bg-primary-container transition-colors"></div>
+                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-on-surface-variant rounded-full transition-transform peer-checked:translate-x-4"></div>
                 </label>
                 <span class="text-sm text-on-surface-variant">Require Profile Avatar</span>
               </div>
@@ -2294,8 +2304,8 @@
               <div class="flex items-center gap-3">
                 <label class="relative inline-flex items-center cursor-pointer">
                   <input id="mnEnabled" type="checkbox" class="sr-only peer" />
-                  <div class="w-9 h-5 bg-outline rounded-full peer peer-checked:bg-primary transition-colors"></div>
-                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+                  <div class="w-9 h-5 bg-surface-highest rounded-full peer peer-checked:bg-primary-container transition-colors"></div>
+                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-on-surface-variant rounded-full transition-transform peer-checked:translate-x-4"></div>
                 </label>
                 <span class="text-sm font-semibold text-on-surface">Enable Morning Dispatch</span>
               </div>

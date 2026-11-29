@@ -464,6 +464,74 @@ select option {
 /* ═══════════════════════════════════════════════════════════
    TACTICAL TOGGLE SWITCH
 ═══════════════════════════════════════════════════════════ */
+/* ═══════════════════════════════════════════════════════════
+   TACTICAL & INLINE TOGGLE SWITCHES (THEME-REACTIVE PER REALM)
+   ═══════════════════════════════════════════════════════════ */
+:root,
+:root[data-theme="dark"] {
+  --switch-track-on: linear-gradient(135deg, #00f0ff 0%, #05e777 100%);
+  --switch-border-on: #00f0ff;
+  --switch-glow-on: 0 0 14px rgba(0, 240, 255, 0.58);
+  --switch-thumb-on: #031922;
+  --switch-thumb-glow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="olympus"] {
+  --switch-track-on: linear-gradient(135deg, #ffe28a 0%, #d49017 100%);
+  --switch-border-on: #ffd466;
+  --switch-glow-on: 0 0 15px rgba(245, 185, 66, 0.68);
+  --switch-thumb-on: #261702;
+  --switch-thumb-glow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="inferno"] {
+  --switch-track-on: linear-gradient(135deg, #ff7a18 0%, #e11d38 100%);
+  --switch-border-on: #ff9c42;
+  --switch-glow-on: 0 0 16px rgba(255, 88, 26, 0.78), 0 0 6px rgba(255, 196, 86, 0.45);
+  --switch-thumb-on: #fff3cf;
+  --switch-thumb-glow: 0 0 8px rgba(255, 224, 150, 0.88);
+}
+
+:root[data-theme="midnight"] {
+  --switch-track-on: linear-gradient(135deg, #c084fc 0%, #38efd4 100%);
+  --switch-border-on: #c084fc;
+  --switch-glow-on: 0 0 14px rgba(168, 85, 247, 0.65);
+  --switch-thumb-on: #140826;
+  --switch-thumb-glow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="emerald"] {
+  --switch-track-on: linear-gradient(135deg, #34d399 0%, #84cc16 100%);
+  --switch-border-on: #34d399;
+  --switch-glow-on: 0 0 14px rgba(16, 185, 129, 0.62);
+  --switch-thumb-on: #032114;
+  --switch-thumb-glow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="crimson"] {
+  --switch-track-on: linear-gradient(135deg, #fb7185 0%, #f59e0b 100%);
+  --switch-border-on: #fb7185;
+  --switch-glow-on: 0 0 14px rgba(251, 113, 133, 0.65);
+  --switch-thumb-on: #26060d;
+  --switch-thumb-glow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="ocean"] {
+  --switch-track-on: linear-gradient(135deg, #38bdf8 0%, #2dd4bf 100%);
+  --switch-border-on: #38bdf8;
+  --switch-glow-on: 0 0 14px rgba(56, 189, 248, 0.62);
+  --switch-thumb-on: #03192b;
+  --switch-thumb-glow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="light"] {
+  --switch-track-on: linear-gradient(135deg, #0284c7 0%, #0d9488 100%);
+  --switch-border-on: #0284c7;
+  --switch-glow-on: 0 2px 10px rgba(2, 132, 199, 0.42);
+  --switch-thumb-on: #ffffff;
+  --switch-thumb-glow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
 .tactical-switch {
   position: relative;
   display: inline-flex;
@@ -476,10 +544,11 @@ select option {
 .tactical-slider {
   position: absolute;
   inset: 0;
-  background-color: rgb(var(--rgb-surface-high));
-  border: 1px solid rgba(var(--rgb-outline) / 0.3);
+  background-color: rgb(var(--rgb-surface-highest));
+  border: 1px solid rgba(var(--rgb-outline) / 0.42);
   border-radius: 9999px;
-  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: background 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
   cursor: pointer;
 }
 .tactical-slider::before {
@@ -489,20 +558,44 @@ select option {
   left: 2px; top: 2px;
   background-color: rgb(var(--rgb-on-surface-variant));
   border-radius: 9999px;
-  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s ease;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s ease, box-shadow 0.2s ease;
 }
 .tactical-switch input:checked + .tactical-slider {
-  background-color: rgb(var(--rgb-secondary-container));
-  border-color: rgb(var(--rgb-secondary));
-  box-shadow: var(--glow-emerald);
+  background: var(--switch-track-on);
+  border-color: var(--switch-border-on);
+  box-shadow: var(--switch-glow-on);
 }
 .tactical-switch input:checked + .tactical-slider::before {
   transform: translateX(18px);
-  background-color: rgb(var(--rgb-on-secondary));
+  background-color: var(--switch-thumb-on);
+  box-shadow: var(--switch-thumb-glow);
 }
 .tactical-switch input:disabled + .tactical-slider {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* Global theme sync for Tailwind inline peer toggle switches (Modules / AutoMod / Features) */
+label > input.peer + div.rounded-full {
+  background-color: rgb(var(--rgb-surface-highest)) !important;
+  border: 1px solid rgba(var(--rgb-outline) / 0.42);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: background 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease !important;
+}
+label > input.peer:checked + div.rounded-full {
+  background: var(--switch-track-on) !important;
+  border-color: var(--switch-border-on) !important;
+  box-shadow: var(--switch-glow-on);
+}
+label > input.peer + div.rounded-full + div.rounded-full {
+  background-color: rgb(var(--rgb-on-surface-variant)) !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s ease, box-shadow 0.2s ease !important;
+}
+label > input.peer:checked + div.rounded-full + div.rounded-full {
+  background-color: var(--switch-thumb-on) !important;
+  box-shadow: var(--switch-thumb-glow);
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -655,10 +748,31 @@ input:focus, select:focus, textarea:focus {
 select {
   appearance: none;
   -webkit-appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%2300dbe9' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%2300f0ff' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 10px center;
   padding-right: 28px !important;
+}
+:root[data-theme="olympus"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23f5b942' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+:root[data-theme="inferno"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23ff7a24' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+:root[data-theme="midnight"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23a855f7' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+:root[data-theme="emerald"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%2310b981' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+:root[data-theme="crimson"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23fb7185' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+:root[data-theme="ocean"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%2338bdf8' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+:root[data-theme="light"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%230284c7' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
 /* Nav link active pill */
@@ -881,13 +995,84 @@ select {
   background-size: 26px 26px, 140px 140px, 140px 140px;
 }
 
-/* Engraved Classical Greek Typography in Olympus & Hellfire */
-:root[data-theme="olympus"] h1,
-:root[data-theme="olympus"] h2,
-:root[data-theme="inferno"] h1,
-:root[data-theme="inferno"] h2 {
+/* Universal Greek Mythology Realm Horizons & Atmospheric Lighting */
+:root[data-theme="dark"] .athena-hellfire-horizon {
+  opacity: 0.72;
+  background:
+    radial-gradient(ellipse 75% 36% at 80% 0%, rgba(0, 240, 255, 0.08), transparent 68%),
+    radial-gradient(ellipse 65% 32% at 18% 98%, rgba(5, 231, 119, 0.05), transparent 72%);
+}
+
+:root[data-theme="midnight"] .athena-hellfire-horizon {
+  opacity: 0.85;
+  background:
+    radial-gradient(ellipse 80% 40% at 50% -4%, rgba(168, 85, 247, 0.14), transparent 70%),
+    radial-gradient(ellipse 65% 35% at 85% 96%, rgba(56, 239, 212, 0.07), transparent 72%);
+}
+
+:root[data-theme="emerald"] .athena-hellfire-horizon {
+  opacity: 0.8;
+  background:
+    radial-gradient(ellipse 78% 38% at 75% 4%, rgba(16, 185, 129, 0.12), transparent 68%),
+    radial-gradient(ellipse 65% 34% at 16% 96%, rgba(163, 230, 53, 0.06), transparent 72%);
+}
+
+:root[data-theme="crimson"] .athena-hellfire-horizon {
+  opacity: 0.9;
+  background:
+    radial-gradient(ellipse 85% 40% at 50% 104%, rgba(225, 29, 72, 0.22), transparent 74%),
+    radial-gradient(ellipse 65% 32% at 84% 6%, rgba(251, 191, 36, 0.09), transparent 70%);
+}
+
+:root[data-theme="ocean"] .athena-hellfire-horizon {
+  opacity: 0.85;
+  background:
+    radial-gradient(ellipse 80% 42% at 50% -2%, rgba(56, 189, 248, 0.14), transparent 70%),
+    radial-gradient(ellipse 70% 35% at 15% 98%, rgba(45, 212, 191, 0.09), transparent 72%);
+}
+
+:root[data-theme="ocean"] .athena-realm-aura {
+  opacity: 0.9;
+  animation: olympusSunbeams 12s ease-in-out infinite;
+  background:
+    conic-gradient(from 195deg at 78% -10%, rgba(56, 189, 248, 0.12) 0deg, transparent 25deg, rgba(45, 212, 191, 0.08) 40deg, transparent 70deg);
+}
+
+:root[data-theme="light"] .athena-hellfire-horizon {
+  opacity: 0.78;
+  background:
+    radial-gradient(ellipse 80% 40% at 85% 0%, rgba(217, 155, 38, 0.11), transparent 68%),
+    radial-gradient(ellipse 70% 36% at 12% 96%, rgba(2, 132, 199, 0.08), transparent 72%);
+}
+
+/* Engraved Classical Greek Typography across ALL Themes */
+h1, h2 {
   font-family: 'Cinzel', 'Inter', Georgia, serif;
   letter-spacing: 0.015em;
+}
+
+/* Classical Sidebar Pantheon Codex Section Headers */
+#appSidebar nav > div.uppercase,
+#dashNavGroup > div.uppercase,
+#ownerNavGroup > div.uppercase {
+  font-family: 'Cinzel', 'JetBrains Mono', Georgia, serif;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+#appSidebar nav > div.uppercase::after,
+#dashNavGroup > div.uppercase::after,
+#ownerNavGroup > div.uppercase::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(var(--rgb-primary-container) / 0.35), transparent);
+}
+
+/* Permanent Ultra-Subtle Greek Temple Architectural Frame on All Active Sections */
+main section > div.rounded-2xl:first-child {
+  box-shadow: inset 0 1px 0 rgba(var(--rgb-primary-container) / 0.14), 0 12px 32px rgba(0, 0, 0, 0.25);
 }
 
 :root[data-theme="olympus"] h1 .gradient-text,
