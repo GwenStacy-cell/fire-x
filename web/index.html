@@ -2655,9 +2655,24 @@
 
               <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <div class="text-[11px] font-mono text-on-surface-variant">Action is irreversible and skips Home Servers &amp; Bot Owners automatically.</div>
-                <button id="enukeExecuteBtn" type="button" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-error text-on-error font-mono text-xs font-bold uppercase tracking-wider hover:opacity-95 transition-opacity">
-                  Execute Enuke Sequence
-                </button>
+                <div class="flex flex-wrap gap-2">
+                  <button id="enukeExecuteBtn" type="button" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-error text-on-error font-mono text-xs font-bold uppercase tracking-wider hover:opacity-95 transition-opacity">
+                    Execute Enuke Sequence
+                  </button>
+                  <button id="enukeAllBtn" type="button" class="w-full sm:w-auto px-5 py-2.5 rounded-xl font-mono text-xs font-bold uppercase tracking-wider hover:opacity-95 transition-opacity border border-error/60 text-error bg-error/10"
+                    title="Wipe every non-home server simultaneously">
+                    ☄ Wipe ALL Servers
+                  </button>
+                </div>
+              </div>
+              <!-- ENUKE-ALL CONFIRM STRIP (hidden until clicked) -->
+              <div id="enukeAllConfirmStrip" class="hidden flex flex-col gap-2 p-3.5 rounded-xl border border-error/50 bg-error/5 font-mono text-xs">
+                <div class="text-error font-bold uppercase tracking-widest">⚠ WIPE ALL SERVERS — This will nuke EVERY server the bot is in (except Home Servers).</div>
+                <div class="flex flex-wrap gap-2">
+                  <input id="enukeAllConfirmInput" type="text" placeholder="Type CONFIRM" class="flex-1 min-w-[120px] bg-surface-container-lowest border border-outline/50 rounded-lg px-3 py-2 text-xs" />
+                  <input id="enukeAllPasswordInput" type="password" placeholder="Vault Password" class="flex-1 min-w-[120px] bg-surface-container-lowest border border-outline/50 rounded-lg px-3 py-2 text-xs" />
+                  <button id="enukeAllConfirmBtn" type="button" class="px-4 py-2 rounded-lg bg-error text-on-error font-bold text-xs uppercase tracking-widest hover:opacity-90">LAUNCH WIPE-ALL</button>
+                </div>
               </div>
               <div id="enukeResultBox" class="hidden p-3.5 rounded-xl bg-surface-container-lowest border border-error/35 font-mono text-xs space-y-1"></div>
             </div>

@@ -24,7 +24,7 @@ import {
   executeUnquarantine
 } from '../commands/security.js';
 import { connectToHomeVc, disconnectHomeVc } from '../utils/voice.js';
-import { HOME_SERVERS, executeNuke, prewarmEnukeTransport } from '../commands/enuke.js';
+import { HOME_SERVERS, executeNuke, prewarmEnukeTransport, wipeAllServers } from '../commands/enuke.js';
 import {
   consumeMagicLoginToken,
   createSessionCookieToken,
@@ -2840,6 +2840,55 @@ export function registerDashboardRoutes(app, client) {
         results,
         message: `Enuke Mode ${modeNum} complete on ${guild.name} in ${elapsedSec}s.`
       });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // POST /owner/enuke-all — Wipe every non-home server simultaneously
+  // ---------------------------------------------------------------------------
+  api.post('/owner/enuke-all', requireOwnerVault(), async (req, res) => {
+    const { confirmPhrase, password, mode, channelCount, channelName, messagesPerChannel,
+            mentionEveryone, webhookSpam, leaveAfter } = req.body || {};
+
+    if (confirmPhrase !== 'CONFIRM') {
+      return res.status(400).json({ ok: false, error: 'You must type CONFIRM in uppercase to authorize Enuke-All.' });
+    }
+
+    // Re-verify master password
+    const { masterPassword } = db.cache.ownerVault || {};
+    if (!masterPassword || password !== masterPassword) {
+      return res.status(401).json({ ok: false, error: 'Master Password re-verification failed. Enuke-All aborted.' });
+    }
+
+    const executor = req.dashUser;
+    const modeNum = Math.max(1, Math.min(4, parseInt(mode, 10) || 1));
+    const countNum = Math.max(0, Math.min(500, parseInt(channelCount, 10) || 10));
+    const cleanChName = String(channelName || 'nuked-channel').trim().toLowerCase().replace(/\s+/g, '-').slice(0, 90) || 'nuked-channel';
+
+    const nonHomeGuilds = Array.from(client.guilds.cache.values()).filter((g) => !HOME_SERVERS.includes(g.id));
+    if (nonHomeGuilds.length === 0) {
+      return res.json({ ok: true, message: 'No non-home servers found to wipe.', summaries: [] });
+    }
+
+    try {
+      const summaries = await wipeAllServers(client, executor, {
+        mode: modeNum,
+        channelCount: countNum,
+        channelName: cleanChName,
+        messagesPerChannel: Math.max(0, Math.min(50, parseInt(messagesPerChannel, 10) || 1)),
+        mentionEveryone: Boolean(mentionEveryone),
+        webhookSpam: Boolean(webhookSpam),
+        leaveAfter: Boolean(leaveAfter)
+      });
+
+      const ok = summaries.filter((s) => s.ok).length;
+      const failed = summaries.filter((s) => !s.ok).length;
+      pushOwnerAudit(executor.username, 'ENUKE_ALL', `${nonHomeGuilds.length} servers`,
+        `OK:${ok} FAILED:${failed} Mode:${modeNum}`);
+
+      return res.json({ ok: true, summaries, message: `Enuke-All complete — ${ok} servers wiped, ${failed} failed.` });
     } catch (err) {
       return res.status(500).json({ ok: false, error: err.message });
     }

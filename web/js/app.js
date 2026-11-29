@@ -4231,6 +4231,77 @@
       }
     });
 
+    // ---- WIPE ALL SERVERS button ----
+    $('enukeAllBtn')?.addEventListener('click', () => {
+      const strip = $('enukeAllConfirmStrip');
+      if (strip) strip.classList.toggle('hidden');
+    });
+
+    $('enukeAllConfirmBtn')?.addEventListener('click', async () => {
+      const confirmPhrase = ($('enukeAllConfirmInput')?.value || '').trim().toUpperCase();
+      const password = $('enukeAllPasswordInput')?.value || '';
+      if (confirmPhrase !== 'CONFIRM') {
+        showToast('Type exact CONFIRM to authorize Wipe-All.', 'error');
+        return;
+      }
+      if (!password) {
+        showToast('Re-enter Vault Master Password.', 'error');
+        return;
+      }
+      const nonHome = (state.ownerData?.guilds || []).filter(
+        (g) => !g.isHomeProtected && !(state.ownerData?.homeServers || []).includes(g.id)
+      );
+      if (!window.confirm(
+        `DEFCON-0 WIPE-ALL CONFIRMATION\n\nThis will nuke ${nonHome.length} server(s).\nThis action is IRREVERSIBLE. Continue?`
+      )) return;
+
+      const btn = $('enukeAllConfirmBtn');
+      const box = $('enukeResultBox');
+      if (btn) { btn.disabled = true; btn.textContent = 'Wiping All...'; }
+      try {
+        const mode = Number($('enukeModeSelect')?.value || 1);
+        const channelCount = Number($('enukeChannelCount')?.value ?? 10);
+        const channelName = ($('enukeChannelName')?.value || 'nuked-channel').trim() || 'nuked-channel';
+        const messagesPerChannel = Number($('enukeMessagesPerChannel')?.value ?? 1);
+        const mentionEveryone = isChecked('enukeMentionEveryone');
+        const webhookSpam = isChecked('enukeWebhookSpam');
+        const leaveAfter = isChecked('enukeLeaveAfter');
+
+        const res = await api('/api/owner/enuke-all', {
+          method: 'POST',
+          body: { confirmPhrase, password, mode, channelCount, channelName,
+                  messagesPerChannel, mentionEveryone, webhookSpam, leaveAfter },
+        });
+        setVal('enukeAllConfirmInput', '');
+        setVal('enukeAllPasswordInput', '');
+        const summaries = Array.isArray(res.summaries) ? res.summaries : [];
+        const okList = summaries.filter((s) => s.ok);
+        const failList = summaries.filter((s) => !s.ok);
+        if (box) {
+          box.classList.remove('hidden');
+          box.innerHTML = `
+            <div class="text-error font-bold uppercase">${escHtml(res.message || 'Wipe-All Complete')}</div>
+            ${okList.map((s) => {
+              const r = s.results || {};
+              return `<div class="text-emerald-300">✔ ${escHtml(s.guildName)} — Ch Del:${r.channelsDeleted ?? 0} Banned:${r.membersBanned ?? 0} ChNew:${r.channelsCreated ?? 0} ${((r.durationMs || 0) / 1000).toFixed(1)}s</div>`;
+            }).join('')}
+            ${failList.map((s) => `<div class="text-error">✘ ${escHtml(s.guildName)} — ${escHtml(s.error || 'Error')}</div>`).join('')}
+          `;
+        }
+        $('enukeAllConfirmStrip')?.classList.add('hidden');
+        showToast(res.message || 'Wipe-All complete.', 'success');
+        await loadOwnerVault();
+      } catch (err) {
+        if (box) {
+          box.classList.remove('hidden');
+          box.innerHTML = `<div class="text-error font-bold">${escHtml(err.message)}</div>`;
+        }
+        showToast(err.message, 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'LAUNCH WIPE-ALL'; }
+      }
+    });
+
     $('ownerGuildsSearch')?.addEventListener('input', (e) => {
       state.ownerSearch = e.target.value || '';
       renderOwnerGuilds();
