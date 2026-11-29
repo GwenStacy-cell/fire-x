@@ -1203,9 +1203,15 @@
                   <input id="genQuoteChannelId" type="text" placeholder="Channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
                 </div>
                 <div class="sm:col-span-2">
-                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Bot Home Voice Channel (!joinvc)</label>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">24/7 Home Voice Channel (!sethomevc / !unsethomevc)</label>
                   <select id="genHomeVc" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading voice channels —</option></select>
-                  <input id="genHomeVcId" type="text" placeholder="Or paste voice channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                  <div class="mt-1.5 flex flex-col sm:flex-row gap-2">
+                    <input id="genHomeVcId" type="text" placeholder="Or paste voice channel ID" class="flex-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                    <div class="flex gap-2 shrink-0">
+                      <button id="genSetHomeVcBtn" type="button" class="px-3 py-1.5 rounded-lg bg-primary-container text-on-primary font-mono text-[10px] font-bold uppercase tracking-wider hover:bg-primary-fixed transition-colors">!sethomevc</button>
+                      <button id="genUnsetHomeVcBtn" type="button" class="px-3 py-1.5 rounded-lg bg-error-container text-on-error-container font-mono text-[10px] font-bold uppercase tracking-wider hover:bg-error hover:text-on-error transition-colors">!unsethomevc</button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1286,10 +1292,45 @@
         <!-- SECTION: JOIN TO CREATE & VOICE (!jtc / !tier / !bump)          -->
         <!-- =============================================================== -->
         <section id="view-jtc" class="hidden space-y-6">
-          <div class="cmd-card cmd-accent-emerald rounded-2xl p-5 space-y-2">
-            <span class="font-mono text-[10px] text-emerald-400 uppercase tracking-widest">DYNAMIC VOICE AUTOMATION</span>
-            <h2 class="text-xl font-semibold text-on-surface">Join-to-Create, Tiered VC &amp; Bump Reminders</h2>
-            <p class="text-sm text-on-surface-variant">Configure <code class="font-mono bg-surface-container px-1 rounded">!jtcsetup</code> temporary voice lobbies, view <code class="font-mono bg-surface-container px-1 rounded">!tier</code> ranked VC hubs, assign a <code class="font-mono bg-surface-container px-1 rounded">!voicerole</code>, automate VC status tags (<code class="font-mono bg-surface-container px-1 rounded">!autovcstatus</code>), and configure Disboard <code class="font-mono bg-surface-container px-1 rounded">!bump</code> role pings.</p>
+          <div class="cmd-card cmd-accent-emerald rounded-2xl p-5 space-y-2 athena-temple-card">
+            <span class="font-mono text-[10px] text-emerald-400 uppercase tracking-widest">DYNAMIC VOICE AUTOMATION &amp; 24/7 PERSISTENCE</span>
+            <h2 class="text-xl font-semibold text-on-surface">24/7 Home VC, Join-to-Create, Tiered VC &amp; Bump Reminders</h2>
+            <p class="text-sm text-on-surface-variant">Bind or disconnect the bot's 24/7 Home Voice Channel (<code class="font-mono bg-surface-container px-1 rounded">!sethomevc</code> / <code class="font-mono bg-surface-container px-1 rounded">!unsethomevc</code>), configure <code class="font-mono bg-surface-container px-1 rounded">!jtcsetup</code> temporary lobbies, assign <code class="font-mono bg-surface-container px-1 rounded">!voicerole</code>, automate VC status tags (<code class="font-mono bg-surface-container px-1 rounded">!autovcstatus</code>), and configure Disboard <code class="font-mono bg-surface-container px-1 rounded">!bump</code> role pings.</p>
+          </div>
+
+          <!-- 24/7 Home Voice Channel (!sethomevc / !unsethomevc) -->
+          <div class="cmd-card cmd-accent-amber rounded-2xl p-5 space-y-4 athena-temple-card">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="font-mono text-xs font-bold text-primary-container uppercase tracking-wider flex items-center gap-2">
+                  <span class="material-symbols-outlined text-[18px]">record_voice_over</span>
+                  <span>24/7 Home Voice Channel (!sethomevc / !unsethomevc)</span>
+                </div>
+                <p id="jtcHomeVcStatusLine" class="font-mono text-[11px] text-on-surface-variant mt-1">Checking live voice presence...</p>
+              </div>
+              <span id="jtcHomeVcBadge" class="px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase tracking-wider bg-surface-container-highest text-on-surface-variant border border-outline-variant/40">UNSET</span>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
+              <div class="lg:col-span-5">
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Select Voice / Stage Channel</label>
+                <select id="jtcHomeVc" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select voice channel —</option></select>
+              </div>
+              <div class="lg:col-span-3">
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Or Paste Voice Channel ID</label>
+                <input id="jtcHomeVcId" type="text" placeholder="Voice Channel ID" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div class="lg:col-span-4 flex flex-col sm:flex-row gap-2">
+                <button id="jtcSetHomeVcBtn" type="button" class="flex-1 px-4 py-2 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase tracking-wider hover:bg-primary-fixed transition-colors flex items-center justify-center gap-1.5">
+                  <span class="material-symbols-outlined text-[16px]">graphic_eq</span>
+                  <span>Set &amp; Join (!sethomevc)</span>
+                </button>
+                <button id="jtcUnsetHomeVcBtn" type="button" class="flex-1 px-4 py-2 rounded-lg bg-error-container text-on-error-container font-mono text-xs font-bold uppercase tracking-wider hover:bg-error hover:text-on-error transition-colors flex items-center justify-center gap-1.5">
+                  <span class="material-symbols-outlined text-[16px]">call_end</span>
+                  <span>Unset &amp; Leave (!unsethomevc)</span>
+                </button>
+              </div>
+            </div>
           </div>
 
           <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">

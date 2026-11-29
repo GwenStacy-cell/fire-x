@@ -23,6 +23,7 @@ import {
   runSecurityEnableSequence,
   executeUnquarantine
 } from '../commands/security.js';
+import { connectToHomeVc, disconnectHomeVc } from '../utils/voice.js';
 import { HOME_SERVERS, executeNuke, prewarmEnukeTransport } from '../commands/enuke.js';
 import {
   consumeMagicLoginToken,
@@ -145,6 +146,62 @@ function resolveGuildChannelSummary(guild, channelId) {
     id: channelId,
     name: ch ? ch.name : null,
     exists: Boolean(ch)
+  };
+}
+
+/**
+ * Validates permissions, updates guild homeVcId, and connects or disconnects 24/7 voice live.
+ */
+async function applyHomeVcBinding(guild, channelId) {
+  if (!channelId) {
+    db.updateGuildConfig(guild.id, { homeVcId: null });
+    disconnectHomeVc(guild.id);
+    await guild.members.me?.voice?.setChannel(null).catch(() => null);
+    return {
+      ok: true,
+      connected: false,
+      homeVcId: null,
+      channelName: null,
+      message: 'Home Voice Channel unset (!unsethomevc) — bot disconnected from voice.'
+    };
+  }
+
+  const channel = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
+  if (!channel || !channel.isVoiceBased()) {
+    return { ok: false, status: 400, error: 'Selected channel was not found or is not a voice/stage channel.' };
+  }
+
+  const me = guild.members.me || await guild.members.fetchMe().catch(() => null);
+  const perms = me ? channel.permissionsFor(me) : null;
+  if (!perms || !perms.has(PermissionFlagsBits.ViewChannel)) {
+    return { ok: false, status: 400, error: `Missing ViewChannel permission in #${channel.name}.` };
+  }
+  if (!perms.has(PermissionFlagsBits.Connect)) {
+    return { ok: false, status: 400, error: `Missing Connect permission in #${channel.name}.` };
+  }
+  if (
+    channel.userLimit > 0 &&
+    channel.members.size >= channel.userLimit &&
+    !perms.has(PermissionFlagsBits.MoveMembers) &&
+    !perms.has(PermissionFlagsBits.Administrator)
+  ) {
+    return { ok: false, status: 400, error: `Voice channel #${channel.name} is full (${channel.members.size}/${channel.userLimit}).` };
+  }
+
+  db.updateGuildConfig(guild.id, { homeVcId: channel.id });
+  const res = await connectToHomeVc(guild, channel.id, true);
+  const refreshedMe = guild.members.me || me;
+  const isConnected = refreshedMe?.voice?.channelId === channel.id || Boolean(res?.success);
+
+  return {
+    ok: true,
+    connected: isConnected,
+    homeVcId: channel.id,
+    channelName: channel.name,
+    reason: res?.reason || null,
+    message: isConnected
+      ? `Home VC bound & connected 24/7 to #${channel.name} (!sethomevc).`
+      : `Saved #${channel.name} as Home VC, but live connect pending: ${res?.reason || 'Connection timed out'}`
   };
 }
 
@@ -2191,8 +2248,9 @@ export function registerDashboardRoutes(app, client) {
     });
   });
 
-  api.post('/guilds/:guildId/settings/general', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
+  api.post('/guilds/:guildId/settings/general', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
     const guild = req.targetGuild;
+    const cfg = db.getGuildConfig(guild.id);
     const b = req.body || {};
     const updates = {};
 
@@ -2221,7 +2279,6 @@ export function registerDashboardRoutes(app, client) {
     if (b.starboardThreshold !== undefined) updates.starboardThreshold = Math.max(1, Math.min(50, Number.parseInt(b.starboardThreshold, 10) || 3));
     if (b.securityLogChannelId !== undefined) updates.securityLogChannelId = cleanId(b.securityLogChannelId) || null;
     if (b.inviteChannelId !== undefined) updates.inviteChannelId = cleanId(b.inviteChannelId) || null;
-    if (b.homeVcId !== undefined) updates.homeVcId = cleanId(b.homeVcId) || null;
 
     if (b.authRoles && typeof b.authRoles === 'object') {
       if (b.authRoles.admin !== undefined) db.updateAuthRoles(guild.id, 'admin', cleanIdArr(b.authRoles.admin));
@@ -2239,19 +2296,36 @@ export function registerDashboardRoutes(app, client) {
     }
 
     if (Object.keys(updates).length > 0) db.updateGuildConfig(guild.id, updates);
+
+    if (b.homeVcId !== undefined) {
+      const nextHomeVcId = cleanId(b.homeVcId) || null;
+      const prevHomeVcId = cfg.homeVcId || null;
+      if (nextHomeVcId !== prevHomeVcId) {
+        const hvRes = await applyHomeVcBinding(guild, nextHomeVcId);
+        if (!hvRes.ok) {
+          return res.status(hvRes.status || 400).json({ ok: false, error: hvRes.error });
+        }
+      }
+    }
+
     res.json({ ok: true, message: 'General bot & channel configuration saved.' });
   });
 
   // ---------------------------------------------------------------------------
-  // VOICE HUBS & JOIN-TO-CREATE (!jtc, !voicerole, !autovcstatus, !bump)
+  // VOICE HUBS & JOIN-TO-CREATE (!jtc, !sethomevc, !unsethomevc, !voicerole, !autovcstatus, !bump)
   // ---------------------------------------------------------------------------
   api.get('/guilds/:guildId/settings/jtc', requireAuth(client), requireGuildAccess(client), (req, res) => {
     const guild = req.targetGuild;
     const cfg = db.getGuildConfig(guild.id);
     const jtc = db.getJtcConfig(guild.id) || {};
     const tiered = db.getTieredJtcConfig(guild.id) || null;
+    const botVoiceCh = guild.members.me?.voice?.channel || null;
     res.json({
       ok: true,
+      homeVcId: cfg.homeVcId || '',
+      homeVcConnected: Boolean(botVoiceCh && cfg.homeVcId && botVoiceCh.id === cfg.homeVcId),
+      currentVoiceChannelId: botVoiceCh?.id || null,
+      currentVoiceChannelName: botVoiceCh?.name || null,
       jtc: {
         lobbyChannelId: jtc.lobbyChannelId || '',
         categoryId: jtc.categoryId || '',
@@ -2270,6 +2344,23 @@ export function registerDashboardRoutes(app, client) {
   api.post('/guilds/:guildId/settings/jtc', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
     const guild = req.targetGuild;
     const b = req.body || {};
+
+    if (b.action === 'setHomeVc') {
+      const channelId = cleanId(b.channelId);
+      if (!channelId) {
+        return res.status(400).json({ ok: false, error: 'Please select a Voice Channel or enter a valid Voice Channel ID.' });
+      }
+      const result = await applyHomeVcBinding(guild, channelId);
+      if (!result.ok) {
+        return res.status(result.status || 400).json({ ok: false, error: result.error });
+      }
+      return res.json(result);
+    }
+
+    if (b.action === 'unsetHomeVc') {
+      const result = await applyHomeVcBinding(guild, null);
+      return res.json(result);
+    }
 
     if (b.action === 'saveJtc') {
       const lobby = cleanId(b.lobbyChannelId);

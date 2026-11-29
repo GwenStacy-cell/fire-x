@@ -1133,6 +1133,7 @@
       ['genAuthStaffRole', 'genAuthStaffRoleId'],
       ['genIgnoreChan', 'genIgnoreChanId'],
       ['genIgnoreCat', 'genIgnoreCatId'],
+      ['jtcHomeVc', 'jtcHomeVcId'],
       ['jtcLobbyChannel', 'jtcLobbyChannelId'],
       ['jtcSecondaryLobbyChannel', 'jtcSecondaryLobbyChannelId'],
       ['jtcCategory', 'jtcCategoryId'],
@@ -2012,12 +2013,40 @@
 
   function renderJtcSettings(d) {
     const j = d.jtc || {};
+    populateChannelSelect('jtcHomeVc', d.homeVcId, [2, 13], '— Select voice channel —', 'jtcHomeVcId');
     populateChannelSelect('jtcLobbyChannel', j.lobbyChannelId, [2, 13], '— Select lobby VC —', 'jtcLobbyChannelId');
     populateChannelSelect('jtcSecondaryLobbyChannel', j.secondaryLobbyChannelId, [2, 13], '— Optional 2nd lobby —', 'jtcSecondaryLobbyChannelId');
     populateChannelSelect('jtcCategory', j.categoryId, [4], '— Select category —', 'jtcCategoryId');
     populateChannelSelect('jtcPanelChannel', j.panelChannelId, [0, 5], '— Select panel text channel —', 'jtcPanelChannelId');
     populateRoleSelect('jtcVoiceRole', d.voiceRoleId, '— Disabled —', 'jtcVoiceRoleId');
     populateRoleSelect('jtcBumpRole', '', '— Select bump role —');
+
+    const hvBadge = $('jtcHomeVcBadge');
+    if (d.homeVcId && d.homeVcConnected) {
+      if (hvBadge) {
+        hvBadge.textContent = 'CONNECTED 24/7';
+        hvBadge.className = 'px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase tracking-wider bg-secondary-container/25 text-secondary border border-secondary/40';
+      }
+      setText('jtcHomeVcStatusLine', `Live in ${channelLabel(d.homeVcId)} — 24/7 Opus keep-alive active.`);
+    } else if (d.homeVcId) {
+      if (hvBadge) {
+        hvBadge.textContent = 'BOUND / OFFLINE';
+        hvBadge.className = 'px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase tracking-wider bg-primary-container/20 text-primary-container border border-primary-container/40';
+      }
+      const cur = d.currentVoiceChannelName ? `#${d.currentVoiceChannelName}` : 'Disconnected';
+      setText('jtcHomeVcStatusLine', `Configured: ${channelLabel(d.homeVcId)} (Current bot VC: ${cur}).`);
+    } else {
+      if (hvBadge) {
+        hvBadge.textContent = 'UNSET';
+        hvBadge.className = 'px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase tracking-wider bg-surface-container-highest text-on-surface-variant border border-outline-variant/40';
+      }
+      setText(
+        'jtcHomeVcStatusLine',
+        d.currentVoiceChannelName
+          ? `No Home VC saved (bot is currently in #${d.currentVoiceChannelName}).`
+          : 'No 24/7 Home Voice Channel configured.'
+      );
+    }
 
     setChecked('jtcAutoVcStatus', d.autoVcStatus);
     setVal('jtcCustomVcStatuses', (d.customVcStatuses || []).join(', '));
@@ -2991,11 +3020,47 @@
             ignoredCategories: state.generalDraft.ignoredCategories,
           },
         });
+        const nextHomeVc = hybridVal('genHomeVc', 'genHomeVcId') || '';
+        setVal('jtcHomeVc', nextHomeVc);
+        setVal('jtcHomeVcId', nextHomeVc);
         showToast('General configuration saved!', 'success');
       } catch (e) { showToast(e.message, 'error'); }
     });
 
-    // JTC & VOICE
+    // 24/7 HOME VC (!sethomevc / !unsethomevc) + JTC & VOICE
+    const runHomeVcAction = async (action, channelId = null) => {
+      if (action === 'setHomeVc' && !channelId) {
+        return showToast('Please select a Voice Channel or paste a Voice Channel ID.', 'error');
+      }
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/jtc`, {
+          method: 'POST',
+          body: action === 'setHomeVc' ? { action: 'setHomeVc', channelId } : { action: 'unsetHomeVc' },
+        });
+        showToast(res.message || (action === 'setHomeVc' ? 'Home VC bound & connected!' : 'Home VC unset & disconnected!'), 'success');
+        const nextId = res.homeVcId || '';
+        setVal('jtcHomeVc', nextId);
+        setVal('jtcHomeVcId', nextId);
+        setVal('genHomeVc', nextId);
+        setVal('genHomeVcId', nextId);
+        await Promise.all([loadSettingsPanel('jtc'), loadGuildState()]);
+      } catch (e) {
+        showToast(e.message, 'error');
+      }
+    };
+
+    $('jtcSetHomeVcBtn')?.addEventListener('click', () => {
+      runHomeVcAction('setHomeVc', hybridVal('jtcHomeVc', 'jtcHomeVcId') || null);
+    });
+    $('jtcUnsetHomeVcBtn')?.addEventListener('click', () => {
+      runHomeVcAction('unsetHomeVc');
+    });
+    $('genSetHomeVcBtn')?.addEventListener('click', () => {
+      runHomeVcAction('setHomeVc', hybridVal('genHomeVc', 'genHomeVcId') || null);
+    });
+    $('genUnsetHomeVcBtn')?.addEventListener('click', () => {
+      runHomeVcAction('unsetHomeVc');
+    });
     $('jtcBumpRoleAddBtn')?.addEventListener('click', () => {
       const id = hybridVal('jtcBumpRole', 'jtcBumpRoleId');
       if (id && !state.jtcDraft.bumpRoleIds.includes(id)) {

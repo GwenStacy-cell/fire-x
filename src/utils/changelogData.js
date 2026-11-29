@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '29 November 2026',
+    version: 'v4.0.47',
+    headline: 'Live Dashboard !sethomevc & !unsethomevc Controls with Instant Voice Join/Disconnect',
+    summary: 'Added dedicated 24/7 Home Voice Channel (!sethomevc and !unsethomevc) controls to both Join-to-Create & Voice and General settings tabs, backed by live permission validation, instant Discord voice join/leave, and Opus keep-alive management.',
+    whatsNew: [
+      { title: '24/7 Home VC Control Card (JTC & Voice)', desc: 'Displays live CONNECTED 24/7 / BOUND / UNSET status, voice/stage channel selector with manual ID input, Set & Join (!sethomevc) button, and Unset & Leave (!unsethomevc) button.' },
+      { title: 'Quick !sethomevc / !unsethomevc Actions (General Config)', desc: 'Added direct Set and Unset action buttons alongside genHomeVc and updated POST /settings/general to apply live connect/disconnect changes cleanly.' },
+      { title: 'Live applyHomeVcBinding API Helper', desc: 'Validates ViewChannel, Connect, and userLimit bypass permissions, updates homeVcId in DB, and immediately invokes connectToHomeVc() or disconnectHomeVc() + voice.setChannel(null).' }
+    ],
+    improvements: [
+      'Exposed homeVcConnected and currentVoiceChannel metadata in GET /api/guilds/:id/settings/jtc with bidirectional General <-> JTC dropdown/ID sync.'
+    ],
+    fixes: []
+  },
+  {
+    date: '29 November 2026',
     version: 'v4.0.46',
     headline: 'Theme-Reactive Toggle Switches, Full 8-Theme Greek Pantheon Unification & Per-Realm FX',
     summary: 'Replaced pale-white toggle tracks with vivid per-theme gradient switches across every shield, AutoMod, and feature toggle, themed dropdown chevrons and shield status indicators dynamically, and unified all 8 dashboard themes under classical Greek Pantheon aesthetics.',
