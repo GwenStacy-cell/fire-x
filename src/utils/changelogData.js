@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '29 November 2026',
+    version: 'v4.0.41',
+    headline: 'Preset + Custom Spam Ordering & Dedicated Zero-Pipe Enuke Discord Modals',
+    summary: 'Updated Enuke channel delivery so every created channel always receives the Preset CV2 card first followed by optional Custom Spam messages as per count, and replaced piped modal options with a clean two-modal Discord interface + @everyone toggle.',
+    whatsNew: [
+      { title: 'Dual Zero-Pipe Discord Modals', desc: 'Split !enuke into Enuke Launcher (Mode, Channels, Name, Msg Count, Confirm), Branding & Custom Msg (5 independent optional fields: Custom Spam, Server Name, Spam Roles, Icon URL, Banner URL), and a live @everyone Ping toggle button.' },
+      { title: 'Guaranteed Preset -> Custom Order', desc: 'When a custom spam message is set, each created channel cleanly delivers the borderless Preset card first and spams your custom message immediately below it N times concurrently.' }
+    ],
+    improvements: [
+      'Preserved configured Branding & Custom Msg state on the live !enuke card before launching.'
+    ],
+    fixes: [
+      'Eliminated pipe-delimited string formatting so users can skip or customize any optional field cleanly.'
+    ]
+  },
+  {
+    date: '29 November 2026',
     version: 'v4.0.40',
     headline: 'Fix Open Enuke Manager Modal Interaction Timeout & Add Session Recovery',
     summary: 'Resolved Discord TextInputBuilder 45-character label validation failure in Open Enuke Manager, encoded target guild fallback into button/modal IDs across restarts, and added defensive error replies.',
