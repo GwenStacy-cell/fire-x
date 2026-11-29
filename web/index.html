@@ -9,7 +9,7 @@
     (function () {
       try {
         var t = localStorage.getItem('athena_dash_theme') || 'dark';
-        var valid = ['dark', 'midnight', 'emerald', 'crimson', 'ocean', 'light'];
+        var valid = ['dark', 'olympus', 'inferno', 'midnight', 'emerald', 'crimson', 'ocean', 'light'];
         if (valid.indexOf(t) === -1) t = 'dark';
         document.documentElement.dataset.theme = t;
         document.documentElement.classList.toggle('dark', t !== 'light');
@@ -18,7 +18,7 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script id="tailwind-config">
@@ -77,7 +77,8 @@
           },
           fontFamily: {
             sans: ["Inter", "sans-serif"],
-            mono: ["JetBrains Mono", "monospace"]
+            mono: ["JetBrains Mono", "monospace"],
+            greek: ["Cinzel", "Georgia", "serif"]
           }
         }
       }
@@ -90,6 +91,7 @@
   <!-- Full-Viewport Ambient Graphics Layer (Hellfire Sparks / Embers / Olympic Motes) -->
   <canvas id="ambient-fx-canvas" aria-hidden="true"></canvas>
   <div class="athena-hellfire-horizon" aria-hidden="true"></div>
+  <div class="athena-realm-aura" aria-hidden="true"></div>
 
   <!-- Mobile Sidebar Drawer Backdrop -->
   <div id="mobileDrawerBackdrop" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-sm lg:hidden"></div>
@@ -440,9 +442,12 @@
             <!-- Sacred Athena Aegis Owl & Spear Crest + Tartarus Hellfire Flame Crest Watermarks -->
             <div class="pointer-events-none select-none absolute right-2 top-3 sm:right-6 sm:top-6 w-36 h-36 sm:w-56 sm:h-56 opacity-20 sm:opacity-25 text-primary-container">
               <svg id="athenaCrestSvg" viewBox="0 0 220 220" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <g class="athena-olympus-ring">
+                  <circle cx="110" cy="110" r="105" stroke="currentColor" stroke-width="0.9" stroke-dasharray="2 8" opacity="0.65"/>
+                </g>
                 <g class="athena-aegis-halo">
-                  <circle cx="110" cy="110" r="98" stroke="currentColor" stroke-width="1.2" stroke-dasharray="6 6"/>
-                  <circle cx="110" cy="110" r="82" stroke="rgb(var(--rgb-secondary))" stroke-width="1" stroke-dasharray="14 8"/>
+                  <circle cx="110" cy="110" r="96" stroke="currentColor" stroke-width="1.3" stroke-dasharray="6 6"/>
+                  <circle cx="110" cy="110" r="82" stroke="rgb(var(--rgb-secondary))" stroke-width="1.1" stroke-dasharray="14 8"/>
                 </g>
                 <!-- Crossed Athena Spears -->
                 <line x1="42" y1="184" x2="178" y2="36" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
@@ -450,58 +455,77 @@
                 <line x1="178" y1="184" x2="42" y2="36" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                 <polygon points="38,32 43,45 51,37" fill="currentColor"/>
                 <!-- Aegis Shield & Owl of Athena -->
-                <path d="M110 42L162 63V108C162 146 138 172 110 182C82 172 58 146 58 108V63L110 42Z" fill="rgba(var(--rgb-surface-lowest)/0.65)" stroke="currentColor" stroke-width="2.5"/>
+                <path d="M110 40L164 62V108C164 147 139 174 110 184C81 174 56 147 56 108V62L110 40Z" fill="rgba(var(--rgb-surface-lowest)/0.68)" stroke="currentColor" stroke-width="2.5"/>
                 <path d="M76 88L94 74L110 86L126 74L144 88L136 130L110 148L84 130L76 88Z" stroke="rgb(var(--rgb-secondary))" stroke-width="2.4" fill="rgba(var(--rgb-primary-container)/0.08)"/>
                 <circle cx="96" cy="102" r="7" stroke="currentColor" stroke-width="2"/>
                 <circle cx="96" cy="102" r="2.8" fill="rgb(var(--rgb-secondary))"/>
                 <circle cx="124" cy="102" r="7" stroke="currentColor" stroke-width="2"/>
                 <circle cx="124" cy="102" r="2.8" fill="rgb(var(--rgb-secondary))"/>
                 <path d="M105 112L110 120L115 112" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                <!-- Sacred Olive Wreath Arcs -->
-                <path d="M62 142C72 160 88 170 104 174" stroke="rgb(var(--rgb-secondary))" stroke-width="1.8" stroke-dasharray="3 4"/>
-                <path d="M158 142C148 160 132 170 116 174" stroke="rgb(var(--rgb-secondary))" stroke-width="1.8" stroke-dasharray="3 4"/>
+                <!-- Engraved Lambda Crest & Sacred Olive Wreath -->
+                <path d="M98 164L110 140L122 164" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.75"/>
+                <path d="M56 142C68 164 86 176 104 180" stroke="rgb(var(--rgb-secondary))" stroke-width="1.8" stroke-dasharray="3 4"/>
+                <path d="M164 142C152 164 134 176 116 180" stroke="rgb(var(--rgb-secondary))" stroke-width="1.8" stroke-dasharray="3 4"/>
               </svg>
 
               <!-- Tartarus Hellfire Crest (Visible in Inferno / Hellfire Theme) -->
               <svg id="infernoCrestSvg" viewBox="0 0 220 220" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                 <defs>
-                  <linearGradient id="hellFlameGrad" x1="110" y1="20" x2="110" y2="196" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#ffd166"/>
-                    <stop offset="48%" stop-color="#ff581a"/>
+                  <linearGradient id="hellFlameGrad" x1="110" y1="14" x2="110" y2="202" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#ffe08a"/>
+                    <stop offset="42%" stop-color="#ff581a"/>
                     <stop offset="100%" stop-color="#b80f28"/>
                   </linearGradient>
+                  <linearGradient id="hellBladeGrad" x1="110" y1="18" x2="110" y2="196" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#fff0c2"/>
+                    <stop offset="55%" stop-color="#ffaa3b"/>
+                    <stop offset="100%" stop-color="#ff3b1a"/>
+                  </linearGradient>
                 </defs>
-                <g class="athena-aegis-halo">
-                  <circle cx="110" cy="110" r="98" stroke="#ff581a" stroke-width="1.4" stroke-dasharray="8 6"/>
-                  <circle cx="110" cy="110" r="82" stroke="#ffba3b" stroke-width="1.1" stroke-dasharray="4 7"/>
+                <g class="athena-olympus-ring">
+                  <circle cx="110" cy="110" r="105" stroke="#ff2e54" stroke-width="1.1" stroke-dasharray="3 9"/>
                 </g>
-                <!-- Outer Blazing Hellfire Corona -->
-                <path d="M110 18C124 44 152 54 148 86C165 76 172 95 162 120C170 148 146 184 110 192C74 184 50 148 58 120C48 95 55 76 72 86C68 54 96 44 110 18Z" stroke="url(#hellFlameGrad)" stroke-width="2.4" fill="rgba(255,88,26,0.14)"/>
+                <g class="athena-aegis-halo">
+                  <circle cx="110" cy="110" r="95" stroke="#ff581a" stroke-width="1.5" stroke-dasharray="10 6"/>
+                  <circle cx="110" cy="110" r="80" stroke="#ffba3b" stroke-width="1.2" stroke-dasharray="4 7"/>
+                </g>
+                <!-- Outer Blazing Hellfire Corona & Secondary Lick Flames -->
+                <path d="M110 12C127 42 158 50 153 84C174 72 182 95 169 124C179 156 150 192 110 200C70 192 41 156 51 124C38 95 46 72 67 84C62 50 93 42 110 12Z" stroke="url(#hellFlameGrad)" stroke-width="2.5" fill="rgba(255,88,26,0.16)"/>
+                <path d="M62 156C44 134 45 106 58 88C54 114 64 132 76 144" stroke="#ff2e54" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="M158 156C176 134 175 106 162 88C166 114 156 132 144 144" stroke="#ff2e54" stroke-width="1.8" stroke-linecap="round"/>
                 <!-- Hades Trident / Sacred Spear of Tartarus -->
-                <line x1="110" y1="30" x2="110" y2="196" stroke="#ffba3b" stroke-width="3" stroke-linecap="round"/>
-                <polygon points="110,16 102,34 118,34" fill="#ffd166"/>
-                <path d="M74 62C74 96 90 108 110 108C130 108 146 96 146 62" stroke="#ff581a" stroke-width="3" stroke-linecap="round"/>
-                <polygon points="74,48 67,66 81,66" fill="#ff581a"/>
-                <polygon points="146,48 139,66 153,66" fill="#ff581a"/>
-                <!-- Flaming Corinthian Shield Core & Rising Sparks -->
-                <path d="M110 68L142 84V118C142 146 127 166 110 174C93 166 78 146 78 118V84L110 68Z" fill="rgba(16,4,5,0.78)" stroke="#ff7a33" stroke-width="2.2"/>
-                <path d="M110 90C119 104 128 112 124 126C131 122 132 135 125 146C120 154 115 158 110 160C105 158 100 154 95 146C88 135 89 122 96 126C92 112 101 104 110 90Z" fill="url(#hellFlameGrad)"/>
-                <circle cx="54" cy="64" r="3" fill="#ffd166"/>
-                <circle cx="166" cy="58" r="2.6" fill="#ffba3b"/>
-                <circle cx="176" cy="108" r="2.4" fill="#ff581a"/>
-                <circle cx="44" cy="116" r="2.5" fill="#ff581a"/>
-                <circle cx="156" cy="170" r="2.8" fill="#ffd166"/>
+                <line x1="110" y1="28" x2="110" y2="198" stroke="url(#hellBladeGrad)" stroke-width="3.2" stroke-linecap="round"/>
+                <polygon points="110,14 101,34 119,34" fill="#ffe08a"/>
+                <path d="M72 60C72 96 89 109 110 109C131 109 148 96 148 60" stroke="#ff581a" stroke-width="3" stroke-linecap="round"/>
+                <polygon points="72,44 64,65 80,65" fill="#ff7324"/>
+                <polygon points="148,44 140,65 156,65" fill="#ff7324"/>
+                <!-- Flaming Corinthian Shield Core & Volcanic Embers -->
+                <path d="M110 66L144 83V118C144 148 128 168 110 176C92 168 76 148 76 118V83L110 66Z" fill="rgba(14,4,5,0.82)" stroke="#ff7a33" stroke-width="2.2"/>
+                <path d="M110 88C121 103 130 112 125 128C133 123 135 137 127 148C121 156 115 161 110 163C105 161 99 156 93 148C85 137 87 123 95 128C90 112 99 103 110 88Z" fill="url(#hellFlameGrad)"/>
+                <circle cx="50" cy="60" r="3.2" fill="#ffd166"/>
+                <circle cx="170" cy="54" r="2.8" fill="#ffba3b"/>
+                <circle cx="182" cy="108" r="2.6" fill="#ff581a"/>
+                <circle cx="38" cy="114" r="2.6" fill="#ff581a"/>
+                <circle cx="160" cy="174" r="3" fill="#ffd166"/>
+                <circle cx="62" cy="176" r="2.6" fill="#ffba3b"/>
               </svg>
             </div>
 
             <div class="relative z-10 grid grid-cols-1 xl:grid-cols-12 gap-6 sm:gap-8 items-center">
               <div class="xl:col-span-7 space-y-4 sm:space-y-5">
-                <div class="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1 rounded-full bg-surface-container-high border border-primary-container/25 max-w-full">
-                  <span class="w-2 h-2 rounded-full bg-secondary-container animate-pulse shrink-0"></span>
-                  <span class="font-mono text-[10px] sm:text-[11px] text-primary-fixed tracking-wider uppercase truncate">ΑΘΗΝΑΙΩΝ • AEGIS OF ATHENA // DEFCON 1 12-SOCKET TLS</span>
+                <div class="flex flex-wrap items-center gap-2">
+                  <div class="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1 rounded-full bg-surface-container-high border border-primary-container/25 max-w-full">
+                    <span class="w-2 h-2 rounded-full bg-secondary-container animate-pulse shrink-0"></span>
+                    <span class="font-mono text-[10px] sm:text-[11px] text-primary-fixed tracking-wider uppercase truncate">ΑΘΗΝΑΙΩΝ • AEGIS OF ATHENA // DEFCON 1 12-SOCKET TLS</span>
+                  </div>
+                  <div class="inline-flex items-center gap-1 p-0.5 rounded-full bg-surface-container-lowest/80 border border-outline-variant/30">
+                    <button type="button" data-theme-pick="dark" class="realm-pill px-2.5 py-0.5 rounded-full border border-transparent font-mono text-[10px] font-bold uppercase tracking-wider text-on-surface-variant hover:text-on-surface">Cyber</button>
+                    <button type="button" data-theme-pick="olympus" class="realm-pill px-2.5 py-0.5 rounded-full border border-transparent font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300/85 hover:text-amber-200">Olympus</button>
+                    <button type="button" data-theme-pick="inferno" class="realm-pill px-2.5 py-0.5 rounded-full border border-transparent font-mono text-[10px] font-bold uppercase tracking-wider text-orange-400/90 hover:text-orange-200">Hellfire</button>
+                  </div>
                 </div>
 
-                <h1 class="text-2xl sm:text-5xl font-bold tracking-tight text-on-surface leading-tight">
+                <h1 class="text-2xl sm:text-5xl font-greek font-bold tracking-tight text-on-surface leading-tight">
                   Military-Grade <br />
                   <span class="gradient-text drop-shadow-[0_0_22px_rgba(var(--rgb-primary-container)/0.45)]">Autonomous Discord Defense</span>
                 </h1>
@@ -559,7 +583,7 @@
               </div>
 
               <!-- Live System Card on Right -->
-              <div class="xl:col-span-5 bg-surface-container-lowest rounded-2xl border border-primary-container/20 p-5 space-y-4">
+              <div class="xl:col-span-5 bg-surface-container-lowest/95 rounded-2xl border border-primary-container/25 p-5 space-y-4 athena-temple-card">
                 <div class="flex items-center justify-between border-b border-outline-variant/20 pb-3">
                   <div class="flex items-center gap-2">
                     <span class="w-2.5 h-2.5 rounded-full bg-secondary animate-pulse"></span>
@@ -587,10 +611,10 @@
           </div>
 
           <!-- Interactive 5-Step Single-Shot Timeline -->
-          <div class="rounded-2xl bg-surface-container-low border border-outline-variant/20 p-6 space-y-5">
+          <div class="rounded-2xl bg-surface-container-low border border-outline-variant/25 p-6 space-y-5 athena-temple-card">
             <div>
-              <div class="font-mono text-[11px] text-primary uppercase tracking-widest">SUB-12MS ENFORCEMENT</div>
-              <h2 class="text-2xl font-semibold text-on-surface">How Single-Shot Interception Works</h2>
+              <div class="font-mono text-[11px] text-primary uppercase tracking-widest">ΑΓΩΓΗ • SUB-12MS ENFORCEMENT</div>
+              <h2 class="text-2xl font-greek font-semibold text-on-surface">How Single-Shot Interception Works</h2>
               <p class="text-sm text-on-surface-variant mt-1">Eliminating asynchronous bot lag by reading raw gateway frames before high-level event queues execute.</p>
             </div>
 
@@ -621,11 +645,11 @@
           </div>
 
           <!-- Bot Feature Matrix Tabs -->
-          <div id="feature-matrix" class="rounded-2xl bg-surface-container-low border border-outline-variant/20 p-6 space-y-5">
+          <div id="feature-matrix" class="rounded-2xl bg-surface-container-low border border-outline-variant/25 p-6 space-y-5 athena-temple-card">
             <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div>
-                <div class="font-mono text-[11px] text-primary uppercase tracking-widest">TACTICAL SPECIFICATIONS</div>
-                <h2 class="text-2xl font-semibold text-on-surface">Bot Feature Matrix</h2>
+                <div class="font-mono text-[11px] text-primary uppercase tracking-widest">ΦΑΛΑΓΞ • TACTICAL SPECIFICATIONS</div>
+                <h2 class="text-2xl font-greek font-semibold text-on-surface">Bot Feature Matrix</h2>
               </div>
               <div class="flex flex-wrap gap-1.5">
                 <button class="matrix-tab-btn px-3 py-1.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase" data-tab="nuke">Anti-Nuke</button>
@@ -2677,6 +2701,7 @@
   <!-- MOBILE BOTTOM NAVIGATION DOCK                                           -->
   <!-- ======================================================================= -->
   <nav id="mobileBottomNav" class="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface/95 backdrop-blur-xl border-t border-outline-variant/25 flex justify-around items-center h-16 px-1">
+    <div class="athena-meander-thin absolute top-0 left-0 right-0"></div>
     <button data-nav="showcase" class="mob-nav-btn flex flex-col items-center justify-center gap-0.5 px-2 py-1 text-primary-container">
       <span class="material-symbols-outlined text-[20px]">verified_user</span>
       <span class="font-mono text-[9px] uppercase">Home</span>
@@ -2707,7 +2732,7 @@
   <!-- MODAL 1: OPTION 1 PASSWORDLESS !WEBLOGIN AUTH MODAL                     -->
   <!-- ======================================================================= -->
   <div id="authModal" class="hidden fixed inset-0 z-50 bg-surface-container-lowest/85 backdrop-blur-md overflow-y-auto flex items-start sm:items-center justify-center p-3 sm:p-4 py-6">
-    <div class="w-full max-w-md my-auto rounded-2xl bg-surface-container-low border border-primary-container/30 p-5 sm:p-6 space-y-5 shadow-2xl">
+    <div class="w-full max-w-md my-auto rounded-2xl bg-surface-container-low border border-primary-container/30 p-5 sm:p-6 space-y-5 shadow-2xl athena-temple-card">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-2">
           <div class="w-9 h-9 rounded-lg bg-primary-container/15 text-primary-container flex items-center justify-center">

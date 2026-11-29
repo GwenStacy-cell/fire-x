@@ -16,6 +16,24 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '29 November 2026',
+    version: 'v4.0.45',
+    headline: 'Advanced Greek Classical UI, Volumetric Olympus Rays & Multi-Layer Hellfire Forge Engine',
+    summary: 'Upgraded dashboard aesthetics with engraved Cinzel classical Greek typography, temple corner-bracket frames (.athena-temple-card), sculpted fluted Doric capitals, volumetric Olympus Apollo sunbeams with starburst sparkles, and a 4-layer Tartarus Hellfire engine (ash flakes, magma heat plumes, high-speed sparks, and interactive cursor ember trails).',
+    whatsNew: [
+      { title: 'Classical Greek Typography & Architectural Cards', desc: 'Integrated Cinzel display serif font, corner key brackets across showcase cards, Timeline, Feature Matrix, and !weblogin modal, plus continuous Greek meander trim along mobile bottom navigation.' },
+      { title: 'Hero Realm Quick-Switcher & Crest Upgrades', desc: 'Added direct Cyber / Olympus / Hellfire realm toggle pills inside the hero header, an astrolabe outer laurel halo to Athena Aegis Crest, and side lick flames to the Tartarus Hellfire Trident Crest.' },
+      { title: '4-Layer Hellfire & Olympus Starburst FX', desc: 'Hellfire now renders smoldering dark volcanic ash cinders, bottom magma heat plumes, fast streaking spark trails, and pointer-move/click forge bursts; Olympus adds volumetric sunbeams and 4-point starburst glints.' }
+    ],
+    improvements: [
+      'Added olympus and inferno to the pre-paint head theme script so page refreshes never flash the default theme.',
+      'Scoped Doric column capitals/plinths and magma fissure tactical grids cleanly across desktop and mobile viewports.'
+    ],
+    fixes: [
+      'Isolated circular swatch scaling from rectangular hero .realm-pill buttons inside applyTheme().'
+    ]
+  },
+  {
+    date: '29 November 2026',
     version: 'v4.0.44',
     headline: 'Imperial Greek Parthenon Graphics, Olympus Gold Theme & Tartarus Hellfire Sparks Engine',
     summary: 'Expanded the Athena Prime Web Dashboard with classical Greek Doric architecture, Parthenon temple backdrop & pediment dividers, dual mythic Olympus and Tartarus Hellfire theme presets, and a live interactive rising-sparks & glowing-embers particle engine.',
