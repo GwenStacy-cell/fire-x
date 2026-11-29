@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '29 November 2026',
+    version: 'v4.0.36',
+    headline: 'Owner Sovereign Vault PIN Support & Persistent Vault Hash Configuration',
+    summary: 'Updated Sovereign Bot Owner Vault validation to support 4+ character PINs and passwords across auth guards, UI forms, and environment overrides while configuring encrypted Vault authentication.',
+    whatsNew: [
+      { title: 'PIN-Compatible Vault Auth', desc: 'Lowered minimum Owner Vault password length from 8 to 4 characters in backend scrypt validation, environment fallback checks, and Sovereign Console UI inputs.' }
+    ],
+    improvements: [
+      'Synchronized Sovereign Vault Master Password hash cleanly into persistent core_cache state.'
+    ],
+    fixes: [
+      'Removed restrictive 8-character minimum length blocks on /owner setup and password rotation.'
+    ]
+  },
+  {
+    date: '29 November 2026',
     version: 'v4.0.35',
     headline: 'Greek Athena Redesign, Full Scroll Fix, Emoji Sanitization & Owner Enuke Vault',
     summary: 'Resolved mobile and modal scroll trapping, eliminated raw target_blink emoji text across the Command Armory and telemetry feeds, introduced reactive Greek Athena Aegis and Meander architectural graphics across all themes, and built a password-protected Bot-Owner-Only Sovereign Platform with integrated Enuke management.',

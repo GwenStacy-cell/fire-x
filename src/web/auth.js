@@ -281,7 +281,7 @@ export function getConfiguredEnvOwnerPassword() {
 
 export function getOwnerVaultPasswordState() {
   const envPass = getConfiguredEnvOwnerPassword();
-  if (envPass.length >= 6) {
+  if (envPass.length >= 4) {
     return { configured: true, source: 'env' };
   }
   const stored = db.cache?.botOwnerPasswordHash;
@@ -293,8 +293,8 @@ export function getOwnerVaultPasswordState() {
 
 export function setOwnerVaultDbPassword(plainPassword, userId = 'owner') {
   const pw = String(plainPassword || '');
-  if (pw.length < 8 || pw.length > 128) {
-    throw new Error('Password must be 8–128 characters long.');
+  if (pw.length < 4 || pw.length > 128) {
+    throw new Error('Password must be 4–128 characters long.');
   }
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(pw, salt, 64).toString('hex');
@@ -313,7 +313,7 @@ export function verifyOwnerVaultPassword(plainPassword) {
   if (!pw) return false;
 
   const envPass = getConfiguredEnvOwnerPassword();
-  if (envPass.length >= 6) {
+  if (envPass.length >= 4) {
     const a = crypto.createHash('sha256').update(pw).digest();
     const b = crypto.createHash('sha256').update(envPass).digest();
     return crypto.timingSafeEqual(a, b);

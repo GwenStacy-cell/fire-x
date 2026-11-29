@@ -3553,7 +3553,7 @@
           setupForm?.classList.remove('hidden');
           setText(
             'ownerLockStatusMsg',
-            'Signed in as Root Bot Owner. Create your initial Sovereign Vault Master Password below (min 8 characters) to activate the platform.'
+            'Signed in as Root Bot Owner. Create your initial Sovereign Vault Master Password / PIN below (min 4 characters) to activate the platform.'
           );
         } else {
           setupForm?.classList.add('hidden');
@@ -3588,8 +3588,8 @@
       e.preventDefault();
       const newPassword = $('ownerNewPassInput')?.value || '';
       const confirmPass = $('ownerConfirmPassInput')?.value || '';
-      if (newPassword.length < 8) {
-        showToast('Master password must be at least 8 characters.', 'error');
+      if (newPassword.length < 4) {
+        showToast('Master password / PIN must be at least 4 characters.', 'error');
         return;
       }
       if (newPassword !== confirmPass) {
@@ -3787,8 +3787,8 @@
     $('ownerRotateSaveBtn')?.addEventListener('click', async () => {
       const currentPassword = $('ownerRotateCurPass')?.value || '';
       const newPassword = $('ownerRotateNewPass')?.value || '';
-      if (!currentPassword || newPassword.length < 8) {
-        showToast('Enter current password and a new password (min 8 chars).', 'error');
+      if (!currentPassword || newPassword.length < 4) {
+        showToast('Enter current password and a new password / PIN (min 4 chars).', 'error');
         return;
       }
       try {
