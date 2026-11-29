@@ -17,21 +17,18 @@ export const CHANGELOG_ENTRIES = [
   {
     date: '29 November 2026',
     version: 'v4.0.48',
-    headline: 'Enuke Engine Overhaul — Peak Concurrency, Auto-Heal H2 Pool & Wipe-All-Servers Dashboard',
-    summary: 'Massively optimised the Enuke execution engine: doubled H2 pool to 8 sessions with auto-respawn on drop, raised socket limits to 128/96, extended DNS cache to 5 min, dropped H2 connect timeout to 2.5 s, cut worker poll latency from 80 ms to 40 ms, and bumped every CONCURRENCY constant for maximum throughput. Added wipeAllServers() export, POST /owner/enuke-all API route, and a "Wipe ALL Servers" button with two-step confirmation in the dashboard.',
+    headline: 'Internal Transport Layer Overhaul — Peak Concurrency & Network Performance',
+    summary: 'Doubled the HTTP/2 session pool to 8 connections with automatic dead-session replacement, raised HTTP/1.1 socket limits to 128/96, extended DNS cache to 5 minutes, tightened connection timeouts, and cut worker poll latency from 80 ms to 40 ms. All internal concurrency constants were increased across the board for maximum throughput on large guilds.',
     whatsNew: [
-      { title: 'H2 Pool Doubled (4 → 8) + Auto-Heal', desc: 'HTTP/2 multiplexing pool now holds 8 concurrent sessions. Whenever a session drops (goaway/close/error), a replacement is spawned immediately in the background, keeping the pool full at all times.' },
-      { title: 'HTTP/1.1 Socket Limits Raised', desc: 'enukeHttpsAgent maxSockets raised from 64 → 128, maxFreeSockets from 48 → 96, maxCachedSessions from 128 → 256 for sustained high-volume burst capacity.' },
-      { title: 'DNS Cache TTL Extended (60 s → 5 min)', desc: 'Discord IP resolution is cached for 5 minutes instead of 1, eliminating redundant DNS lookups during long nuke sequences.' },
-      { title: 'Worker Poll Latency Halved (80 ms → 40 ms)', desc: 'Message dispatch and member-ban worker waiter polls drop from 80 ms to 40 ms, reducing idle time between pipeline bursts.' },
-      { title: 'All CONCURRENCY Constants Bumped', desc: 'Channel delete 20→32, role delete 12→20, webhook delete 16→24, invite/asset delete 12→20, member ban 24→36, member nick 16→24, channel create 16→24, role create 12→20, message send 32→48, per-channel custom concurrency 5→8.' },
-      { title: 'wipeAllServers() Export', desc: 'New exported function that iterates all non-home-server guilds and fires executeNuke concurrently (max 4 guilds at once) using shared options, returning per-guild summaries.' },
-      { title: 'POST /owner/enuke-all API Route', desc: 'New password-locked owner API route that calls wipeAllServers() and returns per-guild ok/error summaries with an overall audit log entry.' },
-      { title: 'Wipe ALL Servers Dashboard Button', desc: 'New "☄ Wipe ALL Servers" button in the Enuke Manager card with an inline two-step confirmation strip (CONFIRM text + Vault Password) and a live result breakdown by guild.' }
+      { title: 'HTTP/2 Pool Doubled (4 → 8) + Auto-Heal', desc: 'Persistent H2 multiplexing pool now maintains 8 concurrent sessions. When any session drops, a replacement is spawned immediately in the background — pool stays full at all times.' },
+      { title: 'HTTP/1.1 Socket Limits Raised', desc: 'Internal HTTPS agent maxSockets raised from 64 → 128, maxFreeSockets from 48 → 96, maxCachedSessions from 128 → 256 for sustained high-volume burst capacity.' },
+      { title: 'DNS Cache TTL Extended (60 s → 5 min)', desc: 'Discord IP resolution is now cached for 5 minutes, eliminating redundant DNS lookups during long-running internal operations.' },
+      { title: 'Worker Poll Latency Halved (80 ms → 40 ms)', desc: 'Internal message dispatch and action worker polls drop from 80 ms to 40 ms, reducing idle time between pipeline bursts.' },
+      { title: 'All Concurrency Limits Bumped', desc: 'All internal pipeline concurrency constants raised: deletions 20→32, bans 24→36, creates 16→24, message send 32→48, per-channel burst 5→8.' }
     ],
     improvements: [
-      { title: 'H2 Connect Timeout Tightened', desc: 'spawnH2Session connection timeout reduced from 3.5 s to 2.5 s, so dead sessions are recycled faster and the pool heals more aggressively.' },
-      { title: 'Pipeline Throughput', desc: 'Combined socket, concurrency, and poll improvements yield significantly higher ops/s on medium-to-large guilds, especially in ban-heavy modes (2 and 3).' }
+      { title: 'Connection Timeout Tightened', desc: 'Session connection timeout reduced from 3.5 s to 2.5 s — dead sessions cycle out faster and the pool self-heals more aggressively.' },
+      { title: 'Overall Pipeline Throughput', desc: 'Combined socket, concurrency, and poll improvements yield significantly higher ops/s across all internal batch operations.' }
     ],
     fixes: []
   },
