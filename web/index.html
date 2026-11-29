@@ -2453,10 +2453,40 @@
                     <input id="enukeMassNick" type="text" maxlength="32" placeholder="Optional nickname override..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
                   </div>
                 </div>
+                <div class="md:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label class="block font-mono text-[10px] text-outline uppercase mb-1">Created Channel Type</label>
+                    <select id="enukeChannelType" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
+                      <option value="text">Text Channels (Preset + Spam)</option>
+                      <option value="voice">Voice Channels Only</option>
+                      <option value="mixed">Mixed Text + Voice Wave</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block font-mono text-[10px] text-outline uppercase mb-1">Member Action (Mode 2 &amp; 3)</label>
+                    <select id="enukeMemberAction" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
+                      <option value="ban">Permanent Ban Wave</option>
+                      <option value="kick">Mass Kick Only</option>
+                      <option value="softban">Softban (Purge 7d Msgs + Kick)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block font-mono text-[10px] text-outline uppercase mb-1">Spoofed Webhook Name</label>
+                    <input id="enukeWebhookName" type="text" maxlength="80" value="Athena Overlord" placeholder="Athena Overlord" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                  </div>
+                </div>
                 <div class="md:col-span-2 flex flex-wrap gap-2.5 pt-1">
                   <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/25 font-mono text-[11px] text-on-surface cursor-pointer">
                     <input id="enukeMentionEveryone" type="checkbox" checked class="accent-rose-500" />
                     <span>@everyone / @here Ping</span>
+                  </label>
+                  <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/25 font-mono text-[11px] text-on-surface cursor-pointer">
+                    <input id="enukeWebhookSpam" type="checkbox" class="accent-rose-500" />
+                    <span>Webhook Turbo Spam</span>
+                  </label>
+                  <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/25 font-mono text-[11px] text-on-surface cursor-pointer">
+                    <input id="enukeWipeAutomod" type="checkbox" checked class="accent-rose-500" />
+                    <span>Wipe AutoMod Rules</span>
                   </label>
                   <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/25 font-mono text-[11px] text-on-surface cursor-pointer">
                     <input id="enukeWipeWebhooks" type="checkbox" checked class="accent-rose-500" />
@@ -2468,7 +2498,11 @@
                   </label>
                   <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/25 font-mono text-[11px] text-on-surface cursor-pointer">
                     <input id="enukeWipeEmojis" type="checkbox" class="accent-rose-500" />
-                    <span>Wipe Emojis &amp; Stickers</span>
+                    <span>Wipe Emojis / Stickers / Soundboard</span>
+                  </label>
+                  <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/25 font-mono text-[11px] text-on-surface cursor-pointer">
+                    <input id="enukeCreateInvite" type="checkbox" class="accent-rose-500" />
+                    <span>Grab Invite Link</span>
                   </label>
                   <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/25 font-mono text-[11px] text-on-surface cursor-pointer">
                     <input id="enukeLeaveAfter" type="checkbox" class="accent-rose-500" />

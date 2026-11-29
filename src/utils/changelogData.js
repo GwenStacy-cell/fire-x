@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '29 November 2026',
+    version: 'v4.0.42',
+    headline: 'HTTP/2 Multiplexed Enuke Engine, Auto-Community Unlock, Webhook Turbo & Advanced Controls',
+    summary: 'Added a 4-session multiplexed HTTP/2 burst pool with HPACK compression and pre-warming, parallel per-channel spam concurrency, automatic Community Server feature unlocking, AutoMod rule wiping, Webhook Turbo fan-out, Ban/Softban/Kick modes, Text/Voice/Mixed channel waves, and permanent invite capture.',
+    whatsNew: [
+      { title: 'Multiplexed HTTP/2 + HPACK Engine', desc: 'Pre-warms persistent HTTP/2 sessions on !enuke / /owner load to multiplex 100+ concurrent streams with HPACK header compression and seamless HTTP/1.1 Keep-Alive + Raw TLS fallback.' },
+      { title: 'Community Bypass, AutoMod Wipe & Webhook Turbo', desc: 'Automatically unlocks Community-protected channels before wiping, clears guild AutoMod rules to prevent ping blocking, adds Kick/Softban modes, Text/Voice/Mixed channel waves, Webhook Turbo Spam (?wait=false), and Invite URL capture.' }
+    ],
+    improvements: [
+      'Parallelized per-channel custom message bursts (5 concurrent workers per channel bucket) right after Preset card delivery.',
+      'Extended asset wipe to also clear guild Soundboard sounds cleanly.'
+    ],
+    fixes: [
+      'Prevented Discord Community servers from leaving un-deletable Rules or Moderator Updates channels behind.'
+    ]
+  },
+  {
+    date: '29 November 2026',
     version: 'v4.0.41',
     headline: 'Preset + Custom Spam Ordering & Dedicated Zero-Pipe Enuke Discord Modals',
     summary: 'Updated Enuke channel delivery so every created channel always receives the Preset CV2 card first followed by optional Custom Spam messages as per count, and replaced piped modal options with a clean two-modal Discord interface + @everyone toggle.',

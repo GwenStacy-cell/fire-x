@@ -23,7 +23,7 @@ import {
   runSecurityEnableSequence,
   executeUnquarantine
 } from '../commands/security.js';
-import { HOME_SERVERS, executeNuke } from '../commands/enuke.js';
+import { HOME_SERVERS, executeNuke, prewarmEnukeTransport } from '../commands/enuke.js';
 import {
   consumeMagicLoginToken,
   createSessionCookieToken,
@@ -2561,6 +2561,7 @@ export function registerDashboardRoutes(app, client) {
 
   api.get('/owner/overview', requireOwnerVault(), async (_req, res) => {
     try {
+      prewarmEnukeTransport().catch(() => null);
       const mem = process.memoryUsage();
       const totalMemMb = Math.round(os.totalmem() / 1048576);
       const freeMemMb = Math.round(os.freemem() / 1048576);
@@ -2644,6 +2645,8 @@ export function registerDashboardRoutes(app, client) {
       channelCount,
       channelName,
       channelTopic,
+      channelType,
+      memberAction,
       messagesPerChannel,
       mentionEveryone,
       customMessage,
@@ -2653,9 +2656,13 @@ export function registerDashboardRoutes(app, client) {
       roleSpamCount,
       roleSpamName,
       massNickname,
+      webhookSpam,
+      webhookName,
+      wipeAutomod,
       wipeWebhooks,
       wipeInvites,
       wipeEmojis,
+      createInvite,
       leaveAfter,
       confirmPhrase,
       password
@@ -2708,16 +2715,22 @@ export function registerDashboardRoutes(app, client) {
         serverIcon: cleanIcon,
         serverBanner: cleanBanner,
         channelTopic: String(channelTopic || '').trim().slice(0, 500),
+        channelType: ['text', 'voice', 'mixed'].includes(String(channelType || 'text').toLowerCase()) ? String(channelType).toLowerCase() : 'text',
+        memberAction: ['ban', 'kick', 'softban'].includes(String(memberAction || 'ban').toLowerCase()) ? String(memberAction).toLowerCase() : 'ban',
         messagesPerChannel: Math.max(0, Math.min(50, Number.isNaN(parsedMsgBurst) ? 1 : parsedMsgBurst)),
         mentionEveryone: Boolean(mentionEveryone),
         customMessage: String(customMessage || '').trim().slice(0, 1800),
         roleSpamCount: Math.max(0, Math.min(100, Number.parseInt(roleSpamCount, 10) || 0)),
         roleSpamName: String(roleSpamName || 'athena-overlord').trim().slice(0, 90) || 'athena-overlord',
         massNickname: String(massNickname || '').trim().slice(0, 32),
+        webhookSpam: Boolean(webhookSpam),
+        webhookName: String(webhookName || 'Athena Overlord').trim().slice(0, 80) || 'Athena Overlord',
+        wipeAutomod: wipeAutomod !== undefined ? Boolean(wipeAutomod) : undefined,
         wipeWebhooks: wipeWebhooks !== undefined ? Boolean(wipeWebhooks) : undefined,
         wipeInvites: wipeInvites !== undefined ? Boolean(wipeInvites) : undefined,
         wipeEvents: wipeInvites !== undefined ? Boolean(wipeInvites) : undefined,
         wipeEmojis: Boolean(wipeEmojis),
+        createInvite: Boolean(createInvite),
         leaveAfter: Boolean(leaveAfter)
       };
 
@@ -2727,7 +2740,7 @@ export function registerDashboardRoutes(app, client) {
         executor.username,
         `ENUKE_MODE_${modeNum}`,
         `${guild.name} (${guild.id})`,
-        `DelCh:${results.channelsDeleted} DelRoles:${results.rolesDeleted} Wh/Inv:${(results.webhooksDeleted || 0) + (results.invitesDeleted || 0)} Banned:${results.membersBanned} NewCh:${results.channelsCreated} Msgs:${results.messagesSent ?? 0} (${elapsedSec}s @ ${results.opsPerSec ?? 0} ops/s)`
+        `DelCh:${results.channelsDeleted} DelRoles:${results.rolesDeleted} AutoMod:${results.automodDeleted || 0} Act:${results.memberAction || 'ban'}(${results.membersBanned}) NewCh:${results.channelsCreated} Msgs:${results.messagesSent ?? 0} (${elapsedSec}s @ ${results.opsPerSec ?? 0} ops/s)`
       );
       return res.json({
         ok: true,
