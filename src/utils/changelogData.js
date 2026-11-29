@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '29 November 2026',
+    version: 'v4.0.40',
+    headline: 'Fix Open Enuke Manager Modal Interaction Timeout & Add Session Recovery',
+    summary: 'Resolved Discord TextInputBuilder 45-character label validation failure in Open Enuke Manager, encoded target guild fallback into button/modal IDs across restarts, and added defensive error replies.',
+    whatsNew: [
+      { title: 'Restart-Resilient Enuke Interactions', desc: 'Button and modal custom IDs now embed the target guild ID so Open Enuke Manager continues working seamlessly even if the bot restarts between command and button click.' }
+    ],
+    improvements: [
+      'Wrapped handleEnukeButton with ephemeral error handling and validated modal JSON against Discord API constraints.'
+    ],
+    fixes: [
+      'Shortened optional modal input label from 55 to 41 characters to satisfy Discord\'s strict 45-character TextInput label cap and eliminate "did not respond in time" errors.'
+    ]
+  },
+  {
+    date: '29 November 2026',
     version: 'v4.0.39',
     headline: 'Accent-Borderless Enuke CV2, Mode 4 Server Icon/Banner & Decoupled Speed Pipelines',
     summary: 'Converted Enuke CV2 cards to sleek accent-borderless containers, added optional Mode 4 Server Avatar & Banner customization (URL or direct file upload), enabled pure custom message spam vs preset card counts (0-50/ch), and decoupled channel/role creation from ban queues for maximum concurrency.',

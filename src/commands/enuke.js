@@ -470,8 +470,8 @@ export const commands = [
 
       const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
-          .setCustomId(`enuke_open_manager_${message.author.id}`)
-          .setLabel(' Open Enuke Manager')
+          .setCustomId(`enuke_open_manager_${message.author.id}_${targetGuildId}`)
+          .setLabel('Open Enuke Manager')
           .setStyle(ButtonStyle.Danger)
       );
 
@@ -493,79 +493,108 @@ export const commands = [
   }
 ];
 
+function resolveEnukeTargetFromCustomId(client, userId, customId, guildSegmentIdx) {
+  const sessionKey = `enuke_${userId}`;
+  const cached = enukeTargets.get(sessionKey);
+  if (cached) return cached;
+
+  const parts = String(customId || '').split('_');
+  const parsedGuildId = parts[guildSegmentIdx];
+  if (parsedGuildId && /^\d{15,22}$/.test(parsedGuildId)) {
+    const guild = client?.guilds?.cache?.get(parsedGuildId);
+    if (guild) {
+      return {
+        guildId: guild.id,
+        guildName: guild.name,
+        memberCount: guild.memberCount,
+        channelCount: guild.channels.cache.size,
+        roleCount: guild.roles.cache.size,
+        attachedIcon: '',
+        attachedBanner: ''
+      };
+    }
+  }
+  return null;
+}
+
 /**
  * Handle the Enuke Manager button click - opens the 5-field modal
  */
 export async function handleEnukeButton(interaction) {
-  if (!isBotOwnerSync(interaction.user.id)) {
-    return interaction.reply({ content: 'Access Denied. Only the Bot Owner can use this.' });
+  try {
+    if (!isBotOwnerSync(interaction.user.id)) {
+      return await interaction.reply({ content: 'Access Denied. Only the Bot Owner can use this.', flags: 64 });
+    }
+
+    const target = resolveEnukeTargetFromCustomId(interaction.client, interaction.user.id, interaction.customId, 4);
+    if (!target) {
+      return await interaction.reply({ content: 'Session expired or server unavailable. Please run `!enuke` again.', flags: 64 });
+    }
+
+    if (HOME_SERVERS.includes(target.guildId)) {
+      return await interaction.reply({ content: 'This is a protected Home Server. Enuke is permanently disabled here.', flags: 64 });
+    }
+
+    const modal = new ModalBuilder()
+      .setCustomId(`enuke_modal_${interaction.user.id}_${target.guildId}`)
+      .setTitle('Enuke Manager');
+
+    const modeInput = new TextInputBuilder()
+      .setCustomId('enuke_mode')
+      .setLabel('Mode (1=Wipe, 2=Ban, 3=Full, 4=Chaos)')
+      .setStyle(TextInputStyle.Short)
+      .setPlaceholder('1, 2, 3, or 4')
+      .setRequired(true)
+      .setMaxLength(1)
+      .setMinLength(1);
+
+    const channelCountInput = new TextInputBuilder()
+      .setCustomId('enuke_channel_count')
+      .setLabel('Channels to Create (0-500)')
+      .setStyle(TextInputStyle.Short)
+      .setPlaceholder('25')
+      .setRequired(true)
+      .setMaxLength(3);
+
+    const channelNameInput = new TextInputBuilder()
+      .setCustomId('enuke_channel_name')
+      .setLabel('Channel Name')
+      .setStyle(TextInputStyle.Short)
+      .setPlaceholder('nuked-channel')
+      .setRequired(true)
+      .setMaxLength(100);
+
+    const extraOptsInput = new TextInputBuilder()
+      .setCustomId('enuke_extra_opts')
+      .setLabel('Optional: Name|Msgs|Roles|Msg|Icon|Banner')
+      .setStyle(TextInputStyle.Short)
+      .setPlaceholder('Owned | 5 | 10 | Custom Text (all optional)')
+      .setRequired(false)
+      .setMaxLength(400);
+
+    const confirmInput = new TextInputBuilder()
+      .setCustomId('enuke_confirm')
+      .setLabel('Type CONFIRM to proceed')
+      .setStyle(TextInputStyle.Short)
+      .setPlaceholder('CONFIRM')
+      .setRequired(true)
+      .setMaxLength(7);
+
+    modal.addComponents(
+      new ActionRowBuilder().addComponents(modeInput),
+      new ActionRowBuilder().addComponents(channelCountInput),
+      new ActionRowBuilder().addComponents(channelNameInput),
+      new ActionRowBuilder().addComponents(extraOptsInput),
+      new ActionRowBuilder().addComponents(confirmInput)
+    );
+
+    return await interaction.showModal(modal);
+  } catch (err) {
+    console.error('[Enuke Button Error]', err);
+    if (!interaction.replied && !interaction.deferred) {
+      return await interaction.reply({ content: `Enuke dialog failed: ${err.message}`, flags: 64 }).catch(() => null);
+    }
   }
-
-  const sessionKey = `enuke_${interaction.user.id}`;
-  const target = enukeTargets.get(sessionKey);
-
-  if (!target) {
-    return interaction.reply({ content: ' Session expired. Please run the `enuke` command again.' });
-  }
-
-  if (HOME_SERVERS.includes(target.guildId)) {
-    return interaction.reply({ content: ' This is a protected Home Server. Enuke is permanently disabled here.' });
-  }
-
-  const modal = new ModalBuilder()
-    .setCustomId(`enuke_modal_${interaction.user.id}`)
-    .setTitle(' Enuke Manager');
-
-  const modeInput = new TextInputBuilder()
-    .setCustomId('enuke_mode')
-    .setLabel('Mode (1=Wipe, 2=Ban, 3=Full, 4=ChaosNoBan)')
-    .setStyle(TextInputStyle.Short)
-    .setPlaceholder('1, 2, 3, or 4')
-    .setRequired(true)
-    .setMaxLength(1)
-    .setMinLength(1);
-
-  const channelCountInput = new TextInputBuilder()
-    .setCustomId('enuke_channel_count')
-    .setLabel('Channels to Create (0-500)')
-    .setStyle(TextInputStyle.Short)
-    .setPlaceholder('25')
-    .setRequired(true)
-    .setMaxLength(3);
-
-  const channelNameInput = new TextInputBuilder()
-    .setCustomId('enuke_channel_name')
-    .setLabel('Channel Name')
-    .setStyle(TextInputStyle.Short)
-    .setPlaceholder('nuked-channel')
-    .setRequired(true)
-    .setMaxLength(100);
-
-  const extraOptsInput = new TextInputBuilder()
-    .setCustomId('enuke_extra_opts')
-    .setLabel('Optional: Name | Msgs | Roles | CustomMsg | Icon | Banner')
-    .setStyle(TextInputStyle.Short)
-    .setPlaceholder('Owned | 5 | 10 | Custom Text (all optional)')
-    .setRequired(false)
-    .setMaxLength(400);
-
-  const confirmInput = new TextInputBuilder()
-    .setCustomId('enuke_confirm')
-    .setLabel('Type CONFIRM to proceed')
-    .setStyle(TextInputStyle.Short)
-    .setPlaceholder('CONFIRM')
-    .setRequired(true)
-    .setMaxLength(7);
-
-  modal.addComponents(
-    new ActionRowBuilder().addComponents(modeInput),
-    new ActionRowBuilder().addComponents(channelCountInput),
-    new ActionRowBuilder().addComponents(channelNameInput),
-    new ActionRowBuilder().addComponents(extraOptsInput),
-    new ActionRowBuilder().addComponents(confirmInput)
-  );
-
-  return interaction.showModal(modal);
 }
 
 /**
@@ -573,14 +602,14 @@ export async function handleEnukeButton(interaction) {
  */
 export async function handleEnukeModal(interaction) {
   if (!isBotOwnerSync(interaction.user.id)) {
-    return interaction.reply({ content: 'Access Denied.' });
+    return interaction.reply({ content: 'Access Denied.', flags: 64 });
   }
 
   const sessionKey = `enuke_${interaction.user.id}`;
-  const target = enukeTargets.get(sessionKey);
+  const target = resolveEnukeTargetFromCustomId(interaction.client, interaction.user.id, interaction.customId, 3);
 
   if (!target) {
-    return interaction.reply({ content: ' Session expired. Please run the `enuke` command again.' });
+    return interaction.reply({ content: 'Session expired or server unavailable. Please run `!enuke` again.', flags: 64 });
   }
 
   if (HOME_SERVERS.includes(target.guildId)) {
