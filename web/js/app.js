@@ -128,9 +128,19 @@
   };
 
   // --------------------------------------------------------------------------
-  // THEME ENGINE (Dark default + Midnight, Emerald, Crimson, Ocean, Frost Light)
+  // THEME ENGINE (Dark default + Olympus, Hellfire, Midnight, Emerald, Crimson, Ocean, Light)
   // --------------------------------------------------------------------------
-  const THEMES = ['dark', 'midnight', 'emerald', 'crimson', 'ocean', 'light'];
+  const THEMES = ['dark', 'olympus', 'inferno', 'midnight', 'emerald', 'crimson', 'ocean', 'light'];
+  const THEME_LABELS = {
+    dark: 'CYBER DARK',
+    olympus: 'OLYMPUS (GREEK GOLD)',
+    inferno: 'HELLFIRE (TARTARUS SPARKS)',
+    midnight: 'MIDNIGHT VIOLET',
+    emerald: 'EMERALD OPS',
+    crimson: 'CRIMSON TACTICAL',
+    ocean: 'ABYSSAL OCEAN',
+    light: 'FROST LIGHT',
+  };
 
   function syncParticleColorFromCss() {
     try {
@@ -162,7 +172,7 @@
     });
 
     requestAnimationFrame(syncParticleColorFromCss);
-    if (!quiet) showToast(`Theme switched to ${t.toUpperCase()}`, 'success');
+    if (!quiet) showToast(`Theme switched to ${THEME_LABELS[t] || t.toUpperCase()}`, 'success');
   }
 
   function initThemeSystem() {
@@ -402,10 +412,152 @@
     renderMatrixTab('nuke');
   }
 
+  function initAmbientSparks(reducedMotion) {
+    const canvas = $('ambient-fx-canvas');
+    if (!canvas || reducedMotion) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let vw = 0;
+    let vh = 0;
+    const resize = () => {
+      vw = canvas.width = window.innerWidth;
+      vh = canvas.height = window.innerHeight;
+    };
+    resize();
+    window.addEventListener('resize', resize, { passive: true });
+
+    const isMobile = () => window.innerWidth < 640;
+    const sparkPalette = [
+      '255, 224, 150',
+      '255, 178, 62',
+      '255, 102, 32',
+      '255, 58, 36',
+    ];
+
+    const spawnEmber = (randomY = false, originX = null, originY = null, burst = false) => {
+      const maxLife = burst ? (36 + Math.random() * 34) : (95 + Math.random() * 140);
+      return {
+        x: originX !== null ? originX : Math.random() * (vw || 1200),
+        y: originY !== null ? originY : (randomY ? Math.random() * (vh || 800) : (vh || 800) + Math.random() * 60),
+        vx: burst ? (Math.random() - 0.5) * 3.4 : (Math.random() - 0.5) * 0.75,
+        vy: burst ? -(1.2 + Math.random() * 2.8) : -(0.65 + Math.random() * 2.15),
+        size: burst ? (1.2 + Math.random() * 2.2) : (0.9 + Math.random() * 2.4),
+        life: burst ? maxLife : Math.random() * maxLife,
+        maxLife,
+        phase: Math.random() * Math.PI * 2,
+        freq: 0.025 + Math.random() * 0.04,
+        color: sparkPalette[Math.floor(Math.random() * sparkPalette.length)],
+        streak: Math.random() > 0.45,
+        burst,
+      };
+    };
+
+    const maxBase = isMobile() ? 26 : 54;
+    const embers = Array.from({ length: maxBase }, () => spawnEmber(true));
+    const bursts = [];
+
+    window.addEventListener('pointerdown', (ev) => {
+      if (state.theme !== 'inferno' || bursts.length > 48) return;
+      for (let i = 0; i < 8; i += 1) {
+        bursts.push(spawnEmber(false, ev.clientX, ev.clientY, true));
+      }
+    }, { passive: true });
+
+    let t = 0;
+    const frame = () => {
+      if (!document.hidden) {
+        if (!vw || !vh) resize();
+        t += 1;
+        ctx.clearRect(0, 0, vw, vh);
+        const theme = state.theme;
+        const inferno = theme === 'inferno';
+        const olympus = theme === 'olympus';
+        const activeCount = inferno ? embers.length : (olympus ? Math.floor(embers.length * 0.55) : Math.floor(embers.length * 0.35));
+
+        ctx.save();
+        ctx.globalCompositeOperation = inferno ? 'lighter' : 'source-over';
+        const primaryRgb = state.particleColorRgb || '0, 240, 255';
+
+        for (let i = 0; i < activeCount; i += 1) {
+          const p = embers[i];
+          const speedScale = inferno ? 1 : (olympus ? 0.34 : 0.24);
+          p.x += (p.vx + Math.sin(t * p.freq + p.phase) * (inferno ? 0.52 : 0.2)) * speedScale;
+          p.y += p.vy * speedScale;
+          p.life -= inferno ? 1 : 0.45;
+
+          if (p.y < -28 || p.life <= 0) {
+            embers[i] = spawnEmber(false);
+            continue;
+          }
+
+          const alphaLife = Math.min(1, p.life / (p.maxLife * 0.35));
+          const alpha = inferno ? (0.35 + alphaLife * 0.62) : (olympus ? (0.16 + alphaLife * 0.3) : (0.08 + alphaLife * 0.14));
+          const colorRgb = inferno ? p.color : (olympus ? (i % 2 === 0 ? '245, 185, 66' : '255, 242, 204') : primaryRgb);
+
+          if (inferno && p.streak) {
+            ctx.strokeStyle = `rgba(${colorRgb}, ${alpha * 0.85})`;
+            ctx.lineWidth = Math.max(0.8, p.size * 0.72);
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo(p.x - p.vx * 2.2, p.y - p.vy * 3.4);
+            ctx.stroke();
+          }
+
+          if (inferno && p.size > 1.7) {
+            ctx.fillStyle = `rgba(${colorRgb}, ${alpha * 0.22})`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size * 2.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.fillStyle = `rgba(${colorRgb}, ${alpha})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        if (inferno && bursts.length) {
+          for (let i = bursts.length - 1; i >= 0; i -= 1) {
+            const b = bursts[i];
+            b.x += b.vx;
+            b.y += b.vy;
+            b.vy -= 0.03;
+            b.vx *= 0.985;
+            b.life -= 1;
+            if (b.life <= 0) {
+              bursts.splice(i, 1);
+              continue;
+            }
+            const a = Math.max(0, b.life / b.maxLife);
+            ctx.strokeStyle = `rgba(${b.color}, ${a * 0.9})`;
+            ctx.lineWidth = Math.max(0.8, b.size * 0.75);
+            ctx.beginPath();
+            ctx.moveTo(b.x, b.y);
+            ctx.lineTo(b.x - b.vx * 2.4, b.y - b.vy * 2.4);
+            ctx.stroke();
+
+            ctx.fillStyle = `rgba(255, 236, 178, ${a})`;
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, b.size * 0.95, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+
   function initParticles() {
+    const reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    initAmbientSparks(reducedMotion);
+
     const canvas = $('particles-canvas');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
+    if (!ctx || reducedMotion) return;
     let width = 0;
     let height = 0;
     const resize = () => {
@@ -415,41 +567,72 @@
       height = canvas.height = p.clientHeight;
     };
     resize();
-    window.addEventListener('resize', resize);
-    const count = window.innerWidth < 640 ? 18 : 34;
-    const dots = Array.from({ length: count }, () => ({
+    window.addEventListener('resize', resize, { passive: true });
+    const count = window.innerWidth < 640 ? 20 : 38;
+    const fireColors = ['255, 224, 148', '255, 168, 52', '255, 92, 28', '255, 48, 56'];
+    const dots = Array.from({ length: count }, (_, idx) => ({
       x: Math.random() * (width || 800),
       y: Math.random() * (height || 400),
-      vx: (Math.random() - 0.5) * 0.45,
-      vy: (Math.random() - 0.5) * 0.45,
-      r: Math.random() * 1.8 + 0.8,
+      vx: (Math.random() - 0.5) * 0.5,
+      vy: (Math.random() - 0.5) * 0.5,
+      rise: -(0.75 + Math.random() * 1.9),
+      r: Math.random() * 1.9 + 0.85,
+      fireRgb: fireColors[idx % fireColors.length],
     }));
     const tick = () => {
-      if (!width || !height) resize();
-      ctx.clearRect(0, 0, width, height);
-      const rgb = state.particleColorRgb || '0, 240, 255';
-      for (let i = 0; i < dots.length; i += 1) {
-        const d = dots[i];
-        d.x += d.vx;
-        d.y += d.vy;
-        if (d.x < 0 || d.x > width) d.vx *= -1;
-        if (d.y < 0 || d.y > height) d.vy *= -1;
-        ctx.fillStyle = `rgba(${rgb}, 0.55)`;
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
-        ctx.fill();
-        for (let j = i + 1; j < dots.length; j += 1) {
-          const e = dots[j];
-          const dx = d.x - e.x;
-          const dy = d.y - e.y;
-          const dist = Math.hypot(dx, dy);
-          if (dist < 110) {
-            ctx.strokeStyle = `rgba(${rgb}, ${(1 - dist / 110) * 0.16})`;
-            ctx.lineWidth = 1;
+      if (!document.hidden) {
+        if (!width || !height) resize();
+        ctx.clearRect(0, 0, width, height);
+        const rgb = state.particleColorRgb || '0, 240, 255';
+        const inferno = state.theme === 'inferno';
+
+        if (inferno) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          for (let i = 0; i < dots.length; i += 1) {
+            const d = dots[i];
+            d.x += d.vx + Math.sin((d.y + i * 17) * 0.025) * 0.35;
+            d.y += d.rise;
+            if (d.y < -12 || d.x < -12 || d.x > width + 12) {
+              d.x = Math.random() * (width || 800);
+              d.y = (height || 400) + Math.random() * 16;
+            }
+            ctx.fillStyle = `rgba(${d.fireRgb}, 0.25)`;
             ctx.beginPath();
-            ctx.moveTo(d.x, d.y);
-            ctx.lineTo(e.x, e.y);
-            ctx.stroke();
+            ctx.arc(d.x, d.y, d.r * 2.4, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = `rgba(${d.fireRgb}, 0.85)`;
+            ctx.beginPath();
+            ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        } else {
+          for (let i = 0; i < dots.length; i += 1) {
+            const d = dots[i];
+            d.x += d.vx;
+            d.y += d.vy;
+            if (d.x < 0 || d.x > width) d.vx *= -1;
+            if (d.y < 0 || d.y > height) d.vy *= -1;
+            ctx.fillStyle = `rgba(${rgb}, 0.55)`;
+            ctx.beginPath();
+            ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+            ctx.fill();
+            for (let j = i + 1; j < dots.length; j += 1) {
+              const e = dots[j];
+              const dx = d.x - e.x;
+              const dy = d.y - e.y;
+              const dist = Math.hypot(dx, dy);
+              if (dist < 110) {
+                ctx.strokeStyle = `rgba(${rgb}, ${(1 - dist / 110) * 0.16})`;
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(d.x, d.y);
+                ctx.lineTo(e.x, e.y);
+                ctx.stroke();
+              }
+            }
           }
         }
       }

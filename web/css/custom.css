@@ -253,6 +253,90 @@
   color-scheme: light;
 }
 
+/* Greek Imperial Olympus (Obsidian Marble, Parthenon Gold & Aegean Bronze) */
+:root[data-theme="olympus"] {
+  --rgb-surface: 14 13 18;
+  --rgb-surface-dim: 14 13 18;
+  --rgb-surface-lowest: 9 8 13;
+  --rgb-surface-low: 22 20 28;
+  --rgb-surface-card: 28 25 35;
+  --rgb-surface-high: 38 34 47;
+  --rgb-surface-highest: 50 45 62;
+  --rgb-surface-bright: 61 55 74;
+  --rgb-on-surface: 247 241 227;
+  --rgb-on-surface-variant: 209 194 163;
+  --rgb-outline: 158 140 104;
+  --rgb-outline-variant: 82 69 44;
+  --rgb-primary: 255 247 224;
+  --rgb-primary-container: 245 185 66;
+  --rgb-primary-fixed: 253 224 138;
+  --rgb-on-primary: 42 26 2;
+  --rgb-secondary: 84 227 203;
+  --rgb-secondary-container: 20 184 166;
+  --rgb-on-secondary: 4 38 33;
+  --rgb-on-secondary-container: 6 42 36;
+  --rgb-tertiary: 255 236 227;
+  --rgb-tertiary-container: 235 129 96;
+  --rgb-error: 244 88 102;
+  --rgb-error-container: 138 22 36;
+  --rgb-on-error: 255 255 255;
+  --rgb-on-error-container: 255 224 226;
+
+  --surface: rgb(14, 13, 18);
+  --surface-lowest: rgb(9, 8, 13);
+  --surface-low: rgb(22, 20, 28);
+  --surface-card: rgb(28, 25, 35);
+  --surface-high: rgb(38, 34, 47);
+  --cyan: #f5b942;
+  --emerald: #54e3cb;
+  --crimson: #f45866;
+  --glow-cyan: 0 0 22px rgba(245, 185, 66, 0.42), 0 0 46px rgba(245, 185, 66, 0.16);
+  --glow-emerald: 0 0 18px rgba(84, 227, 203, 0.32);
+  color-scheme: dark;
+}
+
+/* Tartarus Hellfire & Rising Embers (Dark Fiery, Hell, Molten Sparks) */
+:root[data-theme="inferno"] {
+  --rgb-surface: 13 6 7;
+  --rgb-surface-dim: 13 6 7;
+  --rgb-surface-lowest: 8 3 4;
+  --rgb-surface-low: 24 10 11;
+  --rgb-surface-card: 31 13 13;
+  --rgb-surface-high: 45 19 17;
+  --rgb-surface-highest: 61 26 22;
+  --rgb-surface-bright: 77 33 27;
+  --rgb-on-surface: 255 239 230;
+  --rgb-on-surface-variant: 229 175 152;
+  --rgb-outline: 171 102 82;
+  --rgb-outline-variant: 98 34 26;
+  --rgb-primary: 255 241 214;
+  --rgb-primary-container: 255 88 26;
+  --rgb-primary-fixed: 255 170 72;
+  --rgb-on-primary: 34 6 0;
+  --rgb-secondary: 255 186 59;
+  --rgb-secondary-container: 245 130 17;
+  --rgb-on-secondary: 41 16 0;
+  --rgb-on-secondary-container: 44 18 0;
+  --rgb-tertiary: 255 229 229;
+  --rgb-tertiary-container: 255 46 84;
+  --rgb-error: 255 68 88;
+  --rgb-error-container: 148 12 24;
+  --rgb-on-error: 255 255 255;
+  --rgb-on-error-container: 255 218 214;
+
+  --surface: rgb(13, 6, 7);
+  --surface-lowest: rgb(8, 3, 4);
+  --surface-low: rgb(24, 10, 11);
+  --surface-card: rgb(31, 13, 13);
+  --surface-high: rgb(45, 19, 17);
+  --cyan: #ff581a;
+  --emerald: #ffba3b;
+  --crimson: #ff2e54;
+  --glow-cyan: 0 0 24px rgba(255, 88, 26, 0.52), 0 0 54px rgba(255, 42, 42, 0.24);
+  --glow-emerald: 0 0 20px rgba(255, 186, 59, 0.42);
+  color-scheme: dark;
+}
+
 /* ═══════════════════════════════════════════════════════════
    BASE & TRANSITIONS
 ═══════════════════════════════════════════════════════════ */
@@ -671,15 +755,151 @@ select {
 }
 
 /* ═══════════════════════════════════════════════════════════
-   GREEK ATHENA ARCHITECTURAL & AEGIS GRAPHICS
+   GREEK ATHENA ARCHITECTURAL & TARTARUS HELLFIRE GRAPHICS
    ═══════════════════════════════════════════════════════════ */
+#ambient-fx-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.55;
+  transition: opacity 0.45s ease;
+}
+
+:root[data-theme="olympus"] #ambient-fx-canvas {
+  opacity: 0.78;
+}
+
+:root[data-theme="inferno"] #ambient-fx-canvas {
+  opacity: 0.96;
+}
+
+.athena-hellfire-horizon {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+
+:root[data-theme="olympus"] .athena-hellfire-horizon {
+  opacity: 0.85;
+  background:
+    radial-gradient(ellipse 80% 38% at 50% 0%, rgba(245, 185, 66, 0.08), transparent 68%),
+    radial-gradient(ellipse 70% 35% at 85% 95%, rgba(84, 227, 203, 0.05), transparent 72%);
+}
+
+@keyframes hellfireBreathe {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scaleY(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleY(1.04);
+  }
+}
+
+@keyframes hellfireFlicker {
+  0%, 100% {
+    filter: drop-shadow(0 0 12px rgba(255, 88, 26, 0.5)) drop-shadow(0 0 28px rgba(255, 36, 36, 0.25));
+    opacity: 0.34;
+  }
+  50% {
+    filter: drop-shadow(0 0 18px rgba(255, 170, 72, 0.72)) drop-shadow(0 0 40px rgba(255, 68, 28, 0.38));
+    opacity: 0.48;
+  }
+}
+
+:root[data-theme="inferno"] .athena-hellfire-horizon {
+  opacity: 1;
+  transform-origin: bottom center;
+  animation: hellfireBreathe 5.5s ease-in-out infinite;
+  background:
+    radial-gradient(ellipse 95% 42% at 50% 106%, rgba(255, 68, 16, 0.34), rgba(204, 24, 18, 0.14) 48%, transparent 76%),
+    radial-gradient(ellipse 55% 28% at 18% 102%, rgba(255, 166, 41, 0.18), transparent 70%),
+    radial-gradient(ellipse 55% 28% at 84% 102%, rgba(255, 42, 72, 0.2), transparent 70%),
+    radial-gradient(ellipse 75% 30% at 50% -6%, rgba(160, 14, 24, 0.14), transparent 72%);
+}
+
 .athena-meander-strip {
   height: 8px;
   width: 100%;
-  background-color: rgba(var(--rgb-primary-container) / 0.34);
+  background-color: rgba(var(--rgb-primary-container) / 0.38);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 7h7V1h10v4h-6V3h4V2H9v5h15v1H0z' fill='black'/%3E%3C/svg%3E") repeat-x left center;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 7h7V1h10v4h-6V3h4V2H9v5h15v1H0z' fill='black'/%3E%3C/svg%3E") repeat-x left center;
   pointer-events: none;
+}
+
+.athena-meander-thin {
+  height: 4px;
+  width: 100%;
+  background-color: rgba(var(--rgb-primary-container) / 0.28);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='4' viewBox='0 0 16 4'%3E%3Cpath d='M0 3.5h4.5V.5h7v2.2h-4V1.5h2.5V1h-4v2.5H16V4H0z' fill='black'/%3E%3C/svg%3E") repeat-x left center;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='4' viewBox='0 0 16 4'%3E%3Cpath d='M0 3.5h4.5V.5h7v2.2h-4V1.5h2.5V1h-4v2.5H16V4H0z' fill='black'/%3E%3C/svg%3E") repeat-x left center;
+  pointer-events: none;
+}
+
+/* Fluted Greek Doric Marble Pillars framing the temple hero & sidebar accents */
+.athena-doric-pillars {
+  position: relative;
+}
+
+.athena-doric-pillars::before,
+.athena-doric-pillars::after {
+  content: '';
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  width: 14px;
+  pointer-events: none;
+  opacity: 0.42;
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(var(--rgb-primary-container) / 0.22) 0px,
+    rgba(var(--rgb-primary-container) / 0.22) 1.5px,
+    transparent 1.5px,
+    transparent 4.5px
+  );
+  border-top: 2px solid rgba(var(--rgb-primary-container) / 0.45);
+  border-bottom: 2px solid rgba(var(--rgb-primary-container) / 0.45);
+  z-index: 1;
+}
+
+.athena-doric-pillars::before {
+  left: 6px;
+}
+
+.athena-doric-pillars::after {
+  right: 6px;
+}
+
+@media (max-width: 639px) {
+  .athena-doric-pillars::before,
+  .athena-doric-pillars::after {
+    width: 7px;
+    opacity: 0.26;
+  }
+  .athena-doric-pillars::before { left: 3px; }
+  .athena-doric-pillars::after { right: 3px; }
+}
+
+.athena-doric-edge {
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(var(--rgb-primary-container) / 0.08) 0px,
+    rgba(var(--rgb-primary-container) / 0.08) 2px,
+    transparent 2px,
+    transparent 12px
+  );
+}
+
+.athena-temple-pediment {
+  position: relative;
+  border-bottom: 1px solid rgba(var(--rgb-primary-container) / 0.22);
 }
 
 .athena-aegis-halo {
@@ -689,8 +909,63 @@ select {
 
 .athena-temple-glow {
   background:
-    radial-gradient(ellipse 65% 45% at 85% 18%, rgba(var(--rgb-primary-container) / 0.14), transparent 70%),
-    radial-gradient(ellipse 55% 40% at 12% 85%, rgba(var(--rgb-secondary) / 0.08), transparent 70%);
+    radial-gradient(ellipse 65% 45% at 85% 18%, rgba(var(--rgb-primary-container) / 0.16), transparent 70%),
+    radial-gradient(ellipse 55% 40% at 12% 85%, rgba(var(--rgb-secondary) / 0.09), transparent 70%);
+}
+
+:root[data-theme="olympus"] .athena-temple-glow {
+  background:
+    radial-gradient(ellipse 70% 48% at 85% 14%, rgba(245, 185, 66, 0.22), transparent 68%),
+    radial-gradient(ellipse 60% 42% at 12% 88%, rgba(84, 227, 203, 0.11), transparent 72%);
+  box-shadow: inset 0 1px 0 rgba(245, 185, 66, 0.26), 0 22px 60px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="inferno"] .athena-temple-glow {
+  background:
+    radial-gradient(ellipse 72% 48% at 86% 18%, rgba(255, 88, 26, 0.24), transparent 68%),
+    radial-gradient(ellipse 65% 44% at 14% 92%, rgba(255, 42, 68, 0.2), transparent 72%),
+    radial-gradient(ellipse 80% 35% at 50% 100%, rgba(255, 170, 56, 0.16), transparent 70%);
+  border-color: rgba(255, 88, 26, 0.36) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 170, 72, 0.22), inset 0 -24px 48px rgba(255, 44, 16, 0.1), 0 24px 64px rgba(0, 0, 0, 0.72);
+}
+
+:root[data-theme="inferno"] .cmd-card,
+:root[data-theme="inferno"] #appSidebar,
+:root[data-theme="inferno"] #appTopBar {
+  box-shadow: inset 0 1px 0 rgba(255, 170, 72, 0.12), 0 8px 28px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="inferno"] .athena-meander-strip,
+:root[data-theme="inferno"] .athena-meander-thin {
+  background-color: rgba(255, 122, 36, 0.56);
+  filter: drop-shadow(0 0 6px rgba(255, 88, 26, 0.55));
+}
+
+:root[data-theme="olympus"] .athena-meander-strip,
+:root[data-theme="olympus"] .athena-meander-thin {
+  background-color: rgba(245, 185, 66, 0.58);
+  filter: drop-shadow(0 0 4px rgba(245, 185, 66, 0.32));
+}
+
+#infernoCrestSvg {
+  display: none;
+}
+
+:root[data-theme="inferno"] #athenaCrestSvg {
+  display: none;
+}
+
+:root[data-theme="inferno"] #infernoCrestSvg {
+  display: block;
+  animation: hellfireFlicker 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .athena-aegis-halo,
+  :root[data-theme="inferno"] .athena-hellfire-horizon,
+  :root[data-theme="inferno"] #infernoCrestSvg {
+    animation: none !important;
+  }
 }
 
 .discord-inline-emoji {

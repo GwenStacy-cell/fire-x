@@ -16,6 +16,24 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '29 November 2026',
+    version: 'v4.0.44',
+    headline: 'Imperial Greek Parthenon Graphics, Olympus Gold Theme & Tartarus Hellfire Sparks Engine',
+    summary: 'Expanded the Athena Prime Web Dashboard with classical Greek Doric architecture, Parthenon temple backdrop & pediment dividers, dual mythic Olympus and Tartarus Hellfire theme presets, and a live interactive rising-sparks & glowing-embers particle engine.',
+    whatsNew: [
+      { title: 'Tartarus Hellfire Theme (inferno)', desc: 'Added dark fiery volcanic obsidian palette (#ff581a molten blaze & #ffba3b solar amber), breathing bottom furnace underglow, dedicated Tartarus Trident & Flaming Shield crest SVG, and additive glowing embers + click-burst sparks canvas.' },
+      { title: 'Imperial Greek Olympus Theme (olympus)', desc: 'Added golden Parthenon obsidian-marble theme (#f5b942 Olympian gold & #54e3cb Aegean bronze) with rising golden temple dust motes and radiant marble glow.' },
+      { title: 'Greek Architectural Framing', desc: 'Added fluted Doric side pillar columns, continuous topbar Greek key meander trim, sidebar pediment divider, and subtle Parthenon temple colonnade backdrop silhouette.' }
+    ],
+    improvements: [
+      'Upgraded hero particle engine (#particles-canvas) and full-screen ambient effects layer (#ambient-fx-canvas) to switch live between cyber constellations, Olympic golden motes, and rising Hellfire sparks.',
+      'Preserved full mobile drawer compatibility, reduced-motion respect, and background-tab idle pausing.'
+    ],
+    fixes: [
+      'Replaced hardcoded cyan hero headline drop-shadow with dynamic theme RGB variable glow.'
+    ]
+  },
+  {
+    date: '29 November 2026',
     version: 'v4.0.43',
     headline: 'Enforce Mode 3 Emoji, Sticker & Soundboard Wipe with Parallel Deletion',
     summary: 'Mode 3 (Total Wipe) now automatically deletes all custom emojis, stickers, and Soundboard sounds across both !enuke and /owner, executing all three asset types concurrently inside Pipeline D.',

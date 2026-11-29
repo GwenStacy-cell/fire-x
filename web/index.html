@@ -87,6 +87,10 @@
 </head>
 <body class="bg-surface text-on-surface font-sans antialiased selection:bg-primary-container selection:text-on-primary min-h-screen">
 
+  <!-- Full-Viewport Ambient Graphics Layer (Hellfire Sparks / Embers / Olympic Motes) -->
+  <canvas id="ambient-fx-canvas" aria-hidden="true"></canvas>
+  <div class="athena-hellfire-horizon" aria-hidden="true"></div>
+
   <!-- Mobile Sidebar Drawer Backdrop -->
   <div id="mobileDrawerBackdrop" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-sm lg:hidden"></div>
 
@@ -96,7 +100,7 @@
   <aside id="appSidebar" class="hidden lg:flex fixed left-0 top-0 h-[100dvh] max-h-[100dvh] w-80 bg-surface-container-lowest border-r border-outline-variant/25 z-40 flex-col justify-between">
     <div class="flex flex-col flex-1 min-h-0">
       <!-- Brand Header -->
-      <div class="px-4 py-4 flex items-center justify-between bg-surface-container-low border-b border-outline-variant/20">
+      <div class="px-4 py-4 flex items-center justify-between bg-surface-container-low athena-temple-pediment">
         <div class="flex items-center gap-2.5 min-w-0">
           <div class="w-9 h-9 rounded-lg overflow-hidden bg-surface-container-high flex items-center justify-center shadow-[0_0_12px_rgba(var(--rgb-primary-container)/0.28)] shrink-0">
             <img id="sidebarBotAvatar" src="" alt="Athena Prime" class="w-full h-full object-cover rounded-lg" style="display:none"/>
@@ -109,7 +113,7 @@
           </div>
           <div class="min-w-0">
             <div class="font-bold uppercase tracking-wider text-primary text-sm truncate">ATHENA PRIME</div>
-            <div class="font-mono text-[10px] text-on-surface-variant tracking-widest uppercase truncate">AEGIS SANCTUARY SOC</div>
+            <div class="font-mono text-[10px] text-on-surface-variant tracking-widest uppercase truncate">ΑΘΗΝΑ • PARTHENON SOC</div>
           </div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
@@ -285,8 +289,10 @@
           <span class="material-symbols-outlined text-[13px]">vpn_key</span>
           <span>Theme</span>
         </button>
-        <div class="flex items-center gap-1.5">
+        <div class="flex flex-wrap items-center justify-end gap-1.5 max-w-[168px]">
           <button type="button" data-theme-pick="dark" title="Cyber Dark" class="w-4 h-4 rounded-full bg-[#090d14] ring-1 ring-[#00f0ff]/70 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="olympus" title="Olympus Gold (Greek Parthenon)" class="w-4 h-4 rounded-full bg-gradient-to-br from-[#231d14] to-[#f5b942] ring-1 ring-[#f5b942]/90 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="inferno" title="Tartarus Hellfire (Sparks & Embers)" class="w-4 h-4 rounded-full bg-gradient-to-tr from-[#260606] via-[#ff3b1a] to-[#ffba3b] ring-1 ring-[#ff581a]/95 shadow-[0_0_8px_rgba(255,88,26,0.5)] transition-transform hover:scale-125"></button>
           <button type="button" data-theme-pick="midnight" title="Midnight Violet" class="w-4 h-4 rounded-full bg-[#130f26] ring-1 ring-[#a78bfa]/80 transition-transform hover:scale-125"></button>
           <button type="button" data-theme-pick="emerald" title="Emerald Ops" class="w-4 h-4 rounded-full bg-[#061812] ring-1 ring-[#10b981]/80 transition-transform hover:scale-125"></button>
           <button type="button" data-theme-pick="crimson" title="Crimson Tactical" class="w-4 h-4 rounded-full bg-[#1c0910] ring-1 ring-[#fb7185]/80 transition-transform hover:scale-125"></button>
@@ -321,7 +327,7 @@
   <!-- ======================================================================= -->
   <!-- MAIN SHELL (Top Fixed Header + Dynamic Views + Mobile Dock)             -->
   <!-- ======================================================================= -->
-  <div class="lg:pl-80 flex flex-col min-h-[100dvh]">
+  <div class="relative z-10 lg:pl-80 flex flex-col min-h-[100dvh]">
 
     <!-- Top Fixed Telemetry & Action Header -->
     <header id="appTopBar" class="fixed top-0 left-0 lg:left-80 right-0 h-16 bg-surface/85 backdrop-blur-xl border-b border-outline-variant/20 z-30 flex items-center justify-between px-2.5 sm:px-4 lg:px-6 gap-2 sm:gap-3">
@@ -364,8 +370,10 @@
         <!-- Theme Selector -->
         <div class="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-lg bg-surface-container-high border border-outline-variant/30 shrink-0" title="Switch Dashboard Theme">
           <span class="material-symbols-outlined text-[15px] text-primary-container hidden sm:inline">palette</span>
-          <select id="themeSelector" aria-label="Theme Selector" class="bg-transparent font-mono text-[11px] font-semibold text-on-surface outline-none cursor-pointer max-w-[74px] sm:max-w-none">
+          <select id="themeSelector" aria-label="Theme Selector" class="bg-transparent font-mono text-[11px] font-semibold text-on-surface outline-none cursor-pointer max-w-[82px] sm:max-w-none">
             <option value="dark">Dark</option>
+            <option value="olympus">Olympus</option>
+            <option value="inferno">Hellfire</option>
             <option value="midnight">Midnight</option>
             <option value="emerald">Emerald</option>
             <option value="crimson">Crimson</option>
@@ -392,6 +400,7 @@
           <img id="hdrAvatarImg" class="w-full h-full object-cover" alt="User" />
         </button>
       </div>
+      <div class="athena-meander-thin absolute bottom-0 left-0 right-0"></div>
     </header>
 
     <!-- Main View Viewport -->
@@ -402,16 +411,35 @@
         <!-- SECTION: PUBLIC LANDING SHOWCASE                                -->
         <!-- =============================================================== -->
         <section id="view-showcase" class="space-y-6 sm:space-y-8">
-          <div class="relative rounded-2xl bg-surface-container-low/90 border border-outline-variant/25 p-4 sm:p-6 lg:p-10 overflow-hidden shadow-2xl athena-temple-glow">
+          <div class="relative rounded-2xl bg-surface-container-low/90 border border-outline-variant/25 p-5 sm:p-7 lg:px-12 lg:py-10 overflow-hidden shadow-2xl athena-temple-glow athena-doric-pillars">
             <canvas id="particles-canvas"></canvas>
             <div class="athena-meander-strip absolute top-0 left-0 right-0"></div>
             <div class="athena-meander-strip absolute bottom-0 left-0 right-0"></div>
             <div class="absolute -top-24 -right-16 w-80 h-80 bg-primary-container/10 rounded-full blur-[90px] pointer-events-none"></div>
             <div class="absolute -bottom-24 left-1/3 w-72 h-72 bg-secondary/10 rounded-full blur-[90px] pointer-events-none"></div>
 
-            <!-- Sacred Athena Aegis Owl & Spear Crest Watermark -->
+            <!-- Subtle Parthenon Temple Colonnade & Pediment Silhouette Backdrop -->
+            <div class="pointer-events-none select-none absolute inset-x-4 bottom-2 h-24 sm:h-32 opacity-[0.07] text-primary-container">
+              <svg viewBox="0 0 800 120" preserveAspectRatio="none" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <polygon points="400,4 740,34 60,34" stroke="currentColor" stroke-width="2" fill="rgba(var(--rgb-primary-container)/0.08)"/>
+                <rect x="65" y="34" width="670" height="8" stroke="currentColor" stroke-width="1.5"/>
+                <g stroke="currentColor" stroke-width="2" fill="rgba(var(--rgb-primary-container)/0.05)">
+                  <rect x="88" y="42" width="20" height="66"/>
+                  <rect x="174" y="42" width="20" height="66"/>
+                  <rect x="260" y="42" width="20" height="66"/>
+                  <rect x="346" y="42" width="20" height="66"/>
+                  <rect x="434" y="42" width="20" height="66"/>
+                  <rect x="520" y="42" width="20" height="66"/>
+                  <rect x="606" y="42" width="20" height="66"/>
+                  <rect x="692" y="42" width="20" height="66"/>
+                </g>
+                <rect x="52" y="108" width="696" height="9" stroke="currentColor" stroke-width="1.5" fill="rgba(var(--rgb-primary-container)/0.08)"/>
+              </svg>
+            </div>
+
+            <!-- Sacred Athena Aegis Owl & Spear Crest + Tartarus Hellfire Flame Crest Watermarks -->
             <div class="pointer-events-none select-none absolute right-2 top-3 sm:right-6 sm:top-6 w-36 h-36 sm:w-56 sm:h-56 opacity-20 sm:opacity-25 text-primary-container">
-              <svg viewBox="0 0 220 220" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <svg id="athenaCrestSvg" viewBox="0 0 220 220" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                 <g class="athena-aegis-halo">
                   <circle cx="110" cy="110" r="98" stroke="currentColor" stroke-width="1.2" stroke-dasharray="6 6"/>
                   <circle cx="110" cy="110" r="82" stroke="rgb(var(--rgb-secondary))" stroke-width="1" stroke-dasharray="14 8"/>
@@ -433,18 +461,49 @@
                 <path d="M62 142C72 160 88 170 104 174" stroke="rgb(var(--rgb-secondary))" stroke-width="1.8" stroke-dasharray="3 4"/>
                 <path d="M158 142C148 160 132 170 116 174" stroke="rgb(var(--rgb-secondary))" stroke-width="1.8" stroke-dasharray="3 4"/>
               </svg>
+
+              <!-- Tartarus Hellfire Crest (Visible in Inferno / Hellfire Theme) -->
+              <svg id="infernoCrestSvg" viewBox="0 0 220 220" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <defs>
+                  <linearGradient id="hellFlameGrad" x1="110" y1="20" x2="110" y2="196" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#ffd166"/>
+                    <stop offset="48%" stop-color="#ff581a"/>
+                    <stop offset="100%" stop-color="#b80f28"/>
+                  </linearGradient>
+                </defs>
+                <g class="athena-aegis-halo">
+                  <circle cx="110" cy="110" r="98" stroke="#ff581a" stroke-width="1.4" stroke-dasharray="8 6"/>
+                  <circle cx="110" cy="110" r="82" stroke="#ffba3b" stroke-width="1.1" stroke-dasharray="4 7"/>
+                </g>
+                <!-- Outer Blazing Hellfire Corona -->
+                <path d="M110 18C124 44 152 54 148 86C165 76 172 95 162 120C170 148 146 184 110 192C74 184 50 148 58 120C48 95 55 76 72 86C68 54 96 44 110 18Z" stroke="url(#hellFlameGrad)" stroke-width="2.4" fill="rgba(255,88,26,0.14)"/>
+                <!-- Hades Trident / Sacred Spear of Tartarus -->
+                <line x1="110" y1="30" x2="110" y2="196" stroke="#ffba3b" stroke-width="3" stroke-linecap="round"/>
+                <polygon points="110,16 102,34 118,34" fill="#ffd166"/>
+                <path d="M74 62C74 96 90 108 110 108C130 108 146 96 146 62" stroke="#ff581a" stroke-width="3" stroke-linecap="round"/>
+                <polygon points="74,48 67,66 81,66" fill="#ff581a"/>
+                <polygon points="146,48 139,66 153,66" fill="#ff581a"/>
+                <!-- Flaming Corinthian Shield Core & Rising Sparks -->
+                <path d="M110 68L142 84V118C142 146 127 166 110 174C93 166 78 146 78 118V84L110 68Z" fill="rgba(16,4,5,0.78)" stroke="#ff7a33" stroke-width="2.2"/>
+                <path d="M110 90C119 104 128 112 124 126C131 122 132 135 125 146C120 154 115 158 110 160C105 158 100 154 95 146C88 135 89 122 96 126C92 112 101 104 110 90Z" fill="url(#hellFlameGrad)"/>
+                <circle cx="54" cy="64" r="3" fill="#ffd166"/>
+                <circle cx="166" cy="58" r="2.6" fill="#ffba3b"/>
+                <circle cx="176" cy="108" r="2.4" fill="#ff581a"/>
+                <circle cx="44" cy="116" r="2.5" fill="#ff581a"/>
+                <circle cx="156" cy="170" r="2.8" fill="#ffd166"/>
+              </svg>
             </div>
 
             <div class="relative z-10 grid grid-cols-1 xl:grid-cols-12 gap-6 sm:gap-8 items-center">
               <div class="xl:col-span-7 space-y-4 sm:space-y-5">
                 <div class="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1 rounded-full bg-surface-container-high border border-primary-container/25 max-w-full">
                   <span class="w-2 h-2 rounded-full bg-secondary-container animate-pulse shrink-0"></span>
-                  <span class="font-mono text-[10px] sm:text-[11px] text-primary-fixed tracking-wider uppercase truncate">AEGIS OF ATHENA // DEFCON 1 12-SOCKET TLS</span>
+                  <span class="font-mono text-[10px] sm:text-[11px] text-primary-fixed tracking-wider uppercase truncate">ΑΘΗΝΑΙΩΝ • AEGIS OF ATHENA // DEFCON 1 12-SOCKET TLS</span>
                 </div>
 
                 <h1 class="text-2xl sm:text-5xl font-bold tracking-tight text-on-surface leading-tight">
                   Military-Grade <br />
-                  <span class="gradient-text drop-shadow-[0_0_20px_rgba(0,240,255,0.35)]">Autonomous Discord Defense</span>
+                  <span class="gradient-text drop-shadow-[0_0_22px_rgba(var(--rgb-primary-container)/0.45)]">Autonomous Discord Defense</span>
                 </h1>
 
                 <p class="text-sm sm:text-base text-on-surface-variant max-w-2xl leading-relaxed">
