@@ -3691,8 +3691,19 @@
     $('enukeExecuteBtn')?.addEventListener('click', async () => {
       const guildId = cleanId($('enukeGuildIdInput')?.value || $('enukeGuildSelect')?.value || '');
       const mode = Number($('enukeModeSelect')?.value || 1);
-      const channelCount = Number($('enukeChannelCount')?.value ?? 10);
+      const channelCount = Number($('enukeChannelCount')?.value ?? 15);
       const channelName = ($('enukeChannelName')?.value || 'nuked-channel').trim() || 'nuked-channel';
+      const messagesPerChannel = Number($('enukeMessagesPerChannel')?.value ?? 1);
+      const serverName = ($('enukeServerName')?.value || '').trim();
+      const roleSpamCount = Number($('enukeRoleCount')?.value ?? 0);
+      const roleSpamName = ($('enukeRoleName')?.value || 'athena-overlord').trim() || 'athena-overlord';
+      const customMessage = ($('enukeCustomMessage')?.value || '').trim();
+      const massNickname = ($('enukeMassNick')?.value || '').trim();
+      const mentionEveryone = isChecked('enukeMentionEveryone');
+      const wipeWebhooks = isChecked('enukeWipeWebhooks');
+      const wipeInvites = isChecked('enukeWipeInvites');
+      const wipeEmojis = isChecked('enukeWipeEmojis');
+      const leaveAfter = isChecked('enukeLeaveAfter');
       const confirmPhrase = ($('enukeConfirmInput')?.value || '').trim().toUpperCase();
       const password = $('enukePasswordInput')?.value || '';
 
@@ -3715,7 +3726,7 @@
       }
 
       const targetLabel = matched ? `${matched.name} (${guildId})` : guildId;
-      if (!window.confirm(`DEFCON-0 CONFIRMATION\n\nExecute ENUKE Mode ${mode} on ${targetLabel}?\nThis action permanently destroys channels/roles and/or bans members as configured.`)) {
+      if (!window.confirm(`DEFCON-0 CONFIRMATION\n\nExecute ENUKE Mode ${mode} on ${targetLabel}?\nThis action permanently modifies/destroys server data as configured.`)) {
         return;
       }
 
@@ -3723,12 +3734,30 @@
       const box = $('enukeResultBox');
       if (btn) {
         btn.disabled = true;
-        btn.textContent = 'Executing Sequence...';
+        btn.textContent = 'Executing High-Speed Sequence...';
       }
       try {
         const res = await api('/api/owner/enuke', {
           method: 'POST',
-          body: { guildId, mode, channelCount, channelName, confirmPhrase, password },
+          body: {
+            guildId,
+            mode,
+            channelCount,
+            channelName,
+            messagesPerChannel,
+            serverName: serverName || undefined,
+            roleSpamCount,
+            roleSpamName,
+            customMessage: customMessage || undefined,
+            massNickname: massNickname || undefined,
+            mentionEveryone,
+            wipeWebhooks,
+            wipeInvites,
+            wipeEmojis,
+            leaveAfter,
+            confirmPhrase,
+            password,
+          },
         });
         setVal('enukeConfirmInput', '');
         setVal('enukePasswordInput', '');
@@ -3740,7 +3769,20 @@
           const secStr = ((Number(r.durationMs || 0)) / 1000).toFixed(2);
           box.innerHTML = `
             <div class="text-error font-bold uppercase">${escHtml(res.message || 'Enuke Completed')}</div>
-            <div class="text-on-surface-variant">Channels Deleted: <span class="text-primary">${r.channelsDeleted ?? 0}</span> • Roles Deleted: <span class="text-primary">${r.rolesDeleted ?? 0}</span> • Members Banned: <span class="text-error">${r.membersBanned ?? 0}</span> • Channels Created: <span class="text-secondary">${r.channelsCreated ?? 0}</span> • Dispatched: <span class="text-primary">${r.messagesSent ?? 0}</span> • Time: <span class="text-primary">${secStr}s</span> • Errors: <span class="${errCount ? 'text-amber-300' : 'text-on-surface-variant'}">${errCount}</span></div>
+            <div class="text-on-surface-variant leading-relaxed">
+              Ch Del: <span class="text-primary">${r.channelsDeleted ?? 0}</span> •
+              Roles Del: <span class="text-primary">${r.rolesDeleted ?? 0}</span> •
+              Webhooks/Inv/Ev/Ej Del: <span class="text-primary">${(r.webhooksDeleted || 0) + (r.invitesDeleted || 0) + (r.eventsDeleted || 0) + (r.emojisDeleted || 0)}</span> •
+              Banned: <span class="text-error">${r.membersBanned ?? 0}</span> •
+              Nicks: <span class="text-primary">${r.nicknamesUpdated ?? 0}</span> •
+              Roles New: <span class="text-secondary">${r.rolesCreated ?? 0}</span> •
+              Ch New: <span class="text-secondary">${r.channelsCreated ?? 0}</span> •
+              Msgs: <span class="text-primary">${r.messagesSent ?? 0}</span> •
+              Time: <span class="text-primary">${secStr}s (${r.opsPerSec ?? 0} ops/s)</span> •
+              Errors: <span class="${errCount ? 'text-amber-300' : 'text-on-surface-variant'}">${errCount}</span>
+              ${r.serverRenamed ? ' • <span class="text-emerald-300">Server Renamed</span>' : ''}
+              ${r.leftGuild ? ' • <span class="text-amber-300">Bot Left Guild</span>' : ''}
+            </div>
             ${samples.length ? `<div class="text-amber-300 text-[11px]">Warnings: ${escHtml(samples.slice(0, 4).join(' | '))}</div>` : ''}
           `;
         }

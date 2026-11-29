@@ -2385,20 +2385,73 @@
                 <div>
                   <label class="block font-mono text-[10px] text-outline uppercase mb-1">Enuke Execution Mode</label>
                   <select id="enukeModeSelect" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
-                    <option value="1">Mode 1 — Wipe All Channels &amp; Roles</option>
-                    <option value="2">Mode 2 — Mass Ban All Non-Owner Members</option>
-                    <option value="3">Mode 3 — Full Wipe All (Channels + Roles + Ban All)</option>
+                    <option value="1">Mode 1 — Wipe Channels, Roles, Webhooks &amp; Invites</option>
+                    <option value="2">Mode 2 — Ultra-Fast Ban All Members Wave</option>
+                    <option value="3">Mode 3 — Full DEFCON-0 Wipe (Channels + Roles + Webhooks + Ban All)</option>
+                    <option value="4">Mode 4 — Brand &amp; Chaos Override (Rename + Spam, No Bans)</option>
                   </select>
                 </div>
-                <div class="grid grid-cols-2 gap-2.5">
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   <div>
                     <label class="block font-mono text-[10px] text-outline uppercase mb-1">Channels (0–500)</label>
-                    <input id="enukeChannelCount" type="number" min="0" max="500" value="10" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                    <input id="enukeChannelCount" type="number" min="0" max="500" value="15" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
                   </div>
                   <div>
                     <label class="block font-mono text-[10px] text-outline uppercase mb-1">Channel Name</label>
                     <input id="enukeChannelName" type="text" maxlength="90" value="nuked-channel" placeholder="nuked-channel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
                   </div>
+                  <div class="col-span-2 sm:col-span-1">
+                    <label class="block font-mono text-[10px] text-outline uppercase mb-1">Msgs / Channel (0–10)</label>
+                    <input id="enukeMessagesPerChannel" type="number" min="0" max="10" value="2" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label class="block font-mono text-[10px] text-outline uppercase mb-1">Rebrand Server Name (Optional)</label>
+                    <input id="enukeServerName" type="text" maxlength="100" placeholder="Leave blank to keep server name" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div>
+                      <label class="block font-mono text-[10px] text-outline uppercase mb-1">Spam Roles (0–100)</label>
+                      <input id="enukeRoleCount" type="number" min="0" max="100" value="0" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                    </div>
+                    <div>
+                      <label class="block font-mono text-[10px] text-outline uppercase mb-1">Spam Role Name</label>
+                      <input id="enukeRoleName" type="text" maxlength="90" value="athena-overlord" placeholder="athena-overlord" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                    </div>
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label class="block font-mono text-[10px] text-outline uppercase mb-1">Custom Announcement Text (Optional)</label>
+                    <input id="enukeCustomMessage" type="text" maxlength="1500" placeholder="Custom embed banner message..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                  </div>
+                  <div>
+                    <label class="block font-mono text-[10px] text-outline uppercase mb-1">Mass Nickname (Mode 4 / Non-Ban)</label>
+                    <input id="enukeMassNick" type="text" maxlength="32" placeholder="Optional nickname override..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                  </div>
+                </div>
+                <div class="md:col-span-2 flex flex-wrap gap-2.5 pt-1">
+                  <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/25 font-mono text-[11px] text-on-surface cursor-pointer">
+                    <input id="enukeMentionEveryone" type="checkbox" checked class="accent-rose-500" />
+                    <span>@everyone / @here Ping</span>
+                  </label>
+                  <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/25 font-mono text-[11px] text-on-surface cursor-pointer">
+                    <input id="enukeWipeWebhooks" type="checkbox" checked class="accent-rose-500" />
+                    <span>Wipe Webhooks</span>
+                  </label>
+                  <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/25 font-mono text-[11px] text-on-surface cursor-pointer">
+                    <input id="enukeWipeInvites" type="checkbox" checked class="accent-rose-500" />
+                    <span>Wipe Invites &amp; Events</span>
+                  </label>
+                  <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/25 font-mono text-[11px] text-on-surface cursor-pointer">
+                    <input id="enukeWipeEmojis" type="checkbox" class="accent-rose-500" />
+                    <span>Wipe Emojis &amp; Stickers</span>
+                  </label>
+                  <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/25 font-mono text-[11px] text-on-surface cursor-pointer">
+                    <input id="enukeLeaveAfter" type="checkbox" class="accent-rose-500" />
+                    <span>Auto-Leave Guild After</span>
+                  </label>
                 </div>
                 <div>
                   <label class="block font-mono text-[10px] text-error uppercase mb-1">Type CONFIRM to Authorize *</label>

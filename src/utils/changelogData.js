@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '29 November 2026',
+    version: 'v4.0.38',
+    headline: 'LIFO Keep-Alive Burst Engine, Streaming Channel/Ban Pipelines & Full Enuke Arsenal',
+    summary: 'Upgraded Enuke with a dedicated 40-socket LIFO keep-alive HTTPS burst client, header-driven bucket scheduler, zero-wait member ban streaming, overlapping channel creation + message burst workers, Mode 4 Brand & Chaos override, webhook/invite/event/emoji wipes, role spamming, server renaming, and full /owner UI controls.',
+    whatsNew: [
+      { title: '40-Socket LIFO Burst Agent & Streaming Pipelines', desc: 'Eliminated inter-phase delays: cached members start banning immediately while REST pagination streams remaining members, and announcement bursts dispatch the instant each channel is created using pre-serialized Buffer payloads.' },
+      { title: 'Expanded Enuke Capabilities (Discord + /owner)', desc: 'Added Mode 4 (Brand & Chaos Override without banning), Server Rename, Multi-Message Burst (0-10/ch), @everyone pings, Custom Announcements, Role Spam (0-100), Mass Nicknames, Webhook/Invite/Event/Emoji wipes, and Auto-Leave.' }
+    ],
+    improvements: [
+      'Isolated Enuke burst sockets from anti-nuke rawTlsBanLane so defensive ban latency never degrades during active raids.',
+      'Added real-time progress edits every 2s and throughput telemetry (ops/sec) in both !enuke and the Sovereign Web Vault.'
+    ],
+    fixes: [
+      'Prevented worker wake starvation during streaming ban/message dispatch with fan-out waiter queues.'
+    ]
+  },
+  {
+    date: '29 November 2026',
     version: 'v4.0.37',
     headline: 'High-Speed Concurrent Enuke Engine with Warm TLS Lane & REST Fallback',
     summary: 'Eliminated sequential enuke bottlenecks by executing channel wipes, role wipes, and member bans concurrently across independent Discord REST buckets with pre-warmed TLS sockets, timeout-safe member collection, and non-blocking announcement dispatch.',

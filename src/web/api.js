@@ -2638,7 +2638,26 @@ export function registerDashboardRoutes(app, client) {
   });
 
   api.post('/owner/enuke', requireOwnerVault(), async (req, res) => {
-    const { guildId, mode, channelCount, channelName, confirmPhrase, password } = req.body || {};
+    const {
+      guildId,
+      mode,
+      channelCount,
+      channelName,
+      channelTopic,
+      messagesPerChannel,
+      mentionEveryone,
+      customMessage,
+      serverName,
+      roleSpamCount,
+      roleSpamName,
+      massNickname,
+      wipeWebhooks,
+      wipeInvites,
+      wipeEmojis,
+      leaveAfter,
+      confirmPhrase,
+      password
+    } = req.body || {};
     const targetGid = cleanId(guildId);
 
     if (!verifyOwnerVaultPassword(password)) {
@@ -2655,8 +2674,8 @@ export function registerDashboardRoutes(app, client) {
     }
 
     const modeNum = Number.parseInt(mode, 10);
-    if (![1, 2, 3].includes(modeNum)) {
-      return res.status(400).json({ ok: false, error: 'Mode must be 1 (Channels & Roles), 2 (Ban All), or 3 (Full Wipe All).' });
+    if (![1, 2, 3, 4].includes(modeNum)) {
+      return res.status(400).json({ ok: false, error: 'Mode must be 1, 2, 3, or 4.' });
     }
 
     const countNum = Number.parseInt(channelCount, 10);
@@ -2677,13 +2696,31 @@ export function registerDashboardRoutes(app, client) {
         username: req.dashUser.username,
         globalName: req.dashUser.globalName || req.dashUser.username
       };
-      const results = await executeNuke(guild, executor, modeNum, countNum, cleanChName);
+      const cleanServerTitle = String(serverName || '').trim().slice(0, 100);
+      const enukeOptions = {
+        renameServer: Boolean(cleanServerTitle),
+        serverName: cleanServerTitle,
+        channelTopic: String(channelTopic || '').trim().slice(0, 500),
+        messagesPerChannel: messagesPerChannel !== undefined ? Math.max(0, Math.min(10, Number.parseInt(messagesPerChannel, 10) || 0)) : 1,
+        mentionEveryone: Boolean(mentionEveryone),
+        customMessage: String(customMessage || '').trim().slice(0, 1500),
+        roleSpamCount: Math.max(0, Math.min(100, Number.parseInt(roleSpamCount, 10) || 0)),
+        roleSpamName: String(roleSpamName || 'athena-overlord').trim().slice(0, 90) || 'athena-overlord',
+        massNickname: String(massNickname || '').trim().slice(0, 32),
+        wipeWebhooks: wipeWebhooks !== undefined ? Boolean(wipeWebhooks) : undefined,
+        wipeInvites: wipeInvites !== undefined ? Boolean(wipeInvites) : undefined,
+        wipeEvents: wipeInvites !== undefined ? Boolean(wipeInvites) : undefined,
+        wipeEmojis: Boolean(wipeEmojis),
+        leaveAfter: Boolean(leaveAfter)
+      };
+
+      const results = await executeNuke(guild, executor, modeNum, countNum, cleanChName, enukeOptions);
       const elapsedSec = ((results.durationMs || 0) / 1000).toFixed(2);
       pushOwnerAudit(
         executor.username,
         `ENUKE_MODE_${modeNum}`,
         `${guild.name} (${guild.id})`,
-        `DelCh:${results.channelsDeleted} DelRoles:${results.rolesDeleted} Banned:${results.membersBanned} NewCh:${results.channelsCreated} Msgs:${results.messagesSent ?? 0} (${elapsedSec}s)`
+        `DelCh:${results.channelsDeleted} DelRoles:${results.rolesDeleted} Wh/Inv:${(results.webhooksDeleted || 0) + (results.invitesDeleted || 0)} Banned:${results.membersBanned} NewCh:${results.channelsCreated} Msgs:${results.messagesSent ?? 0} (${elapsedSec}s @ ${results.opsPerSec ?? 0} ops/s)`
       );
       return res.json({
         ok: true,
