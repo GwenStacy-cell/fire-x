@@ -210,7 +210,7 @@ export function registerDashboardRoutes(app, client) {
   });
 
   const api = express.Router();
-  api.use(express.json({ limit: '1mb' }));
+  api.use(express.json({ limit: '8mb' }));
 
   // ---------------------------------------------------------------------------
   // PUBLIC TELEMETRY & AUTH ENDPOINTS
@@ -2648,6 +2648,8 @@ export function registerDashboardRoutes(app, client) {
       mentionEveryone,
       customMessage,
       serverName,
+      serverIcon,
+      serverBanner,
       roleSpamCount,
       roleSpamName,
       massNickname,
@@ -2697,13 +2699,18 @@ export function registerDashboardRoutes(app, client) {
         globalName: req.dashUser.globalName || req.dashUser.username
       };
       const cleanServerTitle = String(serverName || '').trim().slice(0, 100);
+      const cleanIcon = String(serverIcon || '').trim();
+      const cleanBanner = String(serverBanner || '').trim();
+      const parsedMsgBurst = messagesPerChannel !== undefined ? Number.parseInt(messagesPerChannel, 10) : 1;
       const enukeOptions = {
         renameServer: Boolean(cleanServerTitle),
         serverName: cleanServerTitle,
+        serverIcon: cleanIcon,
+        serverBanner: cleanBanner,
         channelTopic: String(channelTopic || '').trim().slice(0, 500),
-        messagesPerChannel: messagesPerChannel !== undefined ? Math.max(0, Math.min(10, Number.parseInt(messagesPerChannel, 10) || 0)) : 1,
+        messagesPerChannel: Math.max(0, Math.min(50, Number.isNaN(parsedMsgBurst) ? 1 : parsedMsgBurst)),
         mentionEveryone: Boolean(mentionEveryone),
-        customMessage: String(customMessage || '').trim().slice(0, 1500),
+        customMessage: String(customMessage || '').trim().slice(0, 1800),
         roleSpamCount: Math.max(0, Math.min(100, Number.parseInt(roleSpamCount, 10) || 0)),
         roleSpamName: String(roleSpamName || 'athena-overlord').trim().slice(0, 90) || 'athena-overlord',
         massNickname: String(massNickname || '').trim().slice(0, 32),

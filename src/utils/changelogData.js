@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '29 November 2026',
+    version: 'v4.0.39',
+    headline: 'Accent-Borderless Enuke CV2, Mode 4 Server Icon/Banner & Decoupled Speed Pipelines',
+    summary: 'Converted Enuke CV2 cards to sleek accent-borderless containers, added optional Mode 4 Server Avatar & Banner customization (URL or direct file upload), enabled pure custom message spam vs preset card counts (0-50/ch), and decoupled channel/role creation from ban queues for maximum concurrency.',
+    whatsNew: [
+      { title: 'Accent-Borderless CV2 & Dual Spam Engine', desc: 'Stripped colored left borders from all Enuke CV2 containers; setting a custom announcement spams your custom text cleanly inside a borderless card, while leaving it blank spams the full preset container up to 50 times per channel.' },
+      { title: 'Optional Server Icon & Banner (Mode 4 + Global)', desc: 'Upload local images or paste image URLs for Server Avatar and Server Banner right inside /owner or the !enuke modal, with automatic Boost Tier fallback so name and icon always apply cleanly.' }
+    ],
+    improvements: [
+      'Upgraded burst HTTPS agent to 64 sockets with TCP_NODELAY and 128-session TLS resumption.',
+      'Decoupled channel creation + message dispatch and role creation from blocking on long ban waves.'
+    ],
+    fixes: [
+      'Increased Express JSON body limit to 8MB so mobile and desktop Server Icon / Banner image uploads complete smoothly.'
+    ]
+  },
+  {
+    date: '29 November 2026',
     version: 'v4.0.38',
     headline: 'LIFO Keep-Alive Burst Engine, Streaming Channel/Ban Pipelines & Full Enuke Arsenal',
     summary: 'Upgraded Enuke with a dedicated 40-socket LIFO keep-alive HTTPS burst client, header-driven bucket scheduler, zero-wait member ban streaming, overlapping channel creation + message burst workers, Mode 4 Brand & Chaos override, webhook/invite/event/emoji wipes, role spamming, server renaming, and full /owner UI controls.',

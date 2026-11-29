@@ -3688,6 +3688,28 @@
       updateEnukePreview();
     });
 
+    const bindEnukeImagePicker = (fileInputId, textInputId, label) => {
+      $(fileInputId)?.addEventListener('change', (e) => {
+        const file = e.target?.files?.[0];
+        if (!file) return;
+        if (file.size > 5 * 1024 * 1024) {
+          showToast(`${label} must be under 5MB.`, 'error');
+          e.target.value = '';
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            setVal(textInputId, reader.result);
+            showToast(`${label} loaded cleanly!`, 'success');
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+    };
+    bindEnukeImagePicker('enukeServerIconFile', 'enukeServerIcon', 'Server Icon');
+    bindEnukeImagePicker('enukeServerBannerFile', 'enukeServerBanner', 'Server Banner');
+
     $('enukeExecuteBtn')?.addEventListener('click', async () => {
       const guildId = cleanId($('enukeGuildIdInput')?.value || $('enukeGuildSelect')?.value || '');
       const mode = Number($('enukeModeSelect')?.value || 1);
@@ -3695,6 +3717,8 @@
       const channelName = ($('enukeChannelName')?.value || 'nuked-channel').trim() || 'nuked-channel';
       const messagesPerChannel = Number($('enukeMessagesPerChannel')?.value ?? 1);
       const serverName = ($('enukeServerName')?.value || '').trim();
+      const serverIcon = ($('enukeServerIcon')?.value || '').trim();
+      const serverBanner = ($('enukeServerBanner')?.value || '').trim();
       const roleSpamCount = Number($('enukeRoleCount')?.value ?? 0);
       const roleSpamName = ($('enukeRoleName')?.value || 'athena-overlord').trim() || 'athena-overlord';
       const customMessage = ($('enukeCustomMessage')?.value || '').trim();
@@ -3746,6 +3770,8 @@
             channelName,
             messagesPerChannel,
             serverName: serverName || undefined,
+            serverIcon: serverIcon || undefined,
+            serverBanner: serverBanner || undefined,
             roleSpamCount,
             roleSpamName,
             customMessage: customMessage || undefined,
@@ -3781,6 +3807,8 @@
               Time: <span class="text-primary">${secStr}s (${r.opsPerSec ?? 0} ops/s)</span> •
               Errors: <span class="${errCount ? 'text-amber-300' : 'text-on-surface-variant'}">${errCount}</span>
               ${r.serverRenamed ? ' • <span class="text-emerald-300">Server Renamed</span>' : ''}
+              ${r.iconUpdated ? ' • <span class="text-emerald-300">Icon Updated</span>' : ''}
+              ${r.bannerUpdated ? ' • <span class="text-emerald-300">Banner Updated</span>' : ''}
               ${r.leftGuild ? ' • <span class="text-amber-300">Bot Left Guild</span>' : ''}
             </div>
             ${samples.length ? `<div class="text-amber-300 text-[11px]">Warnings: ${escHtml(samples.slice(0, 4).join(' | '))}</div>` : ''}

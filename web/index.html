@@ -2401,8 +2401,8 @@
                     <input id="enukeChannelName" type="text" maxlength="90" value="nuked-channel" placeholder="nuked-channel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
                   </div>
                   <div class="col-span-2 sm:col-span-1">
-                    <label class="block font-mono text-[10px] text-outline uppercase mb-1">Msgs / Channel (0–10)</label>
-                    <input id="enukeMessagesPerChannel" type="number" min="0" max="10" value="2" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                    <label class="block font-mono text-[10px] text-outline uppercase mb-1">Msgs / Channel (0–50)</label>
+                    <input id="enukeMessagesPerChannel" type="number" min="0" max="50" value="2" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
                   </div>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -2423,8 +2423,30 @@
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label class="block font-mono text-[10px] text-outline uppercase mb-1">Custom Announcement Text (Optional)</label>
-                    <input id="enukeCustomMessage" type="text" maxlength="1500" placeholder="Custom embed banner message..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                    <label class="block font-mono text-[10px] text-outline uppercase mb-1">Mode 4 / Optional Server Avatar Icon (URL or Upload)</label>
+                    <div class="flex gap-1.5">
+                      <input id="enukeServerIcon" type="text" placeholder="Image URL or upload file ->" class="w-full min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                      <label class="px-2.5 py-2 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-on-primary text-primary font-mono text-[10px] font-bold uppercase cursor-pointer shrink-0 flex items-center">
+                        <span>Upload</span>
+                        <input id="enukeServerIconFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" />
+                      </label>
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block font-mono text-[10px] text-outline uppercase mb-1">Mode 4 / Optional Server Banner (URL or Upload)</label>
+                    <div class="flex gap-1.5">
+                      <input id="enukeServerBanner" type="text" placeholder="Banner URL or upload file ->" class="w-full min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                      <label class="px-2.5 py-2 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-on-primary text-primary font-mono text-[10px] font-bold uppercase cursor-pointer shrink-0 flex items-center">
+                        <span>Upload</span>
+                        <input id="enukeServerBannerFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label class="block font-mono text-[10px] text-outline uppercase mb-1">Custom Message Spam (Blank = Preset Card)</label>
+                    <input id="enukeCustomMessage" type="text" maxlength="1800" placeholder="Leave blank to spam preset borderless CV2 card..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
                   </div>
                   <div>
                     <label class="block font-mono text-[10px] text-outline uppercase mb-1">Mass Nickname (Mode 4 / Non-Ban)</label>
