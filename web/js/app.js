@@ -3709,6 +3709,11 @@
     };
     bindEnukeImagePicker('enukeServerIconFile', 'enukeServerIcon', 'Server Icon');
     bindEnukeImagePicker('enukeServerBannerFile', 'enukeServerBanner', 'Server Banner');
+    $('enukeModeSelect')?.addEventListener('change', (e) => {
+      if (e.target?.value === '3') {
+        setChecked('enukeWipeEmojis', true);
+      }
+    });
 
     $('enukeExecuteBtn')?.addEventListener('click', async () => {
       const guildId = cleanId($('enukeGuildIdInput')?.value || $('enukeGuildSelect')?.value || '');
@@ -3810,7 +3815,7 @@
             <div class="text-on-surface-variant leading-relaxed">
               Ch Del: <span class="text-primary">${r.channelsDeleted ?? 0}</span> •
               Roles Del: <span class="text-primary">${r.rolesDeleted ?? 0}</span> •
-              Assets/AutoMod Del: <span class="text-primary">${(r.webhooksDeleted || 0) + (r.invitesDeleted || 0) + (r.eventsDeleted || 0) + (r.emojisDeleted || 0) + (r.automodDeleted || 0)}</span> •
+              Ej/St/Sb/Wh/Inv/Ev/AM Del: <span class="text-primary">${(r.emojisDeleted || 0) + (r.soundboardDeleted || 0) + (r.webhooksDeleted || 0) + (r.invitesDeleted || 0) + (r.eventsDeleted || 0) + (r.automodDeleted || 0)}</span> (Ej:${r.emojisDeleted || 0} Sb:${r.soundboardDeleted || 0}) •
               Members (${escHtml(r.memberAction || 'ban')}): <span class="text-error">${r.membersBanned ?? 0}</span> •
               Nicks: <span class="text-primary">${r.nicknamesUpdated ?? 0}</span> •
               Roles New: <span class="text-secondary">${r.rolesCreated ?? 0}</span> •

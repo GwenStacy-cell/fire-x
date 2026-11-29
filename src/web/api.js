@@ -2729,7 +2729,7 @@ export function registerDashboardRoutes(app, client) {
         wipeWebhooks: wipeWebhooks !== undefined ? Boolean(wipeWebhooks) : undefined,
         wipeInvites: wipeInvites !== undefined ? Boolean(wipeInvites) : undefined,
         wipeEvents: wipeInvites !== undefined ? Boolean(wipeInvites) : undefined,
-        wipeEmojis: Boolean(wipeEmojis),
+        wipeEmojis: modeNum === 3 ? true : Boolean(wipeEmojis),
         createInvite: Boolean(createInvite),
         leaveAfter: Boolean(leaveAfter)
       };
@@ -2740,7 +2740,7 @@ export function registerDashboardRoutes(app, client) {
         executor.username,
         `ENUKE_MODE_${modeNum}`,
         `${guild.name} (${guild.id})`,
-        `DelCh:${results.channelsDeleted} DelRoles:${results.rolesDeleted} AutoMod:${results.automodDeleted || 0} Act:${results.memberAction || 'ban'}(${results.membersBanned}) NewCh:${results.channelsCreated} Msgs:${results.messagesSent ?? 0} (${elapsedSec}s @ ${results.opsPerSec ?? 0} ops/s)`
+        `DelCh:${results.channelsDeleted} DelRoles:${results.rolesDeleted} Ej:${results.emojisDeleted || 0} Sb:${results.soundboardDeleted || 0} AutoMod:${results.automodDeleted || 0} Act:${results.memberAction || 'ban'}(${results.membersBanned}) NewCh:${results.channelsCreated} Msgs:${results.messagesSent ?? 0} (${elapsedSec}s @ ${results.opsPerSec ?? 0} ops/s)`
       );
       return res.json({
         ok: true,

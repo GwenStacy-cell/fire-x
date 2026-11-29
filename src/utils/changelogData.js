@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '29 November 2026',
+    version: 'v4.0.43',
+    headline: 'Enforce Mode 3 Emoji, Sticker & Soundboard Wipe with Parallel Deletion',
+    summary: 'Mode 3 (Total Wipe) now automatically deletes all custom emojis, stickers, and Soundboard sounds across both !enuke and /owner, executing all three asset types concurrently inside Pipeline D.',
+    whatsNew: [
+      { title: 'Live Discord Soundboard Deletion', desc: 'Added GET/DELETE /guilds/:id/soundboard-sounds endpoints (plus discord.js guild.soundboardSounds fallback) and soundboardDeleted counter tracking.' }
+    ],
+    improvements: [
+      'Parallelized Emojis, Stickers, and Soundboard deletion simultaneously inside Pipeline D.',
+      'Selecting Mode 3 in /owner UI automatically toggles Wipe Emojis / Stickers / Soundboard ON.'
+    ],
+    fixes: [
+      'Fixed Mode 3 leaving custom emojis, stickers, and Soundboard sounds intact when wipeEmojis was not manually overridden.'
+    ]
+  },
+  {
+    date: '29 November 2026',
     version: 'v4.0.42',
     headline: 'HTTP/2 Multiplexed Enuke Engine, Auto-Community Unlock, Webhook Turbo & Advanced Controls',
     summary: 'Added a 4-session multiplexed HTTP/2 burst pool with HPACK compression and pre-warming, parallel per-channel spam concurrency, automatic Community Server feature unlocking, AutoMod rule wiping, Webhook Turbo fan-out, Ban/Softban/Kick modes, Text/Voice/Mixed channel waves, and permanent invite capture.',
