@@ -32,6 +32,7 @@ import {
   isRestorationHandled,
   isPendingSelfCreate,
   markRestorationQueued,
+  enqueueRestorationTask,
   restorationQueue,
   processRestorationQueue,
   executeIntelligentChannelRepair,
@@ -84,13 +85,40 @@ function raceFirstTruthy(promises) {
         .catch(() => null)
         .finally(() => {
           remaining--;
-          if (!settled && remaining <= 0) {
-            settled = true;
-            resolve(null);
-          }
-        });
-    }
-  });
+      if (!settled && remaining <= 0) {
+        settled = true;
+        resolve(null);
+      }
+    });
+  }
+});
+}
+
+// Coalesced WS-ring + multi-step REST audit lookup so single immediate stale audit fetches never lose attackers
+function raceAuditExecutor(guild, auditEvt, targetId, modKey, token, allowAuthorized = false) {
+  const racers = [
+    waitForRingMatch(guild, auditEvt, targetId, modKey, 800, allowAuthorized)
+  ];
+  if (canFetchRestAudit(guild.id, auditEvt, 400)) {
+    racers.push((async () => {
+      const delays = [0, 35, 90];
+      for (let i = 0; i < delays.length; i++) {
+        if (delays[i] > 0) await new Promise(r => setTimeout(r, delays[i]));
+        const ringNow = getRecentAuditEntry(guild.id, auditEvt, targetId);
+        if (ringNow?.executor) return ringNow.executor;
+        const data = await sharedFetchAuditLogs(guild.id, token, auditEvt).catch(() => null);
+        const entry = data?.audit_log_entries?.find(e => !targetId || e.target_id === targetId);
+        if (entry?.user_id) {
+          const u = data?.users?.find(usr => usr.id === entry.user_id);
+          return u
+            ? { id: u.id, bot: Boolean(u.bot) }
+            : { id: entry.user_id, bot: Boolean(guild.members.cache.get(entry.user_id)?.user?.bot) };
+        }
+      }
+      return null;
+    })());
+  }
+  return raceFirstTruthy(racers);
 }
 
 // Action types covering ALL 32 Anti-Nuke security modules
@@ -539,12 +567,10 @@ export function attachWiretap(client) {
             if (!isRestorationHandled(targetId)) {
               markRestorationQueued(targetId);
               const ch = deletedCache.get(targetId) || getChannelSnapshot(guildId, targetId);
-              const isCat = ch?.type === ChannelType.GuildCategory || ch?.type === 4;
-              restorationQueue.push({
+              enqueueRestorationTask({
                 guild,
+                targetId,
                 isRole: false,
-                isCategory: isCat,
-                itemType: isCat ? 'category' : 'channel',
                 execute: () => executeIntelligentChannelRepair(guild, targetId, ch)
               });
               processRestorationQueue(guildId);
@@ -553,11 +579,11 @@ export function attachWiretap(client) {
             if (!isRestorationHandled(targetId)) {
               markRestorationQueued(targetId);
               const r = deletedCache.get(targetId) || getRoleSnapshot(guildId, targetId);
-              restorationQueue.push({
+              enqueueRestorationTask({
                 guild,
+                targetId,
                 isRole: true,
                 isCategory: false,
-                itemType: 'role',
                 execute: () => executeIntelligentRoleRepair(guild, targetId, r)
               });
               processRestorationQueue(guildId);
@@ -634,19 +660,8 @@ export function attachWiretap(client) {
             return;
           }
 
-          // Race WS BotAdd ring arrival (250ms) against shared REST audit lookup
-          const racers = [
-            waitForRingMatch(guild, AuditLogEvent.BotAdd, botId, 'antiBotAdd', 250, true)
-          ];
-          if (canFetchRestAudit(guildId, AuditLogEvent.BotAdd, 1_200)) {
-            racers.push(
-              sharedFetchAuditLogs(guildId, client.token, AuditLogEvent.BotAdd).then(data => {
-                const entry = data?.audit_log_entries?.find(e => e.target_id === botId);
-                return entry?.user_id ? { id: entry.user_id } : null;
-              }).catch(() => null)
-            );
-          }
-          raceFirstTruthy(racers).then(exec => {
+          // Race WS BotAdd ring arrival against multi-step REST audit lookup
+          raceAuditExecutor(guild, AuditLogEvent.BotAdd, botId, 'antiBotAdd', client.token, true).then(exec => {
             if (exec?.id) strikeBotAndInviter(exec.id);
           }).catch(() => null);
         }
@@ -736,20 +751,7 @@ export function attachWiretap(client) {
         return;
       }
 
-      const chAuditors = [
-        waitForRingMatch(guild, auditEvt, channelId, 'antiChannelDelete', 250)
-      ];
-      if (canFetchRestAudit(guildId, auditEvt, 1_200)) {
-        chAuditors.push(
-          sharedFetchAuditLogs(guildId, client.token, auditEvt).then(data => {
-            const entry = data?.audit_log_entries?.find(e => e.target_id === channelId);
-            if (!entry?.user_id) return null;
-            const u = data?.users?.find(usr => usr.id === entry.user_id);
-            return u ? { id: u.id, bot: Boolean(u.bot) } : { id: entry.user_id, bot: Boolean(guild.members.cache.get(entry.user_id)?.user?.bot) };
-          })
-        );
-      }
-      raceFirstTruthy(chAuditors).then(execObj => {
+      raceAuditExecutor(guild, auditEvt, channelId, 'antiChannelDelete', client.token).then(execObj => {
         if (execObj) strikeExecutor(execObj);
       }).catch(() => null);
       return;
@@ -786,20 +788,7 @@ export function attachWiretap(client) {
         return;
       }
 
-      const roleAuditors = [
-        waitForRingMatch(guild, AuditLogEvent.RoleDelete, roleId, 'antiRoleDelete', 250)
-      ];
-      if (canFetchRestAudit(guildId, AuditLogEvent.RoleDelete, 1_200)) {
-        roleAuditors.push(
-          sharedFetchAuditLogs(guildId, client.token, AuditLogEvent.RoleDelete).then(data => {
-            const entry = data?.audit_log_entries?.find(e => e.target_id === roleId);
-            if (!entry?.user_id) return null;
-            const u = data?.users?.find(usr => usr.id === entry.user_id);
-            return u ? { id: u.id, bot: Boolean(u.bot) } : { id: entry.user_id, bot: Boolean(guild.members.cache.get(entry.user_id)?.user?.bot) };
-          })
-        );
-      }
-      raceFirstTruthy(roleAuditors).then(execObj => {
+      raceAuditExecutor(guild, AuditLogEvent.RoleDelete, roleId, 'antiRoleDelete', client.token).then(execObj => {
         if (execObj) strikeExecutor(execObj);
       }).catch(() => null);
       return;
@@ -835,20 +824,7 @@ export function attachWiretap(client) {
         return;
       }
 
-      const banAuditors = [
-        waitForRingMatch(guild, AuditLogEvent.MemberBanAdd, bannedId, 'antiBan', 250)
-      ];
-      if (canFetchRestAudit(guildId, AuditLogEvent.MemberBanAdd, 1_200)) {
-        banAuditors.push(
-          sharedFetchAuditLogs(guildId, client.token, AuditLogEvent.MemberBanAdd).then(data => {
-            const entry = data?.audit_log_entries?.find(e => e.target_id === bannedId);
-            if (!entry?.user_id) return null;
-            const u = data?.users?.find(usr => usr.id === entry.user_id);
-            return u ? { id: u.id, bot: Boolean(u.bot) } : { id: entry.user_id, bot: Boolean(guild.members.cache.get(entry.user_id)?.user?.bot) };
-          })
-        );
-      }
-      raceFirstTruthy(banAuditors).then(execObj => {
+      raceAuditExecutor(guild, AuditLogEvent.MemberBanAdd, bannedId, 'antiBan', client.token).then(execObj => {
         if (execObj) strikeBanner(execObj);
       }).catch(() => null);
       return;
@@ -882,20 +858,7 @@ export function attachWiretap(client) {
         return;
       }
 
-      const unbanAuditors = [
-        waitForRingMatch(guild, AuditLogEvent.MemberBanRemove, unbannedId, 'antiUnban', 250)
-      ];
-      if (canFetchRestAudit(guildId, AuditLogEvent.MemberBanRemove, 1_200)) {
-        unbanAuditors.push(
-          sharedFetchAuditLogs(guildId, client.token, AuditLogEvent.MemberBanRemove).then(data => {
-            const entry = data?.audit_log_entries?.find(e => e.target_id === unbannedId);
-            if (!entry?.user_id) return null;
-            const u = data?.users?.find(usr => usr.id === entry.user_id);
-            return u ? { id: u.id, bot: Boolean(u.bot) } : { id: entry.user_id, bot: Boolean(guild.members.cache.get(entry.user_id)?.user?.bot) };
-          })
-        );
-      }
-      raceFirstTruthy(unbanAuditors).then(execObj => {
+      raceAuditExecutor(guild, AuditLogEvent.MemberBanRemove, unbannedId, 'antiUnban', client.token).then(execObj => {
         if (execObj) strikeUnbanner(execObj);
       }).catch(() => null);
       return;

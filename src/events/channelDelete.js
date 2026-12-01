@@ -52,13 +52,14 @@ export default {
       return;
     }
 
-    // ⚡ STEP 1: Synchronous Deduplication Lock
+    // ⚡ STEP 1: Cache rich camelCase channel metadata FIRST (even if Wiretap already queued ID)
+    // Prevents raw snake_case packet.d from starving parentId / overwrites / properties
+    cacheDeletedItem(channel.id, channel);
+
+    // ⚡ STEP 2: Synchronous Deduplication Lock
     // Prevents duplicate restorations between gateway channelDelete and auditLogEntryCreate
     if (isRestorationHandled(channel.id)) return;
     markRestorationQueued(channel.id);
-
-    // ⚡ STEP 2: Cache channel metadata immediately
-    cacheDeletedItem(channel.id, channel);
 
     const isCategory = channel.type === 4 || channel.type === 'GuildCategory';
 

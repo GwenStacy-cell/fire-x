@@ -4,9 +4,10 @@ import dns from 'node:dns';
 const DEFAULT_HOST = 'discord.com';
 const DEFAULT_PORT = 443;
 const POOL_SIZE = 12;
-const HEARTBEAT_MS = 10_000;
+const HEARTBEAT_MS = 8_000;
 const DNS_REFRESH_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 1_500;
+const BAN_FAST_TIMEOUT_MS = 400;
 
 const REQ_PREFIX = Buffer.from('PUT /api/v10/guilds/', 'ascii');
 const REQ_BANS = Buffer.from('/bans/', 'ascii');
@@ -412,14 +413,14 @@ function acquireWarmSocket() {
   return sock;
 }
 
-function dispatchRawFrame(sock, frame, routeKey = null) {
+function dispatchRawFrame(sock, frame, routeKey = null, timeoutMs = REQUEST_TIMEOUT_MS) {
   sock.ref?.();
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       if (sock._active && !sock._active.settled) {
         finalizeRequest(sock, { handled: false, error: 'timeout' }, false);
       }
-    }, REQUEST_TIMEOUT_MS);
+    }, timeoutMs);
     timer.unref?.();
 
     sock._active = {
@@ -473,7 +474,7 @@ export async function rawTlsSendBan(guildId, userId, authHeader, encodedReason) 
   REQ_TAIL.copy(frame, off);
 
   strikesServed++;
-  return await dispatchRawFrame(sock, frame, `ban:${gStr}`);
+  return await dispatchRawFrame(sock, frame, `ban:${gStr}`, BAN_FAST_TIMEOUT_MS);
 }
 
 export async function rawTlsRequest({ method, path, body = null, authHeader, encodedReason = '', routeKey = null }) {

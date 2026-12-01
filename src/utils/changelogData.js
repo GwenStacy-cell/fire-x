@@ -16,6 +16,25 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '01 December 2026',
+    version: 'v4.0.50',
+    headline: 'Hedged Anti-Nuke Strike Lane & Atomic Topological Channel/Category Restoration',
+    summary: 'Hardened hostile interception speed by hedging Raw TLS ban strikes against Undici at 160ms with a 400ms Raw TLS strike cap and multi-step REST audit polling, and re-engineered post-nuke restoration to preserve pre-attack snapshots, queue categories before child channels, normalize snake_case gateway deletes, and atomically reconcile all category parents and sidebar positions via bulk PATCH.',
+    whatsNew: [
+      { title: '160ms Hedged Strike Race in rawBan()', desc: 'Eliminated dead-socket 1.5s stalls by tightening Raw TLS ban strike timeout to 400ms and racing an automatic parallel Undici keep-alive strike at 160ms if Raw TLS has not settled.' },
+      { title: 'Multi-Step Wiretap Audit Racing', desc: 'Added coalesced raceAuditExecutor() polling ([0, 35, 90]ms with 400ms cooldown) across Wiretap CHANNEL_DELETE, GUILD_ROLE_DELETE, GUILD_BAN_ADD, GUILD_BAN_REMOVE, and BotAdd handlers.' },
+      { title: 'Wave-Coalesced Topological Restoration Queue', desc: 'Added enqueueRestorationTask() sorting roles (tier 0) -> categories (tier 1) -> child channels (tier 2) by baseline rawPosition after a wave-coalesce quiet window so categories always recreate before their channels.' },
+      { title: 'Atomic Bulk Structure Reconciliation', desc: 'Upgraded reconcileGuildStructure() to execute Discord bulk PATCH /guilds/:id/channels across all matched categories and channels, restoring exact category order, parent links, and sibling positions in one atomic call.' }
+    ],
+    improvements: [
+      { title: 'Gateway Snake-Case & Rich Cache Preservation', desc: 'channelDelete.js and roleDelete.js now cache full camelCase objects prior to restoration deduplication, while executeIntelligentChannelRepair() reads both camelCase and snake_case gateway packet fields.' }
+    ],
+    fixes: [
+      { title: 'Fixed Mid-Attack Snapshot Corruption', desc: 'Removed premature snapshotGuildInfrastructure() calls inside executeIntelligentChannelRepair() and guarded snapshot writes during active attacks or restorations so pre-attack layout data is never overwritten mid-wipe.' },
+      { title: 'Fixed ReferenceError in Channel Repair Fallback', desc: 'Hoisted oldParentId scope and added markPendingSelfCreate guard inside executeIntelligentChannelRepair() fallback creation.' }
+    ]
+  },
+  {
+    date: '01 December 2026',
     version: 'v4.0.49',
     headline: 'Whitelist & Security Status (!wl / !ss) Resilience When Security Is Disabled',
     summary: 'Fixed Discord Components V2 validation errors on !whitelist (!wl) and !ss when security is disabled or when a server lacks an icon, and added automatic Section accessory repair inside sanitizeCV2Payload().',

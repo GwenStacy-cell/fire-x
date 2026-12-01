@@ -223,6 +223,41 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
     const canUseRawTls = dispatcher.request === defaultDispatcherRequest;
     if (canUseRawTls) initRawTlsLane(token);
 
+    const recordSuccessTelemetry = (code, laneLabel) => {
+      const latencyMs = performance.now() - startTime;
+      queueMicrotask(() => {
+        combatTelemetry.recordStrike({
+          guildId,
+          userId,
+          latencyMs,
+          status: `SUCCESS (${code} No Content${laneLabel ? ` · ${laneLabel}` : ''})`,
+          statusCode: code,
+          reason,
+          actionType: metadata.actionType || (reason.includes('Join') ? 'GUILD_MEMBER_ADD (0ms Join)' : reason.includes('ChannelDelete') ? 'CHANNEL_DELETE (Direct)' : reason.includes('RoleDelete') ? 'GUILD_ROLE_DELETE (Direct)' : 'AUDIT_LOG_STRIKE')
+        });
+      });
+    };
+
+    const fireUndiciAttempt = async () => {
+      const res = await dispatcher.request(reqOpts);
+      const sc = res.statusCode;
+      if (sc === 200 || sc === 204) {
+        recordRateLimitState(`ban:${guildId}`, sc, res.headers);
+        res.body?.dump?.().catch(() => null);
+        return { handled: true, ok: true, statusCode: sc, via: 'Undici' };
+      }
+      if (sc === 429) {
+        const rateData = await res.body?.json?.().catch(() => null);
+        const retrySec = Number(rateData?.retry_after) || 0.25;
+        const retryMs = recordRateLimitState(`ban:${guildId}`, 429, res.headers, retrySec) ||
+          Math.min(5000, Math.max(50, Math.ceil(retrySec * 1000)));
+        return { handled: true, ok: false, statusCode: 429, retryAfterMs: retryMs, via: 'Undici' };
+      }
+      recordRateLimitState(`ban:${guildId}`, sc, res.headers);
+      res.body?.dump?.().catch(() => null);
+      return { handled: true, ok: false, statusCode: sc, via: 'Undici' };
+    };
+
     for (let attempt = 0; attempt < 3; attempt++) {
       // Only pause on ban route when Discord actually returned a real global or ban-bucket exhaustion
       const banWaitMs = getRouteWaitMs(`ban:${guildId}`);
@@ -230,67 +265,87 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
         await new Promise(r => setTimeout(r, banWaitMs));
       }
 
-      // Fast-path #1: Direct pre-connected raw TLS socket write (skips Undici JS scheduler)
+      // Fast-path #1: Direct pre-connected raw TLS socket write WITH 160ms hedged Undici race.
+      // If Raw TLS hits a silently stale socket, Undici fires in parallel after 160ms without waiting for timeout.
       if (canUseRawTls) {
-        const tlsRes = await rawTlsSendBan(guildId, userId, authHeader, encodedReason);
-        if (tlsRes.handled) {
-          statusCode = tlsRes.statusCode;
-          if (tlsRes.ok) {
-            const latencyMs = performance.now() - startTime;
-            queueMicrotask(() => {
-              combatTelemetry.recordStrike({
-                guildId,
-                userId,
-                latencyMs,
-                status: 'SUCCESS (204 No Content · Raw TLS)',
-                statusCode,
-                reason,
-                actionType: metadata.actionType || (reason.includes('Join') ? 'GUILD_MEMBER_ADD (0ms Join)' : reason.includes('ChannelDelete') ? 'CHANNEL_DELETE (Direct)' : reason.includes('RoleDelete') ? 'GUILD_ROLE_DELETE (Direct)' : 'AUDIT_LOG_STRIKE')
-              });
+        const outcome = await new Promise((resolve) => {
+          let settled = false;
+          let hedgeTimer = null;
+          let undiciPromise = null;
+          const finish = (val) => {
+            if (settled) return;
+            settled = true;
+            if (hedgeTimer) clearTimeout(hedgeTimer);
+            resolve(val);
+          };
+
+          const launchUndiciHedge = () => {
+            if (settled || undiciPromise) return;
+            undiciPromise = fireUndiciAttempt()
+              .then((uRes) => {
+                if (uRes?.ok) finish(uRes);
+                return uRes;
+              })
+              .catch(() => ({ handled: false, ok: false, statusCode: 0 }));
+          };
+
+          hedgeTimer = setTimeout(launchUndiciHedge, 160);
+          hedgeTimer.unref?.();
+
+          rawTlsSendBan(guildId, userId, authHeader, encodedReason)
+            .then(async (tlsRes) => {
+              if (tlsRes?.handled && tlsRes.ok) {
+                return finish({ ...tlsRes, via: 'Raw TLS' });
+              }
+              if (tlsRes?.handled && (tlsRes.statusCode === 400 || tlsRes.statusCode === 401 || tlsRes.statusCode === 403 || tlsRes.statusCode === 404)) {
+                return finish({ ...tlsRes, via: 'Raw TLS' });
+              }
+              // Timeout, 429, or 5xx on Raw TLS -> immediately hedge/fallback to Undici
+              launchUndiciHedge();
+              if (tlsRes?.handled && tlsRes.statusCode === 429) {
+                return finish({ ...tlsRes, via: 'Raw TLS' });
+              }
+              const uRes = await undiciPromise;
+              finish(uRes || tlsRes || { handled: false, ok: false, statusCode: 0 });
+            })
+            .catch(async () => {
+              launchUndiciHedge();
+              const uRes = await undiciPromise;
+              finish(uRes || { handled: false, ok: false, statusCode: 0 });
             });
-            return true;
-          }
-          if (statusCode === 429 && attempt < 2) {
-            await new Promise(r => setTimeout(r, tlsRes.retryAfterMs || 250));
-            continue;
-          }
-          break;
+        });
+
+        statusCode = outcome?.statusCode || 0;
+        if (outcome?.ok) {
+          recordSuccessTelemetry(statusCode, outcome.via || 'Raw TLS');
+          return true;
         }
+        if (statusCode === 429 && attempt < 2) {
+          await new Promise(r => setTimeout(r, outcome.retryAfterMs || 250));
+          continue;
+        }
+        if (statusCode >= 500 && attempt < 2) {
+          await new Promise(r => setTimeout(r, 75));
+          continue;
+        }
+        break;
       }
 
-      // Fallback lane: Pre-warmed Undici Keep-Alive pool
-      const res = await dispatcher.request(reqOpts);
-      statusCode = res.statusCode;
-
-      if (statusCode === 200 || statusCode === 204) {
-        recordRateLimitState(`ban:${guildId}`, statusCode, res.headers);
-        res.body?.dump?.().catch(() => null);
-        const latencyMs = performance.now() - startTime;
-        queueMicrotask(() => {
-          combatTelemetry.recordStrike({
-            guildId,
-            userId,
-            latencyMs,
-            status: 'SUCCESS (204 No Content)',
-            statusCode,
-            reason,
-            actionType: metadata.actionType || (reason.includes('Join') ? 'GUILD_MEMBER_ADD (0ms Join)' : reason.includes('ChannelDelete') ? 'CHANNEL_DELETE (Direct)' : reason.includes('RoleDelete') ? 'GUILD_ROLE_DELETE (Direct)' : 'AUDIT_LOG_STRIKE')
-          });
-        });
+      // Fallback lane (non-default mocked dispatcher or Raw TLS disabled)
+      const uRes = await fireUndiciAttempt();
+      statusCode = uRes.statusCode;
+      if (uRes.ok) {
+        recordSuccessTelemetry(statusCode, '');
         return true;
       }
-
       if (statusCode === 429 && attempt < 2) {
-        const rateData = await res.body?.json?.().catch(() => null);
-        const retrySec = Number(rateData?.retry_after) || 0.25;
-        const retryMs = recordRateLimitState(`ban:${guildId}`, 429, res.headers, retrySec) ||
-          Math.min(5000, Math.max(50, Math.ceil(retrySec * 1000)));
-        await new Promise(r => setTimeout(r, retryMs));
+        await new Promise(r => setTimeout(r, uRes.retryAfterMs || 250));
         continue;
       }
-
-      recordRateLimitState(`ban:${guildId}`, statusCode, res.headers);
-      res.body?.dump?.().catch(() => null);
+      if (statusCode >= 500 && attempt < 2) {
+        await new Promise(r => setTimeout(r, 75));
+        continue;
+      }
       break;
     }
 
@@ -726,8 +781,13 @@ function ensureSnapshotHydrated(guildId) {
   }
 }
 
-export function snapshotGuildInfrastructure(guild) {
+export function snapshotGuildInfrastructure(guild, options = {}) {
   if (!guild || !guild.id) return;
+  if (!options.force) {
+    if (isGuildUnderAttack(guild.id)) return;
+    if (typeof activeGuildRestores !== 'undefined' && activeGuildRestores.has(guild.id)) return;
+    if (typeof restorationQueue !== 'undefined' && restorationQueue.some(t => t.guild?.id === guild.id)) return;
+  }
   try {
     const channelsMap = new Map();
     const rolesMap = new Map();
@@ -1305,6 +1365,9 @@ const snapshotDebounceTimers = new Map();
 
 export function triggerSnapshotSync(guild, delayMs = 30_000) {
   if (!guild || !guild.id) return;
+  if (isGuildUnderAttack(guild.id) || activeGuildRestores.has(guild.id) || restorationQueue.some(t => t.guild?.id === guild.id)) {
+    return;
+  }
   if (snapshotDebounceTimers.has(guild.id)) {
     clearTimeout(snapshotDebounceTimers.get(guild.id));
   }
@@ -1312,6 +1375,7 @@ export function triggerSnapshotSync(guild, delayMs = 30_000) {
     snapshotDebounceTimers.delete(guild.id);
     snapshotGuildInfrastructure(guild);
   }, delayMs);
+  timer.unref?.();
   snapshotDebounceTimers.set(guild.id, timer);
 }
 
@@ -1324,6 +1388,39 @@ export function triggerSnapshotSync(guild, delayMs = 30_000) {
 // ==========================================
 export const restorationQueue = [];
 const activeGuildRestores = new Set(); // Set<guildId>
+const lastQueuePushAt = new Map();     // guildId -> timestamp of latest task push
+
+/**
+ * Enqueues a restoration task with accurate tiering and baseline rawPosition metadata
+ * so roles restore before categories, categories before child channels, and siblings in exact order.
+ */
+export function enqueueRestorationTask({ guild, targetId = null, isRole = false, isCategory = null, itemType = null, rawPosition = null, execute }) {
+  if (!guild || typeof execute !== 'function') return;
+  const cached = targetId ? deletedCache.get(targetId) : null;
+  const snap = targetId
+    ? (isRole ? getRoleSnapshot(guild.id, targetId) : getChannelSnapshot(guild.id, targetId))
+    : null;
+
+  const resolvedType = cached?.type ?? snap?.type;
+  const resolvedIsCat = isCategory !== null
+    ? Boolean(isCategory)
+    : (!isRole && (resolvedType === ChannelType.GuildCategory || resolvedType === 4));
+  const resolvedItemType = itemType || (isRole ? 'role' : (resolvedIsCat ? 'category' : 'channel'));
+  const resolvedPos = typeof rawPosition === 'number'
+    ? rawPosition
+    : (cached?.rawPosition ?? snap?.rawPosition ?? cached?.position ?? snap?.position ?? 0);
+
+  lastQueuePushAt.set(guild.id, Date.now());
+  restorationQueue.push({
+    guild,
+    targetId,
+    isRole: Boolean(isRole),
+    isCategory: resolvedIsCat,
+    itemType: resolvedItemType,
+    rawPosition: resolvedPos,
+    execute
+  });
+}
 
 // In-flight punishment tracker across guilds to prevent rate limit contention
 const inFlightPunishments = new Map(); // guildId -> Set<Promise>
@@ -1356,11 +1453,17 @@ async function processGuildRestorationQueue(guildId) {
   let activeGuild = null;
 
   try {
-    // ⚡ STEP 1: COMBAT STRIKE SETTLE & BRIEF ATTEMPT BOUNCE (250ms)
-    // Wait for active hostile ban strikes to confirm over the wire first, then allow in-flight
-    // burst requests from the nuker bot to hit Discord 403 Forbidden before touching API quotas.
+    // ⚡ STEP 1: COMBAT STRIKE SETTLE + WAVE-COALESCE QUIET WINDOW
+    // Wait for active ban strikes to settle, then let any concurrently arriving deleted categories
+    // enter the queue BEFORE child channels begin recreating (up to 1.2s max coalesce window).
     await waitForInFlightPunishments(guildId);
-    await new Promise(r => setTimeout(r, 250));
+    const waveStart = Date.now();
+    await new Promise(r => setTimeout(r, 350));
+    while (Date.now() - waveStart < 1_200) {
+      const pushedAt = lastQueuePushAt.get(guildId) || 0;
+      if (Date.now() - pushedAt >= 200) break;
+      await new Promise(r => setTimeout(r, 120));
+    }
 
     const getPriority = (task) => {
       if (task.isRole || task.itemType === 'role') return 0;
@@ -1371,14 +1474,16 @@ async function processGuildRestorationQueue(guildId) {
     while (true) {
       let bestIdx = -1;
       let bestPriority = Infinity;
+      let bestPos = Infinity;
       for (let i = 0; i < restorationQueue.length; i++) {
         const t = restorationQueue[i];
         if (t?.guild?.id !== guildId) continue;
         const p = getPriority(t);
-        if (p < bestPriority) {
+        const pos = typeof t.rawPosition === 'number' ? t.rawPosition : Infinity;
+        if (p < bestPriority || (p === bestPriority && pos < bestPos)) {
           bestPriority = p;
+          bestPos = pos;
           bestIdx = i;
-          if (p === 0) break;
         }
       }
       if (bestIdx === -1) break;
@@ -1397,7 +1502,7 @@ async function processGuildRestorationQueue(guildId) {
       } catch (e) {
         console.error('[AntiNuke] Restore task error:', e.message);
       }
-      await new Promise(r => setTimeout(r, 50));
+      await new Promise(r => setTimeout(r, 40));
     }
   } finally {
     activeGuildRestores.delete(guildId);
@@ -1409,7 +1514,7 @@ async function processGuildRestorationQueue(guildId) {
     return;
   }
 
-  // Post-restoration integrity reconciliation pass to ensure all channels have pristine parentage
+  // Post-restoration atomic topological reconciliation (restores all parent categories + positions)
   if (activeGuild) {
     reconcileGuildStructure(activeGuild).catch(() => null);
   }
@@ -1440,16 +1545,17 @@ export async function executeIntelligentChannelRepair(guild, channelId, fallback
   restorationRegistry.queued.delete(channelId);
   restorationRegistry.inFlight.add(channelId);
 
+  let oldParentId = null;
   try {
-    // 1. Gather ground truth from memory cache or infrastructure snapshot
+    // 1. Gather ground truth from memory cache, infrastructure snapshot, or raw gateway fallback
     const cached = deletedCache.get(channelId);
     const snap = getChannelSnapshot(guild.id, channelId);
 
     const name = cached?.name || snap?.name || fallbackChannel?.name || 'restored-channel';
     const type = cached?.type ?? snap?.type ?? fallbackChannel?.type ?? ChannelType.GuildText;
     const isCategory = type === ChannelType.GuildCategory || type === 4;
-    const rawPos = cached?.rawPosition ?? snap?.rawPosition ?? cached?.position ?? snap?.position ?? 0;
-    const oldParentId = cached?.parentId || snap?.parentId || fallbackChannel?.parentId || null;
+    const rawPos = cached?.rawPosition ?? snap?.rawPosition ?? cached?.position ?? snap?.position ?? fallbackChannel?.rawPosition ?? fallbackChannel?.position ?? 0;
+    oldParentId = cached?.parentId || cached?.parent_id || snap?.parentId || fallbackChannel?.parentId || fallbackChannel?.parent_id || null;
     const parentName = cached?.parent?.name || snap?.parentName || fallbackChannel?.parent?.name || null;
 
     // Deduplication check for special system channels:
@@ -1487,30 +1593,36 @@ export async function executeIntelligentChannelRepair(guild, channelId, fallback
       }
     }
 
-    // 2. Resolve Overwrites with strict integer type normalization
-    let rawOverwrites = [];
-    if (cached?.permissionOverwrites?.cache) {
-      rawOverwrites = cached.permissionOverwrites.cache.map(o => ({
-        id: o.id,
-        type: (o.type === 1 || o.type === 'member' || o.type === 'Member') ? 1 : 0,
-        allow: o.allow?.bitfield ? BigInt(o.allow.bitfield) : 0n,
-        deny: o.deny?.bitfield ? BigInt(o.deny.bitfield) : 0n
-      }));
-    } else if (snap?.permissionOverwrites) {
-      rawOverwrites = snap.permissionOverwrites.map(o => ({
-        id: o.id,
-        type: (o.type === 1 || o.type === 'member' || o.type === 'Member') ? 1 : 0,
-        allow: BigInt(o.allow || 0),
-        deny: BigInt(o.deny || 0)
-      }));
-    } else if (fallbackChannel?.permissionOverwrites?.cache) {
-      rawOverwrites = fallbackChannel.permissionOverwrites.cache.map(o => ({
-        id: o.id,
-        type: (o.type === 1 || o.type === 'member' || o.type === 'Member') ? 1 : 0,
-        allow: o.allow?.bitfield ? BigInt(o.allow.bitfield) : 0n,
-        deny: o.deny?.bitfield ? BigInt(o.deny.bitfield) : 0n
-      }));
-    }
+    // 2. Resolve Overwrites with strict integer type normalization (supports both camelCase djs & raw snake_case packet.d)
+    const extractOverwrites = (src) => {
+      if (!src) return null;
+      if (src.permissionOverwrites?.cache) {
+        return src.permissionOverwrites.cache.map(o => ({
+          id: o.id,
+          type: (o.type === 1 || o.type === 'member' || o.type === 'Member') ? 1 : 0,
+          allow: o.allow?.bitfield ? BigInt(o.allow.bitfield) : 0n,
+          deny: o.deny?.bitfield ? BigInt(o.deny.bitfield) : 0n
+        }));
+      }
+      if (Array.isArray(src.permissionOverwrites)) {
+        return src.permissionOverwrites.map(o => ({
+          id: o.id,
+          type: (o.type === 1 || o.type === 'member' || o.type === 'Member') ? 1 : 0,
+          allow: BigInt(o.allow || 0),
+          deny: BigInt(o.deny || 0)
+        }));
+      }
+      if (Array.isArray(src.permission_overwrites)) {
+        return src.permission_overwrites.map(o => ({
+          id: o.id,
+          type: (o.type === 1 || o.type === 'member' || o.type === 'Member') ? 1 : 0,
+          allow: BigInt(o.allow || 0),
+          deny: BigInt(o.deny || 0)
+        }));
+      }
+      return null;
+    };
+    const rawOverwrites = extractOverwrites(cached) || extractOverwrites(snap) || extractOverwrites(fallbackChannel) || [];
 
     // Remap overwrites if any roles were restored
     const mappedOverwrites = rawOverwrites.map(ow => {
@@ -1581,10 +1693,10 @@ export async function executeIntelligentChannelRepair(guild, channelId, fallback
       }
     }
 
-    // Channel specific properties
+    // Channel specific properties (supports both djs camelCase and raw gateway snake_case)
     const topic = cached?.topic ?? snap?.topic ?? fallbackChannel?.topic;
     const nsfw = cached?.nsfw ?? snap?.nsfw ?? fallbackChannel?.nsfw;
-    const slowmode = cached?.rateLimitPerUser ?? snap?.rateLimitPerUser ?? fallbackChannel?.rateLimitPerUser;
+    const slowmode = cached?.rateLimitPerUser ?? cached?.rate_limit_per_user ?? snap?.rateLimitPerUser ?? fallbackChannel?.rateLimitPerUser ?? fallbackChannel?.rate_limit_per_user;
 
     if ([ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildForum, 0, 5, 15].includes(type)) {
       if (topic) createOptions.topic = topic;
@@ -1593,8 +1705,8 @@ export async function executeIntelligentChannelRepair(guild, channelId, fallback
     }
 
     const bitrate = cached?.bitrate ?? snap?.bitrate ?? fallbackChannel?.bitrate;
-    const userLimit = cached?.userLimit ?? snap?.userLimit ?? fallbackChannel?.userLimit;
-    const rtcRegion = cached?.rtcRegion ?? snap?.rtcRegion ?? fallbackChannel?.rtcRegion;
+    const userLimit = cached?.userLimit ?? cached?.user_limit ?? snap?.userLimit ?? fallbackChannel?.userLimit ?? fallbackChannel?.user_limit;
+    const rtcRegion = cached?.rtcRegion ?? cached?.rtc_region ?? snap?.rtcRegion ?? fallbackChannel?.rtcRegion ?? fallbackChannel?.rtc_region;
 
     if ([ChannelType.GuildVoice, ChannelType.GuildStageVoice, 2, 13].includes(type)) {
       if (typeof bitrate === 'number' && bitrate > 0) createOptions.bitrate = bitrate;
@@ -1659,26 +1771,32 @@ export async function executeIntelligentChannelRepair(guild, channelId, fallback
       db.updateGuildConfig(guild.id, dbUpdates);
     }
 
-    // 9. Update live infrastructure snapshot
-    snapshotGuildInfrastructure(guild);
-
+    // Snapshot refresh is deferred until full attack restoration & reconciliation completes
     return newChannel;
   } catch (err) {
     console.error(`[AntiNuke] Intelligent channel repair failed for ${channelId}:`, err.message);
     try {
+      const fallbackName = fallbackChannel?.name || 'restored-channel';
+      markPendingSelfCreate(guild.id, 'channel', fallbackName);
       const basicOptions = {
-        name: fallbackChannel?.name || 'restored-channel',
-        type: fallbackChannel?.type || ChannelType.GuildText,
+        name: fallbackName,
+        type: fallbackChannel?.type ?? ChannelType.GuildText,
         reason: 'Athena Anti-Nuke: Basic Fallback Channel'
       };
-      if (oldParentId && guild.channels.cache.has(oldParentId)) {
-        basicOptions.parent = oldParentId;
+      const resolvedFallbackParent = oldParentId
+        ? (restorationRegistry.restoredCategories.get(oldParentId) || (guild.channels.cache.has(oldParentId) ? oldParentId : null))
+        : null;
+      if (resolvedFallbackParent && basicOptions.type !== ChannelType.GuildCategory && basicOptions.type !== 4) {
+        basicOptions.parent = resolvedFallbackParent;
       }
       const basic = await guild.channels.create(basicOptions);
       restorationRegistry.restored.set(channelId, Date.now());
       restorationRegistry.restored.set(basic.id, Date.now());
       restorationRegistry.restoredChannels.set(channelId, basic.id);
-      snapshotGuildInfrastructure(guild);
+      if (basic.type === ChannelType.GuildCategory || basic.type === 4) {
+        restorationRegistry.restoredCategories.set(channelId, basic.id);
+        restorationRegistry.restoredCategoriesByName.set(`${guild.id}:${fallbackName.toLowerCase()}`, basic.id);
+      }
       return basic;
     } catch {}
     return null;
@@ -1775,35 +1893,155 @@ export async function executeIntelligentRoleRepair(guild, roleId, fallbackRole =
 }
 
 // ==========================================
-// POST-ATTACK RECONCILIATION INTEGRITY PASS
-// Re-verifies all channels have their categories and positions in pristine order
+// POST-ATTACK ATOMIC TOPOLOGICAL RECONCILIATION PASS
+// Restores exact category order, parent links, and sibling channel positions via bulk PATCH /guilds/:id/channels
 // ==========================================
 export async function reconcileGuildStructure(guild) {
   if (!guild) return;
   try {
     await guild.channels.fetch().catch(() => null);
     const snap = ensureSnapshotHydrated(guild.id);
-    if (!snap) return;
+    if (!snap || !snap.channels || snap.channels.size === 0) return;
 
-    for (const [chId, chSnap] of snap.channels.entries()) {
-      if (chSnap.type === ChannelType.GuildCategory) continue;
+    const isCatType = (t) => t === ChannelType.GuildCategory || t === 4;
+    const isThreadType = (t) => t === ChannelType.PublicThread || t === ChannelType.PrivateThread || t === ChannelType.AnnouncementThread || t === 10 || t === 11 || t === 12;
 
-      // Prefer exact mapped restored channel ID before falling back to orphaned name match
-      const mappedId = restorationRegistry.restoredChannels.get(chId);
-      const liveCh = (mappedId && guild.channels.cache.get(mappedId)) || guild.channels.cache.find(c =>
-        c.name.toLowerCase() === chSnap.name.toLowerCase() &&
-        c.type === chSnap.type &&
-        !c.parentId
-      );
+    const allSnaps = Array.from(snap.channels.values()).filter(c => !isThreadType(c.type));
+    const snapCats = allSnaps
+      .filter(c => isCatType(c.type))
+      .sort((a, b) => (a.rawPosition ?? a.position ?? 0) - (b.rawPosition ?? b.position ?? 0));
+    const snapChildren = allSnaps
+      .filter(c => !isCatType(c.type))
+      .sort((a, b) => (a.rawPosition ?? a.position ?? 0) - (b.rawPosition ?? b.position ?? 0));
 
-      if (liveCh && chSnap.parentName && !liveCh.parentId) {
-        // Child channel was created without parent — re-parent it now
-        const mappedParentId = chSnap.parentId ? restorationRegistry.restoredCategories.get(chSnap.parentId) : null;
-        const parentCat = (mappedParentId && guild.channels.cache.get(mappedParentId)) || guild.channels.cache.find(c =>
-          c.type === ChannelType.GuildCategory && c.name.toLowerCase() === chSnap.parentName.toLowerCase()
-        );
-        if (parentCat) {
-          await liveCh.setParent(parentCat.id, { lockPermissions: false, reason: 'Athena Anti-Nuke: Category Reconciliation' }).catch(() => null);
+    // Step 1: Map every baseline category ID -> live category ID without colliding same-name categories
+    const claimedCatIds = new Set();
+    const catIdMap = new Map(); // oldCatId -> liveCategoryChannel
+    const positionPayload = [];
+
+    for (let catIdx = 0; catIdx < snapCats.length; catIdx++) {
+      const catSnap = snapCats[catIdx];
+      let liveCat = null;
+
+      const mappedCatId = restorationRegistry.restoredCategories.get(catSnap.id);
+      if (mappedCatId) {
+        const c = guild.channels.cache.get(mappedCatId);
+        if (c && isCatType(c.type) && !claimedCatIds.has(c.id)) liveCat = c;
+      }
+      if (!liveCat) {
+        const direct = guild.channels.cache.get(catSnap.id);
+        if (direct && isCatType(direct.type) && !claimedCatIds.has(direct.id)) liveCat = direct;
+      }
+      if (!liveCat && catSnap.name) {
+        const lower = catSnap.name.toLowerCase();
+        liveCat = guild.channels.cache.find(c =>
+          isCatType(c.type) && !claimedCatIds.has(c.id) && c.name.toLowerCase() === lower
+        ) || null;
+      }
+
+      if (liveCat) {
+        claimedCatIds.add(liveCat.id);
+        catIdMap.set(catSnap.id, liveCat);
+        restorationRegistry.restoredCategories.set(catSnap.id, liveCat.id);
+        restorationRegistry.restoredCategoriesByName.set(`${guild.id}:${liveCat.name.toLowerCase()}`, liveCat.id);
+        markChannelRestoring(liveCat.id, 10_000);
+        positionPayload.push({ id: liveCat.id, position: catIdx });
+      }
+    }
+
+    // Step 2: Map every baseline non-category channel -> live channel and resolve its true parent + relative position
+    const claimedChIds = new Set();
+    const groupedByParent = new Map(); // targetParentId (or '__ROOT__') -> Array<{ liveCh, chSnap }>
+
+    for (const chSnap of snapChildren) {
+      let liveCh = null;
+      const mappedId = restorationRegistry.restoredChannels.get(chSnap.id);
+      if (mappedId) {
+        const c = guild.channels.cache.get(mappedId);
+        if (c && !isCatType(c.type) && !claimedChIds.has(c.id)) liveCh = c;
+      }
+      if (!liveCh) {
+        const direct = guild.channels.cache.get(chSnap.id);
+        if (direct && !isCatType(direct.type) && !claimedChIds.has(direct.id)) liveCh = direct;
+      }
+      if (!liveCh && chSnap.name) {
+        const lower = chSnap.name.toLowerCase();
+        const expectedParent = chSnap.parentId ? catIdMap.get(chSnap.parentId)?.id : null;
+        liveCh = guild.channels.cache.find(c =>
+          !isCatType(c.type) && !claimedChIds.has(c.id) && c.type === chSnap.type &&
+          c.name.toLowerCase() === lower && (!expectedParent || c.parentId === expectedParent || !c.parentId)
+        ) || guild.channels.cache.find(c =>
+          !isCatType(c.type) && !claimedChIds.has(c.id) && c.type === chSnap.type && c.name.toLowerCase() === lower
+        ) || null;
+      }
+      if (!liveCh) continue;
+
+      claimedChIds.add(liveCh.id);
+      restorationRegistry.restoredChannels.set(chSnap.id, liveCh.id);
+
+      let targetParentId = null;
+      if (chSnap.parentId && catIdMap.has(chSnap.parentId)) {
+        targetParentId = catIdMap.get(chSnap.parentId).id;
+      } else if (chSnap.parentId && restorationRegistry.restoredCategories.has(chSnap.parentId)) {
+        const cid = restorationRegistry.restoredCategories.get(chSnap.parentId);
+        if (guild.channels.cache.has(cid)) targetParentId = cid;
+      } else if (chSnap.parentName) {
+        const lowerParent = chSnap.parentName.toLowerCase();
+        const catByName = guild.channels.cache.find(c => isCatType(c.type) && c.name.toLowerCase() === lowerParent);
+        if (catByName) targetParentId = catByName.id;
+      }
+
+      const groupKey = targetParentId || '__ROOT__';
+      if (!groupedByParent.has(groupKey)) groupedByParent.set(groupKey, []);
+      groupedByParent.get(groupKey).push({ liveCh, chSnap, targetParentId });
+    }
+
+    for (const items of groupedByParent.values()) {
+      items.sort((a, b) => (a.chSnap.position ?? a.chSnap.rawPosition ?? 0) - (b.chSnap.position ?? b.chSnap.rawPosition ?? 0));
+      for (let idx = 0; idx < items.length; idx++) {
+        const { liveCh, targetParentId } = items[idx];
+        markChannelRestoring(liveCh.id, 10_000);
+        positionPayload.push({
+          id: liveCh.id,
+          position: idx,
+          parent_id: targetParentId,
+          lock_permissions: false
+        });
+      }
+    }
+
+    // Step 3: Execute Discord's atomic bulk guild channel position & parent update
+    const token = guild.client?.token;
+    let bulkSucceeded = false;
+    if (token && positionPayload.length > 0 && positionPayload.length <= 200) {
+      const res = await dispatcher.request({
+        origin: 'https://discord.com',
+        path: `/api/v10/guilds/${guild.id}/channels`,
+        method: 'PATCH',
+        headers: {
+          'authorization': getBotAuthHeader(token),
+          'content-type': 'application/json',
+          'x-audit-log-reason': encodeAuditReason('Athena Anti-Nuke: Atomic Topology & Position Reconciliation')
+        },
+        body: JSON.stringify(positionPayload)
+      }).catch(() => null);
+      if (res) {
+        await res.body?.dump?.().catch(() => null);
+        bulkSucceeded = res.statusCode >= 200 && res.statusCode < 300;
+      }
+    }
+
+    // Fallback: Individual sequential parent + position fix if bulk call was skipped or rejected
+    if (!bulkSucceeded && positionPayload.length > 0) {
+      for (const item of positionPayload) {
+        const ch = guild.channels.cache.get(item.id);
+        if (!ch) continue;
+        markChannelRestoring(ch.id, 8_000);
+        if (item.parent_id !== undefined && ch.parentId !== item.parent_id && !isCatType(ch.type)) {
+          await ch.setParent(item.parent_id, { lockPermissions: false, reason: 'Athena Anti-Nuke: Category Reconciliation' }).catch(() => null);
+        }
+        if (typeof item.position === 'number') {
+          await ch.setPosition(item.position, { relative: false, reason: 'Athena Anti-Nuke: Position Reconciliation' }).catch(() => null);
         }
       }
     }
@@ -2572,12 +2810,12 @@ export async function directStrike(guild, auditType, eventType, targetId, rollba
     // Wait until any in-flight rawBan HTTP request settles BEFORE executing repairs/deletes
     await waitForInFlightPunishments(guild.id);
     if (rollbackFn) {
-      restorationQueue.push({ 
-        guild, 
-        isRole: eventType.includes('Role'), 
-        isCategory: eventType.includes('Category'), 
-        itemType: eventType.includes('Role') ? 'role' : (eventType.includes('Category') ? 'category' : 'channel'), 
-        execute: rollbackFn 
+      enqueueRestorationTask({
+        guild,
+        targetId,
+        isRole: eventType.includes('Role'),
+        isCategory: eventType.includes('Category') ? true : null,
+        execute: rollbackFn
       });
       processRestorationQueue(guild.id);
     }
@@ -2606,12 +2844,12 @@ export async function directStrike(guild, auditType, eventType, targetId, rollba
   let rollbackResult = 'No rollback needed';
   if (rollbackFn) {
     try {
-      restorationQueue.push({ 
-        guild, 
-        isRole: eventType.includes('Role'), 
-        isCategory: eventType.includes('Category'), 
-        itemType: eventType.includes('Role') ? 'role' : (eventType.includes('Category') ? 'category' : 'channel'), 
-        execute: rollbackFn 
+      enqueueRestorationTask({
+        guild,
+        targetId,
+        isRole: eventType.includes('Role'),
+        isCategory: eventType.includes('Category') ? true : null,
+        execute: rollbackFn
       });
       punishPromise.finally(() => {
         processRestorationQueue(guild.id);
@@ -3138,12 +3376,10 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
       if (!isRestorationHandled(targetId)) {
         markRestorationQueued(targetId);
         const ch = deletedCache.get(targetId) || getChannelSnapshot(guild.id, targetId);
-        const isCat = ch?.type === ChannelType.GuildCategory || ch?.type === 4;
-        restorationQueue.push({
+        enqueueRestorationTask({
           guild,
+          targetId,
           isRole: false,
-          isCategory: isCat,
-          itemType: isCat ? 'category' : 'channel',
           execute: () => executeIntelligentChannelRepair(guild, targetId, ch)
         });
         processRestorationQueue(guild.id);
@@ -3164,11 +3400,11 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
       if (!isRestorationHandled(targetId)) {
         markRestorationQueued(targetId);
         const r = deletedCache.get(targetId) || getRoleSnapshot(guild.id, targetId);
-        restorationQueue.push({
+        enqueueRestorationTask({
           guild,
+          targetId,
           isRole: true,
           isCategory: false,
-          itemType: 'role',
           execute: () => executeIntelligentRoleRepair(guild, targetId, r)
         });
         processRestorationQueue(guild.id);

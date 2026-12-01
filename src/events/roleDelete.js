@@ -56,12 +56,12 @@ export default {
 
     if (role.managed) return;
 
-    // ⚡ STEP 1: Synchronous Deduplication Lock
+    // ⚡ STEP 1: Cache rich camelCase role metadata FIRST (even if Wiretap already queued ID)
+    cacheDeletedItem(role.id, role);
+
+    // ⚡ STEP 2: Synchronous Deduplication Lock
     if (isRestorationHandled(role.id)) return;
     markRestorationQueued(role.id);
-
-    // ⚡ STEP 2: Cache role metadata immediately
-    cacheDeletedItem(role.id, role);
 
     // ⚡ STEP 3: Sub-1ms Direct Strike & Intelligent Hierarchy Repair
     directStrike(
