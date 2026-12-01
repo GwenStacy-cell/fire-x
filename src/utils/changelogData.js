@@ -16,6 +16,18 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '01 December 2026',
+    version: 'v4.0.60',
+    headline: 'Fixed JTC Null Channel / parentId Crash on Voice Disconnects',
+    summary: 'Fixed a TypeError (Cannot read properties of null reading parentId) in voiceStateUpdate.js and database.js getTierInfo() when users left voice channels in guilds with tiered/secondary-only JTC setups where lobbyChannelId or unused tier slots were null.',
+    whatsNew: [],
+    improvements: [],
+    fixes: [
+      { title: 'Guarded JTC Lobby & Tier Matching on Voice Disconnects', desc: 'voiceStateUpdate.js now requires a truthy newState.channelId before matching standard/secondary/tiered JTC lobbies and safely resolves joinedChannel?.parentId, preventing null === null false matches when members disconnect.' },
+      { title: 'Hardened db.getTierInfo()', desc: 'database.js getTierInfo() now exits immediately if channelId is falsy and checks truthy tier channel IDs before comparing.' }
+    ]
+  },
+  {
+    date: '01 December 2026',
     version: 'v4.0.59',
     headline: 'Refined Executive Enuke Announcement Card (No-PFP Layout)',
     summary: 'Removed the PFP thumbnail accessory from buildNukeAnnouncement() in enuke.js, switched the header to a full-width randomized animated glyph heading with ATHENA OVERLORD · EXECUTIVE INFRASTRUCTURE OVERRIDE subheader, tightened mention spacing, and structured the EXECUTION DOSSIER telemetry block.',

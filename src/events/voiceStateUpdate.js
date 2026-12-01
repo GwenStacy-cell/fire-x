@@ -76,7 +76,7 @@ export default {
           const targetTextCh = activeJtc.textChannelId ? (guild.channels.cache.get(activeJtc.textChannelId) || await guild.channels.fetch(activeJtc.textChannelId).catch(() => null)) : newState.channel;
           if (targetTextCh && targetTextCh.isTextBased()) {
             const userLink = formatUserLink(newState.member || userId, guild);
-            const chLink = formatChannelLink(newState.channel, guild);
+            const chLink = formatChannelLink(newState.channel || newState.channelId, guild);
             const chimeMsg = `**Entrance Chime | <a:03_tick_circle:1565665642084827206>**\n-# > Welcome ${userLink} to ${chLink}!`;
             targetTextCh.send({ content: chimeMsg }).catch(() => null);
           }
@@ -475,10 +475,18 @@ export default {
     // JOIN TO CREATE — USER JOINED A CHANNEL
     // ==========================================
     const jtcConfig = db.getJtcConfig(guild.id);
-    const tierInfo = db.getTierInfo(guild.id, newState.channelId);
-    const isStandardLobby = jtcConfig && (newState.channelId === jtcConfig.lobbyChannelId || (jtcConfig.secondaryLobbyChannelId && newState.channelId === jtcConfig.secondaryLobbyChannelId));
+    const joinedChannelId = newState.channelId;
+    const tierInfo = joinedChannelId ? db.getTierInfo(guild.id, joinedChannelId) : null;
+    const isStandardLobby = Boolean(
+      joinedChannelId &&
+      jtcConfig &&
+      (
+        (jtcConfig.lobbyChannelId && joinedChannelId === jtcConfig.lobbyChannelId) ||
+        (jtcConfig.secondaryLobbyChannelId && joinedChannelId === jtcConfig.secondaryLobbyChannelId)
+      )
+    );
 
-    if (oldState.channelId !== newState.channelId && (isStandardLobby || tierInfo)) {
+    if (joinedChannelId && oldState.channelId !== joinedChannelId && (isStandardLobby || tierInfo)) {
       const member = newState.member;
       if (!member) return;
 
@@ -499,8 +507,11 @@ export default {
       client.jtcCreationCooldowns.set(cooldownKey, now);
 
       try {
+        const joinedChannel = newState.channel || guild.channels.cache.get(joinedChannelId) || await guild.channels.fetch(joinedChannelId).catch(() => null);
         const tieredCfg = tierInfo ? db.getTieredJtcConfig(guild.id) : null;
-        const targetCategoryId = tierInfo ? (tieredCfg?.categoryId || newState.channel.parentId || null) : (jtcConfig?.categoryId || newState.channel.parentId || null);
+        const targetCategoryId = tierInfo
+          ? (tieredCfg?.categoryId || joinedChannel?.parentId || null)
+          : (jtcConfig?.categoryId || joinedChannel?.parentId || null);
 
         let channelName = `${member.displayName}'s Room`;
         let userLimit = 0;
