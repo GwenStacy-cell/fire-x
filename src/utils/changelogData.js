@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '01 December 2026',
+    version: 'v4.0.57',
+    headline: 'Fixed Uncaught ERR_HTTP2_NO_SOCKET_MANIPULATION Crash Loop in HTTP/2 Pool',
+    summary: 'Eliminated uncaught ERR_HTTP2_NO_SOCKET_MANIPULATION exceptions thrown when accessing session.socket on Node.js ClientHttp2Session instances in rawTlsBanLane.js and enuke.js by configuring TCP_NODELAY, keep-alive, and unref inside a shared connectDiscordHttp2() createConnection hook.',
+    whatsNew: [
+      { title: 'Shared Safe HTTP/2 Connection Builder', desc: 'Added connectDiscordHttp2() in rawTlsBanLane.js using createConnection() to tune TCP_NODELAY, keep-alive, and TLS session resumption on the raw TLSSocket before wrapping into HTTP/2.' }
+    ],
+    improvements: [
+      { title: 'Unified Raw TLS & Enuke HTTP/2 Pooling', desc: 'Both rawTlsBanLane.js and enuke.js now share connectDiscordHttp2(), keeping persistent Discord HTTP/2 sessions warm without triggering Node internal getter guards.' }
+    ],
+    fixes: [
+      { title: 'Fixed ClientHttp2Session Connect Crash', desc: 'Removed all session.socket reads across rawTlsBanLane.js and enuke.js that threw ERR_HTTP2_NO_SOCKET_MANIPULATION in Node.js.' }
+    ]
+  },
+  {
+    date: '01 December 2026',
     version: 'v4.0.56',
     headline: 'Atomic MongoDB AutoRole & Verification Sync, Restart Flush & Role Hierarchy Diagnostics',
     summary: 'Eliminated Dashboard AutoRole and Verification configuration loss across deploys and restarts by bypassing the 4.5s MongoDB debounce and full-cluster sync lock with immediate per-guild MongoDB upserts, flushing pending MongoDB writes before AutoDeploy/SIGTERM exits, retrying overlapping pushToMongo() writes, and surfacing live role-hierarchy alerts.',

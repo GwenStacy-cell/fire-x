@@ -7,6 +7,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, ModalBuilde
 import cv2, { sanitizeCV2Payload } from '../cv2.js';
 import { isBotOwnerSync } from '../utils/helpers.js';
 import {
+  connectDiscordHttp2,
   getRouteWaitMs,
   getRawTlsLaneStatus,
   initRawTlsLane,
@@ -64,9 +65,8 @@ function spawnH2Session(hostIp) {
       const connectTarget = hostIp && net.isIPv4(hostIp)
         ? `https://${hostIp}`
         : 'https://discord.com';
-      const session = http2.connect(connectTarget, {
+      const session = connectDiscordHttp2(connectTarget, {
         servername: 'discord.com',
-        ALPNProtocols: ['h2'],
         timeout: 6_000
       });
       session.setTimeout(0);
@@ -82,8 +82,7 @@ function spawnH2Session(hostIp) {
 
       session.once('connect', () => {
         clearTimeout(timer);
-        session.socket?.setNoDelay?.(true);
-        session.socket?.unref?.();
+        session.unref?.();
         if (!session.closed && !session.destroyed && h2Sessions.length < H2_POOL_SIZE) {
           h2Sessions.push(session);
         }

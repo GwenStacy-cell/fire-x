@@ -373,6 +373,38 @@ function sendHeartbeatPing(sock) {
   }).catch(() => null);
 }
 
+/**
+ * Opens a Discord HTTP/2 ClientSession with TCP_NODELAY and keep-alive configured inside
+ * createConnection so `session.socket` is never read (Node throws ERR_HTTP2_NO_SOCKET_MANIPULATION).
+ */
+export function connectDiscordHttp2(connectHost, options = {}) {
+  const servername = options.servername || DEFAULT_HOST;
+  const sessionTicket = options.session || null;
+  const rejectUnauthorized = options.rejectUnauthorized !== false;
+  return http2.connect(connectHost, {
+    servername,
+    ALPNProtocols: ['h2'],
+    timeout: options.timeout ?? 5_000,
+    createConnection: (authority, connOpts) => {
+      const sock = tls.connect({
+        host: connOpts?.host || authority?.hostname || DEFAULT_HOST,
+        port: Number(connOpts?.port || authority?.port || DEFAULT_PORT),
+        servername: connOpts?.servername || servername,
+        ALPNProtocols: ['h2'],
+        rejectUnauthorized,
+        ...(sessionTicket ? { session: sessionTicket } : {})
+      });
+      sock.setNoDelay(true);
+      sock.setKeepAlive(true, 0);
+      sock.once('secureConnect', () => { sock.unref?.(); });
+      if (typeof options.onTlsSession === 'function') {
+        sock.once('session', options.onTlsSession);
+      }
+      return sock;
+    }
+  });
+}
+
 function spawnH2Session() {
   if (testMode || !initialized || shuttingDown || targetConfig.host !== DEFAULT_HOST) return;
   if (h2Sessions.length + h2Connecting >= H2_POOL_SIZE) return;
@@ -386,11 +418,14 @@ function spawnH2Session() {
   };
   try {
     const connectHost = cachedIpv4 ? `https://${cachedIpv4}` : `https://${DEFAULT_HOST}`;
-    const session = http2.connect(connectHost, {
+    const session = connectDiscordHttp2(connectHost, {
       servername: DEFAULT_HOST,
-      ALPNProtocols: ['h2'],
-      ...(cachedTlsSession ? { session: cachedTlsSession } : {}),
-      timeout: 5_000
+      rejectUnauthorized: targetConfig.rejectUnauthorized,
+      session: cachedTlsSession,
+      timeout: 5_000,
+      onTlsSession: (tlsSess) => {
+        if (tlsSess) cachedTlsSession = tlsSess;
+      }
     });
     session.setTimeout(0);
     session.unref?.();
@@ -406,8 +441,7 @@ function spawnH2Session() {
 
     session.once('connect', () => {
       finishConnect();
-      session.socket?.setNoDelay?.(true);
-      session.socket?.unref?.();
+      session.unref?.();
       if (shuttingDown || !initialized || session.closed || session.destroyed) {
         try { session.close(); } catch {}
         return;
