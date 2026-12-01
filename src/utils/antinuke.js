@@ -9,6 +9,7 @@ import dns from 'dns';
 import { Agent, setGlobalDispatcher } from 'undici';
 import {
   rawTlsSendBan,
+  h2SendBan,
   rawTlsSendVanity,
   rawTlsSendDeleteWebhook,
   rawTlsSendDeleteChannel,
@@ -265,13 +266,15 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
         await new Promise(r => setTimeout(r, banWaitMs));
       }
 
-      // Fast-path #1: Direct pre-connected raw TLS socket write WITH 160ms hedged Undici race.
-      // If Raw TLS hits a silently stale socket, Undici fires in parallel after 160ms without waiting for timeout.
+      // Fast-path #1: Simultaneous Dual-Lane Race (Raw TLS HTTP/1.1 + Persistent HTTP/2) at t=0ms,
+      // plus an 80ms hedged Undici Keep-Alive backup. First 200/204 wins immediately!
       if (canUseRawTls) {
         const outcome = await new Promise((resolve) => {
           let settled = false;
           let hedgeTimer = null;
           let undiciPromise = null;
+          let fallbackResult = null;
+          let completedLanes = 0;
           const finish = (val) => {
             if (settled) return;
             settled = true;
@@ -289,30 +292,38 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
               .catch(() => ({ handled: false, ok: false, statusCode: 0 }));
           };
 
-          hedgeTimer = setTimeout(launchUndiciHedge, 160);
+          hedgeTimer = setTimeout(launchUndiciHedge, 80);
           hedgeTimer.unref?.();
 
+          const onLaneResult = async (res, label) => {
+            completedLanes++;
+            if (res?.handled && res.ok) {
+              return finish({ ...res, via: label });
+            }
+            if (res?.handled && (res.statusCode === 400 || res.statusCode === 401 || res.statusCode === 403 || res.statusCode === 404)) {
+              fallbackResult = { ...res, via: label };
+              if (completedLanes >= 2) return finish(fallbackResult);
+              return;
+            }
+            if (res?.handled && res.statusCode === 429) {
+              fallbackResult = fallbackResult || { ...res, via: label };
+              if (completedLanes >= 2) return finish(fallbackResult);
+              return;
+            }
+            if (completedLanes >= 2 && !settled) {
+              launchUndiciHedge();
+              const uRes = await undiciPromise;
+              finish(uRes || fallbackResult || res || { handled: false, ok: false, statusCode: 0 });
+            }
+          };
+
           rawTlsSendBan(guildId, userId, authHeader, encodedReason)
-            .then(async (tlsRes) => {
-              if (tlsRes?.handled && tlsRes.ok) {
-                return finish({ ...tlsRes, via: 'Raw TLS' });
-              }
-              if (tlsRes?.handled && (tlsRes.statusCode === 400 || tlsRes.statusCode === 401 || tlsRes.statusCode === 403 || tlsRes.statusCode === 404)) {
-                return finish({ ...tlsRes, via: 'Raw TLS' });
-              }
-              // Timeout, 429, or 5xx on Raw TLS -> immediately hedge/fallback to Undici
-              launchUndiciHedge();
-              if (tlsRes?.handled && tlsRes.statusCode === 429) {
-                return finish({ ...tlsRes, via: 'Raw TLS' });
-              }
-              const uRes = await undiciPromise;
-              finish(uRes || tlsRes || { handled: false, ok: false, statusCode: 0 });
-            })
-            .catch(async () => {
-              launchUndiciHedge();
-              const uRes = await undiciPromise;
-              finish(uRes || { handled: false, ok: false, statusCode: 0 });
-            });
+            .then(r => onLaneResult(r, 'Raw TLS'))
+            .catch(() => onLaneResult(null, 'Raw TLS'));
+
+          h2SendBan(guildId, userId, authHeader, encodedReason)
+            .then(r => onLaneResult(r, 'HTTP/2'))
+            .catch(() => onLaneResult(null, 'HTTP/2'));
         });
 
         statusCode = outcome?.statusCode || 0;
@@ -588,7 +599,7 @@ export async function unbanVictimsParallel(guild, victimIds = []) {
 // ==========================================
 export async function rawFetchAuditLogs(guildId, token, auditType = null) {
   try {
-    let path = `/api/v10/guilds/${guildId}/audit-logs?limit=4`;
+    let path = `/api/v10/guilds/${guildId}/audit-logs?limit=2`;
     if (auditType != null) path += `&action_type=${auditType}`;
     const { statusCode, body } = await dispatcher.request({
       origin: 'https://discord.com',
@@ -2484,6 +2495,18 @@ export async function resolveBanFailureFallback(guild, executorId, reason = '[AT
       await m.kick(reason + ' [Ban failed — kicked]');
       return 'Kicked (hierarchy blocked ban)';
     }
+    // Disarm fallback: if ban/kick both blocked (e.g. missing BanMembers/KickMembers while ManageRoles is available), strip unmanaged roles
+    if (guild.client?.token) {
+      const stripped = await rawRoleStrip(guild.id, executorId, guild.client.token).catch(() => false);
+      if (stripped) {
+        return 'All Roles Stripped (Ban/Kick unavailable — permissions neutralized)';
+      }
+    }
+    if (m?.roles?.cache && m.roles.set) {
+      const managedIds = m.roles.cache.filter(r => r.managed).map(r => r.id);
+      const ok = await m.roles.set(managedIds, reason + ' [Emergency role strip]').then(() => true).catch(() => false);
+      if (ok) return 'All Unmanaged Roles Stripped (Emergency fallback)';
+    }
     return `Hierarchy blocked (Cannot ban or kick ${executorId} — role above Athena or missing BanMembers)`;
   } catch (kickErr) {
     console.error(`[AntiNuke Kick Fallback Error for ${executorId}]:`, kickErr.message);
@@ -2782,10 +2805,13 @@ export async function directStrike(guild, auditType, eventType, targetId, rollba
     return;
   }
 
-  // Respect explicit non-default thresholds (> 1) when not in active lockdown or critical join/escalation actions
+  // Respect explicit non-default thresholds (> 1) ONLY for non-bot users when not in active lockdown
+  // External bots receive ZERO threshold grace regardless of server config.
+  const executorIsBot = Boolean(executor.bot || guild.members.cache.get(executor.id)?.user?.bot);
   const configuredThreshold = Math.max(1, Number(config.antiNukeThreshold) || 1);
   if (
     configuredThreshold > 1 &&
+    !executorIsBot &&
     !isGuildUnderAttack(guild.id) &&
     !isCondemned(guild.id, executor.id) &&
     auditType !== AuditLogEvent.BotAdd &&

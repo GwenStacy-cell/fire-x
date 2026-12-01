@@ -1,13 +1,16 @@
 import tls from 'node:tls';
+import http2 from 'node:http2';
 import dns from 'node:dns';
 
 const DEFAULT_HOST = 'discord.com';
 const DEFAULT_PORT = 443;
 const POOL_SIZE = 12;
+const H2_POOL_SIZE = 4;
 const HEARTBEAT_MS = 8_000;
 const DNS_REFRESH_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 1_500;
 const BAN_FAST_TIMEOUT_MS = 400;
+const BAN_BODY_BUF = Buffer.from('{"delete_message_seconds":0}', 'ascii');
 
 const REQ_PREFIX = Buffer.from('PUT /api/v10/guilds/', 'ascii');
 const REQ_BANS = Buffer.from('/bans/', 'ascii');
@@ -143,9 +146,13 @@ let heartbeatTimer = null;
 let consecutiveErrors = 0;
 let connectingCount = 0;
 let strikesServed = 0;
+let h2StrikesServed = 0;
+let h2Connecting = 0;
+let h2NextIdx = 0;
 
 const allSockets = new Set();
 const idleSockets = [];
+const h2Sessions = [];
 
 function resolveTargetIp() {
   if (targetConfig.host === '127.0.0.1' || targetConfig.host === 'localhost') {
@@ -366,10 +373,80 @@ function sendHeartbeatPing(sock) {
   }).catch(() => null);
 }
 
+function spawnH2Session() {
+  if (testMode || !initialized || shuttingDown || targetConfig.host !== DEFAULT_HOST) return;
+  if (h2Sessions.length + h2Connecting >= H2_POOL_SIZE) return;
+  h2Connecting++;
+  let settled = false;
+  const finishConnect = () => {
+    if (!settled) {
+      settled = true;
+      h2Connecting = Math.max(0, h2Connecting - 1);
+    }
+  };
+  try {
+    const connectHost = cachedIpv4 ? `https://${cachedIpv4}` : `https://${DEFAULT_HOST}`;
+    const session = http2.connect(connectHost, {
+      servername: DEFAULT_HOST,
+      ALPNProtocols: ['h2'],
+      ...(cachedTlsSession ? { session: cachedTlsSession } : {}),
+      timeout: 5_000
+    });
+    session.setTimeout(0);
+    session.unref?.();
+
+    const drop = () => {
+      finishConnect();
+      const idx = h2Sessions.indexOf(session);
+      if (idx !== -1) h2Sessions.splice(idx, 1);
+      if (initialized && !shuttingDown) {
+        setTimeout(() => spawnH2Session(), 150).unref?.();
+      }
+    };
+
+    session.once('connect', () => {
+      finishConnect();
+      session.socket?.setNoDelay?.(true);
+      session.socket?.unref?.();
+      if (shuttingDown || !initialized || session.closed || session.destroyed) {
+        try { session.close(); } catch {}
+        return;
+      }
+      if (h2Sessions.length < H2_POOL_SIZE) {
+        h2Sessions.push(session);
+      } else {
+        try { session.close(); } catch {}
+      }
+    });
+    session.once('goaway', drop);
+    session.once('close', drop);
+    session.once('error', drop);
+  } catch {
+    finishConnect();
+  }
+}
+
+function getReadyH2Session() {
+  if (!initialized || shuttingDown || h2Sessions.length === 0) return null;
+  for (let i = 0; i < h2Sessions.length; i++) {
+    const idx = (h2NextIdx++) % h2Sessions.length;
+    const s = h2Sessions[idx];
+    if (s && !s.closed && !s.destroyed) return s;
+    h2Sessions.splice(idx, 1);
+    i--;
+  }
+  return null;
+}
+
 function ensurePoolWarm() {
   if (testMode || !initialized || shuttingDown) return;
   while (allSockets.size + connectingCount < POOL_SIZE) {
     spawnSocket();
+  }
+  if (targetConfig.host === DEFAULT_HOST) {
+    while (h2Sessions.length + h2Connecting < H2_POOL_SIZE) {
+      spawnH2Session();
+    }
   }
 }
 
@@ -389,6 +466,12 @@ export function initRawTlsLane(token) {
       const oldest = idleSockets.shift();
       if (oldest) {
         sendHeartbeatPing(oldest);
+      }
+      // Keep persistent HTTP/2 Cloudflare sessions warm
+      for (const s of h2Sessions) {
+        if (s && !s.closed && !s.destroyed) {
+          try { s.ping(() => {}); } catch {}
+        }
       }
     }, Math.max(800, Math.floor(HEARTBEAT_MS / POOL_SIZE)));
     heartbeatTimer.unref?.();
@@ -475,6 +558,95 @@ export async function rawTlsSendBan(guildId, userId, authHeader, encodedReason) 
 
   strikesServed++;
   return await dispatchRawFrame(sock, frame, `ban:${gStr}`, BAN_FAST_TIMEOUT_MS);
+}
+
+/**
+ * Fires a multiplexed HTTP/2 ban strike over a persistent HPACK-compressed session.
+ * Intended to race concurrently against rawTlsSendBan() for lowest P99 ban latency.
+ */
+export function h2SendBan(guildId, userId, authHeader, encodedReason) {
+  const session = getReadyH2Session();
+  if (!session) return Promise.resolve({ handled: false });
+
+  const gStr = String(guildId);
+  const routeKey = `ban:${gStr}`;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (val) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+
+    try {
+      const headers = {
+        ':method': 'PUT',
+        ':path': `/api/v10/guilds/${gStr}/bans/${String(userId)}`,
+        ':scheme': 'https',
+        ':authority': DEFAULT_HOST,
+        authorization: authHeader,
+        'content-type': 'application/json',
+        'content-length': '29'
+      };
+      if (encodedReason) {
+        headers['x-audit-log-reason'] = encodedReason;
+      }
+
+      h2StrikesServed++;
+      const stream = session.request(headers);
+      const timer = setTimeout(() => {
+        try { stream.close(http2.constants.NGHTTP2_CANCEL); } catch {}
+        done({ handled: false, error: 'timeout' });
+      }, BAN_FAST_TIMEOUT_MS);
+      timer.unref?.();
+
+      let statusCode = 0;
+      let resHeaders = {};
+      const chunks = [];
+
+      stream.on('response', (hdrs) => {
+        statusCode = Number(hdrs[':status'] || 0);
+        resHeaders = hdrs;
+        if (statusCode === 204 || statusCode === 200) {
+          clearTimeout(timer);
+          recordRateLimitState(routeKey, statusCode, resHeaders, null);
+          done({ handled: true, protocol: 'h2', statusCode, ok: true });
+        }
+      });
+      stream.on('data', (c) => chunks.push(c));
+      stream.on('end', () => {
+        if (settled) return;
+        clearTimeout(timer);
+        let retryAfterMs = 0;
+        let retryAfterSec = null;
+        if (statusCode === 429 && chunks.length) {
+          const text = Buffer.concat(chunks).toString('utf8');
+          const m = text.match(/"retry_after"\s*:\s*([0-9.]+)/);
+          const sec = m ? Number(m[1]) : 0.25;
+          if (Number.isFinite(sec) && sec > 0) retryAfterSec = sec;
+          retryAfterMs = Math.min(5000, Math.max(50, Math.ceil((Number.isFinite(sec) ? sec : 0.25) * 1000)));
+        }
+        const tracked = recordRateLimitState(routeKey, statusCode, resHeaders, retryAfterSec);
+        if (tracked > retryAfterMs) retryAfterMs = tracked;
+        done({
+          handled: true,
+          protocol: 'h2',
+          statusCode,
+          ok: statusCode === 200 || statusCode === 204,
+          retryAfterMs
+        });
+      });
+      stream.on('error', () => {
+        clearTimeout(timer);
+        done({ handled: false, error: 'h2_stream_error' });
+      });
+
+      stream.end(BAN_BODY_BUF);
+    } catch {
+      done({ handled: false, error: 'h2_exception' });
+    }
+  });
 }
 
 export async function rawTlsRequest({ method, path, body = null, authHeader, encodedReason = '', routeKey = null }) {
@@ -576,6 +748,9 @@ export function getRawTlsLaneStatus() {
     totalSockets: allSockets.size,
     warmIdleSockets: idleSockets.length,
     poolCapacity: POOL_SIZE,
+    h2Sessions: h2Sessions.length,
+    h2Capacity: H2_POOL_SIZE,
+    h2StrikesServed,
     heartbeatMs: HEARTBEAT_MS,
     requestTimeoutMs: REQUEST_TIMEOUT_MS,
     dnsRefreshMs: DNS_REFRESH_MS,
@@ -631,4 +806,9 @@ export function shutdownRawTlsLane() {
   }
   allSockets.clear();
   connectingCount = 0;
+  for (const s of h2Sessions) {
+    try { s.close(); } catch {}
+  }
+  h2Sessions.length = 0;
+  h2Connecting = 0;
 }

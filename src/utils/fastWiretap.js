@@ -101,7 +101,7 @@ function raceAuditExecutor(guild, auditEvt, targetId, modKey, token, allowAuthor
   ];
   if (canFetchRestAudit(guild.id, auditEvt, 400)) {
     racers.push((async () => {
-      const delays = [0, 35, 90];
+      const delays = [0, 12, 35, 80];
       for (let i = 0; i < delays.length; i++) {
         if (delays[i] > 0) await new Promise(r => setTimeout(r, delays[i]));
         const ringNow = getRecentAuditEntry(guild.id, auditEvt, targetId);
@@ -502,7 +502,8 @@ export function attachWiretap(client) {
           const botStrike = rawBan(guildId, targetId, client.token, '[ATHENA WIRETAP] ⚡ Rogue Bot Banned', { actionType: 'BOT_ADD_REVERSAL' });
           trackInFlightPunishment(guildId, botStrike);
         } else if (actionType === AuditLogEvent.MemberRoleUpdate && targetId && targetId !== client.user.id && !isCondemned(guildId, targetId)) {
-          const targetMem = guild.members.cache.get(targetId) || { id: targetId };
+          const cachedTargetBot = Boolean(client.users.cache.get(targetId)?.bot);
+          const targetMem = guild.members.cache.get(targetId) || { id: targetId, bot: cachedTargetBot };
           if (!isAuthorized(guild, targetMem, 'antiMemberRoleUpdate')) {
             condemn(guildId, targetId);
             const privStrike = rawBan(guildId, targetId, client.token, '[ATHENA WIRETAP] ⚡ Privilege Escalation Recipient Banned', { actionType: 'PRIVILEGE_ESCALATION' });
@@ -512,11 +513,8 @@ export function attachWiretap(client) {
 
         checkGlobalBurst(guild, actionType, executorId);
 
-        // ⚡ PHASE 2 & 3: STRICT BAN-FIRST BARRIER
-        // Wait for ALL in-flight bans for this guild to settle over the wire before ANY repair/rollback/log leaves!
-        const hasWiretapRollback = WIRETAP_ROLLBACK_ACTIONS.has(actionType);
-        waitForInFlightPunishments(guildId).then(async () => {
-          let banResultText = 'Eliminated (Direct Raw WebSocket Ban — Instant)';
+        let banResultText = 'Eliminated (Direct Raw WebSocket Ban — Instant)';
+        const trackedBanFlow = (async () => {
           if (banStrikePromise) {
             const rawBanSucceeded = await banStrikePromise.catch(() => false);
             if (!rawBanSucceeded) {
@@ -527,6 +525,14 @@ export function attachWiretap(client) {
               );
             }
           }
+        })();
+        trackInFlightPunishment(guildId, trackedBanFlow);
+
+        // ⚡ PHASE 2 & 3: STRICT BAN-FIRST BARRIER
+        // Wait for ALL in-flight bans & fallbacks for this guild to settle over the wire before ANY repair/rollback/log leaves!
+        const hasWiretapRollback = WIRETAP_ROLLBACK_ACTIONS.has(actionType);
+        waitForInFlightPunishments(guildId).then(async () => {
+          await trackedBanFlow;
 
           let wiretapReclaimedVanity = false;
           if (banStrikePromise) {

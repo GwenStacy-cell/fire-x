@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '01 December 2026',
+    version: 'v4.0.51',
+    headline: '0ms Dual-Lane HTTP/2 + Raw TLS Ban Race & Zero-Grace Bot Security Hardening',
+    summary: 'Added a dedicated 4-session persistent HTTP/2 multiplexed ban pool alongside the 12 Raw TLS sockets and upgraded rawBan() to race both transports simultaneously at 0ms with an 80ms Undici hedge, tightened audit polling to 12ms, enforced zero-threshold immunity for external bots, and added automatic role-stripping fallback if ban/kick are unavailable.',
+    whatsNew: [
+      { title: 'Persistent HTTP/2 Anti-Nuke Ban Pool + 0ms Dual-Lane Race', desc: 'Added h2SendBan() backed by 4 pre-warmed HPACK HTTP/2 sessions with automatic health pings and instant 204 header resolution, racing simultaneously at t=0ms against Raw TLS sockets with an 80ms Undici keep-alive backup hedge.' },
+      { title: 'Emergency Role-Strip Fallback', desc: 'If both ban and kick fail in resolveBanFailureFallback() (e.g. missing BanMembers while holding ManageRoles), Athena immediately strips all unmanaged roles to disarm dangerous permissions.' }
+    ],
+    improvements: [
+      { title: 'Tighter 12ms REST Audit Polling & Lightweight Payloads', desc: 'Tightened raceAuditExecutor() poll cadence to [0, 12, 35, 80]ms and reduced rawFetchAuditLogs() query limit to 2 entries for smaller, faster REST audit lookups.' },
+      { title: 'Tracked Ban-Fallback Barrier', desc: 'Registered trackedBanFlow in trackInFlightPunishment() inside fastWiretap.js so fallback strikes settle before restoration or rogue-channel sweeps run.' }
+    ],
+    fixes: [
+      { title: 'Zero Threshold Grace for External Bots & Uncached Escalations', desc: 'Blocked antiNukeThreshold > 1 grace from ever applying to external bots in directStrike() and preserved cached bot flags on uncached MemberRoleUpdate recipient checks.' }
+    ]
+  },
+  {
+    date: '01 December 2026',
     version: 'v4.0.50',
     headline: 'Hedged Anti-Nuke Strike Lane & Atomic Topological Channel/Category Restoration',
     summary: 'Hardened hostile interception speed by hedging Raw TLS ban strikes against Undici at 160ms with a 400ms Raw TLS strike cap and multi-step REST audit polling, and re-engineered post-nuke restoration to preserve pre-attack snapshots, queue categories before child channels, normalize snake_case gateway deletes, and atomically reconcile all category parents and sidebar positions via bulk PATCH.',
