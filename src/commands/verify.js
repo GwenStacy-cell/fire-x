@@ -25,6 +25,24 @@ import { markPendingSelfCreate, markChannelRestoring, markRoleRestoring, markRes
 
 const VALID_MODES = new Set(['button', 'captcha', 'math', 'pin']);
 
+const VERIFIED_STANDARD_PERMS = [
+  PermissionFlagsBits.ViewChannel,
+  PermissionFlagsBits.SendMessages,
+  PermissionFlagsBits.SendMessagesInThreads,
+  PermissionFlagsBits.ReadMessageHistory,
+  PermissionFlagsBits.AddReactions,
+  PermissionFlagsBits.EmbedLinks,
+  PermissionFlagsBits.AttachFiles,
+  PermissionFlagsBits.UseExternalEmojis,
+  PermissionFlagsBits.UseExternalStickers,
+  PermissionFlagsBits.Connect,
+  PermissionFlagsBits.Speak,
+  PermissionFlagsBits.Stream,
+  PermissionFlagsBits.UseVAD,
+  PermissionFlagsBits.UseApplicationCommands,
+  PermissionFlagsBits.ChangeNickname
+];
+
 const MODE_META = {
   button: {
     label: 'One-Click Button',
@@ -86,18 +104,40 @@ async function resolveGuildEntityById(guild, kind, id) {
  * Allows Unverified members to see ONLY the verify channel, and hides verify channel once Verified.
  */
 export async function applyVerificationPermissions(guild, cfg) {
-  const results = { channelUpdated: false, categoriesUpdated: 0, channelsUpdated: 0, skipped: 0 };
+  const results = { channelUpdated: false, categoriesUpdated: 0, channelsUpdated: 0, rolesSynced: false, skipped: 0 };
   const botMember = guild.members.me;
-  if (!botMember?.permissions?.has(PermissionFlagsBits.ManageChannels)) {
-    return results;
-  }
 
   const verifyChannel = await resolveGuildEntityById(guild, 'channel', cfg.channelId);
   const unverifiedRole = await resolveGuildEntityById(guild, 'role', cfg.unverifiedRoleId);
   const verifiedRole = await resolveGuildEntityById(guild, 'role', cfg.verifiedRoleId || cfg.roleId);
   const everyoneRole = guild.roles.everyone;
 
-  // 1. Configure Verification Channel Overwrites
+  // 0. Enforce role-level base permissions: Unverified = 0n (no global access), Verified = standard safe member perms
+  const botHighest = botMember?.roles?.highest?.position ?? 0;
+  if (unverifiedRole && unverifiedRole.editable && unverifiedRole.position < botHighest && !unverifiedRole.permissions?.has?.(PermissionFlagsBits.Administrator)) {
+    if (unverifiedRole.permissions?.bitfield !== 0n && typeof unverifiedRole.setPermissions === 'function') {
+      markRoleRestoring(unverifiedRole.id, 5000);
+      await unverifiedRole.setPermissions([], 'Athena Verification: Enforce zero global permissions on Unverified role').catch(() => null);
+      results.rolesSynced = true;
+    }
+  }
+  if (verifiedRole && verifiedRole.editable && verifiedRole.position < botHighest && typeof verifiedRole.setPermissions === 'function') {
+    const missingBasePerm = VERIFIED_STANDARD_PERMS.some(p => !verifiedRole.permissions?.has?.(p));
+    if (missingBasePerm) {
+      markRoleRestoring(verifiedRole.id, 5000);
+      const mergedPerms = typeof verifiedRole.permissions?.add === 'function'
+        ? verifiedRole.permissions.add(...VERIFIED_STANDARD_PERMS)
+        : VERIFIED_STANDARD_PERMS;
+      await verifiedRole.setPermissions(mergedPerms, 'Athena Verification: Grant standard member permissions to Verified role').catch(() => null);
+      results.rolesSynced = true;
+    }
+  }
+
+  if (!botMember?.permissions?.has(PermissionFlagsBits.ManageChannels)) {
+    return results;
+  }
+
+  // 1. Configure Verification Channel Overwrites (ONLY channel Unverified can view)
   if (verifyChannel && typeof verifyChannel.permissionOverwrites?.edit === 'function') {
     markChannelRestoring(verifyChannel.id, 6000);
     await verifyChannel.permissionOverwrites.edit(everyoneRole.id, {
@@ -106,6 +146,7 @@ export async function applyVerificationPermissions(guild, cfg) {
       AddReactions: false,
       CreatePublicThreads: false,
       CreatePrivateThreads: false,
+      SendMessagesInThreads: false,
       ReadMessageHistory: true
     }, { reason: 'Athena Verification: Secure Verify Channel (@everyone)' }).catch(() => null);
 
@@ -114,8 +155,15 @@ export async function applyVerificationPermissions(guild, cfg) {
         ViewChannel: true,
         SendMessages: false,
         AddReactions: false,
-        ReadMessageHistory: true
-      }, { reason: 'Athena Verification: Allow Unverified to read & click Verify' }).catch(() => null);
+        CreatePublicThreads: false,
+        CreatePrivateThreads: false,
+        SendMessagesInThreads: false,
+        AttachFiles: false,
+        EmbedLinks: false,
+        ReadMessageHistory: true,
+        Connect: false,
+        Speak: false
+      }, { reason: 'Athena Verification: Allow Unverified to view #verify & click Verify only' }).catch(() => null);
     }
 
     if (verifiedRole) {
@@ -126,53 +174,83 @@ export async function applyVerificationPermissions(guild, cfg) {
     results.channelUpdated = true;
   }
 
-  // 2. Lock non-verify categories & uncategorized channels from Unverified Role
+  // 2. Strictly isolate Unverified role from ALL other categories & channels
   if (unverifiedRole) {
     const protectedCategoryId = cfg.categoryId || verifyChannel?.parentId || null;
+    const lockedCategoryIds = new Set();
+    const failedCategoryIds = new Set();
+    const strictDenyOverwrites = {
+      ViewChannel: false,
+      SendMessages: false,
+      AddReactions: false,
+      CreatePublicThreads: false,
+      CreatePrivateThreads: false,
+      SendMessagesInThreads: false,
+      Connect: false,
+      Speak: false,
+      Stream: false
+    };
 
-    if (protectedCategoryId) {
-      const verifyCategory = await resolveGuildEntityById(guild, 'channel', protectedCategoryId);
-      if (verifyCategory?.permissionOverwrites) {
-        markChannelRestoring(verifyCategory.id, 5000);
-        await verifyCategory.permissionOverwrites.edit(unverifiedRole.id, {
-          ViewChannel: true,
-          SendMessages: false
-        }, { reason: 'Athena Verification: Allow Unverified inside Verify Category' }).catch(() => null);
+    const isAlreadyStrictlyLocked = (ch) => {
+      const existing = ch.permissionOverwrites?.cache?.get?.(unverifiedRole.id);
+      return Boolean(
+        existing &&
+        existing.deny.has(PermissionFlagsBits.ViewChannel) &&
+        existing.deny.has(PermissionFlagsBits.SendMessages) &&
+        existing.deny.has(PermissionFlagsBits.Connect)
+      );
+    };
+
+    // Pass A: Lock ALL categories first (including Verify category so sibling channels stay hidden while #verify overrides ViewChannel: true)
+    for (const ch of guild.channels.cache.values()) {
+      if (ch.type !== ChannelType.GuildCategory) continue;
+      if (!ch.manageable) {
+        failedCategoryIds.add(ch.id);
+        results.skipped++;
+        continue;
+      }
+      if (isAlreadyStrictlyLocked(ch)) {
+        lockedCategoryIds.add(ch.id);
+        continue;
+      }
+      markChannelRestoring(ch.id, 5000);
+      const ok = await ch.permissionOverwrites.edit(
+        unverifiedRole.id,
+        strictDenyOverwrites,
+        { reason: 'Athena Verification: Hide category from Unverified members' }
+      ).then(() => true).catch(() => false);
+      if (ok) {
+        lockedCategoryIds.add(ch.id);
+        results.categoriesUpdated++;
+      } else {
+        failedCategoryIds.add(ch.id);
+        results.skipped++;
       }
     }
 
+    // Pass B: Lock top-level channels, custom/unsynced channels, Verify category siblings, and children under failed categories
     for (const ch of guild.channels.cache.values()) {
-      if (ch.id === cfg.channelId || ch.id === protectedCategoryId) continue;
+      if (ch.type === ChannelType.GuildCategory || ch.id === cfg.channelId) continue;
       if (!ch.manageable) {
         results.skipped++;
         continue;
       }
 
-      // Skip channels belonging to the Verify category so admin doesn't lock verify rules/info channels
-      if (protectedCategoryId && ch.parentId === protectedCategoryId) continue;
+      const parentLockedSynced = Boolean(ch.parentId && lockedCategoryIds.has(ch.parentId) && ch.permissionsLocked === true);
+      const inVerifyCatSibling = Boolean(protectedCategoryId && ch.parentId === protectedCategoryId);
+      if (parentLockedSynced && !inVerifyCatSibling) continue;
+      if (isAlreadyStrictlyLocked(ch)) continue;
 
-      const isCategory = ch.type === ChannelType.GuildCategory;
-      const isTopLevelChannel = !ch.parentId;
-      // Apply on all categories and top-level channels; also enforce on child text/voice if parent didn't lock or already customized
-      if (isCategory || isTopLevelChannel || ch.permissionsLocked === false) {
-        const existing = ch.permissionOverwrites.cache.get(unverifiedRole.id);
-        const alreadyLocked = existing && existing.deny.has(PermissionFlagsBits.ViewChannel) && existing.deny.has(PermissionFlagsBits.SendMessages);
-        if (!alreadyLocked) {
-          markChannelRestoring(ch.id, 5000);
-          const ok = await ch.permissionOverwrites.edit(unverifiedRole.id, {
-            ViewChannel: false,
-            SendMessages: false,
-            AddReactions: false,
-            Connect: false,
-            Speak: false
-          }, { reason: 'Athena Verification: Restrict Unverified until verified' }).then(() => true).catch(() => false);
-          if (ok) {
-            if (isCategory) results.categoriesUpdated++;
-            else results.channelsUpdated++;
-          } else {
-            results.skipped++;
-          }
-        }
+      markChannelRestoring(ch.id, 5000);
+      const ok = await ch.permissionOverwrites.edit(
+        unverifiedRole.id,
+        strictDenyOverwrites,
+        { reason: 'Athena Verification: Restrict channel from Unverified members until verified' }
+      ).then(() => true).catch(() => false);
+      if (ok) {
+        results.channelsUpdated++;
+      } else {
+        results.skipped++;
       }
     }
   }
@@ -283,7 +361,7 @@ export async function runVerifyAutoSetup(guild, modeOverride = null) {
     verifiedRole = await guild.roles.create({
       name: 'Verified',
       color: 0x57F287,
-      permissions: [],
+      permissions: VERIFIED_STANDARD_PERMS,
       mentionable: false,
       reason: 'Athena Verification Auto-Setup: Verified Role'
     });
@@ -525,6 +603,28 @@ async function completeMemberVerification(interaction) {
   }
   if (hasUnverified && verifyData.removeUnverifiedOnVerify !== false) {
     await member.roles.remove(unverifiedRole, 'Athena Verification: Cleared Unverified role after verification');
+  }
+
+  // Release any held human AutoRoles once verification is complete
+  if (!member.user?.bot && verifyData.holdAutorole !== false) {
+    const gCfg = db.getGuildConfig(guild.id);
+    const humanIds = Array.isArray(gCfg?.autoroleHuman) ? gCfg.autoroleHuman : (gCfg?.autoroleHuman ? [gCfg.autoroleHuman] : []);
+    const legacyIds = Array.isArray(gCfg?.autoroleIds) ? gCfg.autoroleIds : (gCfg?.autoroleIds ? [gCfg.autoroleIds] : []);
+    const pendingAutoIds = [...new Set([...legacyIds, ...humanIds])].filter(
+      rid => rid && rid !== verifiedRole.id && (!unverifiedRole || rid !== unverifiedRole.id) && !member.roles.cache.has(rid)
+    );
+    if (pendingAutoIds.length > 0) {
+      const rolesToRelease = [];
+      for (const rid of pendingAutoIds) {
+        const r = await resolveGuildEntityById(guild, 'role', rid);
+        if (r && r.editable && r.position < botHighest) {
+          rolesToRelease.push(r);
+        }
+      }
+      if (rolesToRelease.length > 0) {
+        await member.roles.add(rolesToRelease, 'Athena Verification: Released held human AutoRoles after verification').catch(() => null);
+      }
+    }
   }
 
   const userLink = formatUserLink(member, guild);
@@ -819,7 +919,7 @@ export async function handleVerifyInteraction(interaction) {
         verRole = await guild.roles.create({
           name: 'Verified',
           color: 0x57F287,
-          permissions: [],
+          permissions: VERIFIED_STANDARD_PERMS,
           reason: 'Athena Verification Manual Bind: Auto-create Verified Role'
         });
         markRoleRestoring(verRole.id, 5000);

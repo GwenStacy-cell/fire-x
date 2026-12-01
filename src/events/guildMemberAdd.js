@@ -477,13 +477,22 @@ export default {
     const legacyRoleIds = Array.isArray(config.autoroleIds) ? config.autoroleIds : (config.autoroleIds ? [config.autoroleIds] : []);
     
     const verifyCfgForAutorole = db.getVerification(guild.id);
+    const shouldHoldHumanAutorole = Boolean(
+      !member.user.bot &&
+      verifyCfgForAutorole &&
+      verifyCfgForAutorole.enabled !== false &&
+      verifyCfgForAutorole.unverifiedRoleId &&
+      verifyCfgForAutorole.holdAutorole !== false
+    );
     const skipVerifiedRoleId = verifyCfgForAutorole?.enabled !== false && verifyCfgForAutorole?.unverifiedRoleId
       ? (verifyCfgForAutorole.verifiedRoleId || verifyCfgForAutorole.roleId)
       : null;
 
     const allAutoroleIds = member.user.bot
       ? [...legacyRoleIds, ...botRoleIds]
-      : [...legacyRoleIds, ...humanRoleIds].filter(rid => !skipVerifiedRoleId || rid !== skipVerifiedRoleId);
+      : (shouldHoldHumanAutorole
+        ? []
+        : [...legacyRoleIds, ...humanRoleIds].filter(rid => !skipVerifiedRoleId || rid !== skipVerifiedRoleId));
     if (allAutoroleIds.length > 0) {
       try {
         const rolesToAdd = [];

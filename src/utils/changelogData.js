@@ -16,6 +16,20 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '01 December 2026',
+    version: 'v4.0.54',
+    headline: 'Verification Strict Unverified Isolation, Verified Member Permissions & Held AutoRole Release',
+    summary: 'Configured Verification Auto Setup & Sync Permissions to grant Verified members standard chat/voice permissions while locking Unverified roles at 0n server permissions and hiding all non-verify categories, sibling channels, and un-synced channels, and deferred human AutoRoles until verification completes.',
+    whatsNew: [
+      { title: 'Standard Verified Permissions & Strict Unverified Isolation', desc: 'Auto Setup and Sync Channel Perms now assign standard safe member permissions (ViewChannel, SendMessages, ReadMessageHistory, Connect, Speak, Stream, Embeds/Files/Reactions) to Verified while enforcing empty 0n role permissions on Unverified and denying access across all non-verify categories, top-level channels, and Verify category siblings.' },
+      { title: 'Defer Human AutoRoles Until Verified', desc: 'guildMemberAdd now holds human AutoRoles while a member is unverified so AutoRole overwrites cannot bypass verification gates, releasing them automatically alongside Verified upon verification completion.' }
+    ],
+    improvements: [
+      { title: 'Custom Permission Preservation on Verified Roles', desc: 'applyVerificationPermissions() merges VERIFIED_STANDARD_PERMS onto existing Verified roles without stripping custom permissions added by server owners.' }
+    ],
+    fixes: []
+  },
+  {
+    date: '01 December 2026',
     version: 'v4.0.53',
     headline: 'Full TagDrag Compatibility on JTC Rooms & MoveProtection Audit Guard',
     summary: 'Restored VCDrag and Server Tag VC Drag compatibility across temporary Join-to-Create rooms and lobbies while tightening MoveProtection audit recency and lobby guards to prevent stale false bounces.',
