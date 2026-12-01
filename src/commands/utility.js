@@ -176,6 +176,24 @@ function getTagDragHelpOverride(cmdName, prefix) {
         `> ${BULLET_EMOJI} \`${prefix}tdragresume\`, \`${prefix}resumetagdrag\`, \`${prefix}unpausetagdrag\`, \`${prefix}tagresume\``
     };
   }
+  if (['cammode', 'camvc', 'camgate', 'vccam', 'forcecam'].includes(cmdName)) {
+    return {
+      usageText: `${prefix}cammode [on|off|all|status] [#vc] / ${prefix}camvc / ${prefix}camgate / /cammode`,
+      descContent: `VC Cam-Mode Gatekeeper - Requires every non-exempt VC member to join and stay **undeafened + mic unmuted**, and turn **ON their camera within 3 seconds**, or be automatically disconnected.\n\n` +
+        `> -# <a:uptime:1552608831060844575> **__Clearance & Exemptions:__**\n` +
+        `> ${BULLET_EMOJI} **Toggle Clearance:** \`Server Owner & Bot Owner ONLY\` (admins, mods & Extra Owners cannot toggle).\n` +
+        `> ${BULLET_EMOJI} **Active Exemptions:** **Only** the **Server Owner** and **Bot Owner** (plus bots) are exempt — admins, moderators, Extra Owners, and regular members must all comply.\n\n` +
+        `> -# **__Enforcement Rules (Active Until Turned OFF):__**\n` +
+        `> ${BULLET_EMOJI} **Audio Gate:** Joining or staying \`self-deafened\`, \`server-deafened\`, \`self-muted\`, or \`server-muted\` triggers immediate disconnect.\n` +
+        `> ${BULLET_EMOJI} **3-Second Camera Countdown:** Joining (or turning camera off mid-session) starts a strict \`3s\` countdown before automatic VC disconnect.\n` +
+        `> ${BULLET_EMOJI} **Live & Reboot Persistence:** Stored per-VC in database + MongoDB sync and enforced immediately on activation and bot restart.\n\n` +
+        `> -# **__Command Usage & Aliases:__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}cammode\` (or \`/cammode\`) — Open interactive Cam-Mode control panel with VC selector.\n` +
+        `> ${BULLET_EMOJI} \`${prefix}cammode on [#vc]\` — Enable Cam-Mode in your current VC or target VC.\n` +
+        `> ${BULLET_EMOJI} \`${prefix}cammode off [#vc|all]\` — Disable Cam-Mode in one VC or across all VCs.\n` +
+        `> ${BULLET_EMOJI} **Aliases:** \`${prefix}camvc\`, \`${prefix}camgate\`, \`${prefix}vccam\`, \`${prefix}forcecam\``
+    };
+  }
   return null;
 }
 
@@ -531,7 +549,7 @@ export const commands = [
               
               const cmdClearance = checkCommandClearance(targetCmd.name, message.author.id, message.guild);
               let permsText = "Public (Everyone)";
-              if (targetCmd.name === "emergency" || targetCmd.name === "endemergency" || targetCmd.name === "panic") {
+              if (targetCmd.name === "emergency" || targetCmd.name === "endemergency" || targetCmd.name === "panic" || targetCmd.name === "cammode" || targetCmd.name === "camvc" || targetCmd.name === "camgate" || targetCmd.name === "vccam" || targetCmd.name === "forcecam") {
                   permsText = "Server Owner & Bot Owner ONLY";
               } else if (targetCmd.name === "bl" || targetCmd.name === "unbl" || targetCmd.name === "bllist" || targetCmd.name === "botban" || targetCmd.name === "botunban") {
                   permsText = "Bot Owner & Extra Owner";
@@ -1585,7 +1603,7 @@ export const commands = [
         
         const cmdClearance = checkCommandClearance(targetCmd.name, interaction.user.id, interaction.guild);
         let permsText = "Public (Everyone)";
-        if (targetCmd.name === "emergency" || targetCmd.name === "endemergency" || targetCmd.name === "panic") {
+        if (targetCmd.name === "emergency" || targetCmd.name === "endemergency" || targetCmd.name === "panic" || targetCmd.name === "cammode" || targetCmd.name === "camvc" || targetCmd.name === "camgate" || targetCmd.name === "vccam" || targetCmd.name === "forcecam") {
           permsText = "Server Owner & Bot Owner ONLY";
         } else if (targetCmd.name === "bl" || targetCmd.name === "unbl" || targetCmd.name === "bllist" || targetCmd.name === "botban" || targetCmd.name === "botunban") {
           permsText = "Bot Owner & Extra Owner";
@@ -3254,6 +3272,7 @@ export const helpModules = [
     "`!nuke` - Clone and wipe current channel `[Extra Owner]`",
     "`!muteall / !unmuteall` - Server mute/unmute current VC `[Extra Owner]`",
     "`!deafenall / !undeafenall` - Server deafen/undeafen current VC `[Extra Owner]`",
+    "`!cammode / !camvc <on|off|all|status> [#vc]` - Enforce unmuted audio & 3s camera gate in VC `[Server Owner]`",
     "`!hide / !unhide` - Hide or unhide channel `[Extra Owner]`",
     "`!sync / !syncall` - Sync permissions with category `[Extra Owner]`",
     "`!adel / !radel @user` - Enable or remove auto-delete for user `[Extra Owner]`",

@@ -83,7 +83,8 @@ export const BOT_OWNER_COMMANDS = new Set([
 export const SERVER_OWNER_COMMANDS = new Set([
   'extraowner', 'eo', 'reset', 'serverreset', 'setguildavatar', 'setguildbanner',
   'emojis', 'animatedemojis', 'emojilist', 'emojids', 'emojid', 'getemojis', 'allemojis', 'emojirole',
-  'dualkey', 'twomanrule', 'nuclearauth', '2manrule'
+  'dualkey', 'twomanrule', 'nuclearauth', '2manrule',
+  'cammode', 'camvc', 'camgate', 'vccam', 'forcecam'
 ]);
 
 export const PUBLIC_COMMANDS = new Set([

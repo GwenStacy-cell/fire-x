@@ -16,6 +16,17 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '02 December 2026',
+    version: 'v4.0.66',
+    headline: 'Integrated VC Cam-Mode (!cammode) Across Help Catalog & Architecture Explainer',
+    summary: 'Registered cammode and its aliases across !help, /help command inspection, Moderation & Voice module pages, SERVER_OWNER_COMMANDS clearance, and !explain cammode architecture docs.',
+    whatsNew: [],
+    improvements: [
+      { title: 'Complete Help & Explainer Coverage', desc: 'Added !help cammode / /help command:cammode deep-dive usage, Server Owner & Bot Owner ONLY clearance mapping in helpers.js, Moderation module entry, and !explain cammode architecture entry.' }
+    ],
+    fixes: []
+  },
+  {
+    date: '02 December 2026',
     version: 'v4.0.65',
     headline: 'Eliminated 50027 Invalid Webhook Token Crash & ServerStats 50013 Permission Lockout',
     summary: 'Fixed Uncaught DiscordAPIError[50027] Invalid Webhook Token rejections on expired interaction edits and resolved ServerStats channel creation 50013 Missing Permissions failures caused by category permission lockouts in non-Administrator servers.',

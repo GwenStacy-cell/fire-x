@@ -3407,6 +3407,20 @@ export const DETAILED_COMMANDS = {
     example: '!vcprotect #ExecutiveRoom'
   },
 
+  cammode: {
+    name: 'cammode',
+    aliases: ['camvc', 'camgate', 'vccam', 'forcecam'],
+    category: 'Voice Grid Control & Security',
+    clearance: 'Server Owner & Bot Owner ONLY',
+    syntax: '!cammode [on|off|all|status] [#vc]',
+    purpose: 'Requires non-exempt VC members to join and stay undeafened + mic unmuted, and enable their camera within 3 seconds, or be automatically disconnected.',
+    architecture:
+`• **Real-Time VoiceState Enforcement:** Evaluates every join, mute, deafen, and video transition on configured \`camModeVcIds\` in \`database.js\`.
+• **3-Second Strict Grace Timer:** Audio violations (self/server mute or deafen) disconnect immediately; missing \`selfVideo\` triggers a non-resetting 3,000ms timer before forced disconnect.
+• **Owner-Only Immunity:** Exempts only Server Owner (\`guild.ownerId\`), Bot Owner (\`isBotOwnerSync\`), and bots; Extra Owners, Admins, and Mods are strictly enforced.`,
+    example: '!cammode on #CameraVC'
+  },
+
   setup: {
     name: 'setup',
     aliases: ['setlogs', 'setquarantine', 'configsetup'],
@@ -3441,7 +3455,7 @@ export function buildDynamicCommandDetails(cmd, prefix = '!') {
   if (!cmd) return null;
 
   let permsText = "Public (Everyone)";
-  if (cmd.name === "emergency" || cmd.name === "endemergency" || cmd.name === "panic") {
+  if (['emergency', 'endemergency', 'panic', 'cammode', 'camvc', 'camgate', 'vccam', 'forcecam'].includes(cmd.name)) {
     permsText = "Server Owner & Bot Owner ONLY";
   } else if (['extraowner', 'eo', 'reset', 'serverreset', 'setguildavatar', 'setguildbanner'].includes(cmd.name)) {
     permsText = "Server Owner & Bot Owner";
@@ -3841,7 +3855,7 @@ export function buildTopicsDirectoryContainer(prefix = '!') {
 
 ### 2. Voice Grid, Server Tag Drag & Channel Architecture
 > -# **__Under-the-Hood:__** Real-time \`voiceStateUpdate\` + \`userUpdate\` gateway listeners trigger 0ms VC drag on watched Server Tags, auto-stop on tag change, honor Extra Owner pause/resume, and run loop/mass voice moves cleanly.
--# ${BULLET_EMOJI} **__Commands:__** \`tagdrag\` (\`tdrag\`, \`servertagdrag\`, \`clandrag\`, +11 aliases), \`tagdragstop\` (\`tdragstop\`, \`tagstop\`), \`tagdragresume\` (\`tdragresume\`, \`tagresume\`), \`vcdrag\`, \`vcdragstop\`, \`massmove\`, \`massdc\`, \`muteall\`, \`jtc\`, \`vcprotect\`
+-# ${BULLET_EMOJI} **__Commands:__** \`tagdrag\` (\`tdrag\`, \`servertagdrag\`, \`clandrag\`, +11 aliases), \`tagdragstop\` (\`tdragstop\`, \`tagstop\`), \`tagdragresume\` (\`tdragresume\`, \`tagresume\`), \`vcdrag\`, \`vcdragstop\`, \`massmove\`, \`massdc\`, \`muteall\`, \`jtc\`, \`vcprotect\`, \`cammode\`
 
 ### 3. Mass Moderation & Action Velocity Architecture
 > -# **__Under-the-Hood:__** Sequential REST execution with hierarchy checks. Velocity tripwires (>3 actions/10s) quarantine rogue staff, while pre-action DMs and SQLite forensics record accountability.
