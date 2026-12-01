@@ -7,6 +7,12 @@ import { hasCriticalOnboardingPerms } from '../utils/onboardingGuard.js';
 const TICK = '<a:black_dot:1544740123403620422>';
 const ARROW = '<a:z_arrow_pink1:1523082728004653138>';
 
+function getUnifiedHumanRoles(config) {
+  const h = Array.isArray(config?.autoroleHuman) ? config.autoroleHuman : (config?.autoroleHuman ? [config.autoroleHuman] : []);
+  const legacy = Array.isArray(config?.autoroleIds) ? config.autoroleIds : (config?.autoroleIds ? [config.autoroleIds] : []);
+  return Array.from(new Set([...h, ...legacy].filter(Boolean)));
+}
+
 function formatRoles(roleData) {
   if (!roleData) return '`None`';
   if (Array.isArray(roleData)) {
@@ -18,10 +24,12 @@ function formatRoles(roleData) {
 
 export function getAutoRolePanel(guildId, client) {
   const config = db.getGuildConfig(guildId) || {};
-  
-  const humanRole = formatRoles(config.autoroleHuman);
+  const vCfg = db.getVerification ? db.getVerification(guildId) : {};
+  const verificationActive = Boolean(vCfg && vCfg.enabled !== false && (vCfg.verifiedRoleId || vCfg.roleId));
+
+  const humanRole = formatRoles(getUnifiedHumanRoles(config));
   const botRole = formatRoles(config.autoroleBot);
-  
+
   const vanityStr = config.vanityString ? `**${config.vanityString}**` : '`None`';
   const vanityRole = formatRoles(config.vanityRole);
 
@@ -79,7 +87,7 @@ export function getAutoRolePanel(guildId, client) {
       { type: 14, divider: true },
       {
         type: 10,
-        content: `-# **${TICK} Join Auto-Roles:**\n-# **${BULLET_EMOJI} Humans:**  ${ARROW}  ${humanRole}\n-# **${BULLET_EMOJI} Bots:**  ${ARROW}  ${botRole}\n\n-# **${TICK} Vanity Status Rewards:**\n-# **${BULLET_EMOJI} Target String:**  ${ARROW}  ${vanityStr}\n-# **${BULLET_EMOJI} Reward Roles:**  ${ARROW}  ${vanityRole}`
+        content: `-# **${TICK} Join Auto-Roles:**\n-# **${BULLET_EMOJI} Humans (${verificationActive ? 'After Verification' : 'On Join'}):**  ${ARROW}  ${humanRole}\n-# **${BULLET_EMOJI} Bots:**  ${ARROW}  ${botRole}\n\n-# **${TICK} Vanity Status Rewards:**\n-# **${BULLET_EMOJI} Target String:**  ${ARROW}  ${vanityStr}\n-# **${BULLET_EMOJI} Reward Roles:**  ${ARROW}  ${vanityRole}`
       },
       { type: 14, divider: true },
       row1.toJSON(),
@@ -119,13 +127,14 @@ export async function handleAutoRoleMenu(interaction) {
   }
 
   if (interaction.customId === 'autorole_human_select') {
-    db.updateGuildConfig(guildId, { autoroleHuman: roleIds });
+    db.updateGuildConfig(guildId, { autoroleHuman: roleIds, autoroleIds: [] });
   } else if (interaction.customId === 'autorole_bot_select') {
     db.updateGuildConfig(guildId, { autoroleBot: roleIds });
   } else if (interaction.customId === 'autorole_vanity_select') {
     db.updateGuildConfig(guildId, { vanityRole: roleIds });
   }
-  
+  if (typeof db.flushSync === 'function') db.flushSync();
+
   return interaction.update(getAutoRolePanel(guildId, interaction.client));
 }
 
@@ -133,14 +142,16 @@ export async function handleAutoRoleButton(interaction) {
   if (interaction.customId === 'autorole_close') {
     return interaction.message.delete().catch(() => null);
   }
-  
+
   if (interaction.customId === 'autorole_clear') {
-    db.updateGuildConfig(interaction.guild.id, { 
+    db.updateGuildConfig(interaction.guild.id, {
       autoroleHuman: null,
+      autoroleIds: [],
       autoroleBot: null,
       vanityRole: null,
       vanityString: null
     });
+    if (typeof db.flushSync === 'function') db.flushSync();
     return interaction.update(getAutoRolePanel(interaction.guild.id, interaction.client));
   }
   

@@ -1226,26 +1226,48 @@ export function registerDashboardRoutes(app, client) {
   // ---------------------------------------------------------------------------
   // AUTOROLE & VANITY
   // ---------------------------------------------------------------------------
+  const getUnifiedHumanAutoroles = (cfg) => {
+    const h = Array.isArray(cfg?.autoroleHuman) ? cfg.autoroleHuman : (cfg?.autoroleHuman ? [cfg.autoroleHuman] : []);
+    const legacy = Array.isArray(cfg?.autoroleIds) ? cfg.autoroleIds : (cfg?.autoroleIds ? [cfg.autoroleIds] : []);
+    return Array.from(new Set([...h, ...legacy].map(cleanId).filter(id => /^\d{15,22}$/.test(id))));
+  };
+
   api.get('/guilds/:guildId/settings/autorole', requireAuth(client), requireGuildAccess(client), (req, res) => {
     const cfg = db.getGuildConfig(req.targetGuild.id);
+    const vCfg = db.getVerification ? db.getVerification(req.targetGuild.id) : {};
+    const verificationActive = Boolean(vCfg && vCfg.enabled !== false && (vCfg.verifiedRoleId || vCfg.roleId));
     res.json({
       ok: true,
-      autoroleHuman: Array.isArray(cfg.autoroleHuman) ? cfg.autoroleHuman : (cfg.autoroleHuman ? [cfg.autoroleHuman] : []),
+      autoroleHuman: getUnifiedHumanAutoroles(cfg),
       autoroleBot: Array.isArray(cfg.autoroleBot) ? cfg.autoroleBot : (cfg.autoroleBot ? [cfg.autoroleBot] : []),
       vanityRole: Array.isArray(cfg.vanityRole) ? cfg.vanityRole : (cfg.vanityRole ? [cfg.vanityRole] : []),
-      vanityString: cfg.vanityString || ''
+      vanityString: cfg.vanityString || '',
+      verificationActive
     });
   });
 
   api.post('/guilds/:guildId/settings/autorole', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
     const { autoroleHuman, autoroleBot, vanityRole, vanityString } = req.body || {};
+    const cleanHuman = cleanIdArr(autoroleHuman);
+    const cleanBot = cleanIdArr(autoroleBot);
+    const cleanVanity = cleanIdArr(vanityRole);
+    const cleanVanityStr = String(vanityString || '').trim();
     db.updateGuildConfig(req.targetGuild.id, {
-      autoroleHuman: cleanIdArr(autoroleHuman),
-      autoroleBot: cleanIdArr(autoroleBot),
-      vanityRole: cleanIdArr(vanityRole),
-      vanityString: String(vanityString || '').trim()
+      autoroleHuman: cleanHuman,
+      autoroleIds: [],
+      autoroleBot: cleanBot,
+      vanityRole: cleanVanity,
+      vanityString: cleanVanityStr
     });
-    res.json({ ok: true, message: 'AutoRole & Vanity settings saved.' });
+    if (typeof db.flushSync === 'function') db.flushSync();
+    res.json({
+      ok: true,
+      autoroleHuman: cleanHuman,
+      autoroleBot: cleanBot,
+      vanityRole: cleanVanity,
+      vanityString: cleanVanityStr,
+      message: 'AutoRole & Vanity settings saved.'
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -1568,7 +1590,14 @@ export function registerDashboardRoutes(app, client) {
   // ---------------------------------------------------------------------------
   api.get('/guilds/:guildId/settings/verify', requireAuth(client), requireGuildAccess(client), (req, res) => {
     const v = db.getVerification ? db.getVerification(req.targetGuild.id) : null;
-    res.json({ ok: true, roleId: v?.roleId || '', channelId: v?.channelId || '', mode: v?.mode || 'button', messageId: v?.messageId || '' });
+    res.json({
+      ok: true,
+      roleId: v?.verifiedRoleId || v?.roleId || '',
+      unverifiedRoleId: v?.unverifiedRoleId || '',
+      channelId: v?.channelId || '',
+      mode: v?.mode || 'button',
+      messageId: v?.messageId || ''
+    });
   });
 
   api.post('/guilds/:guildId/settings/verify', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
@@ -1589,44 +1618,38 @@ export function registerDashboardRoutes(app, client) {
 
     const cleanRoleId = cleanId(roleId);
     const cleanChannelId = cleanId(channelId);
-    const safeMode = ['button', 'captcha', 'math'].includes(mode) ? mode : 'button';
+    const safeMode = ['button', 'captcha', 'math', 'pin'].includes(mode) ? mode : 'button';
     const existing = db.getVerification(guild.id) || {};
+    const nextRoleId = cleanRoleId || existing.verifiedRoleId || existing.roleId || '';
+    const nextChannelId = cleanChannelId || existing.channelId || '';
 
     if (action === 'deploy') {
-      const targetRoleId = cleanRoleId || existing.roleId;
-      const targetChId = cleanChannelId || existing.channelId;
-      if (!targetRoleId || !targetChId) {
+      if (!nextRoleId || !nextChannelId) {
         return res.status(400).json({ ok: false, error: 'Select both a Verification Role and a Channel to deploy the panel.' });
       }
-      const role = guild.roles.cache.get(targetRoleId) || await guild.roles.fetch(targetRoleId).catch(() => null);
-      const ch = guild.channels.cache.get(targetChId) || await guild.channels.fetch(targetChId).catch(() => null);
-      if (!role) return res.status(404).json({ ok: false, error: 'Verification role not found.' });
-      if (!ch || !ch.isTextBased()) return res.status(404).json({ ok: false, error: 'Verification channel not found.' });
-      const { getRandomHeadingGlyph } = await import('../utils/emojis.js');
-      const panelMsg = await ch.send({
-        content: '',
-        components: [
-          {
-            type: 17,
-            components: [{ type: 10, content: `# ${getRandomHeadingGlyph()} **System Authentication**\n\n-# **Welcome to the server! Access to standard channels is currently restricted.**\n-# **To gain entry, you must verify your identity by clicking the authentication button below.**\n\n<:info_jtc:1524111455404953663> **__Authentication Details__**\n-# **\u2022 Verification Challenge: ${safeMode.toUpperCase()}**\n-# **\u2022 Role Granted: ${role.name}**\n-# **\u2022 Blocks automated bot raids and malicious accounts.**` }]
-          },
-          {
-            type: 1,
-            components: [
-              { type: 2, custom_id: 'verify_button', label: 'Authenticate Identity', style: 2, emoji: { id: '1524120618864214206' } }
-            ]
-          }
-        ],
-        flags: 32768
-      });
-      db.updateVerification(guild.id, { roleId: role.id, channelId: ch.id, messageId: panelMsg.id, mode: safeMode });
-      return res.json({ ok: true, message: `Verification panel deployed to #${ch.name}!` });
+      const { deployVerifyPanel, applyVerificationPermissions } = await import('../commands/verify.js');
+      const nextCfg = {
+        ...existing,
+        enabled: true,
+        roleId: nextRoleId,
+        verifiedRoleId: nextRoleId,
+        channelId: nextChannelId,
+        mode: safeMode
+      };
+      await applyVerificationPermissions(guild, nextCfg).catch(() => null);
+      const dep = await deployVerifyPanel(guild, nextCfg);
+      if (!dep.ok) {
+        return res.status(400).json({ ok: false, error: dep.error || 'Could not deploy verification panel.' });
+      }
+      return res.json({ ok: true, message: `Verification panel deployed to #${dep.channel.name}!` });
     }
 
     db.updateVerification(guild.id, {
       ...existing,
-      roleId: cleanRoleId || existing.roleId || '',
-      channelId: cleanChannelId || existing.channelId || '',
+      enabled: Boolean(nextRoleId && nextChannelId) ? existing.enabled !== false : existing.enabled,
+      roleId: nextRoleId,
+      verifiedRoleId: nextRoleId,
+      channelId: nextChannelId,
       mode: safeMode
     });
     res.json({ ok: true, message: 'Verification gate settings saved.' });

@@ -3343,9 +3343,16 @@
     $('arHumanAddBtn')?.addEventListener('click', () => addAr('humanRoles', 'arHumanRole', 'arHumanRoleId'));
     $('arBotAddBtn')?.addEventListener('click', () => addAr('botRoles', 'arBotRole', 'arBotRoleId'));
     $('arVanityAddBtn')?.addEventListener('click', () => addAr('vanityRoles', 'arVanityRole', 'arVanityRoleId'));
+    $('arHumanRole')?.addEventListener('change', () => addAr('humanRoles', 'arHumanRole', 'arHumanRoleId'));
+    $('arBotRole')?.addEventListener('change', () => addAr('botRoles', 'arBotRole', 'arBotRoleId'));
+    $('arVanityRole')?.addEventListener('change', () => addAr('vanityRoles', 'arVanityRole', 'arVanityRoleId'));
     $('arSaveBtn')?.addEventListener('click', async () => {
+      // Auto-commit any currently selected dropdown value or pasted Role ID before saving
+      addAr('humanRoles', 'arHumanRole', 'arHumanRoleId');
+      addAr('botRoles', 'arBotRole', 'arBotRoleId');
+      addAr('vanityRoles', 'arVanityRole', 'arVanityRoleId');
       try {
-        await api(`/api/guilds/${state.currentGuildId}/settings/autorole`, {
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/autorole`, {
           method: 'POST',
           body: {
             autoroleHuman: state.autoroleDraft.humanRoles,
@@ -3354,6 +3361,9 @@
             vanityString: $('arVanityString')?.value || '',
           },
         });
+        if (res && Array.isArray(res.autoroleHuman)) {
+          renderAutoroleSettings(res);
+        }
         showToast('Auto Role & Vanity saved!', 'success');
       } catch (e) { showToast(e.message, 'error'); }
     });

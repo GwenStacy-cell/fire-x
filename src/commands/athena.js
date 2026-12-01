@@ -354,12 +354,13 @@ export async function buildLiveCommandStatusPayload(guild, member, user, cmdName
       actionButtons.push({ type: 2, custom_id: 'athena_act_welcome_vars', label: 'Placeholders Guide', style: 2 });
       actionButtons.push({ type: 2, custom_id: 'athena_act_welcome_test', label: 'Test Welcome Card', style: 2 });
     } else if (cleanName === 'autorole') {
-      const humanRoles = (cfg.autoroles && cfg.autoroles.length) 
-        ? cfg.autoroles.map(r => `<@&${r}>`).join(', ') 
-        : '`None Bound`';
-      const botRoles = (cfg.botAutoroles && cfg.botAutoroles.length) 
-        ? cfg.botAutoroles.map(r => `<@&${r}>`).join(', ') 
-        : '`None Bound`';
+      const hList = Array.from(new Set([
+        ...(Array.isArray(cfg.autoroleHuman) ? cfg.autoroleHuman : (cfg.autoroleHuman ? [cfg.autoroleHuman] : [])),
+        ...(Array.isArray(cfg.autoroleIds) ? cfg.autoroleIds : [])
+      ].filter(Boolean)));
+      const bList = Array.isArray(cfg.autoroleBot) ? cfg.autoroleBot : (cfg.autoroleBot ? [cfg.autoroleBot] : []);
+      const humanRoles = hList.length ? hList.map(r => `<@&${r}>`).join(', ') : '`None Bound`';
+      const botRoles = bList.length ? bList.map(r => `<@&${r}>`).join(', ') : '`None Bound`';
       statusPoints.push(`-# ${BULLET_EMOJI} **Human Auto-Roles:** ${humanRoles}`);
       statusPoints.push(`-# ${BULLET_EMOJI} **Bot Auto-Roles:** ${botRoles}`);
     } else if (cleanName === 'counting') {

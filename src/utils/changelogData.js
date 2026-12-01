@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '01 December 2026',
+    version: 'v4.0.55',
+    headline: 'Dashboard AutoRole Auto-Commit Sync, Universal Post-Verify AutoRole Release & Bot Join Roles',
+    summary: 'Fixed Dashboard AutoRole saving empty arrays when picking roles without clicking Add first, unified autoroleHuman and legacy autoroleIds across !autorole, !autorole-config, !athena, and Dashboard API with synchronous flush, enforced holding human AutoRoles until verification completes (even without an Unverified role), and restored Bot AutoRole assignment on permitted bot joins.',
+    whatsNew: [
+      { title: 'Universal Verification-Gated AutoRole Release', desc: 'Human AutoRoles are now always held on join whenever Verification is active (regardless of whether AutoRole was configured first or whether an Unverified role is bound) and granted immediately upon completing verification.' },
+      { title: 'Dashboard AutoRole Auto-Add & Sync', desc: 'Dashboard dropdown selections auto-populate AutoRole chips immediately and Save Config auto-commits pending selections/pasted Role IDs, flushes via db.flushSync(), and syncs /settings/verify with deployVerifyPanel() and 6-Digit PIN mode.' }
+    ],
+    improvements: [
+      { title: 'Unified !autorole, !autorole-config & !athena Display', desc: 'Merged autoroleHuman and legacy autoroleIds across getAutoRolePanel(), autorole-config, athena.js, and /settings/autorole, showing live delivery status (After Verification vs On Join).' }
+    ],
+    fixes: [
+      { title: 'Fixed Early Return Blocking Bot AutoRoles', desc: 'Moved assignBotAutorolesIfConfigured() before bot-join early returns in guildMemberAdd.js so authorized and owner-added bots receive configured Bot AutoRoles.' }
+    ]
+  },
+  {
+    date: '01 December 2026',
     version: 'v4.0.54',
     headline: 'Verification Strict Unverified Isolation, Verified Member Permissions & Held AutoRole Release',
     summary: 'Configured Verification Auto Setup & Sync Permissions to grant Verified members standard chat/voice permissions while locking Unverified roles at 0n server permissions and hiding all non-verify categories, sibling channels, and un-synced channels, and deferred human AutoRoles until verification completes.',

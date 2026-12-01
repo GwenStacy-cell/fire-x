@@ -591,7 +591,17 @@ async function completeMemberVerification(interaction) {
   const hasVerified = member.roles.cache.has(verifiedRole.id);
   const hasUnverified = Boolean(unverifiedRole && member.roles.cache.has(unverifiedRole.id));
 
-  if (hasVerified && !hasUnverified) {
+  // Resolve configured human AutoRoles (released after verification completes)
+  const gCfg = db.getGuildConfig(guild.id);
+  const humanIds = Array.isArray(gCfg?.autoroleHuman) ? gCfg.autoroleHuman : (gCfg?.autoroleHuman ? [gCfg.autoroleHuman] : []);
+  const legacyIds = Array.isArray(gCfg?.autoroleIds) ? gCfg.autoroleIds : (gCfg?.autoroleIds ? [gCfg.autoroleIds] : []);
+  const pendingAutoIds = (!member.user?.bot && verifyData.holdAutorole !== false)
+    ? [...new Set([...legacyIds, ...humanIds])].filter(
+      rid => rid && rid !== verifiedRole.id && (!unverifiedRole || rid !== unverifiedRole.id) && !member.roles.cache.has(rid)
+    )
+    : [];
+
+  if (hasVerified && !hasUnverified && pendingAutoIds.length === 0) {
     return interaction.reply(cv2.e.info(
       `Already Verified | ${TICK_EMOJI}`,
       `You already hold <@&${verifiedRole.id}> and have full server access.`
@@ -606,33 +616,37 @@ async function completeMemberVerification(interaction) {
   }
 
   // Release any held human AutoRoles once verification is complete
-  if (!member.user?.bot && verifyData.holdAutorole !== false) {
-    const gCfg = db.getGuildConfig(guild.id);
-    const humanIds = Array.isArray(gCfg?.autoroleHuman) ? gCfg.autoroleHuman : (gCfg?.autoroleHuman ? [gCfg.autoroleHuman] : []);
-    const legacyIds = Array.isArray(gCfg?.autoroleIds) ? gCfg.autoroleIds : (gCfg?.autoroleIds ? [gCfg.autoroleIds] : []);
-    const pendingAutoIds = [...new Set([...legacyIds, ...humanIds])].filter(
-      rid => rid && rid !== verifiedRole.id && (!unverifiedRole || rid !== unverifiedRole.id) && !member.roles.cache.has(rid)
-    );
-    if (pendingAutoIds.length > 0) {
-      const rolesToRelease = [];
-      for (const rid of pendingAutoIds) {
-        const r = await resolveGuildEntityById(guild, 'role', rid);
-        if (r && r.editable && r.position < botHighest) {
-          rolesToRelease.push(r);
-        }
+  const releasedRoleMentions = [];
+  if (pendingAutoIds.length > 0) {
+    const rolesToRelease = [];
+    for (const rid of pendingAutoIds) {
+      const r = await resolveGuildEntityById(guild, 'role', rid);
+      if (r && r.editable && r.position < botHighest) {
+        rolesToRelease.push(r);
       }
-      if (rolesToRelease.length > 0) {
-        await member.roles.add(rolesToRelease, 'Athena Verification: Released held human AutoRoles after verification').catch(() => null);
+    }
+    if (rolesToRelease.length > 0) {
+      const bulkOk = await member.roles.add(rolesToRelease, 'Athena Verification: Released held human AutoRoles after verification')
+        .then(() => true)
+        .catch(() => false);
+      if (bulkOk) {
+        for (const r of rolesToRelease) releasedRoleMentions.push(`<@&${r.id}>`);
+      } else {
+        for (const r of rolesToRelease) {
+          const singleOk = await member.roles.add(r, 'Athena Verification: Released held human AutoRole after verification').then(() => true).catch(() => false);
+          if (singleOk) releasedRoleMentions.push(`<@&${r.id}>`);
+        }
       }
     }
   }
 
   const userLink = formatUserLink(member, guild);
+  const autoRoleText = releasedRoleMentions.length > 0 ? `\n> -# ${BULLET_EMOJI} **AutoRoles Granted:** ${releasedRoleMentions.join(' ')}` : '';
   const clearedText = hasUnverified ? `\n> -# ${BULLET_EMOJI} **Removed:** <@&${unverifiedRole.id}>` : '';
   return interaction.reply(cv2.e.success(
     `Verification Complete | ${TICK_EMOJI}`,
     `Welcome ${userLink}! You have been verified and granted access to **${guild.name}**.\n\n` +
-    `> -# ${BULLET_EMOJI} **Granted:** <@&${verifiedRole.id}>${clearedText}`
+    `> -# ${BULLET_EMOJI} **Granted:** <@&${verifiedRole.id}>${autoRoleText}${clearedText}`
   )).catch(() => null);
 }
 

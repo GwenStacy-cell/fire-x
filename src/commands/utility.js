@@ -4133,10 +4133,13 @@ commands.push({
     const action = interaction.options.getString('action');
     const role = interaction.options.getRole('role');
     const cfg = db.getGuildConfig(interaction.guild.id);
-    let currentRoles = cfg.autoroleIds || [];
+    const hRoles = Array.isArray(cfg.autoroleHuman) ? cfg.autoroleHuman : (cfg.autoroleHuman ? [cfg.autoroleHuman] : []);
+    const lRoles = Array.isArray(cfg.autoroleIds) ? cfg.autoroleIds : [];
+    let currentRoles = Array.from(new Set([...hRoles, ...lRoles].filter(Boolean)));
 
     if (action === 'clear') {
-      db.updateGuildConfig(interaction.guild.id, { autoroleIds: [] });
+      db.updateGuildConfig(interaction.guild.id, { autoroleHuman: [], autoroleIds: [] });
+      if (typeof db.flushSync === 'function') db.flushSync();
       return interaction.reply(cv2.success('Autorole Cleared', 'All autoroles have been removed.'));
     }
 
@@ -4149,7 +4152,8 @@ commands.push({
         return interaction.reply(cv2.warn('Already Added', `The role ${role} is already in the autorole list.`));
       }
       currentRoles.push(role.id);
-      db.updateGuildConfig(interaction.guild.id, { autoroleIds: currentRoles });
+      db.updateGuildConfig(interaction.guild.id, { autoroleHuman: currentRoles, autoroleIds: [] });
+      if (typeof db.flushSync === 'function') db.flushSync();
       return interaction.reply(cv2.success('Autorole Added', `Successfully added ${role} to the autorole list.\nTotal roles: \`${currentRoles.length}\``));
     }
 
@@ -4158,7 +4162,8 @@ commands.push({
         return interaction.reply(cv2.warn('Not Found', `The role ${role} is not in the autorole list.`));
       }
       currentRoles = currentRoles.filter(id => id !== role.id);
-      db.updateGuildConfig(interaction.guild.id, { autoroleIds: currentRoles });
+      db.updateGuildConfig(interaction.guild.id, { autoroleHuman: currentRoles, autoroleIds: [] });
+      if (typeof db.flushSync === 'function') db.flushSync();
       return interaction.reply(cv2.success('Autorole Removed', `Successfully removed ${role} from the autorole list.\nTotal roles: \`${currentRoles.length}\``));
     }
   }

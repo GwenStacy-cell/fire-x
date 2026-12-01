@@ -1827,7 +1827,7 @@
           <div class="cmd-card cmd-accent-violet rounded-2xl p-5 space-y-2">
             <span class="font-mono text-[10px] text-violet-400 uppercase tracking-widest">ONBOARDING &amp; VANITY REWARDS</span>
             <h2 class="text-xl font-semibold text-on-surface">Auto Role &amp; Vanity</h2>
-            <p class="text-sm text-on-surface-variant">Automatically assign roles when humans or bots join, plus reward members carrying your custom status vanity invite string.</p>
+            <p class="text-sm text-on-surface-variant">Automatically assign roles to bots on join and to humans on join (or automatically after Verification if the Verification System is active), plus reward members carrying your custom status vanity invite string.</p>
           </div>
           <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-4">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1893,8 +1893,9 @@
                 <label class="block font-mono text-[10px] text-outline uppercase mb-1">Verification Mode</label>
                 <select id="vrMode" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
                   <option value="button">Button Click</option>
-                  <option value="captcha">Captcha (DM)</option>
-                  <option value="math">Math (DM)</option>
+                  <option value="captcha">Captcha (Image)</option>
+                  <option value="math">Math Challenge</option>
+                  <option value="pin">6-Digit Security PIN</option>
                 </select>
               </div>
             </div>

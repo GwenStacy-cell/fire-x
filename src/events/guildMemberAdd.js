@@ -37,10 +37,24 @@ export default {
     // 0. BOT ADD GUARD — STRICT SERVER OWNER EXCLUSIVE
     // Only the Server Owner can add bots inside a server.
     // ==========================================
+    const assignBotAutorolesIfConfigured = async () => {
+      const botRoleIds = Array.isArray(config.autoroleBot) ? config.autoroleBot : (config.autoroleBot ? [config.autoroleBot] : []);
+      if (botRoleIds.length === 0) return;
+      const rolesToAdd = [];
+      for (const roleId of botRoleIds) {
+        const role = guild.roles.cache.get(roleId) || await guild.roles.fetch(roleId).catch(() => null);
+        if (role && role.editable) rolesToAdd.push(role);
+      }
+      if (rolesToAdd.length > 0) {
+        await member.roles.add(rolesToAdd, 'Athena Prime: Bot AutoRole').catch(() => null);
+      }
+    };
+
     if (member.user.bot) {
       if ((config.securityEnabled && config.antiNukeEnabled) && config.antinukeModules?.antiBotAdd !== false) {
         // If bot is already explicitly in !botwhitelist (Server Owner pre-approved), permit entry immediately
         if (isBotAuthorized(guild, member.id)) {
+          await assignBotAutorolesIfConfigured();
           return;
         }
 
@@ -61,6 +75,7 @@ export default {
             `<a:target_blink:1565667466984554588> If this bot attempts ANY destructive action (even 1 delete/ban/create/webhook/timeout), Athena will execute an instant single-shot **Raw Ban** before its 2nd action.\n` +
             `<a:target_blink:1565667466984554588> To grant full Anti-Nuke immunity, run \`!botwhitelist add ${member.id}\`.`
           )).catch(() => null);
+          await assignBotAutorolesIfConfigured();
           return;
         }
 
@@ -109,6 +124,8 @@ export default {
             severity: 'critical'
           });
         } catch {}
+      } else {
+        await assignBotAutorolesIfConfigured();
       }
       return;
     }
@@ -477,14 +494,17 @@ export default {
     const legacyRoleIds = Array.isArray(config.autoroleIds) ? config.autoroleIds : (config.autoroleIds ? [config.autoroleIds] : []);
     
     const verifyCfgForAutorole = db.getVerification(guild.id);
-    const shouldHoldHumanAutorole = Boolean(
-      !member.user.bot &&
+    const isVerificationActive = Boolean(
       verifyCfgForAutorole &&
       verifyCfgForAutorole.enabled !== false &&
-      verifyCfgForAutorole.unverifiedRoleId &&
+      (verifyCfgForAutorole.verifiedRoleId || verifyCfgForAutorole.roleId)
+    );
+    const shouldHoldHumanAutorole = Boolean(
+      !member.user.bot &&
+      isVerificationActive &&
       verifyCfgForAutorole.holdAutorole !== false
     );
-    const skipVerifiedRoleId = verifyCfgForAutorole?.enabled !== false && verifyCfgForAutorole?.unverifiedRoleId
+    const skipVerifiedRoleId = isVerificationActive
       ? (verifyCfgForAutorole.verifiedRoleId || verifyCfgForAutorole.roleId)
       : null;
 
@@ -492,7 +512,7 @@ export default {
       ? [...legacyRoleIds, ...botRoleIds]
       : (shouldHoldHumanAutorole
         ? []
-        : [...legacyRoleIds, ...humanRoleIds].filter(rid => !skipVerifiedRoleId || rid !== skipVerifiedRoleId));
+        : Array.from(new Set([...legacyRoleIds, ...humanRoleIds])).filter(rid => !skipVerifiedRoleId || rid !== skipVerifiedRoleId));
     if (allAutoroleIds.length > 0) {
       try {
         const rolesToAdd = [];
