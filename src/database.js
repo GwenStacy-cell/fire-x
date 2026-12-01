@@ -562,6 +562,7 @@ class Database {
           suffix: ''
         },
         voiceRoleId: null,
+        camModeVcIds: [],
         honeypotRoleId: null,
         gatekeeper: {
           enabled: false,
@@ -737,6 +738,7 @@ class Database {
         updated = true; 
       }
       if (cfg.honeypotRoleId === undefined) { cfg.honeypotRoleId = null; updated = true; }
+      if (!Array.isArray(cfg.camModeVcIds)) { cfg.camModeVcIds = []; updated = true; }
       if (!cfg.gatekeeper) {
         cfg.gatekeeper = { enabled: false, minAgeHours: 24, requireAvatar: false, action: 'quarantine' };
         updated = true;
@@ -802,6 +804,45 @@ class Database {
   setVoiceRole(guildId, roleId) {
     if (!guildId) return null;
     return this.updateGuildConfig(guildId, { voiceRoleId: roleId || null });
+  }
+
+  getCamModeVcs(guildId) {
+    if (!guildId) return [];
+    const list = this.getGuildConfig(guildId)?.camModeVcIds;
+    if (!Array.isArray(list)) return [];
+    return Array.from(new Set(list.filter(Boolean).map(String)));
+  }
+
+  isCamModeVc(guildId, channelId) {
+    if (!guildId || !channelId) return false;
+    return this.getCamModeVcs(guildId).includes(String(channelId));
+  }
+
+  enableCamModeVc(guildId, channelId) {
+    if (!guildId || !channelId) return { added: false, list: [] };
+    const cid = String(channelId);
+    const current = this.getCamModeVcs(guildId);
+    if (current.includes(cid)) {
+      return { added: false, list: current };
+    }
+    const next = [...current, cid];
+    this.updateGuildConfig(guildId, { camModeVcIds: next });
+    return { added: true, list: next };
+  }
+
+  disableCamModeVc(guildId, channelId = null) {
+    if (!guildId) return { removed: false, removedIds: [], list: [] };
+    const current = this.getCamModeVcs(guildId);
+    if (channelId === 'all' || channelId === null) {
+      if (current.length === 0) return { removed: false, removedIds: [], list: [] };
+      this.updateGuildConfig(guildId, { camModeVcIds: [] });
+      return { removed: true, removedIds: current, list: [] };
+    }
+    const cid = String(channelId);
+    if (!current.includes(cid)) return { removed: false, removedIds: [], list: current };
+    const next = current.filter(id => id !== cid);
+    this.updateGuildConfig(guildId, { camModeVcIds: next });
+    return { removed: true, removedIds: [cid], list: next };
   }
 
   // Reaction Roles

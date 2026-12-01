@@ -3518,11 +3518,12 @@ export const helpModules = [
     "`!vcprotect <add|remove|list> @user` - Protect user from being dragged/muted `[Extra Owner]`",
     "`!moveprotect <add|remove|list> @user` - Protect user from being moved `[Extra Owner]`",
     "`!vclock / !vcunlock / !theatermode / !botvoice` - Lock VC, Theater Mode, or bot mute/deaf `[Extra Owner]`",
+    "`!cammode <on|off|all|status> [#vc]` - Enforce undeafened/unmuted join + 3s camera ON in VC `[Owner Only]`",
     "",
     "-# **Server Tag Auto-VC Drag & Voice Aliases**",
     "-# <a:target_blink:1565667466984554588> **!tagdrag Aliases (14):** `!tdrag`, `!servertagdrag`, `!dragtag`, `!vcdragtag`, `!tagvcdrag`, `!autotagdrag`, `!tagloop`, `!clandrag`, `!dragbytag`, `!vctagdrag`, `!stdrag`, `!tagvc`, `!servertag`, `!stagdrag`",
     "-# <a:target_blink:1565667466984554588> **Stop/Resume Aliases (8):** `!tdragstop`, `!stoptagdrag`, `!pausetagdrag`, `!tagstop`, `!tdragresume`, `!resumetagdrag`, `!unpausetagdrag`, `!tagresume`",
-    "-# <a:target_blink:1565667466984554588> **Other Voice Aliases:** `!normaljtc`, `!jtcstandard`, `!tieredjtc`, `!jtcsuite`, `!jointocreate`, `!tempvc`, `!voicechannel`, `!myvc`, `!vstats`, `!voicestats`, `!vcheatmap`, `!lockvc`, `!vclockdown`, `!vcl`, `!vcunl`, `!vcdeafenall`, `!serverdeafenall`, `!vcundeafenall`, `!serverundeafenall`, `!protectvc`, `!antimove`, `!vclockdownprotection`, `!mp`, `!theater`, `!tm`, `!bv`, `!botmute`, `!botdeafen`",
+    "-# <a:target_blink:1565667466984554588> **Other Voice Aliases:** `!normaljtc`, `!jtcstandard`, `!tieredjtc`, `!jtcsuite`, `!jointocreate`, `!tempvc`, `!voicechannel`, `!myvc`, `!vstats`, `!voicestats`, `!vcheatmap`, `!lockvc`, `!vclockdown`, `!vcl`, `!vcunl`, `!vcdeafenall`, `!serverdeafenall`, `!vcundeafenall`, `!serverundeafenall`, `!protectvc`, `!antimove`, `!vclockdownprotection`, `!mp`, `!theater`, `!tm`, `!bv`, `!botmute`, `!botdeafen`, `!camvc`, `!camgate`, `!vccam`, `!forcecam`",
     "-# <a:target_blink:1565667466984554588> **0ms Engine & JTC:** Tag drag fires at 0ms on VC join or `userUpdate`, stops on tag change, and obeys Extra Owner stop/resume."
   ] },
   { id: 'soundboard', category: 'VOICE & MEDIA', shortLabel: 'Soundboard', label: 'Soundboard & Lo-Fi Radio', emoji: 'soundboard', commands: [

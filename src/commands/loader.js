@@ -44,6 +44,7 @@ import { commands as moveprotectCmds } from './moveprotect.js';
 import { commands as vcprotectCmds } from './vcprotect.js';
 import { commands as serveroverviewCmds } from './serveroverview.js';
 import { commands as vcCmds } from './vc.js';
+import { commands as cammodeCmds } from './cammode.js';
 import { commands as hideCmds } from './hide.js';
 import { commands as userinfoCmds } from './userinfo.js';
 import { commands as rolemanagerCmds } from './rolemanager.js';
@@ -226,6 +227,7 @@ export const allCommands = [
   ...vcprotectCmds,
   ...serveroverviewCmds,
   ...vcCmds,
+  ...cammodeCmds,
   ...hideCmds,
   ...userinfoCmds,
   ...rolemanagerCmds,

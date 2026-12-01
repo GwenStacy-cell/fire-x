@@ -2289,6 +2289,10 @@ export default {
         if (interaction.isButton()) return handleAutoRoleButton(interaction);
         if (interaction.isAnySelectMenu()) return handleAutoRoleMenu(interaction);
       }
+      if (interaction.customId.startsWith('cammode_')) {
+        const { handleCamModeInteraction } = await import('../commands/cammode.js');
+        return handleCamModeInteraction(interaction);
+      }
       if (interaction.customId.startsWith('autoreact_')) {
 
         const { handleAutoReactButton, handleAutoReactMenu } = await import('../commands/autoreact.js');

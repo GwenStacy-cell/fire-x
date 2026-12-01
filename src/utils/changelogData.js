@@ -15,6 +15,20 @@ import { sanitizeCV2Payload } from '../cv2.js';
  */
 export const CHANGELOG_ENTRIES = [
   {
+    date: '02 December 2026',
+    version: 'v4.0.64',
+    headline: 'VC Cam-Mode Gate (!cammode / /cammode) with 3-Second Camera & Audio Enforcement',
+    summary: 'Added per-VC Cam-Mode enforcement (!cammode / /cammode) requiring all members—except Server Owner and Bot Owner—to join and remain undeafened and mic-unmuted and turn ON their camera within 3 seconds of joining or be automatically disconnected until turned off.',
+    whatsNew: [
+      { title: 'VC Cam-Mode Guard (!cammode / !camvc)', desc: 'Toggle Cam-Mode per voice channel via !cammode on/off/all/status, /cammode, or the interactive Components V2 channel-picker panel. Non-exempt members joining deafened or mic-muted are disconnected immediately; members without camera ON get a strict 3-second countdown before disconnect.' },
+      { title: 'Strict Owner-Only Exemption & Control', desc: 'Only the Server Owner and Bot Owner (plus bots) bypass Cam-Mode rules and hold toggle authority—admins, mods, and Extra Owners must comply like everyone else.' }
+    ],
+    improvements: [
+      { title: 'Database & MongoDB Persistence + Boot/Delete Cleanup', desc: 'Persisted camModeVcIds per guild with immediate MongoDB sync, automatic channelDelete cleanup, and startup enforcement sweeps.' }
+    ],
+    fixes: []
+  },
+  {
     date: '01 December 2026',
     version: 'v4.0.63',
     headline: 'Eliminated Dashboard Audit Log 50013 Missing Permissions Log Spam',

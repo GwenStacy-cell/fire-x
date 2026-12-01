@@ -3,6 +3,7 @@ import db from '../database.js';
 import { connectToHomeVc, updateBotVcStatus } from '../utils/voice.js';
 import { getVoiceConnection } from '@discordjs/voice';
 import { buildControlPanel, buildSharedPanel, setVoiceChannelStatus, scheduleJtcLobbyStatusSync, cleanupJtcRoomIfEmpty, cleanupAnyJtcRoomIfEmpty, buildJtcRoomStatus, syncJtcRoomTiming } from '../commands/jtc.js';
+import { handleCamModeVoiceState } from '../commands/cammode.js';
 import { evaluateTagDragForMember, updateUserPrimaryGuildCache, isUserInDragSession } from '../commands/vcdrag.js';
 import { PACHA_ARROW } from '../utils/emojis.js';
 import statsDB from '../statsDB.js';
@@ -112,6 +113,11 @@ export default {
         }
       }
     }
+
+    // ==========================================
+    // VC CAM-MODE ENFORCEMENT (Undeafened + Mic Unmuted + 3s Camera Gate)
+    // ==========================================
+    handleCamModeVoiceState(oldState, newState).catch(() => null);
 
     const theaterVcId = guildCfg?.theaterModeVcId;
     if (theaterVcId && member && !member.user.bot) {

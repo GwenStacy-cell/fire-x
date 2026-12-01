@@ -25,6 +25,14 @@ export default {
       db.save();
     }
 
+    // Cam-Mode VC Cleanup
+    if (db.isCamModeVc?.(channel.guild.id, channel.id)) {
+      db.disableCamModeVc(channel.guild.id, channel.id);
+      import('../commands/cammode.js')
+        .then((m) => m.clearCamModeTimersForChannel?.(channel.guild.id, channel.id))
+        .catch(() => null);
+    }
+
     // Ephemeral Burn Room Sync - Clean up and prevent antinuke restore
     if (db.cache.burnRooms?.[channel.id]) {
       db.removeBurnRoom(channel.id);

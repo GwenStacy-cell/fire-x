@@ -615,6 +615,11 @@ export default {
     // Restore active unended VC drag sessions from database
     restoreActiveVcDrags(client).catch(() => {});
 
+    // Sweep any active Cam-Mode VCs after boot
+    import('../commands/cammode.js')
+      .then((m) => m.enforceAllCamModeVcs?.(client))
+      .catch(() => null);
+
     // JTC Orphan Room Sweeper & Live VC Elapsed Timing Updater (Every 45s)
     const runJtcOrphanAndTimingSync = async () => {
       try {
@@ -657,7 +662,7 @@ export default {
 
       console.log(chalk.blue(' Syncing slash commands globally...'));
 
-      const prioritySlash = ['athena', 'ask', 'security', 'antinuke', 'news', 'ticket', 'ticketpanel', 'verify', 'welcome', 'autorole', 'panic', 'rate', 'stats'];
+      const prioritySlash = ['athena', 'ask', 'security', 'antinuke', 'news', 'ticket', 'ticketpanel', 'verify', 'welcome', 'autorole', 'cammode', 'panic', 'rate', 'stats'];
       const eligibleSlash = allCommands.filter(cmd => !cmd.hidden && !cmd.slashHidden && typeof cmd.executeSlash === 'function');
       eligibleSlash.sort((a, b) => {
         const aPri = prioritySlash.indexOf(a.name);
