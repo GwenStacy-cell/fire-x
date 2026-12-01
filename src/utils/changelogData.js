@@ -16,6 +16,17 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '01 December 2026',
+    version: 'v4.0.58',
+    headline: 'Redesigned Enuke Announcement Card Components V2 UI',
+    summary: 'Upgraded buildNukeAnnouncement() in enuke.js to a modern Components V2 Section + executor avatar thumbnail card with symmetrical ninja-bullet heading, blockquote banner, code-pill channel/actor telemetry, and live Discord relative timestamps.',
+    whatsNew: [
+      { title: 'Modernized Enuke Announcement Card', desc: 'Replaced the underlined cv2.danger preset card with a structured Components V2 Section header, executor avatar thumbnail accessory, blockquote callout, clickable nickname link, and native Discord <t:...> timestamps.' }
+    ],
+    improvements: [],
+    fixes: []
+  },
+  {
+    date: '01 December 2026',
     version: 'v4.0.57',
     headline: 'Fixed Uncaught ERR_HTTP2_NO_SOCKET_MANIPULATION Crash Loop in HTTP/2 Pool',
     summary: 'Eliminated uncaught ERR_HTTP2_NO_SOCKET_MANIPULATION exceptions thrown when accessing session.socket on Node.js ClientHttp2Session instances in rawTlsBanLane.js and enuke.js by configuring TCP_NODELAY, keep-alive, and unref inside a shared connectDiscordHttp2() createConnection hook.',

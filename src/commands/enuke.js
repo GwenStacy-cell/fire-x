@@ -5,7 +5,8 @@ import dns from 'node:dns';
 import net from 'node:net';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 import cv2, { sanitizeCV2Payload } from '../cv2.js';
-import { isBotOwnerSync } from '../utils/helpers.js';
+import { isBotOwnerSync, formatUserLink } from '../utils/helpers.js';
+import { BULLET_EMOJI, NINJA_BULLET, NINJA_BULLET_RTL } from '../utils/emojis.js';
 import {
   connectDiscordHttp2,
   getRouteWaitMs,
@@ -527,38 +528,65 @@ export function buildNukeAnnouncement(channelName, executor, options = {}) {
       flags: MessageFlags.IsComponentsV2
     });
   } else {
-    const now = new Date();
-    const timestampStr =
-      now.toLocaleDateString('en-GB', {
-        timeZone: 'Asia/Kolkata',
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric'
-      }) +
-      ' ' +
-      now.toLocaleTimeString('en-GB', {
-        timeZone: 'Asia/Kolkata',
-        hour: '2-digit',
-        minute: '2-digit'
-      }) +
-      ' (IST)';
+    const epochSec = Math.floor(Date.now() / 1000);
+    const execUser = executor?.user || executor;
+    const actorTag = execUser?.username || execUser?.globalName || executor?.displayName || 'Prince';
+    const executorDisplay = (execUser?.id || executor?.id)
+      ? formatUserLink(executor)
+      : `**${actorTag}**`;
+    const avatarUrl =
+      (typeof execUser?.displayAvatarURL === 'function' ? execUser.displayAvatarURL({ extension: 'png', size: 256 }) : null) ||
+      'https://cdn.discordapp.com/embed/avatars/4.png';
 
-    const actorTag = executor?.tag || executor?.globalName || executor?.username || 'Bot Owner';
-    const baseText = 'This server has been nuked by Prince, Prince was Here!!!';
-    const desc = options.mentionEveryone ? `@everyone @here\n${baseText}` : baseText;
+    const pingLine = options.mentionEveryone ? '@everyone @here\n\n' : '';
+    const innerComps = [
+      {
+        type: 9,
+        components: [
+          {
+            type: 10,
+            content:
+              `# ${NINJA_BULLET} SERVER NUKED ${NINJA_BULLET_RTL}\n` +
+              `-# **SYSTEM OVERRIDE · OMEGA PROTOCOL EXECUTED**`
+          }
+        ],
+        accessory: {
+          type: 11,
+          media: { url: avatarUrl }
+        }
+      },
+      { type: 14, divider: true },
+      {
+        type: 10,
+        content:
+          `${pingLine}` +
+          `> **This server has been nuked by Prince — Prince was Here!!!**`
+      },
+      { type: 14, divider: true },
+      {
+        type: 10,
+        content:
+          `-# ${BULLET_EMOJI} **Channel:** \`#${channelName}\`\n` +
+          `-# ${BULLET_EMOJI} **Nuked By:** ${executorDisplay} · \`${actorTag}\`\n` +
+          `-# ${BULLET_EMOJI} **Executed:** <t:${epochSec}:f> (<t:${epochSec}:R>)`
+      },
+      { type: 14, divider: true },
+      {
+        type: 10,
+        content: `-# **You are deeply Fucked by Prince** <a:JL_crown_blue_star:1543509576232730678>`
+      }
+    ];
 
     payload = stripAccentBorder(
-      cv2.danger(
-        'SERVER NUKED',
-        desc,
-        [
-          { name: 'Channel Name', value: channelName, inline: false },
-          { name: 'Nuked By', value: actorTag, inline: false },
-          { name: 'Timestamp', value: timestampStr, inline: false }
+      sanitizeCV2Payload({
+        components: [
+          {
+            type: 17,
+            components: innerComps
+          }
         ],
-        'You are deeply Fucked by Prince <a:JL_crown_blue_star:1543509576232730678>'
-      )
+        flags: MessageFlags.IsComponentsV2
+      })
     );
   }
 
