@@ -16,6 +16,17 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '01 December 2026',
+    version: 'v4.0.61',
+    headline: 'Streamlined Enuke Blockquote UI & Updated Subheader Branding',
+    summary: 'Replaced ATHENA OVERLORD branding across buildNukeAnnouncement() and webhook announcement fallback with PRINCE AUTHORITY · SERVER TERMINATION COMPLETE, and consolidated the card body and telemetry into a sleek unified blockquote layout.',
+    whatsNew: [],
+    improvements: [
+      { title: 'Unified Blockquote Enuke Layout', desc: 'Merged the callout banner and Channel/By/Time telemetry into a single vertical blockquote card (reducing divider clutter) and replaced Athena Overlord wording with Prince Authority.' }
+    ],
+    fixes: []
+  },
+  {
+    date: '01 December 2026',
     version: 'v4.0.60',
     headline: 'Fixed JTC Null Channel / parentId Crash on Voice Disconnects',
     summary: 'Fixed a TypeError (Cannot read properties of null reading parentId) in voiceStateUpdate.js and database.js getTierInfo() when users left voice channels in guilds with tiered/secondary-only JTC setups where lobbyChannelId or unused tier slots were null.',

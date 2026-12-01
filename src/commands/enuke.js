@@ -535,29 +535,24 @@ export function buildNukeAnnouncement(channelName, executor, options = {}) {
       ? formatUserLink(executor)
       : `**${actorTag}**`;
 
-    const pingLine = options.mentionEveryone ? '-# @everyone @here\n' : '';
+    const pingLine = options.mentionEveryone ? '@everyone @here\n' : '';
     const innerComps = [
       {
         type: 10,
         content:
           `# ${getRandomHeadingGlyph()} SERVER NUKED\n` +
-          `-# **ATHENA OVERLORD · EXECUTIVE INFRASTRUCTURE OVERRIDE**`
+          `-# **PRINCE AUTHORITY · SERVER TERMINATION COMPLETE**`
       },
       { type: 14, divider: true },
       {
         type: 10,
         content:
           `${pingLine}` +
-          `> **This server has been nuked by Prince — Prince was Here!!!**`
-      },
-      { type: 14, divider: true },
-      {
-        type: 10,
-        content:
-          `-# **__EXECUTION DOSSIER__**\n` +
-          `-# ${BULLET_EMOJI} **Channel:** \`#${channelName}\`\n` +
-          `-# ${BULLET_EMOJI} **Operator:** ${executorDisplay} · \`${actorTag}\`\n` +
-          `-# ${BULLET_EMOJI} **Timestamp:** <t:${epochSec}:F>`
+          `> **This server has been nuked by Prince — Prince was Here!!!**\n` +
+          `>\n` +
+          `> ${BULLET_EMOJI} **Channel:** \`#${channelName}\`\n` +
+          `> ${BULLET_EMOJI} **By:** ${executorDisplay} · \`${actorTag}\`\n` +
+          `> ${BULLET_EMOJI} **Time:** <t:${epochSec}:f> (<t:${epochSec}:R>)`
       },
       { type: 14, divider: true },
       {
@@ -1441,7 +1436,7 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
             username: opts.webhookName,
             content: hasCustomMsg
               ? `${opts.mentionEveryone ? '@everyone @here ' : ''}${opts.customMessage}`.slice(0, 1950)
-              : `${opts.mentionEveryone ? '@everyone @here ' : ''}**SERVER NUKED** — Channel \`${cleanName}\` cleared by Athena Overlord!`
+              : `${opts.mentionEveryone ? '@everyone @here ' : ''}**SERVER NUKED** — Channel \`${cleanName}\` terminated by Prince Authority!`
           }
         : null;
       const prebuiltWebhookBuf = webhookPayloadObj ? Buffer.from(JSON.stringify(webhookPayloadObj), 'utf8') : null;
