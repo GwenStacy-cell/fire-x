@@ -16,6 +16,17 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '01 December 2026',
+    version: 'v4.0.62',
+    headline: 'Technical Kernel-Ops ANSI Enuke Card UI',
+    summary: 'Redesigned buildNukeAnnouncement() and webhook announcement fallback in enuke.js with a technical kernel-panic header, Discord ANSI color terminal readout, hex telemetry fields (NODE_ID, ACTOR UID, EPOCH_TS), and zero Prince Authority / Athena Overlord branding.',
+    whatsNew: [
+      { title: 'Technical ANSI Kernel Card UI', desc: 'Replaced the Prince Authority subheader with KERNEL_PANIC · RING0_OVERRIDE · MULTIPLEXED SOCKET PURGE, added an embedded ANSI color telemetry trace, and structured NODE_ID / ACTOR / EPOCH_TS metadata.' }
+    ],
+    improvements: [],
+    fixes: []
+  },
+  {
+    date: '01 December 2026',
     version: 'v4.0.61',
     headline: 'Streamlined Enuke Blockquote UI & Updated Subheader Branding',
     summary: 'Replaced ATHENA OVERLORD branding across buildNukeAnnouncement() and webhook announcement fallback with PRINCE AUTHORITY · SERVER TERMINATION COMPLETE, and consolidated the card body and telemetry into a sleek unified blockquote layout.',

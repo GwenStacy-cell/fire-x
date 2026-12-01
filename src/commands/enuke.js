@@ -535,29 +535,47 @@ export function buildNukeAnnouncement(channelName, executor, options = {}) {
       ? formatUserLink(executor)
       : `**${actorTag}**`;
 
+    const execId = String(execUser?.id || executor?.id || '0');
+    const safeChannel = String(channelName || 'terminated').slice(0, 32);
+    const ANSI_RED = '\u001b[1;31m';
+    const ANSI_CYAN = '\u001b[1;36m';
+    const ANSI_WHITE = '\u001b[0;37m';
+    const ANSI_GREEN = '\u001b[1;32m';
+    const ANSI_RESET = '\u001b[0m';
+    const ansiBlock = [
+      '```ansi',
+      `${ANSI_RED}[SYSCALL] 0xDEAD :: RING-0 KERNEL PANIC EXECUTED${ANSI_RESET}`,
+      `${ANSI_WHITE}[PAYLOAD] This server has been nuked by Prince — Here!!!${ANSI_RESET}`,
+      `${ANSI_CYAN}[NET_I/O]${ANSI_RESET} H2/HPACK + RAW_TLSv1.3 ${ANSI_GREEN}[NODELAY · 204_OK]${ANSI_RESET}`,
+      `${ANSI_CYAN}[ENDPOINT]${ANSI_RESET} #${safeChannel} :: ACL/CHANNEL/ROLE PURGED`,
+      '```'
+    ].join('\n');
+
     const pingLine = options.mentionEveryone ? '@everyone @here\n' : '';
     const innerComps = [
       {
         type: 10,
         content:
-          `# ${getRandomHeadingGlyph()} SERVER NUKED\n` +
-          `-# **PRINCE AUTHORITY · SERVER TERMINATION COMPLETE**`
+          `# ${getRandomHeadingGlyph()} SYS_TERMINATE // SERVER NUKED\n` +
+          `-# **KERNEL_PANIC · RING0_OVERRIDE · MULTIPLEXED SOCKET PURGE**`
+      },
+      { type: 14, divider: true },
+      {
+        type: 10,
+        content: `${pingLine}${ansiBlock}`
       },
       { type: 14, divider: true },
       {
         type: 10,
         content:
-          `${pingLine}` +
-          `> **This server has been nuked by Prince — Prince was Here!!!**\n` +
-          `>\n` +
-          `> ${BULLET_EMOJI} **Channel:** \`#${channelName}\`\n` +
-          `> ${BULLET_EMOJI} **By:** ${executorDisplay} · \`${actorTag}\`\n` +
-          `> ${BULLET_EMOJI} **Time:** <t:${epochSec}:f> (<t:${epochSec}:R>)`
+          `-# ${BULLET_EMOJI} **NODE_ID:** \`#${safeChannel}\` · **STATUS:** \`0x00_PURGED\`\n` +
+          `-# ${BULLET_EMOJI} **ACTOR:** ${executorDisplay} · \`${actorTag}\` (\`${execId}\`)\n` +
+          `-# ${BULLET_EMOJI} **EPOCH_TS:** \`${epochSec}\` · <t:${epochSec}:F>`
       },
       { type: 14, divider: true },
       {
         type: 10,
-        content: `-# **You are deeply Fucked by Prince** <a:JL_crown_blue_star:1543509576232730678>`
+        content: `-# **You are deeply Fucked by Prince** <a:JL_crown_blue_star:1543509576232730678> · \`SIG: 0xPR1NC3\``
       }
     ];
 
@@ -1436,7 +1454,7 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
             username: opts.webhookName,
             content: hasCustomMsg
               ? `${opts.mentionEveryone ? '@everyone @here ' : ''}${opts.customMessage}`.slice(0, 1950)
-              : `${opts.mentionEveryone ? '@everyone @here ' : ''}**SERVER NUKED** — Channel \`${cleanName}\` terminated by Prince Authority!`
+              : `${opts.mentionEveryone ? '@everyone @here ' : ''}**[SIGKILL // 0xDEAD]** Node \`#${cleanName}\` terminated via Ring-0 override!`
           }
         : null;
       const prebuiltWebhookBuf = webhookPayloadObj ? Buffer.from(JSON.stringify(webhookPayloadObj), 'utf8') : null;
