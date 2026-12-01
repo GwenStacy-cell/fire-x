@@ -15,6 +15,24 @@ import { sanitizeCV2Payload } from '../cv2.js';
  */
 export const CHANGELOG_ENTRIES = [
   {
+    date: '01 December 2026',
+    version: 'v4.0.49',
+    headline: 'Whitelist & Security Status (!wl / !ss) Resilience When Security Is Disabled',
+    summary: 'Fixed Discord Components V2 validation errors on !whitelist (!wl) and !ss when security is disabled or when a server lacks an icon, and added automatic Section accessory repair inside sanitizeCV2Payload().',
+    whatsNew: [
+      { title: 'Security Status Indicator in !whitelist', desc: '!wl now clearly displays whether the Security Matrix is Active or Disabled (Rules Saved) alongside whitelisted users and roles.' },
+      { title: 'Global CV2 Section Auto-Repair', desc: 'sanitizeCV2Payload() now automatically repairs any Components V2 Section (type 9) lacking a valid accessory thumbnail, eliminating BASE_TYPE_REQUIRED errors across all panels.' }
+    ],
+    improvements: [
+      { title: '!ss Panel Display Budget Optimization', desc: 'Condensed verbose static text in getSecurityStatusPanel() and applied sanitizeCV2Payload() so all 32 security module states and disabled advisories render cleanly below Discord\'s 4,000-character ceiling.' },
+      { title: 'Safe Role Cache & Status Badges', desc: 'Guarded empty role caches during hierarchy calculation and updated !ss header badge to show the caution indicator when security is disarmed.' }
+    ],
+    fixes: [
+      { title: 'Fixed !whitelist accessory[BASE_TYPE_REQUIRED] Crash', desc: 'Prevented getWhitelistOverviewPanel(), getServerInfoEmbed(), getUserInfoEmbed(), quarantine DMs, and Trigger Matrix headers from emitting type 9 Sections without an accessory when a server/user icon URL is null.' },
+      { title: 'Fixed !ss Overflow When Security Is Disabled', desc: 'Resolved >4,000-character CV2 overflow on servers with security disabled and unmet hierarchy requirements, plus preserved IsComponentsV2 flags on ephemeral sec_enable_all requirement warnings.' }
+    ]
+  },
+  {
     date: '29 November 2026',
     version: 'v4.0.48',
     headline: 'Internal Transport Layer Overhaul — Peak Concurrency & Network Performance',

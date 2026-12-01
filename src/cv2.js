@@ -278,6 +278,32 @@ export function sanitizeCV2Payload(payload, maxLimit = 3800) {
 
   if (!rootComps) return payload;
 
+  // Repair any CV2 Section (type: 9) missing a required accessory or valid thumbnail URL
+  const isValidAccessory = (acc) => {
+    if (!acc || typeof acc !== 'object') return false;
+    if (acc.type === 11) return typeof acc.media?.url === 'string' && /^https?:\/\//i.test(acc.media.url);
+    return true;
+  };
+  function repairSections(arr) {
+    if (!Array.isArray(arr)) return;
+    for (let i = 0; i < arr.length; i++) {
+      const item = arr[i];
+      if (!item || typeof item !== 'object') continue;
+      if (item.type === 9 && !isValidAccessory(item.accessory)) {
+        const inner = Array.isArray(item.components) ? item.components.filter(Boolean) : [];
+        if (inner.length > 0) {
+          arr.splice(i, 1, ...inner);
+          i += inner.length - 1;
+          continue;
+        }
+      }
+      if (Array.isArray(item.components)) {
+        repairSections(item.components);
+      }
+    }
+  }
+  repairSections(rootComps);
+
   const textComps = [];
   function collect(item) {
     if (!item) return;

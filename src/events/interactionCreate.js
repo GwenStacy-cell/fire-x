@@ -3353,7 +3353,7 @@ export async function handleSecurityInteractions(interaction, guild) {
       const req = sec.checkSecurityRequirements(guild, interaction.user);
       if (!req.canEnable) {
         const warningCard = sec.buildSecurityRequirementsWarning(guild, req);
-        return interaction.reply({ ...warningCard, flags: MessageFlags.Ephemeral });
+        return interaction.reply({ ...warningCard, flags: (warningCard.flags || MessageFlags.IsComponentsV2) | MessageFlags.Ephemeral });
       }
 
       await interaction.deferUpdate();

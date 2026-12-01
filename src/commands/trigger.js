@@ -1038,24 +1038,21 @@ export async function buildTriggerDashboard(guild, page = 0) {
     }).join('\n-# <a:target_blink:1565667466984554588> ──────────────────────────────\n');
   }
 
-  const headerSection = {
-    type: 9,
-    components: [{
-      type: 10,
-      content: `# ${getRandomHeadingGlyph()} Trigger Response Matrix\n` +
-        `-# **__Server Trigger Word Responder System__**\n\n` +
-        `-# <a:target_blink:1565667466984554588> **Capacity:** ${progressBar}\n` +
-        `-# <a:target_blink:1565667466984554588> **Active Server Triggers:** **${triggers.length} configured**\n` +
-        `-# <a:target_blink:1565667466984554588> **Global Network Replies:** **${globalTriggers.length} active**\n` +
-        `-# <a:target_blink:1565667466984554588> **Page:** **${currentPage + 1} of ${totalPages}**\n` +
-        `-# <a:target_blink:1565667466984554588> **Sync Status:** **Synchronized with Auto-Reply Matrix (${prefix}ar)**\n` +
-        `-# <a:target_blink:1565667466984554588> **Removal Access:** **Extra Owner / Server Owner**\n` +
-        `-# <a:target_blink:1565667466984554588> **Dynamic Tags:** **Supports {user}, {server}, {count}, etc.**`
-    }]
+  const headerText = {
+    type: 10,
+    content: `# ${getRandomHeadingGlyph()} Trigger Response Matrix\n` +
+      `-# **__Server Trigger Word Responder System__**\n\n` +
+      `-# <a:target_blink:1565667466984554588> **Capacity:** ${progressBar}\n` +
+      `-# <a:target_blink:1565667466984554588> **Active Server Triggers:** **${triggers.length} configured**\n` +
+      `-# <a:target_blink:1565667466984554588> **Global Network Replies:** **${globalTriggers.length} active**\n` +
+      `-# <a:target_blink:1565667466984554588> **Page:** **${currentPage + 1} of ${totalPages}**\n` +
+      `-# <a:target_blink:1565667466984554588> **Sync Status:** **Synchronized with Auto-Reply Matrix (${prefix}ar)**\n` +
+      `-# <a:target_blink:1565667466984554588> **Removal Access:** **Extra Owner / Server Owner**\n` +
+      `-# <a:target_blink:1565667466984554588> **Dynamic Tags:** **Supports {user}, {server}, {count}, etc.**`
   };
-  if (iconUrl) {
-    headerSection.accessory = { type: 11, media: { url: iconUrl } };
-  }
+  const headerSection = iconUrl
+    ? { type: 9, components: [headerText], accessory: { type: 11, media: { url: iconUrl } } }
+    : headerText;
 
   const containerComps = [
     headerSection,

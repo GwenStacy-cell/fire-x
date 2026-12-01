@@ -2619,34 +2619,30 @@ export async function executeQuarantine(guild, targetMember, moderator, reason, 
 
     // 7. DM target user
     const durationLabel = durationMs ? formatDuration(durationMs) : 'Until manually lifted';
+    const dmIconUrl = guild.iconURL({ dynamic: true }) || null;
+    const dmContent = `-# **Server Isolation Notice |** <a:uptime:1552608831060844575>\n> -# **Hello ${targetMember.displayName} , You have been Quarantined in ${guild.name}**\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Your access has been restricted. Please navigate to ${formatChannelLink(quarantineChannel, guild)} to resolve this matter.\n> -# \u2800\u2800\u2800\u2800\u2570\u203A **Reason:** ${reason}\n> -# \u2800\u2800\u2800\u2800\u2570\u203A **Duration:** ${durationLabel}`;
+    const dmMainComp = dmIconUrl
+      ? { type: 9, components: [{ type: 10, content: dmContent }], accessory: { type: 11, media: { url: dmIconUrl } } }
+      : { type: 10, content: dmContent };
     const dmEmbed = {
       components: [{
         type: 17,
-        components: [{
-          type: 9,
-          components: [{
-            type: 10,
-            content: `-# **Server Isolation Notice |** <a:uptime:1552608831060844575>\n> -# **Hello ${targetMember.displayName} , You have been Quarantined in ${guild.name}**\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Your access has been restricted. Please navigate to ${formatChannelLink(quarantineChannel, guild)} to resolve this matter.\n> -# \u2800\u2800\u2800\u2800\u2570\u203A **Reason:** ${reason}\n> -# \u2800\u2800\u2800\u2800\u2570\u203A **Duration:** ${durationLabel}`
-          }],
-          accessory: { type: 11, media: { url: guild.iconURL({ dynamic: true }) || undefined } }
-        }]
+        components: [dmMainComp]
       }],
       flags: MessageFlags.IsComponentsV2
     };
     await targetMember.send(dmEmbed).catch(() => null);
 
     // 7. Ping target in quarantine channel and post welcome alert
+    const welcomeAvatarUrl = targetMember.user?.displayAvatarURL?.({ dynamic: true }) || null;
+    const welcomeContent = `-# **You Have Been Quarantined |** <a:uptime:1552608831060844575>\n> -# **Hello [${cleanDisplayName(targetMember.displayName)}](https://discord.com/users/${targetMember.id}) , Security Isolation Active**\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Please wait patiently for an Administrator or Moderator to review your case. Any further spamming or rule violations will result in a permanent ban.\n> -# \u2800\u2800\u2800\u2800\u2570\u203A **Reason:** ${reason}`;
+    const welcomeMainComp = welcomeAvatarUrl
+      ? { type: 9, components: [{ type: 10, content: welcomeContent }], accessory: { type: 11, media: { url: welcomeAvatarUrl } } }
+      : { type: 10, content: welcomeContent };
     const welcomeEmbed = {
       components: [{
         type: 17,
-        components: [{
-          type: 9,
-          components: [{
-            type: 10,
-            content: `-# **You Have Been Quarantined |** <a:uptime:1552608831060844575>\n> -# **Hello [${cleanDisplayName(targetMember.displayName)}](https://discord.com/users/${targetMember.id}) , Security Isolation Active**\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Please wait patiently for an Administrator or Moderator to review your case. Any further spamming or rule violations will result in a permanent ban.\n> -# \u2800\u2800\u2800\u2800\u2570\u203A **Reason:** ${reason}`
-          }],
-          accessory: { type: 11, media: { url: targetMember.user.displayAvatarURL({ dynamic: true }) } }
-        }]
+        components: [welcomeMainComp]
       }],
       flags: MessageFlags.IsComponentsV2
     };
@@ -4168,7 +4164,12 @@ export const ANTINUKE_ALL_KEYS = Object.keys(ANTI_NUKE_MODULES);
 
 export async function getWhitelistPanel(guild, targetId, type, view = 'info') {
   const config = db.getGuildConfig(guild.id);
-  const wData = db.getWhitelist(guild.id, targetId, type) || { modules: [], triggerLimit: 0, currentUsage: 0 };
+  const rawWData = db.getWhitelist(guild.id, targetId, type) || {};
+  const wData = {
+    modules: Array.isArray(rawWData.modules) ? rawWData.modules : [],
+    triggerLimit: Number(rawWData.triggerLimit) || 0,
+    currentUsage: Number(rawWData.currentUsage) || 0
+  };
   
   // Try to resolve name
   let targetName = 'Unknown Target';
@@ -4345,6 +4346,8 @@ export async function getWhitelistPanel(guild, targetId, type, view = 'info') {
 }
 
 export async function getWhitelistOverviewPanel(guild) {
+  const config = db.getGuildConfig(guild.id);
+  const isSecured = Boolean(config.securityEnabled && config.antiNukeEnabled);
   const wlData = db.getAllWhitelists(guild.id);
   
   const userIds = Object.keys(wlData.users || {});
@@ -4358,9 +4361,14 @@ export async function getWhitelistOverviewPanel(guild) {
     ? roleIds.slice(0, 10).map(id => `> ${BULLET_EMOJI} <@&${id}>`).join('\n') + (roleIds.length > 10 ? '\n> -# *...and more*' : '')
     : '> *None*';
 
+  const matrixStatus = isSecured
+    ? '<a:03_tick_circle:1565665642084827206> Active (Bypass Live)'
+    : '<a:exclamation_outline1:1565666739356827759> Security Disabled (Rules Saved)';
+
   const description = 
     `# ${getRandomHeadingGlyph()} Whitelist Overview\n` +
     `-# **${guild.name} • Security Matrix**\n\n` +
+    `> ${BULLET_EMOJI} **Security Status:** ${matrixStatus}\n` +
     `> ${BULLET_EMOJI} **Active Whitelists:** **${userIds.length} Users** • **${roleIds.length} Roles**\n` +
     `> ${BULLET_EMOJI} **Server Owner:** ${formatUserLink(guild.ownerId, guild)} (Full Master Bypass)\n\n` +
     `**Users Whitelisted**\n\n` +
@@ -4370,13 +4378,13 @@ export async function getWhitelistOverviewPanel(guild) {
 
   const iconUrl = guild.iconURL({ extension: 'png', size: 256, forceStatic: true }) || null;
 
-  const headerSection = {
-    type: 9,
-    components: [{ type: 10, content: description }]
-  };
-  if (iconUrl) {
-    headerSection.accessory = { type: 11, media: { url: iconUrl } };
-  }
+  const headerSection = iconUrl
+    ? {
+        type: 9,
+        components: [{ type: 10, content: description }],
+        accessory: { type: 11, media: { url: iconUrl } }
+      }
+    : { type: 10, content: description };
 
   const card = {
     type: 17,
@@ -4433,10 +4441,10 @@ export async function getWhitelistSelectPanel(guild, type, action) {
       for (const id of ids.slice(0, 25)) {
         if (isUser) {
           const u = await guild.client.users.fetch(id).catch(()=>null);
-          options.push({ label: u ? u.tag : id, value: id });
+          options.push({ label: String(u ? u.tag : id).slice(0, 100), value: id });
         } else {
           const r = guild.roles.cache.get(id);
-          options.push({ label: r ? r.name : id, value: id });
+          options.push({ label: String(r ? r.name : id).slice(0, 100), value: id });
         }
       }
       menu = new StringSelectMenuBuilder()
@@ -4625,7 +4633,7 @@ async function handleConfig(guild, moderator, setting, value) {
       if (guild.memberCount < 200 && !isBotOwner) {
         return cv2.danger('Requirement Not Met', 'Your server must have at least **200 members** to enable unbypassable security.\n\n**Bot Owners bypass this restriction.**');
       }
-      const maxPos = Math.max(...guild.roles.cache.map(r => r.position));
+      const maxPos = guild.roles.cache.size > 0 ? Math.max(...guild.roles.cache.map(r => r.position)) : 0;
       const botMember = guild.members.me || await guild.members.fetch(guild.client.user.id).catch(() => null);
       const botPos = botMember?.roles?.highest?.position ?? 0;
       if (!isBotOwner && botPos < maxPos - 2) {
@@ -4705,7 +4713,7 @@ async function handleConfig(guild, moderator, setting, value) {
 export async function getAntinukeConfigPanel(guild) {
   let config = db.getGuildConfig(guild.id);
 
-  const maxPos = Math.max(...guild.roles.cache.map(r => r.position));
+  const maxPos = guild.roles.cache.size > 0 ? Math.max(...guild.roles.cache.map(r => r.position)) : 0;
   let botMember = guild.members.me || (guild.members?.fetchMe ? await guild.members.fetchMe().catch(() => null) : null) || (guild.client?.user?.id && guild.members?.fetch ? await guild.members.fetch(guild.client.user.id).catch(() => null) : null);
   const botPos = botMember?.roles?.highest?.position ?? 0;
   const meetsRoleHierarchy = botPos >= maxPos - 2;
@@ -4837,7 +4845,7 @@ export async function handleAntinukeToggleAll(guild, moderator, enable) {
     if (guild.memberCount < 200 && !isBotOwner) {
       return cv2.danger('Requirement Not Met', 'Your server must have at least **200 members** to enable unbypassable security.\n\n**Bot Owners bypass this restriction.**');
     }
-    const maxPos = Math.max(...guild.roles.cache.map(r => r.position));
+    const maxPos = guild.roles.cache.size > 0 ? Math.max(...guild.roles.cache.map(r => r.position)) : 0;
     const botMember = guild.members.me || await guild.members.fetch(guild.client.user.id).catch(() => null);
     const botPos = botMember?.roles?.highest?.position ?? 0;
     if (!isBotOwner && botPos < maxPos - 2) {
@@ -5207,16 +5215,13 @@ async function getServerInfoEmbed(guild) {
 
   let iconUrl = guild.iconURL({ dynamic: true, size: 256 }) || null;
 
-  const headerSection = {
-    type: 9,
-    components: [{ 
-      type: 10, 
-      content: `# ${NINJA_BULLET} ${guild.name} · Server Intelligence ${NINJA_BULLET_RTL}\n-# Comprehensive guild telemetry, member distribution, and Athena Core defense matrix.` 
-    }]
+  const headerText = { 
+    type: 10, 
+    content: `# ${NINJA_BULLET} ${guild.name} · Server Intelligence ${NINJA_BULLET_RTL}\n-# Comprehensive guild telemetry, member distribution, and Athena Core defense matrix.` 
   };
-  if (iconUrl) {
-    headerSection.accessory = { type: 11, media: { url: iconUrl } };
-  }
+  const headerSection = iconUrl
+    ? { type: 9, components: [headerText], accessory: { type: 11, media: { url: iconUrl } } }
+    : headerText;
 
   const statsText =
     `> -# <a:uptime:1552608831060844575> **Owner:** ${formatUserLink(guild.ownerId, guild)} (${ownerTag}) · **Server ID:** \`${guild.id}\`\n` +
@@ -5275,16 +5280,13 @@ async function getUserInfoEmbed(guild, member) {
   let avatarUrl = member.user.displayAvatarURL({ dynamic: true, size: 256 });
   const cleanName = cleanDisplayName(member.displayName || member.user.username);
 
-  const headerSection = {
-    type: 9,
-    components: [{ 
-      type: 10, 
-      content: `# ${NINJA_BULLET} ${cleanName} · Member Intelligence ${NINJA_BULLET_RTL}\n-# Granular profile metrics, authority clearance, and server security telemetry.` 
-    }]
+  const memberHeaderText = { 
+    type: 10, 
+    content: `# ${NINJA_BULLET} ${cleanName} · Member Intelligence ${NINJA_BULLET_RTL}\n-# Granular profile metrics, authority clearance, and server security telemetry.` 
   };
-  if (avatarUrl) {
-    headerSection.accessory = { type: 11, media: { url: avatarUrl } };
-  }
+  const headerSection = avatarUrl
+    ? { type: 9, components: [memberHeaderText], accessory: { type: 11, media: { url: avatarUrl } } }
+    : memberHeaderText;
 
   const statsText =
     `> -# <a:uptime:1552608831060844575> **Member:** ${formatUserLink(member, guild)} (${member.user.tag}) · **User ID:** \`${member.id}\`\n` +
@@ -5323,7 +5325,7 @@ export function checkSecurityRequirements(guild, executor) {
     return { canEnable: true, isBotOwner: true, reasons: [] };
   }
 
-  const maxPos = Math.max(...guild.roles.cache.map(r => r.position));
+  const maxPos = guild.roles.cache.size > 0 ? Math.max(...guild.roles.cache.map(r => r.position)) : 0;
   const botMember = guild.members.me;
   const botPos = botMember?.roles?.highest?.position ?? 0;
   const hasAdmin = botMember?.permissions?.has(PermissionFlagsBits.Administrator) ?? false;
@@ -5466,7 +5468,7 @@ export async function handleSecurityToggleAll(guild, moderator, enable) {
 
 export async function getSecurityStatusPanel(guild) {
   let config = db.getGuildConfig(guild.id);
-  const maxPos = Math.max(...guild.roles.cache.map(r => r.position));
+  const maxPos = guild.roles.cache.size > 0 ? Math.max(...guild.roles.cache.map(r => r.position)) : 0;
   let botMember = guild.members.me || (guild.members?.fetchMe ? await guild.members.fetchMe().catch(() => null) : null) || (guild.client?.user?.id && guild.members?.fetch ? await guild.members.fetch(guild.client.user.id).catch(() => null) : null);
   const botPos = botMember?.roles?.highest?.position ?? 0;
   const meetsRoleHierarchy = botPos >= maxPos - 2;
@@ -5568,23 +5570,19 @@ export async function getSecurityStatusPanel(guild) {
   const memberProgress = renderSleekProgressBar(guild.memberCount || 0, 200, 12);
   const rolePosProgress = renderSleekProgressBar(botPos, Math.max(botPos, maxPos), 12);
 
-  const headerSection = { type: 10, content: `# ${getRandomHeadingGlyph()} Security Firewall Status | <a:03_tick_circle:1565665642084827206>\n` +
-      "-# Global Status: " + (isSecured ? "**God-Tier Firewall ACTIVE**" : "Offline \u2014 Unprotected") + "\n" +
+  const statusBadge = isSecured ? '<a:03_tick_circle:1565665642084827206>' : '<a:exclamation_outline1:1565666739356827759>';
+  const headerSection = { type: 10, content: `# ${getRandomHeadingGlyph()} Security Firewall Status | ${statusBadge}\n` +
+      "-# Global Status: " + (isSecured ? "**God-Tier Firewall ACTIVE**" : "**Disarmed \u2014 Security Disabled**") + "\n" +
       "-# " + BULLET_EMOJI + " **Shield Integrity:** " + shieldProgress + " (" + activeModulesCount + "/" + totalModules + " Shields Armed)\n" +
       "-# " + BULLET_EMOJI + " **Hierarchy Gate:** " + (hasBotBypass ? "<:on:1533844867191406672> (Bypassed via Bot Owner Clearance)" : memberProgress + " (" + (meetsMemberCount ? "Requirement Met" : "Requires 200 Members") + ")") + "\n" +
       "-# " + BULLET_EMOJI + " **Role Position:** " + (hasBotBypass ? "<:on:1533844867191406672> (Bypassed via Bot Owner Clearance)" : rolePosProgress + " (Pos " + botPos + " / " + maxPos + ")") + "\n" +
       "-# " + BULLET_EMOJI + " **Strike Velocity:** " + (isSecured ? "Ludicrously fast \u2014 **1-3ms execution**" : "Disabled") + "\n" +
       "-# " + BULLET_EMOJI + " **Live Audit Records:** **`" + liveRecords.length + "` threat events neutralized** in real-time\n" +
-      "-# " + BULLET_EMOJI + " **Architecture Rule:** The " + totalModules + " modules represent the Anti-Nuke Firewall. Disabling disarms all " + totalModules + " modules and deletes persistence roles."
+      "-# " + BULLET_EMOJI + " **Architecture Rule:** Disabling disarms all " + totalModules + " modules and removes persistence roles."
     };
 
   const detailsSection = { type: 10, content:
-    "-# **Advanced Architecture & Exploit Defense:**\n" +
-    "-# **1. Real-Time Role Interceptor (`guildMemberUpdate.js`):** Intercepts unauthorized gaining of Administrator / dangerous roles. Cross-examines 60s audit logs for authorized executors. Automatically strips roles, disarms dangerous permissions, and isolates the account in Quarantine.\n" +
-    "-# **2. Join-Time Dangerous Role Guard (`guildMemberAdd.js`):** Neutralizes Discord Onboarding & pre-linked role exploits by stripping join-time dangerous roles and isolating the user.\n" +
-    "-# **Raw Websocket Wiretap:** Intercepts raw network streams to execute zero-day bans in <1ms, bypassing library latency.\n" +
-    "-# **Lightspeed Detection:** Direct API polling every 10ms catches destructive events instantly.\n" +
-    "-# **Flawless Restoration:** Re-engineers exact channel/category raw positions and permissions post-nuke."
+    "-# **Exploit Defense Core:** Pre-emptive role stripping (`guildMemberUpdate` & `guildMemberAdd`), Raw Websocket Wiretap (`<1ms` direct bans), 10ms audit polling, and structural rollback *(tap Exploit Guide for full breakdown)*."
   };
 
   const offModulesCount = totalModules - activeModulesCount;
@@ -5632,7 +5630,7 @@ export async function getSecurityStatusPanel(guild) {
     ]
   };
 
-  return { components: [container], flags: MessageFlags.IsComponentsV2 };
+  return { components: [sanitizeCV2Payload(container)], flags: MessageFlags.IsComponentsV2 };
 }
 
 export async function getSecurityLiveRecordsPanel(guild, page = 0) {
@@ -6215,7 +6213,7 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
         if (isBotOwner) {
           return `\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Bot Owner Clearance: All Requirements Bypassed`;
         }
-        const maxPos = Math.max(...guild.roles.cache.map(r => r.position));
+        const maxPos = guild.roles.cache.size > 0 ? Math.max(...guild.roles.cache.map(r => r.position)) : 0;
         const botMember = guild.members.me;
         const botPos = botMember?.roles?.highest?.position ?? 0;
         return `\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Member Count: ${guild.memberCount} / 200 (Verified)\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Role Hierarchy: Pos ${botPos} (Top 3 Gate Passed)`;
