@@ -532,6 +532,14 @@ export default {
     // ==========================================
     // CAPTCHA & MATH VERIFICATION MODAL SUBMISSION
     // ==========================================
+    // --- UNIFIED VERIFICATION SYSTEM INTERACTIONS ---
+    if (interaction.customId && interaction.customId.startsWith('verify_')) {
+      import('../commands/verify.js')
+        .then(m => m.handleVerifyInteraction(interaction))
+        .catch(e => console.error('[Verify Router Error]:', e));
+      return;
+    }
+
     if (interaction.isModalSubmit() && (interaction.customId === 'verify_captcha_modal' || interaction.customId === 'verify_math_modal')) {
       const isMath = interaction.customId === 'verify_math_modal';
       const input = interaction.fields.getTextInputValue(isMath ? 'math_solution' : 'captcha_solution');
@@ -1957,30 +1965,6 @@ export default {
       return;
     }
 
-      if (interaction.customId === 'verify_math_modal' || interaction.customId === 'verify_captcha_modal') {
-        const answer = interaction.customId === 'verify_math_modal' 
-          ? interaction.fields.getTextInputValue('math_answer') 
-          : interaction.fields.getTextInputValue('captcha_answer');
-          
-        const { validateAnswer } = await import('../utils/captchaEngine.js');
-        const isValid = validateAnswer(interaction.guild.id, interaction.user.id, answer);
-        
-        if (!isValid) {
-          return await interaction.reply({ content: '-# **Authentication Failed.** Incorrect answer or the challenge expired.', flags: 64 }).catch(()=>null);
-        }
-        
-        const verifyData = db.getVerification(interaction.guild.id);
-        if (verifyData && verifyData.roleId) {
-          try {
-             await interaction.member.roles.add(verifyData.roleId);
-             return await interaction.reply({ content: '-# <:emoji_16:1533860111704002665> **Identity Authenticated! You have been granted access to the server.**', flags: 64 }).catch(()=>null);
-          } catch(e) {
-             return await interaction.reply({ content: '-# **Failed to assign the verification role.**', flags: 64 }).catch(()=>null);
-          }
-        }
-      }
-
-
       if (interaction.customId === 'ytstats_bind_modal' || interaction.customId === 'ytstats_auto_modal') {
         const { handleYtStatsModal } = await import('../commands/ytstats.js');
         return handleYtStatsModal(interaction);
@@ -2697,86 +2681,6 @@ export default {
           return await interaction.reply({ content: 'An error occurred while processing the scanner action.', flags: MessageFlags.Ephemeral }).catch(() => null);
         }
       }
-
-      // VERIFICATION BUTTON
-      if (interaction.customId === 'verify_button') {
-        const verifyData = db.getVerification(interaction.guild.id);
-        if (!verifyData || !verifyData.roleId) {
-          return await interaction.reply({ content: '-# **Verification system is not properly configured.**', flags: MessageFlags.Ephemeral }).catch(() => null);
-        }
-        
-        try {
-          const role = interaction.guild.roles.cache.get(verifyData.roleId) || await interaction.guild.roles.fetch(verifyData.roleId).catch(() => null);
-          if (!role) {
-             return await interaction.reply({ content: '-# **The verification role no longer exists.**', flags: MessageFlags.Ephemeral }).catch(() => null);
-          }
-          if (interaction.member.roles.cache.has(verifyData.roleId)) {
-             return await interaction.reply({ content: '-# **You are already verified.**', flags: MessageFlags.Ephemeral }).catch(() => null);
-          }
-
-          // If Image Captcha mode
-          if (verifyData.mode === 'captcha') {
-            const buffer = generateImageCaptcha(interaction.guild.id, interaction.user.id);
-            const attachment = new AttachmentBuilder(buffer, { name: 'captcha.png' });
-            const promptRow = new ActionRowBuilder().addComponents(
-              new ButtonBuilder()
-                .setCustomId('verify_captcha_open_modal')
-                .setLabel('Enter CAPTCHA Solution')
-                .setStyle(ButtonStyle.Primary)
-            );
-            const container = cv2.info(
-              'Security Verification Challenge',
-              'Please view the image below and click **Enter CAPTCHA Solution** to submit the 6 characters displayed.\n-# \u2022 This verification challenge blocks automated bot raids with zero false positives.'
-            );
-            return await interaction.reply({
-              components: [container.components[0], promptRow],
-              files: [attachment],
-              flags: MessageFlags.Ephemeral
-            }).catch(() => null);
-          }
-
-          // If Math mode
-          if (verifyData.mode === 'math') {
-            const question = generateMathCaptcha(interaction.guild.id, interaction.user.id);
-            const modal = new ModalBuilder()
-              .setCustomId('verify_math_modal')
-              .setTitle('Arithmetic Verification');
-            const mathInput = new TextInputBuilder()
-              .setCustomId('math_solution')
-              .setLabel(question)
-              .setStyle(TextInputStyle.Short)
-              .setRequired(true)
-              .setMaxLength(5);
-            modal.addComponents(new ActionRowBuilder().addComponents(mathInput));
-            return await interaction.showModal(modal).catch(() => null);
-          }
-
-          // Default Button Mode
-          await interaction.member.roles.add(role);
-          return await interaction.reply({ 
-            ...cv2.asEphemeral(cv2.success('Identity Authenticated', 'You have been granted access to the server.')),
-            flags: MessageFlags.Ephemeral 
-          }).catch(() => null);
-        } catch (err) {
-          return await interaction.reply({ content: '-# **Failed to assign the verification role. Ensure my role is higher than the verification role.**', flags: MessageFlags.Ephemeral }).catch(() => null);
-        }
-      }
-
-      if (interaction.customId === 'verify_captcha_open_modal') {
-        const modal = new ModalBuilder()
-          .setCustomId('verify_captcha_modal')
-          .setTitle('Submit CAPTCHA Solution');
-        const codeInput = new TextInputBuilder()
-          .setCustomId('captcha_solution')
-          .setLabel('Enter the 6 characters from image')
-          .setStyle(TextInputStyle.Short)
-          .setRequired(true)
-          .setMinLength(5)
-          .setMaxLength(8);
-        modal.addComponents(new ActionRowBuilder().addComponents(codeInput));
-        return await interaction.showModal(modal).catch(() => null);
-      }
-
 
       // AUTH SELECTORS
       if (interaction.customId.startsWith('auth_select_')) {

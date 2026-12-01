@@ -2,7 +2,7 @@ import { ChannelType, PermissionFlagsBits, AuditLogEvent, EmbedBuilder } from 'd
 import db from '../database.js';
 import { connectToHomeVc, updateBotVcStatus } from '../utils/voice.js';
 import { getVoiceConnection } from '@discordjs/voice';
-import { buildControlPanel, buildSharedPanel, setVoiceChannelStatus, scheduleJtcLobbyStatusSync, cleanupJtcRoomIfEmpty } from '../commands/jtc.js';
+import { buildControlPanel, buildSharedPanel, setVoiceChannelStatus, scheduleJtcLobbyStatusSync, cleanupJtcRoomIfEmpty, cleanupAnyJtcRoomIfEmpty, buildJtcRoomStatus, syncJtcRoomTiming } from '../commands/jtc.js';
 import { evaluateTagDragForMember, updateUserPrimaryGuildCache, isUserInDragSession } from '../commands/vcdrag.js';
 import { PACHA_ARROW } from '../utils/emojis.js';
 import statsDB from '../statsDB.js';
@@ -51,8 +51,8 @@ export default {
       }
       scheduleJtcLobbyStatusSync(guild, oldState.channelId, 1500);
       // Run empty JTC temp-room cleanup before ANY early returns (cooldown/attack/HomeVC)
-      cleanupJtcRoomIfEmpty(guild, oldState.channelId, {
-        scheduleBotOnlyGraceMs: 10_000,
+      cleanupAnyJtcRoomIfEmpty(guild, oldState.channelId, {
+        scheduleBotOnlyGraceMs: 4_000,
         reason: 'JTC: All members left, auto-cleanup'
       }).catch(() => null);
     }
@@ -62,7 +62,10 @@ export default {
       if (newState.member?.user) {
         updateUserPrimaryGuildCache(newState.member.user);
       }
-      if (newState.member && !newState.member.user?.bot) {
+      if (newState.member && !newState.member.user?.bot && db.isJtcChannel(newState.channelId)) {
+        syncJtcRoomTiming(guild, newState.channelId).catch(() => null);
+      }
+      if (newState.member && !newState.member.user?.bot && !db.isJtcLobbyChannel(guild.id, newState.channelId)) {
         evaluateTagDragForMember(newState.member, { reason: 'voiceStateUpdate: joined or switched VC' }).catch(() => null);
       }
 
@@ -566,8 +569,8 @@ export default {
         markRestorationQueued(tempChannel.id);
         db.addJtcChannel(tempChannel.id, member.id, guild.id, tierInfo?.tier || null);
 
-        // Set initial dynamic voice room status
-        const roomStatus = `${PACHA_ARROW} ${tierInfo ? tierInfo.label : 'Private'} VC`;
+        // Set initial dynamic voice room status with live VC elapsed timing
+        const roomStatus = buildJtcRoomStatus(guild.id, tierInfo, Date.now());
         setVoiceChannelStatus(guild.client, tempChannel.id, roomStatus).catch(() => null);
 
         // Move the member into their new channel

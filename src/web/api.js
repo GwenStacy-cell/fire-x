@@ -2901,7 +2901,7 @@ export function registerDashboardRoutes(app, client) {
     try {
       if (action === 'sync_mongo') {
         const { pushToMongo } = await import('../utils/mongoSync.js');
-        await pushToMongo(db.cache);
+        await pushToMongo(db, null, 'Web Dashboard Manual Sync');
         pushOwnerAudit(req.dashUser.username, 'SYNC_MONGO', 'DATABASE', 'Manual MongoDB state push executed.');
         return res.json({ ok: true, message: 'Database pushed to MongoDB Atlas.' });
       }

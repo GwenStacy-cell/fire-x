@@ -2,7 +2,80 @@ import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WRONG_EMOJI, WARN_EMOJ
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'discord.js';
 import db from '../database.js';
 import cv2 from '../cv2.js';
-import { isBotOwnerSync, parseDuration } from '../utils/helpers.js';
+import { isBotOwnerSync, parseDuration, formatUserLink } from '../utils/helpers.js';
+import { syncNpToMongoNow } from '../utils/mongoSync.js';
+
+function parseNpDuration(raw) {
+  const input = String(raw || '').trim();
+  if (!input) return { isLifetime: true, ms: null, label: 'Lifetime' };
+  const lower = input.toLowerCase();
+  if (['lifetime', 'perm', 'permanent', 'forever', 'inf', 'infinite', 'none'].includes(lower)) {
+    return { isLifetime: true, ms: null, label: 'Lifetime' };
+  }
+  // Support 1m-12m explicitly as months (since NP docs list 1d, 1w, 1m, 1y), while min/mins remain minutes
+  const monthMatch = lower.match(/^(\d+)\s*(m|mo|mon|month|months)$/);
+  if (monthMatch) {
+    const val = parseInt(monthMatch[1], 10);
+    if (monthMatch[2] === 'm' && val > 12) {
+      return { isLifetime: false, ms: val * 60_000, label: input };
+    }
+    return { isLifetime: false, ms: val * 30 * 86_400_000, label: input };
+  }
+  const ms = parseDuration(input);
+  if (!ms) return null;
+  return { isLifetime: false, ms, label: input };
+}
+
+async function resolveNpUserLink(client, guild, userId) {
+  const cleanId = String(userId || '').replace(/[<@!>]/g, '').trim();
+  if (!cleanId) return '[Unknown](https://discord.com/)';
+  const member = guild?.members?.cache?.get(cleanId);
+  if (member) return formatUserLink(member, guild);
+  const cachedUser = client?.users?.cache?.get(cleanId);
+  if (cachedUser) return formatUserLink(cachedUser, guild);
+  const fetched = await client?.users?.fetch(cleanId).catch(() => null);
+  return formatUserLink(fetched || cleanId, guild);
+}
+
+function normalizeNpArgs(args) {
+  if (!Array.isArray(args) || args.length === 0) return args;
+  const a0 = (args[0] || '').toLowerCase();
+  const a1 = (args[1] || '').toLowerCase();
+  // Support "np user add <id> [dur]", "np user reset/remove/del <id>", "np user list", "np server add/reset ..."
+  if (a0 === 'user' || a0 === 'users' || a0 === 'server' || a0 === 'guild') {
+    const entity = (a0 === 'users' || a0 === 'user') ? 'user' : 'server';
+    if (['add', 'grant', 'give'].includes(a1)) {
+      return ['add', entity, ...args.slice(2)];
+    }
+    if (['reset', 'remove', 'rem', 'rm', 'del', 'delete', 'revoke'].includes(a1)) {
+      return ['reset', entity, ...args.slice(2)];
+    }
+    if (['show', 'check', 'info'].includes(a1)) {
+      return ['show', ...args.slice(2)];
+    }
+    if (!a1 || ['list', 'active', 'all'].includes(a1)) {
+      return ['list', ...args.slice(2)];
+    }
+  }
+  // Support "np remove user <id>" / "np del server <id>" aliases
+  if (['remove', 'rem', 'rm', 'del', 'delete', 'revoke'].includes(a0)) {
+    return ['reset', ...args.slice(1)];
+  }
+  // Support "np grant <id> [dur]" or "np add <@user|id> [dur]" (omitted type)
+  if (['add', 'grant', 'give'].includes(a0) && a1 && !['user', 'users', 'server', 'servers', 'guild'].includes(a1)) {
+    const clean = args[1].replace(/[<@!>]/g, '');
+    if (/^\d{17,20}$/.test(clean)) {
+      return ['add', 'user', args[1], ...args.slice(2)];
+    }
+  }
+  if (['reset'].includes(a0) && a1 && !['user', 'users', 'server', 'servers', 'guild'].includes(a1)) {
+    const clean = args[1].replace(/[<@!>]/g, '');
+    if (/^\d{17,20}$/.test(clean)) {
+      return ['reset', 'user', args[1], ...args.slice(2)];
+    }
+  }
+  return args;
+}
 
 export const commands = [
   {
@@ -24,6 +97,7 @@ export const commands = [
         )).catch(() => null);
       }
 
+      args = normalizeNpArgs(args);
       const sub = args[0]?.toLowerCase();
 
       if (!sub || sub === 'guide' || sub === 'help') {
@@ -34,56 +108,68 @@ export const commands = [
         const type = args[1]?.toLowerCase();
         if (type !== 'user' && type !== 'server') {
           return message.reply(cv2.warn(
-            'Command Usage',
+            `Command Usage | ${WARN_EMOJI}`,
             `Invalid target type. Please specify \`user\` or \`server\`.\n\n` +
-            `> -# ${BULLET_EMOJI} **Grant to User:** \`np add user <@user|id> [duration]\`\n` +
+            `> -# ${BULLET_EMOJI} **Grant to User:** \`np add user <@user|id> [duration]\` (or \`np user add <id>\`)\n` +
             `> -# ${BULLET_EMOJI} **Grant to Server:** \`np add server <guild_id> [duration]\`\n` +
-            `> -# ${BULLET_EMOJI} **Duration Formats:** \`1w\`, \`1m\`, \`30d\`, or \`lifetime\``
+            `> -# ${BULLET_EMOJI} **Duration Formats:** \`1d\`, \`1w\`, \`1m\` (1 month), \`1y\`, or \`lifetime\``
           )).catch(() => null);
         }
-        
+
         let targetId = args[2];
         if (!targetId) {
           return message.reply(cv2.warn(
-            'Missing Target',
+            `Missing Target | ${WARN_EMOJI}`,
             `Please provide a valid user or server ID/mention.\n\n` +
             `> -# ${BULLET_EMOJI} **Example:** \`np add user @user 30d\`\n` +
             `> -# ${BULLET_EMOJI} **Example:** \`np add server 123456789012345678 lifetime\``
           )).catch(() => null);
         }
-        targetId = targetId.replace(/[<@!>]/g, '');
-
-        let durationRaw = args.slice(3).join(' ') || 'lifetime';
-        let expiresAt = null;
-        if (durationRaw.toLowerCase() !== 'lifetime') {
-          const ms = parseDuration(durationRaw);
-          if (!ms) {
-            return message.reply(cv2.warn(
-              'Invalid Duration',
-              `The provided duration format is invalid.\n\n` +
-              `> -# ${BULLET_EMOJI} **Valid Examples:** \`1d\`, \`1w\`, \`1m\`, \`1y\`, \`lifetime\``
-            )).catch(() => null);
-          }
-          expiresAt = Date.now() + ms;
+        targetId = targetId.replace(/[<@!>]/g, '').trim();
+        if (!/^\d{17,20}$/.test(targetId)) {
+          return message.reply(cv2.warn(
+            `Invalid ID | ${WARN_EMOJI}`,
+            `Please provide a valid numeric Discord ${type === 'user' ? 'User' : 'Server'} ID or mention.`
+          )).catch(() => null);
         }
+
+        let durationRaw = args.slice(3).join(' ').trim() || 'lifetime';
+        const parsedDur = parseNpDuration(durationRaw);
+        if (!parsedDur) {
+          return message.reply(cv2.warn(
+            `Invalid Duration | ${WARN_EMOJI}`,
+            `The provided duration format is invalid.\n\n` +
+            `> -# ${BULLET_EMOJI} **Valid Examples:** \`30min\`, \`1h\`, \`1d\`, \`1w\`, \`1m\`, \`1y\`, \`lifetime\``
+          )).catch(() => null);
+        }
+        const expiresAt = parsedDur.isLifetime ? null : (Date.now() + parsedDur.ms);
+        durationRaw = parsedDur.label;
 
         if (type === 'user') {
           db.addNpUser(targetId, expiresAt, message.author.id);
+          await syncNpToMongoNow(db).catch(() => null);
+          const targetLink = await resolveNpUserLink(message.client, message.guild, targetId);
+          const authorLink = formatUserLink(message.member || message.author, message.guild);
+          const expiryLine = expiresAt ? ` • Expires <t:${Math.floor(expiresAt / 1000)}:R>` : '';
           return message.reply(cv2.success(
-            'No-Prefix Granted',
+            `No-Prefix Granted | ${TICK_EMOJI}`,
             `Successfully granted No-Prefix clearance to User.\n\n` +
-            `> -# ${BULLET_EMOJI} **Target Account:** <@${targetId}> (\`${targetId}\`)\n` +
-            `> -# ${BULLET_EMOJI} **Duration:** \`${durationRaw}\`\n` +
-            `> -# ${BULLET_EMOJI} **Appointed By:** <@${message.author.id}>`
+            `> -# ${BULLET_EMOJI} **Target Account:** ${targetLink} (\`${targetId}\`)\n` +
+            `> -# ${BULLET_EMOJI} **Duration:** \`${durationRaw}\`${expiryLine}\n` +
+            `> -# ${BULLET_EMOJI} **Appointed By:** ${authorLink}`
           )).catch(() => null);
         } else {
           db.addNpServer(targetId, expiresAt, message.author.id);
+          db.flushSync();
+          await syncNpToMongoNow(db).catch(() => null);
+          const authorLink = formatUserLink(message.member || message.author, message.guild);
+          const expiryLine = expiresAt ? ` • Expires <t:${Math.floor(expiresAt / 1000)}:R>` : '';
           return message.reply(cv2.success(
-            'No-Prefix Granted',
+            `No-Prefix Granted | ${TICK_EMOJI}`,
             `Successfully granted No-Prefix clearance to Server.\n\n` +
             `> -# ${BULLET_EMOJI} **Target Server:** \`${targetId}\`\n` +
-            `> -# ${BULLET_EMOJI} **Duration:** \`${durationRaw}\`\n` +
-            `> -# ${BULLET_EMOJI} **Appointed By:** <@${message.author.id}>`
+            `> -# ${BULLET_EMOJI} **Duration:** \`${durationRaw}\`${expiryLine}\n` +
+            `> -# ${BULLET_EMOJI} **Appointed By:** ${authorLink}`
           )).catch(() => null);
         }
       }
@@ -92,39 +178,44 @@ export const commands = [
         const type = args[1]?.toLowerCase();
         if (type !== 'user' && type !== 'server') {
           return message.reply(cv2.warn(
-            'Command Usage',
+            `Command Usage | ${WARN_EMOJI}`,
             `Invalid target type. Please specify \`user\` or \`server\`.\n\n` +
             `> -# ${BULLET_EMOJI} **Usage:** \`np reset user <id>\` or \`np reset server <id>\``
           )).catch(() => null);
         }
-        
+
         let targetId = args[2];
         if (!targetId) {
-          return message.reply(cv2.warn('Missing Target', 'Please provide a valid user or server ID/mention.')).catch(() => null);
+          return message.reply(cv2.warn(`Missing Target | ${WARN_EMOJI}`, 'Please provide a valid user or server ID/mention.')).catch(() => null);
         }
-        targetId = targetId.replace(/[<@!>]/g, '');
+        targetId = targetId.replace(/[<@!>]/g, '').trim();
 
         if (type === 'user') {
+          const targetLink = await resolveNpUserLink(message.client, message.guild, targetId);
           if (db.removeNpUser(targetId)) {
+            db.flushSync();
+            await syncNpToMongoNow(db).catch(() => null);
             return message.reply(cv2.success(
-              'No-Prefix Revoked',
-              `Revoked No-Prefix clearance from User <@${targetId}> (\`${targetId}\`).`
+              `No-Prefix Revoked | ${TICK_EMOJI}`,
+              `Revoked No-Prefix clearance from User ${targetLink} (\`${targetId}\`).`
             )).catch(() => null);
           } else {
             return message.reply(cv2.warn(
-              'Status Not Found',
-              `User <@${targetId}> (\`${targetId}\`) does not have active No-Prefix clearance.`
+              `Status Not Found | ${WARN_EMOJI}`,
+              `User ${targetLink} (\`${targetId}\`) does not have active No-Prefix clearance.`
             )).catch(() => null);
           }
         } else {
           if (db.removeNpServer(targetId)) {
+            db.flushSync();
+            await syncNpToMongoNow(db).catch(() => null);
             return message.reply(cv2.success(
-              'No-Prefix Revoked',
+              `No-Prefix Revoked | ${TICK_EMOJI}`,
               `Revoked No-Prefix clearance from Server \`${targetId}\`.`
             )).catch(() => null);
           } else {
             return message.reply(cv2.warn(
-              'Status Not Found',
+              `Status Not Found | ${WARN_EMOJI}`,
               `Server \`${targetId}\` does not have active No-Prefix clearance.`
             )).catch(() => null);
           }
@@ -148,22 +239,27 @@ export const commands = [
         
         let targetId = args[2];
         if (!targetId) {
-          return message.reply(cv2.warn('Missing Target', 'Please provide a user ID or mention.')).catch(() => null);
+          return message.reply(cv2.warn(`Missing Target | ${WARN_EMOJI}`, 'Please provide a user ID or mention.')).catch(() => null);
         }
-        targetId = targetId.replace(/[<@!>]/g, '');
+        targetId = targetId.replace(/[<@!>]/g, '').trim();
+        const targetLink = await resolveNpUserLink(message.client, message.guild, targetId);
 
         if (action === 'add') {
           db.addNpManager(targetId);
+          db.flushSync();
+          await syncNpToMongoNow(db).catch(() => null);
           return message.reply(cv2.success(
-            'NP Manager Added',
-            `Appointed <@${targetId}> (\`${targetId}\`) as an authorized NP Manager.`
+            `NP Manager Added | ${TICK_EMOJI}`,
+            `Appointed ${targetLink} (\`${targetId}\`) as an authorized NP Manager.`
           )).catch(() => null);
         }
         if (action === 'remove') {
           db.removeNpManager(targetId);
+          db.flushSync();
+          await syncNpToMongoNow(db).catch(() => null);
           return message.reply(cv2.success(
-            'NP Manager Removed',
-            `Removed <@${targetId}> (\`${targetId}\`) from authorized NP Managers.`
+            `NP Manager Removed | ${TICK_EMOJI}`,
+            `Removed ${targetLink} (\`${targetId}\`) from authorized NP Managers.`
           )).catch(() => null);
         }
       }
@@ -171,51 +267,59 @@ export const commands = [
       if (sub === 'cmds') {
         const action = args[1]?.toLowerCase();
         const cmdName = args[2]?.toLowerCase();
-        
+
         if (action === 'pause') {
           db.setNpPaused(true);
+          db.flushSync();
+          await syncNpToMongoNow(db).catch(() => null);
           return message.reply(cv2.warn(
-            'NP System Paused',
+            `NP System Paused | ${WARN_EMOJI}`,
             `The Global No-Prefix system is now **PAUSED** across all servers.`
           )).catch(() => null);
         }
         if (action === 'unpause') {
           db.setNpPaused(false);
+          db.flushSync();
+          await syncNpToMongoNow(db).catch(() => null);
           return message.reply(cv2.success(
-            'NP System Resumed',
+            `NP System Resumed | ${TICK_EMOJI}`,
             `The Global No-Prefix system is now **ACTIVE** across all servers.`
           )).catch(() => null);
         }
-        
+
         if (!cmdName) {
           return message.reply(cv2.warn(
-            'Command Usage',
+            `Command Usage | ${WARN_EMOJI}`,
             `Usage: \`np cmds ban <command>\` or \`np cmds unban <command>\``
           )).catch(() => null);
         }
 
         if (action === 'ban') {
           if (db.banNpCommand(cmdName)) {
+            db.flushSync();
+            await syncNpToMongoNow(db).catch(() => null);
             return message.reply(cv2.warn(
-              'Command Banned',
+              `Command Banned | ${WARN_EMOJI}`,
               `Banned command \`${cmdName}\` from No-Prefix execution.`
             )).catch(() => null);
           } else {
             return message.reply(cv2.warn(
-              'Already Banned',
+              `Already Banned | ${WARN_EMOJI}`,
               `Command \`${cmdName}\` is already banned from No-Prefix bypass.`
             )).catch(() => null);
           }
         }
         if (action === 'unban') {
           if (db.unbanNpCommand(cmdName)) {
+            db.flushSync();
+            await syncNpToMongoNow(db).catch(() => null);
             return message.reply(cv2.success(
-              'Command Unbanned',
+              `Command Unbanned | ${TICK_EMOJI}`,
               `Restored No-Prefix execution for command \`${cmdName}\`.`
             )).catch(() => null);
           } else {
             return message.reply(cv2.warn(
-              'Not Banned',
+              `Not Banned | ${WARN_EMOJI}`,
               `Command \`${cmdName}\` is not currently banned.`
             )).catch(() => null);
           }
@@ -225,26 +329,30 @@ export const commands = [
       if (sub === 'show' || sub === 'check') {
         let targetId = args[1];
         if (!targetId) targetId = message.author.id;
-        targetId = targetId.replace(/[<@!>]/g, '');
+        targetId = targetId.replace(/[<@!>]/g, '').trim();
+        const targetLink = await resolveNpUserLink(message.client, message.guild, targetId);
 
         const npUser = db.getNpUser(targetId);
         if (!npUser) {
           return message.reply(cv2.warn(
-            'Status Not Found',
-            `User <@${targetId}> (\`${targetId}\`) does not have No-Prefix status.`
+            `Status Not Found | ${WARN_EMOJI}`,
+            `User ${targetLink} (\`${targetId}\`) does not have No-Prefix status.`
           )).catch(() => null);
         }
-        
+
         let expStr = 'Lifetime (Never Expires)';
         if (npUser.expiresAt) {
-          expStr = `<t:${Math.floor(npUser.expiresAt/1000)}:R>`;
+          expStr = `<t:${Math.floor(npUser.expiresAt / 1000)}:R>`;
         }
+        const appointerLink = npUser.appointedBy
+          ? await resolveNpUserLink(message.client, message.guild, npUser.appointedBy)
+          : 'System';
         return message.reply(cv2.success(
-          'No-Prefix Status',
-          `No-Prefix credentials verified for <@${targetId}>.\n\n` +
-          `> -# ${BULLET_EMOJI} **Account:** <@${targetId}> (\`${targetId}\`)\n` +
+          `No-Prefix Status | ${TICK_EMOJI}`,
+          `No-Prefix credentials verified for ${targetLink}.\n\n` +
+          `> -# ${BULLET_EMOJI} **Account:** ${targetLink} (\`${targetId}\`)\n` +
           `> -# ${BULLET_EMOJI} **Expiration:** ${expStr}\n` +
-          `> -# ${BULLET_EMOJI} **Appointed By:** <@${npUser.appointedBy}>`
+          `> -# ${BULLET_EMOJI} **Appointed By:** ${appointerLink}`
         )).catch(() => null);
       }
 
@@ -257,23 +365,26 @@ export const commands = [
       const servers = db.getAllNpServers();
 
       let userLines = [];
+      let expiredRemoved = false;
       let i = 1;
       for (const [id, data] of Object.entries(users)) {
         if (data.expiresAt && Date.now() > data.expiresAt) {
           db.removeNpUser(id);
+          expiredRemoved = true;
           continue;
         }
-        
+
         let durStr = 'Lifetime';
-        let expStr = '(Expires: Never)';
+        let expStr = '`Permanent / Never Expires`';
         if (data.expiresAt) {
           const hoursLeft = Math.max(1, Math.floor((data.expiresAt - Date.now()) / (1000 * 60 * 60)));
-          if (hoursLeft > 24) durStr = `${Math.floor(hoursLeft/24)} Days`;
+          if (hoursLeft >= 24) durStr = `${Math.floor(hoursLeft / 24)} Days`;
           else durStr = `${hoursLeft} Hours`;
-          expStr = `(Expires: in ${durStr})`;
+          expStr = `Expires <t:${Math.floor(data.expiresAt / 1000)}:R>`;
         }
 
-        userLines.push(`**${i}.** <@${id}> ( \`${id}\` ) — **${durStr}**\n${expStr}`);
+        const userLink = await resolveNpUserLink(message.client, message.guild, id);
+        userLines.push(`> -# ${BULLET_EMOJI} **${i}.** ${userLink} (\`${id}\`) — **${durStr}** (${expStr})`);
         i++;
       }
 
@@ -282,31 +393,44 @@ export const commands = [
       for (const [id, data] of Object.entries(servers)) {
         if (data.expiresAt && Date.now() > data.expiresAt) {
           db.removeNpServer(id);
+          expiredRemoved = true;
           continue;
         }
-        
+
         let durStr = 'Lifetime';
-        let expStr = '(Expires: Never)';
+        let expStr = '`Permanent / Never Expires`';
         if (data.expiresAt) {
           const hoursLeft = Math.max(1, Math.floor((data.expiresAt - Date.now()) / (1000 * 60 * 60)));
-          if (hoursLeft > 24) durStr = `${Math.floor(hoursLeft/24)} Days`;
+          if (hoursLeft >= 24) durStr = `${Math.floor(hoursLeft / 24)} Days`;
           else durStr = `${hoursLeft} Hours`;
-          expStr = `(Expires: in ${durStr})`;
+          expStr = `Expires <t:${Math.floor(data.expiresAt / 1000)}:R>`;
         }
-        serverLines.push(`**${i}.** Server \`${id}\` — **${durStr}**\n${expStr}`);
+        serverLines.push(`> -# ${BULLET_EMOJI} **${i}.** Server \`${id}\` — **${durStr}** (${expStr})`);
         i++;
+      }
+      if (expiredRemoved) {
+        db.flushSync();
+        await syncNpToMongoNow(db).catch(() => null);
+      }
+
+      const bannedUsers = db.cache.npBannedUsers || [];
+      const bannedLines = [];
+      for (let bIdx = 0; bIdx < bannedUsers.length; bIdx++) {
+        const bId = bannedUsers[bIdx];
+        const bLink = await resolveNpUserLink(message.client, message.guild, bId);
+        bannedLines.push(`> -# ${BULLET_EMOJI} **${bIdx + 1}.** ${bLink} (\`${bId}\`)`);
       }
 
       const comps = [];
       comps.push({ type: 10, content: `# ${getRandomHeadingGlyph()} Global No-Prefix Status Panel | ${TICK_EMOJI}` });
       comps.push({ type: 14, divider: true });
-      
-      comps.push({ type: 10, content: `# ${getRandomHeadingGlyph()} **Granted Users (${userLines.length})**\n` + (userLines.join('\n\n') || '**None**') });
-      comps.push({ type: 10, content: `# ${getRandomHeadingGlyph()} **Granted Servers (${serverLines.length})**\n` + (serverLines.join('\n\n') || '**None**') });
-      comps.push({ type: 10, content: `# ${getRandomHeadingGlyph()} **Banned Users (0)**\n**None**` });
-      
+
+      comps.push({ type: 10, content: `# ${getRandomHeadingGlyph()} **Granted Users (${userLines.length})**\n` + (userLines.join('\n') || '**None**') });
+      comps.push({ type: 10, content: `# ${getRandomHeadingGlyph()} **Granted Servers (${serverLines.length})**\n` + (serverLines.join('\n') || '**None**') });
+      comps.push({ type: 10, content: `# ${getRandomHeadingGlyph()} **Banned Users (${bannedLines.length})**\n` + (bannedLines.join('\n') || '**None**') });
+
       comps.push({ type: 14, divider: true });
-      comps.push({ type: 10, content: '-# **Athena Bulletproof Security !!!**' });
+      comps.push({ type: 10, content: '-# **Athena Bulletproof Security**' });
 
       await message.reply({ components: [{ type: 17, accent_color: 0x5865F2, components: comps }], flags: MessageFlags.IsComponentsV2 });
     },
@@ -314,10 +438,11 @@ export const commands = [
     async sendManagerList(message) {
       const managers = db.getNpManagers();
       let lines = [];
-      
+
       for (let i = 0; i < managers.length; i++) {
         const id = managers[i];
-        lines.push(`**${i+1}.** <@${id}> ( \`${id}\` ) — Active •`);
+        const mgrLink = await resolveNpUserLink(message.client, message.guild, id);
+        lines.push(`> -# ${BULLET_EMOJI} **${i + 1}.** ${mgrLink} (\`${id}\`) — Active`);
       }
 
       const comps = [];

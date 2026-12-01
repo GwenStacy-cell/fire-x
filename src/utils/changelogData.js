@@ -16,6 +16,24 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '01 December 2026',
+    version: 'v4.0.52',
+    headline: 'JTC Orphan Cleanup & Live VC Timing, Unified Verification Manager & No-Prefix Engine Fix',
+    summary: 'Resolved untracked empty JTC channel leaks and added live elapsed VC duration status updates, excluded temp JTC rooms from VC Drag rotations, unified the Server Verification System into one Auto/Manual Manager with Unverified/Verified role automation, and fixed No-Prefix persistence, duration parsing, command bypass routing, and nickname links.',
+    whatsNew: [
+      { title: 'Unified Server Verification Manager (!verify)', desc: 'Consolidated verification setup into one interactive manager with Auto Setup (auto-creating Unverified & Verified roles, Verification category/channel, and privacy overwrites), Manual Bind selectors (Category, Channel, Unverified Role, Verified Role), live mode switching (One-Click Button, Image CAPTCHA, Math Challenge, 6-Digit PIN), and automatic Unverified-on-join -> Verified-on-pass role swapping tracked strictly by ID.' },
+      { title: 'Live JTC Voice Room Elapsed Timing', desc: 'Temporary Join-to-Create rooms now initialize and sync live elapsed VC duration (e.g., Live 0m, Live 14m, Live 1h 05m) via syncJtcRoomTiming() and syncAllActiveJtcRoomTimings().' }
+    ],
+    improvements: [
+      { title: 'Immediate No-Prefix Persistence & Nickname Links', desc: 'db.addNpUser(), db.updateVerification(), and db.addJtcChannel()/removeJtcChannel() now flush synchronously and NP mutations push immediately via syncNpToMongoNow(). Replaced raw user tags in !np with clickable formatUserLink() nickname links and added support for both "np add user" and "np user add" syntaxes plus week/month/year durations.' },
+      { title: 'JTC Orphan Room Sweeper & VC Drag Guard', desc: 'Added cleanupOrphanJtcRooms() and cleanupAnyJtcRoomIfEmpty() to clean empty untracked temp JTC rooms inside JTC categories without tripping Anti-Nuke, excluded temp JTC channels from VC Drag target lists, and skipped TagDrag triggers during JTC lobby hops.' }
+    ],
+    fixes: [
+      { title: 'Fixed No-Prefix Bypass & Web Sync Data Wipe', desc: 'Fixed falsy usedPrefix === "" checks in messageCreate.js so AI Mode and triggers no longer intercept prefixless commands, fixed parseDuration()/parseNpDuration() so 1m NP grants no longer expire in 60 seconds, and fixed /owner/actions sync_mongo passing db.cache instead of db to pushToMongo().' },
+      { title: 'Fixed Duplicate Broken Verification Modal Handler', desc: 'Removed stale verification modal/button duplicates in interactionCreate.js and routed all verify_* interactions cleanly through handleVerifyInteraction().' }
+    ]
+  },
+  {
+    date: '01 December 2026',
     version: 'v4.0.51',
     headline: '0ms Dual-Lane HTTP/2 + Raw TLS Ban Race & Zero-Grace Bot Security Hardening',
     summary: 'Added a dedicated 4-session persistent HTTP/2 multiplexed ban pool alongside the 12 Raw TLS sockets and upgraded rawBan() to race both transports simultaneously at 0ms with an 80ms Undici hedge, tightened audit polling to 12ms, enforced zero-threshold immunity for external bots, and added automatic role-stripping fallback if ban/kick are unavailable.',

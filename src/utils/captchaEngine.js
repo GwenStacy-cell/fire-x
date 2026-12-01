@@ -20,9 +20,15 @@ export function generateMathCaptcha(guildId, userId) {
   const num2 = Math.floor(Math.random() * 20) + 1;
   const answer = (num1 + num2).toString();
   const question = `What is ${num1} + ${num2}?`;
-  
+
   memoryCache.set(`${guildId}_${userId}`, { answer, expiresAt: Date.now() + 60000 * 5 }); // 5 min expiry
   return question;
+}
+
+export function generatePinChallenge(guildId, userId) {
+  const pin = String(crypto.randomInt(100000, 999999));
+  memoryCache.set(`${guildId}_${userId}`, { answer: pin, expiresAt: Date.now() + 60000 * 5 });
+  return pin;
 }
 
 export function generateImageCaptcha(guildId, userId) {

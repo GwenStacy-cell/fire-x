@@ -1392,6 +1392,37 @@ export function triggerMongoSave(db, statsDB = null) {
 }
 
 /**
+ * Immediately syncs No-Prefix access state to MongoDB (bypasses 4.5s debounce & full-cluster lock).
+ */
+export async function syncNpToMongoNow(db) {
+  try {
+    if (!isConnected && !(await connectMongo())) return false;
+    if (!mongoDb || !db?.cache) return false;
+    const cache = db.cache;
+    const npCol = mongoDb.collection('noprefix_access');
+    await npCol.updateOne(
+      { _id: 'global_noprefix' },
+      {
+        $set: {
+          users: cache.npUsers || {},
+          servers: cache.npServers || {},
+          managers: cache.npManagers || [],
+          bannedUsers: cache.npBannedUsers || [],
+          bannedCommands: cache.npBannedCommands || [],
+          paused: Boolean(cache.npPaused),
+          updatedAt: new Date()
+        }
+      },
+      { upsert: true }
+    );
+    return true;
+  } catch (err) {
+    console.warn('[MongoSync] Immediate NP sync failed:', err?.message || err);
+    return false;
+  }
+}
+
+/**
  * Starts the periodic background sync scheduler (every 5 minutes).
  */
 export function startMongoSyncScheduler(db, statsDB = null, intervalMinutes = 5) {

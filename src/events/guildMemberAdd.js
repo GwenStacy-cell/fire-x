@@ -476,9 +476,14 @@ export default {
     const humanRoleIds = Array.isArray(config.autoroleHuman) ? config.autoroleHuman : (config.autoroleHuman ? [config.autoroleHuman] : []);
     const legacyRoleIds = Array.isArray(config.autoroleIds) ? config.autoroleIds : (config.autoroleIds ? [config.autoroleIds] : []);
     
+    const verifyCfgForAutorole = db.getVerification(guild.id);
+    const skipVerifiedRoleId = verifyCfgForAutorole?.enabled !== false && verifyCfgForAutorole?.unverifiedRoleId
+      ? (verifyCfgForAutorole.verifiedRoleId || verifyCfgForAutorole.roleId)
+      : null;
+
     const allAutoroleIds = member.user.bot
       ? [...legacyRoleIds, ...botRoleIds]
-      : [...legacyRoleIds, ...humanRoleIds];
+      : [...legacyRoleIds, ...humanRoleIds].filter(rid => !skipVerifiedRoleId || rid !== skipVerifiedRoleId);
     if (allAutoroleIds.length > 0) {
       try {
         const rolesToAdd = [];
@@ -510,6 +515,26 @@ export default {
         }
       } catch (err) {
         console.error('Failed to assign gatekeeper holding role:', err);
+      }
+    }
+
+    // ==========================================
+    // 4.2 SERVER VERIFICATION: AUTO-ASSIGN UNVERIFIED ROLE
+    // ==========================================
+    if (!member.user.bot) {
+      try {
+        const verifyCfg = db.getVerification(guild.id);
+        if (verifyCfg && verifyCfg.enabled !== false && verifyCfg.unverifiedRoleId && verifyCfg.autoAssignUnverified !== false) {
+          const unverifiedRole = guild.roles.cache.get(verifyCfg.unverifiedRoleId) ||
+            await guild.roles.fetch(verifyCfg.unverifiedRoleId).catch(() => null);
+          const verifiedRoleId = verifyCfg.verifiedRoleId || verifyCfg.roleId;
+          const alreadyVerified = Boolean(verifiedRoleId && member.roles.cache.has(verifiedRoleId));
+          if (unverifiedRole && unverifiedRole.editable && member.manageable && !alreadyVerified) {
+            await member.roles.add(unverifiedRole, 'Athena Verification: Auto-assigned Unverified role on join').catch(() => null);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to assign verification unverified role:', err);
       }
     }
 

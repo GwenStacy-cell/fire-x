@@ -276,6 +276,181 @@ export function scheduleJtcLobbyStatusSync(guild, channelId, delayMs = 1500) {
   pendingJtcStatusTimers.set(timerKey, timer);
 }
 
+const jtcRoomTimingLastPush = new Map();
+
+/**
+ * Formats elapsed duration cleanly for voice channel live status without native emojis.
+ */
+export function formatJtcElapsedTime(createdAt) {
+  const start = Number(createdAt) || Date.now();
+  const elapsedSec = Math.max(0, Math.floor((Date.now() - start) / 1000));
+  const totalMinutes = Math.floor(elapsedSec / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+
+  if (days > 0) return `${days}d ${remHours}h`;
+  if (hours > 0) return `${hours}h ${String(minutes).padStart(2, '0')}m`;
+  return `${totalMinutes}m`;
+}
+
+/**
+ * Builds dynamic live status text for a temporary JTC voice room including elapsed timing.
+ */
+export function buildJtcRoomStatus(guildId, tierInfoOrKey, createdAt = Date.now()) {
+  let label = 'Private';
+  if (typeof tierInfoOrKey === 'object' && tierInfoOrKey?.label) {
+    label = tierInfoOrKey.label;
+  } else if (typeof tierInfoOrKey === 'string') {
+    const def = TIER_STATUS_DEFINITIONS.find((d) => d.key === tierInfoOrKey);
+    if (def) label = def.label;
+  }
+  const elapsed = formatJtcElapsedTime(createdAt);
+  return `${PACHA_ARROW} ${label} VC · Live ${elapsed}`.substring(0, 500);
+}
+
+/**
+ * Counts human (non-bot) members inside a voice channel using both channel.members and voiceStates.cache.
+ */
+function countJtcHumanMembers(guild, channel) {
+  if (!guild || !channel) return 0;
+  const seen = new Set();
+  if (channel.members) {
+    for (const m of channel.members.values()) {
+      if (!m.user?.bot) seen.add(m.id);
+    }
+  }
+  if (guild.voiceStates?.cache) {
+    for (const vs of guild.voiceStates.cache.values()) {
+      if (vs.channelId === channel.id && !vs.member?.user?.bot) {
+        seen.add(vs.id);
+      }
+    }
+  }
+  return seen.size;
+}
+
+/**
+ * Identifies orphaned temporary JTC voice rooms inside configured JTC categories even if DB record was lost across a restart.
+ */
+export function isLikelyOrphanJtcChannel(guild, channel) {
+  if (!guild || !channel) return false;
+  if (channel.type !== ChannelType.GuildVoice) return false;
+  if (db.isJtcLobbyChannel(guild.id, channel.id)) return false;
+  if (db.isJtcChannel(channel.id)) return true;
+
+  const jtcCfg = db.getJtcConfig(guild.id);
+  const tieredCfg = db.getTieredJtcConfig(guild.id);
+  const allowedCategoryIds = new Set(
+    [jtcCfg?.categoryId, tieredCfg?.categoryId].filter(Boolean)
+  );
+  if (allowedCategoryIds.size === 0 || !channel.parentId || !allowedCategoryIds.has(channel.parentId)) {
+    return false;
+  }
+
+  const protectedIds = new Set(
+    [jtcCfg?.panelChannelId, tieredCfg?.interfaceChannelId].filter(Boolean)
+  );
+  if (protectedIds.has(channel.id)) return false;
+
+  // JTC temp rooms always grant a specific member ManageChannels overwrite OR follow "'s <Tier/Room>" naming
+  const hasMemberManageOverwrite = Boolean(
+    channel.permissionOverwrites?.cache?.some?.(
+      (ow) => ow.type === 1 && ow.allow?.has?.(PermissionFlagsBits.ManageChannels)
+    )
+  );
+  const looksLikeTempName = /'s (?:Solo|Duo|Trio|Squad|Unlimited|Channel|Room|VC)$/i.test(channel.name || '');
+  return hasMemberManageOverwrite || looksLikeTempName;
+}
+
+/**
+ * Pushes updated live elapsed timing status to an occupied temporary JTC voice room.
+ */
+export async function syncJtcRoomTiming(guild, channelId, options = {}) {
+  if (!guild?.client || !channelId) return false;
+  const jtcData = db.getJtcChannel(channelId);
+  if (!jtcData || jtcData.customStatus) return false;
+
+  const ch = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
+  if (!ch || !ch.isVoiceBased()) return false;
+  if (countJtcHumanMembers(guild, ch) <= 0) return false;
+
+  const lastPush = jtcRoomTimingLastPush.get(channelId) || 0;
+  const cooldownMs = typeof options.cooldownMs === 'number' ? options.cooldownMs : 45_000;
+  if (!options.force && Date.now() - lastPush < cooldownMs) return false;
+
+  const statusText = buildJtcRoomStatus(guild.id, jtcData.tier || null, jtcData.createdAt || ch.createdTimestamp || Date.now());
+  jtcRoomTimingLastPush.set(channelId, Date.now());
+  return await setVoiceChannelStatus(guild.client, ch.id, statusText, 2);
+}
+
+/**
+ * Updates live VC elapsed timing across all occupied temporary JTC channels.
+ */
+export async function syncAllActiveJtcRoomTimings(client) {
+  if (!client) return 0;
+  let updated = 0;
+  const records = db.getAllJtcChannels();
+  for (const rec of records) {
+    const guild = client.guilds.cache.get(rec.guildId);
+    if (!guild) continue;
+    const ch = guild.channels.cache.get(rec.channelId);
+    if (!ch || !ch.isVoiceBased()) continue;
+    if (countJtcHumanMembers(guild, ch) <= 0) continue;
+    const ok = await syncJtcRoomTiming(guild, rec.channelId, { cooldownMs: 40_000 }).catch(() => false);
+    if (ok) updated++;
+  }
+  return updated;
+}
+
+/**
+ * Sweeps empty orphaned temporary JTC voice rooms inside configured JTC categories.
+ */
+export async function cleanupOrphanJtcRooms(guild, options = {}) {
+  if (!guild?.channels?.cache) return 0;
+  const minAgeMs = typeof options.minAgeMs === 'number' ? options.minAgeMs : 12_000;
+  let cleaned = 0;
+
+  for (const ch of guild.channels.cache.values()) {
+    if (!isLikelyOrphanJtcChannel(guild, ch)) continue;
+
+    if (db.isJtcChannel(ch.id)) {
+      const ok = await cleanupJtcRoomIfEmpty(guild, ch.id, { minAgeMs }).catch(() => false);
+      if (ok) cleaned++;
+      continue;
+    }
+
+    const ageMs = Date.now() - (ch.createdTimestamp || 0);
+    if (ageMs < minAgeMs) continue;
+    if (countJtcHumanMembers(guild, ch) > 0) continue;
+    if (!ch.deletable) continue;
+
+    // Register & mark handled BEFORE deletion so Anti-Nuke never falsely restores orphan temp channels
+    markRestorationQueued(ch.id);
+    const deleted = await ch.delete('JTC: Orphan empty room auto-cleanup').then(() => true).catch(() => false);
+    if (deleted) cleaned++;
+  }
+  return cleaned;
+}
+
+/**
+ * Cleans up either a DB-tracked temp JTC room OR an untracked orphan temp JTC room if empty.
+ */
+export async function cleanupAnyJtcRoomIfEmpty(guild, channelId, options = {}) {
+  if (!guild || !channelId) return false;
+  if (db.isJtcChannel(channelId)) {
+    return await cleanupJtcRoomIfEmpty(guild, channelId, options);
+  }
+  const ch = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
+  if (!ch || !isLikelyOrphanJtcChannel(guild, ch)) return false;
+  if (countJtcHumanMembers(guild, ch) > 0) return false;
+  if (!ch.deletable) return false;
+
+  markRestorationQueued(ch.id);
+  return await ch.delete(options.reason || 'JTC: Orphan empty room auto-cleanup').then(() => true).catch(() => false);
+}
+
 /**
  * Safely deletes a temporary JTC voice room (and linked temp text channel) if empty or bot-only.
  * Marks Anti-Nuke restoration queued BEFORE deleting channels so channelDelete never false-fires.

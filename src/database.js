@@ -2053,13 +2053,13 @@ class Database {
   addJtcChannel(channelId, ownerId, guildId, tier = null) {
     if (!this.cache.jtcChannels) this.cache.jtcChannels = {};
     this.cache.jtcChannels[channelId] = { ownerId, guildId, tier, createdAt: Date.now() };
-    this.save();
+    this.saveCritical();
   }
 
   removeJtcChannel(channelId) {
     if (!this.cache.jtcChannels) return;
     delete this.cache.jtcChannels[channelId];
-    this.save();
+    this.saveCritical();
   }
 
   setJtcOwner(channelId, ownerId) {
@@ -2322,14 +2322,18 @@ class Database {
 
   updateVerification(guildId, data) {
     if (!this.cache.verification) this.cache.verification = {};
-    this.cache.verification[guildId] = data;
-    this.save();
+    this.cache.verification[guildId] = {
+      ...(this.cache.verification[guildId] || {}),
+      ...data,
+      updatedAt: Date.now()
+    };
+    this.flushSync();
   }
 
   deleteVerification(guildId) {
     if (!this.cache.verification) return;
     delete this.cache.verification[guildId];
-    this.save();
+    this.flushSync();
   }
 
   getGiveaway(messageId) {
@@ -2921,13 +2925,16 @@ class Database {
   }
 
   addNpUser(userId, expiresAt, appointedBy) {
-    if (!this.cache.npUsers) this.cache.npUsers = {};
-    this.cache.npUsers[userId] = {
-      expiresAt: expiresAt,
-      appointedBy: appointedBy,
+    const cleanId = String(typeof userId === 'object' ? (userId?.id || userId?.user?.id || '') : (userId || '')).replace(/[<@!>]/g, '').trim();
+    if (!cleanId) return;
+    if (!this.cache.npUsers || typeof this.cache.npUsers !== 'object') this.cache.npUsers = {};
+    this.cache.npUsers[cleanId] = {
+      expiresAt: expiresAt ?? null,
+      appointedBy: appointedBy ? String(appointedBy).replace(/[<@!>]/g, '').trim() : null,
       addedAt: Date.now()
     };
-    this.save();
+    this.flushSync();
+    import('./utils/mongoSync.js').then((m) => m.syncNpToMongoNow?.(this)).catch(() => null);
   }
 
   removeNpUser(userId) {

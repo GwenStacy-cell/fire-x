@@ -228,23 +228,25 @@ export function getUserTierName(guild, userOrMember) {
 
 
 /**
- * Parses simple duration strings (e.g. 10s, 5m, 2h, 1d) into milliseconds
+ * Parses duration strings (e.g. 10s, 5m, 2h, 1d, 1w, 1mo, 1y) into milliseconds
  */
 export function parseDuration(str) {
   if (!str) return null;
-  const match = str.match(/^(\d+)([smhd])$/);
+  const match = String(str).trim().match(/^(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|mon|month|months|y|yr|yrs|year|years)$/i);
   if (!match) return null;
-  
-  const value = parseInt(match[1]);
-  const unit = match[2];
 
-  switch (unit) {
-    case 's': return value * 1000;
-    case 'm': return value * 60000;
-    case 'h': return value * 3600000;
-    case 'd': return value * 86400000;
-    default: return null;
-  }
+  const value = parseInt(match[1], 10);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  const unit = match[2].toLowerCase();
+
+  if (unit.startsWith('s')) return value * 1000;
+  if (unit === 'mo' || unit.startsWith('mon')) return value * 30 * 86400000;
+  if (unit.startsWith('m')) return value * 60000;
+  if (unit.startsWith('h')) return value * 3600000;
+  if (unit.startsWith('d')) return value * 86400000;
+  if (unit.startsWith('w')) return value * 7 * 86400000;
+  if (unit.startsWith('y')) return value * 365 * 86400000;
+  return null;
 }
 
 /**

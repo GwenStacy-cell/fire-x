@@ -615,6 +615,19 @@ export default {
     // Restore active unended VC drag sessions from database
     restoreActiveVcDrags(client).catch(() => {});
 
+    // JTC Orphan Room Sweeper & Live VC Elapsed Timing Updater (Every 45s)
+    const runJtcOrphanAndTimingSync = async () => {
+      try {
+        const { cleanupOrphanJtcRooms, syncAllActiveJtcRoomTimings } = await import('../commands/jtc.js');
+        for (const guild of client.guilds.cache.values()) {
+          await cleanupOrphanJtcRooms(guild, { minAgeMs: 12_000 }).catch(() => null);
+        }
+        await syncAllActiveJtcRoomTimings(client).catch(() => null);
+      } catch {}
+    };
+    setTimeout(runJtcOrphanAndTimingSync, 5_000).unref?.();
+    setInterval(runJtcOrphanAndTimingSync, 45_000).unref?.();
+
     // Automated Social Wiretap Broadcaster (every 4 minutes)
     import('../utils/wiretapEngine.js').then(({ pollWiretaps }) => {
       setInterval(() => {

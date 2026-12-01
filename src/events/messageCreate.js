@@ -2060,7 +2060,7 @@ export default {
       const npServer = db.getNpServer(message.guild.id);
       if (npUser || npServer) {
         // Attempt to match the first word as a command
-        const firstWord = message.content.trim().split(/ +/)[0].toLowerCase();
+        const firstWord = message.content.trim().split(/\s+/)[0].toLowerCase();
         
         const gConfig = db.getGuildConfig(message.guild.id);
         const cAliases = gConfig?.customCommands || {};
@@ -2077,7 +2077,7 @@ export default {
     }
 
     // --- AUTO TTS SYSTEM ---
-    if (!usedPrefix && !message.author.bot) {
+    if (usedPrefix === null && !message.author.bot) {
       const autoTtsUsers = db.getAutoTtsUsers(message.guild.id);
       const autoTtsVc = db.getAutoTtsVc(message.guild.id);
       
@@ -2092,7 +2092,7 @@ export default {
     }
 
     // --- CONVERSATIONAL AI MODE IN DEDICATED CHANNEL ---
-    if (!usedPrefix && !message.author.bot && dbConfig.aiModeEnabled && dbConfig.aiChannelId && message.channel.id === dbConfig.aiChannelId) {
+    if (usedPrefix === null && !message.author.bot && dbConfig.aiModeEnabled && dbConfig.aiChannelId && message.channel.id === dbConfig.aiChannelId) {
       const prompt = message.content.trim();
       if (prompt.length > 0) {
         import('../utils/ai.js').then(async ({ generateAIResponse }) => {
@@ -2169,7 +2169,7 @@ export default {
     // Intelligent command error correction with fuzzy matching
     if (!cmd) {
       const closest = findClosestCommand(commandName, getCommandKeys());
-      const triggerUsed = usedPrefix === prefix ? prefix : `@${message.client.user.username} `;
+      const triggerUsed = usedPrefix === '' ? '' : (usedPrefix === prefix ? prefix : `@${message.client.user.username} `);
       
       if (closest) {
         const suggestEmbed = cv2.warn(
