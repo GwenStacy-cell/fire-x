@@ -31,8 +31,10 @@ export async function fetchDashboardStats(guild) {
   });
 
   // Channels & Integrations
+  const me = guild.members?.me || (typeof guild.members?.fetchMe === 'function' ? await guild.members.fetchMe().catch(() => null) : null);
   const channels = guild.channels.cache.size;
-  const integrations = (await guild.fetchIntegrations().catch(() => new Map())).size;
+  const canManageGuild = Boolean(me?.permissions?.has(PermissionFlagsBits.ManageGuild));
+  const integrations = canManageGuild ? (await guild.fetchIntegrations().catch(() => new Map())).size : 0;
 
   // Assets (Emojis + Stickers)
   const totalAssets = guild.emojis.cache.size + guild.stickers.cache.size;
@@ -54,41 +56,49 @@ export async function fetchDashboardStats(guild) {
   // Recent Activity (Audit Logs)
   const logs = [];
   const timeoutLogs = [];
-  try {
-    const auditLogs = await guild.fetchAuditLogs({ limit: 20 });
-    
-    for (const entry of auditLogs.entries.values()) {
-      const timeStr = formatLogTime(entry.createdAt);
-      const user = entry.executor ? entry.executor.username : 'Unknown';
+  if (me?.permissions?.has(PermissionFlagsBits.ViewAuditLog)) {
+    try {
+      const auditLogs = await guild.fetchAuditLogs({ limit: 20 });
 
-      // General Monitoring Core
-      if ([
-        AuditLogEvent.ChannelCreate, AuditLogEvent.ChannelDelete,
-        AuditLogEvent.RoleCreate, AuditLogEvent.RoleDelete,
-        AuditLogEvent.MemberBanAdd, AuditLogEvent.MemberKick
-      ].includes(entry.action)) {
-        if (logs.length < 6) {
-          const actionStr = AuditLogEvent[entry.action].replace(/([A-Z])/g, ' $1').trim().toUpperCase();
-          const target = entry.target ? (entry.target.username || entry.target.name || 'Unknown') : 'Unknown';
-          logs.push(`${timeStr} ${actionStr} > ${user} > ${target}`);
+      for (const entry of auditLogs.entries.values()) {
+        const timeStr = formatLogTime(entry.createdAt);
+        const user = entry.executor ? entry.executor.username : 'Unknown';
+
+        // General Monitoring Core
+        if ([
+          AuditLogEvent.ChannelCreate, AuditLogEvent.ChannelDelete,
+          AuditLogEvent.RoleCreate, AuditLogEvent.RoleDelete,
+          AuditLogEvent.MemberBanAdd, AuditLogEvent.MemberKick
+        ].includes(entry.action)) {
+          if (logs.length < 6) {
+            const actionStr = AuditLogEvent[entry.action].replace(/([A-Z])/g, ' $1').trim().toUpperCase();
+            const target = entry.target ? (entry.target.username || entry.target.name || 'Unknown') : 'Unknown';
+            logs.push(`${timeStr} ${actionStr} > ${user} > ${target}`);
+          }
         }
-      }
 
-      // Timeout Logs
-      if (entry.action === AuditLogEvent.MemberUpdate) {
-        const timeoutChange = entry.changes.find(c => c.key === 'communication_disabled_until');
-        if (timeoutChange) {
-          if (timeoutLogs.length < 4) {
-            const target = entry.target ? entry.target.username : 'Unknown';
-            const actionStr = timeoutChange.new ? 'TIMEOUT ADDED' : 'TIMEOUT REMOVED';
-            timeoutLogs.push(`${timeStr} ${actionStr} > ${user} > ${target}`);
+        // Timeout Logs
+        if (entry.action === AuditLogEvent.MemberUpdate) {
+          const timeoutChange = entry.changes.find(c => c.key === 'communication_disabled_until');
+          if (timeoutChange) {
+            if (timeoutLogs.length < 4) {
+              const target = entry.target ? entry.target.username : 'Unknown';
+              const actionStr = timeoutChange.new ? 'TIMEOUT ADDED' : 'TIMEOUT REMOVED';
+              timeoutLogs.push(`${timeStr} ${actionStr} > ${user} > ${target}`);
+            }
           }
         }
       }
-    }
-  } catch (err) {
-    if (err && err.code !== 'UND_ERR_CONNECT_TIMEOUT' && !err.message?.includes('Connect Timeout')) {
-      console.error('Failed to fetch audit logs for dashboard:', err);
+    } catch (err) {
+      if (
+        err &&
+        err.code !== 50013 &&
+        err.code !== 50001 &&
+        err.code !== 'UND_ERR_CONNECT_TIMEOUT' &&
+        !err.message?.includes('Connect Timeout')
+      ) {
+        console.error('Failed to fetch audit logs for dashboard:', err?.message || err);
+      }
     }
   }
 
@@ -286,10 +296,12 @@ export async function updateDashboardMessage(guild, client) {
     db.setDashboardInfo(guild.id, channel.id, [m1.id, m2.id, m3.id]);
 
   } catch (err) {
-    if (err.code === 10003 || err.message?.includes('Unknown Channel')) {
+    if (err?.code === 10003 || err?.message?.includes('Unknown Channel')) {
       db.setDashboardInfo(guild.id, null, []);
+    } else if (err?.code === 50013 || err?.code === 50001) {
+      console.warn(`[Dashboard Sync] Skipped dashboard update in ${guild.name} (${guild.id}): Missing channel permissions.`);
     } else {
-      console.error(`Failed to update dashboard for ${guild.id}:`, err);
+      console.error(`Failed to update dashboard for ${guild.id}:`, err?.message || err);
     }
   } finally {
     _dashboardLocks.delete(guild.id);
@@ -343,7 +355,9 @@ export async function setupDashboardChannel(guild, client) {
         ManageMessages: true
       });
     } catch (e) {
-      console.error('Failed to update dashboard channel permissions:', e);
+      if (e?.code !== 50013 && e?.code !== 50001) {
+        console.error('Failed to update dashboard channel permissions:', e?.message || e);
+      }
     }
 
     return updateDashboardMessage(guild, client);

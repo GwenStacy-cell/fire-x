@@ -16,6 +16,19 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '01 December 2026',
+    version: 'v4.0.63',
+    headline: 'Eliminated Dashboard Audit Log 50013 Missing Permissions Log Spam',
+    summary: 'Guarded fetchDashboardStats(), updateDashboardMessage(), and setupDashboardChannel() in dashboardManager.js to check ViewAuditLog and ManageGuild permissions before REST calls and gracefully handle 50013/50001 permission denials without spamming console stack traces.',
+    whatsNew: [],
+    improvements: [
+      { title: 'Permission-Aware Dashboard Stats Polling', desc: 'fetchDashboardStats() now checks PermissionFlagsBits.ViewAuditLog and PermissionFlagsBits.ManageGuild before calling guild.fetchAuditLogs() or guild.fetchIntegrations().' }
+    ],
+    fixes: [
+      { title: 'Fixed Repeated DiscordAPIError[50013] in Dashboard Refresh Loop', desc: 'Suppressed redundant REST 403 requests and multi-line stack trace dumps when a guild restricts ViewAuditLog or dashboard channel permissions.' }
+    ]
+  },
+  {
+    date: '01 December 2026',
     version: 'v4.0.62',
     headline: 'Technical Kernel-Ops ANSI Enuke Card UI',
     summary: 'Redesigned buildNukeAnnouncement() and webhook announcement fallback in enuke.js with a technical kernel-panic header, Discord ANSI color terminal readout, hex telemetry fields (NODE_ID, ACTOR UID, EPOCH_TS), and zero Prince Authority / Athena Overlord branding.',
