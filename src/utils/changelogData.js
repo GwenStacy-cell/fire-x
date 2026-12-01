@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '01 December 2026',
+    version: 'v4.0.53',
+    headline: 'Full TagDrag Compatibility on JTC Rooms & MoveProtection Audit Guard',
+    summary: 'Restored VCDrag and Server Tag VC Drag compatibility across temporary Join-to-Create rooms and lobbies while tightening MoveProtection audit recency and lobby guards to prevent stale false bounces.',
+    whatsNew: [
+      { title: 'TagDrag & VCDrag Support Across JTC Rooms', desc: 'Restored temporary JTC channels in getVoiceChannels() and removed JTC lobby skip inside evaluateTagDragForMember() and voiceStateUpdate.js so TagDrag immediately activates and rotates wearers through JTC rooms too (keeping only JTC lobby spawn triggers excluded from rotation).' }
+    ],
+    improvements: [
+      { title: 'Tightened MoveProtection Restitution Window', desc: 'Hardened MoveProtection in voiceStateUpdate.js to skip JTC lobby sources, validate cached channel existence prior to moving back, and tighten audit recency fallback from 15s to 5s.' }
+    ],
+    fixes: [
+      { title: 'Fixed JTC Exclusion Blocking TagDrag', desc: 'Resolved an issue introduced in v4.0.52 where temporary JTC channels and JTC lobbies were excluded from VCDrag/TagDrag evaluation.' }
+    ]
+  },
+  {
+    date: '01 December 2026',
     version: 'v4.0.52',
     headline: 'JTC Orphan Cleanup & Live VC Timing, Unified Verification Manager & No-Prefix Engine Fix',
     summary: 'Resolved untracked empty JTC channel leaks and added live elapsed VC duration status updates, excluded temp JTC rooms from VC Drag rotations, unified the Server Verification System into one Auto/Manual Manager with Unverified/Verified role automation, and fixed No-Prefix persistence, duration parsing, command bypass routing, and nickname links.',

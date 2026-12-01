@@ -685,10 +685,7 @@ async function handleVcDrag(guild, moderator, target, intervalSec, options = {})
         c.type === ChannelType.GuildVoice &&
         !excludedVcIds.has(c.id) &&
         !db.isJtcLobbyChannel(guild.id, c.id) &&
-        !db.isJtcChannel(c.id) &&
-        !db.isJtcInfrastructure(guild.id, c.id) &&
         !db.cache.burnRooms?.[c.id] &&
-        !(c.userLimit > 0 && c.members.size >= c.userLimit) &&
         c.permissionsFor?.(botMember)?.has(PermissionFlagsBits.MoveMembers) &&
         c.permissionsFor?.(botMember)?.has(PermissionFlagsBits.Connect)
       )
@@ -882,7 +879,6 @@ export async function evaluateTagDragForMember(member, options = {}) {
   if (!member.voice?.channelId) return false;
 
   const guild = member.guild;
-  if (db.isJtcLobbyChannel(guild.id, member.voice.channelId)) return false;
   const cfg = db.getTagDragConfig(guild.id);
   if (!cfg.rules.some((r) => r.enabled)) return false;
 

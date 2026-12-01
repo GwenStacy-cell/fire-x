@@ -65,7 +65,7 @@ export default {
       if (newState.member && !newState.member.user?.bot && db.isJtcChannel(newState.channelId)) {
         syncJtcRoomTiming(guild, newState.channelId).catch(() => null);
       }
-      if (newState.member && !newState.member.user?.bot && !db.isJtcLobbyChannel(guild.id, newState.channelId)) {
+      if (newState.member && !newState.member.user?.bot) {
         evaluateTagDragForMember(newState.member, { reason: 'voiceStateUpdate: joined or switched VC' }).catch(() => null);
       }
 
@@ -289,7 +289,7 @@ export default {
         // ==========================================
         // MOVE PROTECTION INTERCEPTOR
         // ==========================================
-        if (oldChannelId && newChannelId) {
+        if (oldChannelId && newChannelId && !db.isJtcLobbyChannel(guild.id, oldChannelId) && guild.channels.cache.has(oldChannelId)) {
           if (db.isMoveProtected(guild.id, userId)) {
             (async () => {
               let ring = getRecentAuditEntry(guild.id, AuditLogEvent.MemberMove, userId);
@@ -310,7 +310,7 @@ export default {
                     if (e.extra && e.extra.channel && e.extra.channel.id === newChannelId) {
                       const count = e.extra.count || 1;
                       const lastCount = client.auditLogCounts.get(e.id);
-                      const isRecent = Math.abs(Date.now() - e.createdTimestamp) < 15000;
+                      const isRecent = Math.abs(Date.now() - e.createdTimestamp) < 5000;
                       const isNewMove = lastCount !== undefined ? count > lastCount : isRecent;
 
                       if (isNewMove) {
@@ -331,7 +331,8 @@ export default {
                 if (isBotOwnerSync(executor.id) || executor.id === guild.ownerId) {
                   return;
                 }
-                await newState.member.voice.setChannel(oldChannelId).catch(err => console.error('[MoveProtection] Restitution failed:', err));
+                if (!guild.channels.cache.has(oldChannelId)) return;
+                await newState.member.voice.setChannel(oldChannelId, 'Athena MoveProtection: Reverted unauthorized VC move').catch(err => console.error('[MoveProtection] Restitution failed:', err));
                 const execMember = await guild.members.fetch(executor.id).catch(() => null);
                 if (execMember) {
                   await handleWarn(guild, guild.members.me, execMember, `Automated: Illegally moving protected user <@${userId}>`, true);
