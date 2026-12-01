@@ -2,6 +2,7 @@ import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, UPTIME_EMOJI, WRONG_EM
 import { PermissionFlagsBits, ChannelType, EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle, ComponentType, ContainerBuilder, SectionBuilder, TextDisplayBuilder, ThumbnailBuilder, SeparatorBuilder, MessageFlags, Routes, AttachmentBuilder } from 'discord.js';
 import db from '../database.js';
 import cv2 from '../cv2.js';
+import { syncGuildConfigToMongoNow } from '../utils/mongoSync.js';
 import { processMp3Link, processMediaLink } from '../utils/mediaDownloader.js';
 import { isAuthorized, cleanDisplayName, checkCommandClearance, formatUserLink } from '../utils/helpers.js';
 import { combatTelemetry, dispatcher } from '../utils/antinuke.js';
@@ -4140,6 +4141,7 @@ commands.push({
     if (action === 'clear') {
       db.updateGuildConfig(interaction.guild.id, { autoroleHuman: [], autoroleIds: [] });
       if (typeof db.flushSync === 'function') db.flushSync();
+      await syncGuildConfigToMongoNow(db, interaction.guild.id).catch(() => {});
       return interaction.reply(cv2.success('Autorole Cleared', 'All autoroles have been removed.'));
     }
 
@@ -4154,6 +4156,7 @@ commands.push({
       currentRoles.push(role.id);
       db.updateGuildConfig(interaction.guild.id, { autoroleHuman: currentRoles, autoroleIds: [] });
       if (typeof db.flushSync === 'function') db.flushSync();
+      await syncGuildConfigToMongoNow(db, interaction.guild.id).catch(() => {});
       return interaction.reply(cv2.success('Autorole Added', `Successfully added ${role} to the autorole list.\nTotal roles: \`${currentRoles.length}\``));
     }
 
@@ -4164,6 +4167,7 @@ commands.push({
       currentRoles = currentRoles.filter(id => id !== role.id);
       db.updateGuildConfig(interaction.guild.id, { autoroleHuman: currentRoles, autoroleIds: [] });
       if (typeof db.flushSync === 'function') db.flushSync();
+      await syncGuildConfigToMongoNow(db, interaction.guild.id).catch(() => {});
       return interaction.reply(cv2.success('Autorole Removed', `Successfully removed ${role} from the autorole list.\nTotal roles: \`${currentRoles.length}\``));
     }
   }

@@ -18,6 +18,7 @@ import {
 } from 'discord.js';
 import db from '../database.js';
 import cv2 from '../cv2.js';
+import { syncVerificationToMongoNow } from '../utils/mongoSync.js';
 import { generateMathCaptcha, generateImageCaptcha, generatePinChallenge, validateAnswer } from '../utils/captchaEngine.js';
 import { isExtraOwnerOrHigher, formatUserLink, formatChannelLink } from '../utils/helpers.js';
 import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI } from '../utils/emojis.js';
@@ -329,6 +330,7 @@ export async function deployVerifyPanel(guild, cfg) {
     verifiedRoleId: verifiedRole.id
   };
   db.updateVerification(guild.id, updated);
+  await syncVerificationToMongoNow(db, guild.id).catch(() => {});
   return { ok: true, channel, message: msg, cfg: updated };
 }
 
@@ -409,6 +411,7 @@ export async function runVerifyAutoSetup(guild, modeOverride = null) {
     removeUnverifiedOnVerify: true
   };
   db.updateVerification(guild.id, nextCfg);
+  await syncVerificationToMongoNow(db, guild.id).catch(() => {});
 
   const permResults = await applyVerificationPermissions(guild, nextCfg);
   const deployRes = await deployVerifyPanel(guild, nextCfg);

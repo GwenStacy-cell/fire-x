@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '01 December 2026',
+    version: 'v4.0.56',
+    headline: 'Atomic MongoDB AutoRole & Verification Sync, Restart Flush & Role Hierarchy Diagnostics',
+    summary: 'Eliminated Dashboard AutoRole and Verification configuration loss across deploys and restarts by bypassing the 4.5s MongoDB debounce and full-cluster sync lock with immediate per-guild MongoDB upserts, flushing pending MongoDB writes before AutoDeploy/SIGTERM exits, retrying overlapping pushToMongo() writes, and surfacing live role-hierarchy alerts.',
+    whatsNew: [
+      { title: 'Immediate Atomic MongoDB Sync', desc: 'Added syncGuildConfigToMongoNow(), syncVerificationToMongoNow(), and flushMongoSyncNow() in mongoSync.js so Dashboard Saves, !autorole, !autorole-config, and !verify persist directly to MongoDB before returning or shutting down.' },
+      { title: 'AutoDeploy & Shutdown Mongo Flush', desc: 'gitWatcher.js and index.js (SIGTERM/SIGINT) now flush pending MongoDB syncs prior to restart so hydrateFromMongo never overwrites recently saved AutoRole or Verification configs.' }
+    ],
+    improvements: [
+      { title: 'AutoRole Hierarchy & Missing-Role Warnings', desc: 'Dashboard /settings/autorole and !autorole now immediately warn if any assigned Human, Bot, or Vanity role sits at/above Athena\'s highest role, is managed, or was deleted.' }
+    ],
+    fixes: [
+      { title: 'Eliminated Silent pushToMongo() Drops During Active Syncs', desc: 'triggerMongoSave() and pushToMongo() now queue a follow-up sync when isSyncing is active instead of silently dropping concurrent guild saves.' }
+    ]
+  },
+  {
+    date: '01 December 2026',
     version: 'v4.0.55',
     headline: 'Dashboard AutoRole Auto-Commit Sync, Universal Post-Verify AutoRole Release & Bot Join Roles',
     summary: 'Fixed Dashboard AutoRole saving empty arrays when picking roles without clicking Add first, unified autoroleHuman and legacy autoroleIds across !autorole, !autorole-config, !athena, and Dashboard API with synchronous flush, enforced holding human AutoRoles until verification completes (even without an Unverified role), and restored Bot AutoRole assignment on permitted bot joins.',

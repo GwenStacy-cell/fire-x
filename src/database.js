@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { triggerMongoSave } from './utils/mongoSync.js';
+import { triggerMongoSave, syncVerificationToMongoNow } from './utils/mongoSync.js';
 
 const DB_DIR = path.resolve('data');
 const DB_FILE = path.join(DB_DIR, 'db.json');
@@ -2328,12 +2328,14 @@ class Database {
       updatedAt: Date.now()
     };
     this.flushSync();
+    syncVerificationToMongoNow(this, guildId).catch(() => {});
   }
 
   deleteVerification(guildId) {
     if (!this.cache.verification) return;
     delete this.cache.verification[guildId];
     this.flushSync();
+    syncVerificationToMongoNow(this, guildId).catch(() => {});
   }
 
   getGiveaway(messageId) {

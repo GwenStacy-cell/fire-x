@@ -15,6 +15,9 @@ let isConnected = false;
 let isConnecting = false;
 let isSyncing = false;
 let saveDebounceTimer = null;
+let hasPendingMongoSync = false;
+let pendingSyncDb = null;
+let pendingSyncStatsDb = null;
 let periodicSyncTimer = null;
 let lastSyncTimestamp = null;
 let lastSyncStatus = 'Not initialized';
@@ -714,7 +717,14 @@ export async function hydrateFromMongo(db, statsDB = null) {
  */
 export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
   if (!isConnected && !(await connectMongo())) return { success: false, reason: 'Disconnected' };
-  if (isSyncing) return { success: false, reason: 'Sync in progress' };
+  if (isSyncing) {
+    hasPendingMongoSync = true;
+    pendingSyncDb = db || pendingSyncDb;
+    pendingSyncStatsDb = statsDB || pendingSyncStatsDb;
+    return { success: false, reason: 'Sync in progress' };
+  }
+
+  hasPendingMongoSync = false;
 
   if (!statsDB) {
     try {
@@ -1375,20 +1385,115 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
     return { success: false, error: err.message };
   } finally {
     isSyncing = false;
+    if (hasPendingMongoSync && pendingSyncDb) {
+      const nextDb = pendingSyncDb;
+      const nextStats = pendingSyncStatsDb;
+      setTimeout(() => {
+        if (!isSyncing && hasPendingMongoSync && pendingSyncDb) {
+          pushToMongo(nextDb, nextStats, 'Queued Follow-Up Sync').catch(() => {});
+        }
+      }, 250).unref?.();
+    }
   }
 }
 
 /**
- * Debounced trigger for database changes. Batches rapid writes cleanly.
+ * Debounced trigger for database changes. Batches rapid writes cleanly without dropping updates during active syncs.
  */
 export function triggerMongoSave(db, statsDB = null) {
   if (!isConnected && !getMongoUri()) return;
+  hasPendingMongoSync = true;
+  pendingSyncDb = db || pendingSyncDb;
+  pendingSyncStatsDb = statsDB || pendingSyncStatsDb;
   if (saveDebounceTimer) return;
 
   saveDebounceTimer = setTimeout(() => {
     saveDebounceTimer = null;
-    pushToMongo(db, statsDB, 'Live Auto-Save').catch(() => {});
+    pushToMongo(pendingSyncDb || db, pendingSyncStatsDb || statsDB, 'Live Auto-Save').catch(() => {});
   }, 4500);
+}
+
+/**
+ * Immediately syncs a single guild's configuration to MongoDB (bypasses 4.5s debounce & full-cluster lock).
+ */
+export async function syncGuildConfigToMongoNow(db, guildId) {
+  if (!guildId) return false;
+  try {
+    if (!getMongoUri()) return false;
+    if (!isConnected && !(await connectMongo())) return false;
+    if (!mongoDb || !db?.cache) return false;
+    const gid = String(guildId);
+    const gCfg = db.cache.guilds?.[gid];
+    if (!gCfg) return false;
+    await mongoDb.collection('guilds').updateOne(
+      { _id: gid },
+      { $set: { ...gCfg, updatedAt: new Date() } },
+      { upsert: true }
+    );
+    return true;
+  } catch (err) {
+    console.warn('[MongoSync] Immediate guild config sync failed:', err?.message || err);
+    return false;
+  }
+}
+
+/**
+ * Immediately syncs a guild's Verification configuration to MongoDB (bypasses 4.5s debounce & full-cluster lock).
+ */
+export async function syncVerificationToMongoNow(db, guildId) {
+  if (!guildId) return false;
+  try {
+    if (!getMongoUri()) return false;
+    if (!isConnected && !(await connectMongo())) return false;
+    if (!mongoDb || !db?.cache) return false;
+    const gid = String(guildId);
+    const timestamp = new Date();
+    const verificationDoc = db.cache.verification?.[gid] || null;
+    await mongoDb.collection('channel_setups').updateOne(
+      { _id: gid },
+      { $set: { verification: verificationDoc, updatedAt: timestamp } },
+      { upsert: true }
+    );
+    const gCfg = db.cache.guilds?.[gid];
+    if (gCfg) {
+      await mongoDb.collection('guilds').updateOne(
+        { _id: gid },
+        { $set: { ...gCfg, updatedAt: timestamp } },
+        { upsert: true }
+      );
+    }
+    return true;
+  } catch (err) {
+    console.warn('[MongoSync] Immediate verification sync failed:', err?.message || err);
+    return false;
+  }
+}
+
+/**
+ * Flushes any pending debounced or queued MongoDB sync before restart or shutdown.
+ */
+export async function flushMongoSyncNow(db, statsDB = null, reason = 'Shutdown Flush', timeoutMs = 4000) {
+  try {
+    if (!getMongoUri()) return { success: false, reason: 'No URI' };
+    if (saveDebounceTimer) {
+      clearTimeout(saveDebounceTimer);
+      saveDebounceTimer = null;
+    }
+    hasPendingMongoSync = false;
+    const deadline = Date.now() + timeoutMs;
+    while (isSyncing && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    if (!isSyncing) {
+      return await Promise.race([
+        pushToMongo(db, statsDB, reason),
+        new Promise((r) => setTimeout(() => r({ success: false, reason: 'Timeout' }), timeoutMs))
+      ]);
+    }
+    return { success: false, reason: 'Sync still busy' };
+  } catch (err) {
+    return { success: false, error: err?.message || String(err) };
+  }
 }
 
 /**

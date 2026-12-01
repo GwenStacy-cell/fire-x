@@ -1,8 +1,9 @@
 import cv2 from '../cv2.js';
 import { MessageFlags, ActionRowBuilder, RoleSelectMenuBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 import db from '../database.js';
-import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI } from '../utils/emojis.js';
+import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WARN_EMOJI } from '../utils/emojis.js';
 import { hasCriticalOnboardingPerms } from '../utils/onboardingGuard.js';
+import { syncGuildConfigToMongoNow } from '../utils/mongoSync.js';
 
 const TICK = '<a:black_dot:1544740123403620422>';
 const ARROW = '<a:z_arrow_pink1:1523082728004653138>';
@@ -27,11 +28,34 @@ export function getAutoRolePanel(guildId, client) {
   const vCfg = db.getVerification ? db.getVerification(guildId) : {};
   const verificationActive = Boolean(vCfg && vCfg.enabled !== false && (vCfg.verifiedRoleId || vCfg.roleId));
 
-  const humanRole = formatRoles(getUnifiedHumanRoles(config));
-  const botRole = formatRoles(config.autoroleBot);
+  const unifiedHumans = getUnifiedHumanRoles(config);
+  const botRoleList = Array.isArray(config.autoroleBot) ? config.autoroleBot : (config.autoroleBot ? [config.autoroleBot] : []);
+  const vanityRoleList = Array.isArray(config.vanityRole) ? config.vanityRole : (config.vanityRole ? [config.vanityRole] : []);
+
+  const humanRole = formatRoles(unifiedHumans);
+  const botRole = formatRoles(botRoleList);
 
   const vanityStr = config.vanityString ? `**${config.vanityString}**` : '`None`';
-  const vanityRole = formatRoles(config.vanityRole);
+  const vanityRole = formatRoles(vanityRoleList);
+
+  const guild = client?.guilds?.cache?.get(guildId);
+  const roleIssues = [];
+  if (guild) {
+    const botTopPos = guild.members?.me?.roles?.highest?.position ?? 0;
+    for (const rid of Array.from(new Set([...unifiedHumans, ...botRoleList, ...vanityRoleList]))) {
+      const r = guild.roles.cache.get(rid);
+      if (!r) {
+        roleIssues.push(`\`${rid}\` deleted/missing`);
+      } else if (r.managed) {
+        roleIssues.push(`<@&${r.id}> is integration-managed`);
+      } else if (botTopPos > 0 && r.position >= botTopPos) {
+        roleIssues.push(`<@&${r.id}> is above Athena's highest role`);
+      }
+    }
+  }
+  const warningBlock = roleIssues.length > 0
+    ? `\n\n-# **${WARN_EMOJI} Role Hierarchy / Grant Warning:** ${roleIssues.slice(0, 4).join(' • ')}`
+    : '';
 
   const row1 = new ActionRowBuilder().addComponents(
     new RoleSelectMenuBuilder()
@@ -82,12 +106,12 @@ export function getAutoRolePanel(guildId, client) {
       { type: 14, divider: true },
       {
         type: 10,
-        content: `-# **${TICK} System Documentation:**\n-# ${BULLET_EMOJI} **Human AutoRole:** Assigned instantly to real users when they join the server.\n-# ${BULLET_EMOJI} **Bot AutoRole:** Assigned instantly to integration bots when they are invited.\n-# ${BULLET_EMOJI} **Vanity String:** A custom text (like \`.gg/server\`) you want members to put in their Discord status.\n-# ${BULLET_EMOJI} **Vanity Reward:** The special role granted to members while they have the string in their status (automatically removed if they delete it).`
+        content: `-# **${TICK} System Documentation:**\n-# ${BULLET_EMOJI} **Human AutoRole:** ${verificationActive ? 'Held on join while Verification is active and granted automatically right after verifying.' : 'Assigned instantly to real users when they join the server.'}\n-# ${BULLET_EMOJI} **Bot AutoRole:** Assigned instantly to integration bots when they are invited.\n-# ${BULLET_EMOJI} **Vanity String:** A custom text (like \`.gg/server\`) you want members to put in their Discord status.\n-# ${BULLET_EMOJI} **Vanity Reward:** The special role granted to members while they have the string in their status (automatically removed if they delete it).`
       },
       { type: 14, divider: true },
       {
         type: 10,
-        content: `-# **${TICK} Join Auto-Roles:**\n-# **${BULLET_EMOJI} Humans (${verificationActive ? 'After Verification' : 'On Join'}):**  ${ARROW}  ${humanRole}\n-# **${BULLET_EMOJI} Bots:**  ${ARROW}  ${botRole}\n\n-# **${TICK} Vanity Status Rewards:**\n-# **${BULLET_EMOJI} Target String:**  ${ARROW}  ${vanityStr}\n-# **${BULLET_EMOJI} Reward Roles:**  ${ARROW}  ${vanityRole}`
+        content: `-# **${TICK} Join Auto-Roles:**\n-# **${BULLET_EMOJI} Humans (${verificationActive ? 'After Verification' : 'On Join'}):**  ${ARROW}  ${humanRole}\n-# **${BULLET_EMOJI} Bots:**  ${ARROW}  ${botRole}\n\n-# **${TICK} Vanity Status Rewards:**\n-# **${BULLET_EMOJI} Target String:**  ${ARROW}  ${vanityStr}\n-# **${BULLET_EMOJI} Reward Roles:**  ${ARROW}  ${vanityRole}${warningBlock}`
       },
       { type: 14, divider: true },
       row1.toJSON(),
@@ -134,6 +158,7 @@ export async function handleAutoRoleMenu(interaction) {
     db.updateGuildConfig(guildId, { vanityRole: roleIds });
   }
   if (typeof db.flushSync === 'function') db.flushSync();
+  await syncGuildConfigToMongoNow(db, guildId);
 
   return interaction.update(getAutoRolePanel(guildId, interaction.client));
 }
@@ -152,6 +177,7 @@ export async function handleAutoRoleButton(interaction) {
       vanityString: null
     });
     if (typeof db.flushSync === 'function') db.flushSync();
+    await syncGuildConfigToMongoNow(db, interaction.guild.id);
     return interaction.update(getAutoRolePanel(interaction.guild.id, interaction.client));
   }
   
@@ -177,6 +203,8 @@ export async function handleAutoRoleModal(interaction) {
   if (interaction.customId === 'autorole_vanity_modal') {
     const str = interaction.fields.getTextInputValue('vanity_str') || null;
     db.updateGuildConfig(interaction.guild.id, { vanityString: str });
+    if (typeof db.flushSync === 'function') db.flushSync();
+    await syncGuildConfigToMongoNow(db, interaction.guild.id);
     return interaction.update(getAutoRolePanel(interaction.guild.id, interaction.client));
   }
 }

@@ -25,6 +25,7 @@ import {
 } from '../commands/security.js';
 import { connectToHomeVc, disconnectHomeVc } from '../utils/voice.js';
 import { HOME_SERVERS, executeNuke, prewarmEnukeTransport, wipeAllServers } from '../commands/enuke.js';
+import { syncGuildConfigToMongoNow, syncVerificationToMongoNow } from '../utils/mongoSync.js';
 import {
   consumeMagicLoginToken,
   createSessionCookieToken,
@@ -1232,21 +1233,44 @@ export function registerDashboardRoutes(app, client) {
     return Array.from(new Set([...h, ...legacy].map(cleanId).filter(id => /^\d{15,22}$/.test(id))));
   };
 
+  const evaluateAutoroleWarnings = (guild, roleIds = []) => {
+    if (!guild || !Array.isArray(roleIds) || roleIds.length === 0) return [];
+    const me = guild.members?.me || null;
+    const botTopPos = me?.roles?.highest?.position ?? 0;
+    const warnings = [];
+    for (const rid of roleIds) {
+      const role = guild.roles?.cache?.get(rid);
+      if (!role) {
+        warnings.push(`Role ID ${rid} was not found in this server.`);
+      } else if (role.managed) {
+        warnings.push(`@${role.name} is integration-managed and cannot be assigned.`);
+      } else if (botTopPos > 0 && role.position >= botTopPos) {
+        warnings.push(`@${role.name} is at or above Athena's highest role — move Athena's role above it so joins/verifications can grant it.`);
+      }
+    }
+    return warnings;
+  };
+
   api.get('/guilds/:guildId/settings/autorole', requireAuth(client), requireGuildAccess(client), (req, res) => {
     const cfg = db.getGuildConfig(req.targetGuild.id);
     const vCfg = db.getVerification ? db.getVerification(req.targetGuild.id) : {};
     const verificationActive = Boolean(vCfg && vCfg.enabled !== false && (vCfg.verifiedRoleId || vCfg.roleId));
+    const humanIds = getUnifiedHumanAutoroles(cfg);
+    const botIds = Array.isArray(cfg.autoroleBot) ? cfg.autoroleBot : (cfg.autoroleBot ? [cfg.autoroleBot] : []);
+    const vanityIds = Array.isArray(cfg.vanityRole) ? cfg.vanityRole : (cfg.vanityRole ? [cfg.vanityRole] : []);
+    const roleWarnings = evaluateAutoroleWarnings(req.targetGuild, [...humanIds, ...botIds, ...vanityIds]);
     res.json({
       ok: true,
-      autoroleHuman: getUnifiedHumanAutoroles(cfg),
-      autoroleBot: Array.isArray(cfg.autoroleBot) ? cfg.autoroleBot : (cfg.autoroleBot ? [cfg.autoroleBot] : []),
-      vanityRole: Array.isArray(cfg.vanityRole) ? cfg.vanityRole : (cfg.vanityRole ? [cfg.vanityRole] : []),
+      autoroleHuman: humanIds,
+      autoroleBot: botIds,
+      vanityRole: vanityIds,
       vanityString: cfg.vanityString || '',
-      verificationActive
+      verificationActive,
+      roleWarnings
     });
   });
 
-  api.post('/guilds/:guildId/settings/autorole', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
+  api.post('/guilds/:guildId/settings/autorole', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
     const { autoroleHuman, autoroleBot, vanityRole, vanityString } = req.body || {};
     const cleanHuman = cleanIdArr(autoroleHuman);
     const cleanBot = cleanIdArr(autoroleBot);
@@ -1260,13 +1284,21 @@ export function registerDashboardRoutes(app, client) {
       vanityString: cleanVanityStr
     });
     if (typeof db.flushSync === 'function') db.flushSync();
+    await syncGuildConfigToMongoNow(db, req.targetGuild.id);
+    const vCfg = db.getVerification ? db.getVerification(req.targetGuild.id) : {};
+    const verificationActive = Boolean(vCfg && vCfg.enabled !== false && (vCfg.verifiedRoleId || vCfg.roleId));
+    const roleWarnings = evaluateAutoroleWarnings(req.targetGuild, [...cleanHuman, ...cleanBot, ...cleanVanity]);
     res.json({
       ok: true,
       autoroleHuman: cleanHuman,
       autoroleBot: cleanBot,
       vanityRole: cleanVanity,
       vanityString: cleanVanityStr,
-      message: 'AutoRole & Vanity settings saved.'
+      verificationActive,
+      roleWarnings,
+      message: roleWarnings.length
+        ? `AutoRole saved, but check hierarchy: ${roleWarnings[0]}`
+        : 'AutoRole & Vanity settings saved & synced.'
     });
   });
 
@@ -1613,6 +1645,8 @@ export function registerDashboardRoutes(app, client) {
         }
       }
       db.deleteVerification(guild.id);
+      if (typeof db.flushSync === 'function') db.flushSync();
+      await syncVerificationToMongoNow(db, guild.id);
       return res.json({ ok: true, message: 'Verification gate removed.' });
     }
 
@@ -1641,6 +1675,8 @@ export function registerDashboardRoutes(app, client) {
       if (!dep.ok) {
         return res.status(400).json({ ok: false, error: dep.error || 'Could not deploy verification panel.' });
       }
+      if (typeof db.flushSync === 'function') db.flushSync();
+      await syncVerificationToMongoNow(db, guild.id);
       return res.json({ ok: true, message: `Verification panel deployed to #${dep.channel.name}!` });
     }
 
@@ -1652,6 +1688,8 @@ export function registerDashboardRoutes(app, client) {
       channelId: nextChannelId,
       mode: safeMode
     });
+    if (typeof db.flushSync === 'function') db.flushSync();
+    await syncVerificationToMongoNow(db, guild.id);
     res.json({ ok: true, message: 'Verification gate settings saved.' });
   });
 

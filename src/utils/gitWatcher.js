@@ -4,6 +4,7 @@ import chalk from 'chalk';
 import fs from 'fs';
 import path from 'path';
 import db from '../database.js';
+import { flushMongoSyncNow } from './mongoSync.js';
 
 const execPromise = util.promisify(exec);
 
@@ -137,11 +138,12 @@ export async function startGitWatcher(intervalMs = 30000) {
         console.log(chalk.yellow.bold(`[AutoDeploy] Flushing DB and restarting to apply update...`));
         console.log(chalk.yellow.bold(`======================================================\n`));
 
-        // Flush DB to disk if needed
+        // Flush DB to disk and MongoDB before pulling/exiting
         try {
           if (db?.needsSave || db?.saveTimeout) {
             db.flushSync();
           }
+          await flushMongoSyncNow(db, null, 'AutoDeploy Pre-Exit Flush', 3500).catch(() => null);
         } catch {}
 
         // Check if package.json changed

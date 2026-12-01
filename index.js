@@ -607,6 +607,7 @@ client.login(token).catch(err => {
 });
 
 import { createCloudBackup } from './src/utils/cloudSync.js';
+import { flushMongoSyncNow } from './src/utils/mongoSync.js';
 
 // Graceful Shutdown to ensure DB flushes and cloud backup is taken
 async function handleShutdown(signal) {
@@ -619,6 +620,10 @@ async function handleShutdown(signal) {
       console.log(chalk.green('[System] Database saved successfully.'));
     }
   }
+
+  try {
+    await flushMongoSyncNow(db, null, `Graceful Shutdown (${signal})`, 3500);
+  } catch {}
 
   try {
     console.log(chalk.yellow('[System] Uploading pre-shutdown cloud backup snapshot...'));

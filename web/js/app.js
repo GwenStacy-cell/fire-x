@@ -3364,7 +3364,11 @@
         if (res && Array.isArray(res.autoroleHuman)) {
           renderAutoroleSettings(res);
         }
-        showToast('Auto Role & Vanity saved!', 'success');
+        if (res?.roleWarnings?.length) {
+          showToast(`Saved, but check role hierarchy: ${res.roleWarnings[0]}`, 'info');
+        } else {
+          showToast('Auto Role & Vanity saved!', 'success');
+        }
       } catch (e) { showToast(e.message, 'error'); }
     });
 
