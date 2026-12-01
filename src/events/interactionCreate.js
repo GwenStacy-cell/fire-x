@@ -64,6 +64,38 @@ export const prepareCV2Payload = (options, resolvedFiles) => {
   return data;
 };
 
+export function isStaleInteractionError(err) {
+  if (!err) return false;
+  const code = err.code ?? err.rawError?.code;
+  const msg = String(err.message || err.rawError?.message || '');
+  return (
+    code === 50027 ||
+    code === 10062 ||
+    code === 10008 ||
+    code === 40060 ||
+    msg.includes('Invalid Webhook Token') ||
+    msg.includes('Unknown interaction') ||
+    msg.includes('Unknown message') ||
+    msg.includes('Interaction has already been acknowledged')
+  );
+}
+
+async function fallbackEditInteractionMessage(interaction, options) {
+  const msg = interaction?.message;
+  if (!msg || !msg.channelId || !msg.id) return null;
+  if (isCV2(options) && interaction.client?.rest) {
+    const resolvedFiles = await resolveFilesHelper(options.files).catch(() => undefined);
+    const body = prepareCV2Payload(options, resolvedFiles);
+    return interaction.client.rest
+      .patch(`/channels/${msg.channelId}/messages/${msg.id}`, { body, files: resolvedFiles })
+      .catch(() => null);
+  }
+  if (typeof msg.edit === 'function') {
+    return msg.edit(options).catch(() => null);
+  }
+  return null;
+}
+
 export function patchInteractionCV2(interaction) {
   if (!interaction || interaction._cv2Patched) return;
   interaction._cv2Patched = true;
@@ -74,15 +106,24 @@ export function patchInteractionCV2(interaction) {
       if (!interaction.deferred && !interaction.replied) {
         return interaction.reply(options);
       }
-      if (isCV2(options)) {
-        interaction.replied = true;
-        const resolvedFiles = await resolveFilesHelper(options.files);
-        const body = prepareCV2Payload(options, resolvedFiles);
-        return interaction.client.rest.patch(`/webhooks/${interaction.client.user.id}/${interaction.token}/messages/@original`, {
-          body, files: resolvedFiles
-        });
+      try {
+        if (isCV2(options)) {
+          interaction.replied = true;
+          const resolvedFiles = await resolveFilesHelper(options.files);
+          const body = prepareCV2Payload(options, resolvedFiles);
+          return await interaction.client.rest.patch(`/webhooks/${interaction.client.user.id}/${interaction.token}/messages/@original`, {
+            body, files: resolvedFiles, auth: false
+          });
+        }
+        return await _editReply(options);
+      } catch (err) {
+        if (!isStaleInteractionError(err)) throw err;
+        const code = err?.code ?? err?.rawError?.code;
+        if (code === 50027) {
+          return await fallbackEditInteractionMessage(interaction, options);
+        }
+        return null;
       }
-      return _editReply(options);
     };
   }
 
@@ -91,46 +132,65 @@ export function patchInteractionCV2(interaction) {
     interaction.reply = async function(options) {
       if (interaction.deferred || interaction.replied) {
         if (interaction.followUp) return interaction.followUp(options);
-        return;
+        return null;
       }
-      if (isCV2(options)) {
-        interaction.replied = true;
-        const resolvedFiles = await resolveFilesHelper(options.files);
-        const data = prepareCV2Payload(options, resolvedFiles);
-        return interaction.client.rest.post(`/interactions/${interaction.id}/${interaction.token}/callback`, {
-          body: { type: 4, data }, files: resolvedFiles
-        });
+      try {
+        if (isCV2(options)) {
+          interaction.replied = true;
+          const resolvedFiles = await resolveFilesHelper(options.files);
+          const data = prepareCV2Payload(options, resolvedFiles);
+          return await interaction.client.rest.post(`/interactions/${interaction.id}/${interaction.token}/callback`, {
+            body: { type: 4, data }, files: resolvedFiles, auth: false
+          });
+        }
+        return await _reply(options);
+      } catch (err) {
+        if (!isStaleInteractionError(err)) throw err;
+        return null;
       }
-      return _reply(options);
     };
   }
 
   if (interaction.update) {
     const _update = interaction.update.bind(interaction);
     interaction.update = async function(options) {
-      if (isCV2(options)) {
-        interaction.replied = true;
-        const resolvedFiles = await resolveFilesHelper(options.files);
-        const data = prepareCV2Payload(options, resolvedFiles);
-        return interaction.client.rest.post(`/interactions/${interaction.id}/${interaction.token}/callback`, {
-          body: { type: 7, data }, files: resolvedFiles
-        });
+      try {
+        if (isCV2(options)) {
+          interaction.replied = true;
+          const resolvedFiles = await resolveFilesHelper(options.files);
+          const data = prepareCV2Payload(options, resolvedFiles);
+          return await interaction.client.rest.post(`/interactions/${interaction.id}/${interaction.token}/callback`, {
+            body: { type: 7, data }, files: resolvedFiles, auth: false
+          });
+        }
+        return await _update(options);
+      } catch (err) {
+        if (!isStaleInteractionError(err)) throw err;
+        const code = err?.code ?? err?.rawError?.code;
+        if (code === 50027) {
+          return await fallbackEditInteractionMessage(interaction, options);
+        }
+        return null;
       }
-      return _update(options);
     };
   }
   
   if (interaction.followUp) {
     const _followUp = interaction.followUp.bind(interaction);
     interaction.followUp = async function(options) {
-      if (isCV2(options)) {
-        const resolvedFiles = await resolveFilesHelper(options.files);
-        const body = prepareCV2Payload(options, resolvedFiles);
-        return interaction.client.rest.post(`/webhooks/${interaction.client.user.id}/${interaction.token}`, {
-          body, files: resolvedFiles
-        });
+      try {
+        if (isCV2(options)) {
+          const resolvedFiles = await resolveFilesHelper(options.files);
+          const body = prepareCV2Payload(options, resolvedFiles);
+          return await interaction.client.rest.post(`/webhooks/${interaction.client.user.id}/${interaction.token}`, {
+            body, files: resolvedFiles, auth: false
+          });
+        }
+        return await _followUp(options);
+      } catch (err) {
+        if (!isStaleInteractionError(err)) throw err;
+        return null;
       }
-      return _followUp(options);
     };
   }
 }
@@ -3161,7 +3221,7 @@ export default {
     }
 
   } catch (error) {
-    if (error.code !== 10062 && !error.message?.includes('Unknown interaction')) console.error('Interaction Error:', error);
+    if (!isStaleInteractionError(error)) console.error('Interaction Error:', error);
   }
   } // close execute
 }; // close object

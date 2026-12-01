@@ -123,30 +123,39 @@ shoukaku.on('close', (name, code, reason) => {
 
 global.client.shoukaku = shoukaku;
 
+function isBenignTransientError(error) {
+  if (!error) return false;
+  const msg = String(error.message || '');
+  const code = error.code ?? error.rawError?.code ?? '';
+  return Boolean(
+    msg.includes('Cannot perform IP discovery - socket closed') ||
+    msg.includes('Unexpected server response: 5') ||
+    msg.includes('Opening handshake has timed out') ||
+    msg.includes('ECONNRESET') ||
+    msg.includes('EPROTO') ||
+    msg.includes('Unknown interaction') ||
+    msg.includes('Unknown message') ||
+    msg.includes('Invalid Webhook Token') ||
+    msg.includes('Interaction has already been acknowledged') ||
+    code === 'ECONNRESET' ||
+    code === 'EPROTO' ||
+    code === 'UND_ERR_CONNECT_TIMEOUT' ||
+    code === 10062 ||
+    code === 10008 ||
+    code === 40060 ||
+    code === 50027 ||
+    code === 50035 ||
+    code === 30013
+  );
+}
+
 process.on('unhandledRejection', (error) => {
-  if (error?.message?.includes('Cannot perform IP discovery - socket closed')) return;
-  if (error?.code === 10062 || error?.code === 50035 || error?.code === 30013 || error?.message?.includes('Unknown interaction') || error?.message?.includes('Unknown message')) return;
+  if (isBenignTransientError(error)) return;
   console.error(chalk.red.bold('Unhandled Promise Rejection:'), error);
 });
 
 process.on('uncaughtException', (error) => {
-  if (error) {
-    const msg = error.message || '';
-    const code = error.code || '';
-    if (msg.includes('Unexpected server response: 5') || 
-        msg.includes('Opening handshake has timed out') || 
-        msg.includes('ECONNRESET') || 
-        msg.includes('EPROTO') ||
-        code === 'ECONNRESET' ||
-        code === 'EPROTO' ||
-        code === 'UND_ERR_CONNECT_TIMEOUT' ||
-        code === 10062 ||
-        code === 50035 ||
-        msg.includes('Unknown interaction') ||
-        msg.includes('Unknown message')) {
-      return;
-    }
-  }
+  if (isBenignTransientError(error)) return;
   console.error(chalk.red.bold('Uncaught Exception:'), error);
 });
 

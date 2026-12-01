@@ -201,198 +201,239 @@ export async function updateServerStatsChannels(guild, stats) {
   if (lastErr) throw lastErr;
 }
 
+function buildSafeStatsOverwrites(guild, me) {
+  const hasAdmin = Boolean(me?.permissions?.has(PermissionFlagsBits.Administrator));
+  const canManageOverwrites = !me || hasAdmin || Boolean(me.permissions?.has(PermissionFlagsBits.ManageRoles));
+  if (!canManageOverwrites) return null;
+
+  const canView = !me || hasAdmin || Boolean(me.permissions?.has(PermissionFlagsBits.ViewChannel));
+  const canConnect = !me || hasAdmin || Boolean(me.permissions?.has(PermissionFlagsBits.Connect));
+  const canManageChannels = !me || hasAdmin || Boolean(me.permissions?.has(PermissionFlagsBits.ManageChannels));
+
+  const everyoneOverwrite = { id: guild.id };
+  if (canView) everyoneOverwrite.allow = [PermissionFlagsBits.ViewChannel];
+  if (canConnect) everyoneOverwrite.deny = [PermissionFlagsBits.Connect];
+
+  const botAllow = [];
+  if (canView) botAllow.push(PermissionFlagsBits.ViewChannel);
+  if (canManageChannels) botAllow.push(PermissionFlagsBits.ManageChannels);
+  if (canConnect) botAllow.push(PermissionFlagsBits.Connect);
+
+  const overwrites = [];
+  if (everyoneOverwrite.allow || everyoneOverwrite.deny) overwrites.push(everyoneOverwrite);
+  if (botAllow.length > 0 && guild.client?.user?.id) {
+    overwrites.push({ id: guild.client.user.id, allow: botAllow });
+  }
+  return overwrites.length > 0 ? overwrites : null;
+}
+
+async function createStatsChannelSafe(guild, options) {
+  try {
+    return await guild.channels.create(options);
+  } catch (err) {
+    const code = err?.code ?? err?.rawError?.code;
+    if (code === 50013 && options?.permissionOverwrites) {
+      const { permissionOverwrites: _omitted, ...fallbackOptions } = options;
+      return await guild.channels.create(fallbackOptions);
+    }
+    throw err;
+  }
+}
+
 export async function setupServerStatsChannels(guild, requestedMode = 'status', existingStats = null) {
   const { total, bots, humans, boosters, online, vcUsers, activeVcs } = await getLiveStatsMetrics(guild);
 
   const mode = (requestedMode === 'classic' || requestedMode === 'channels') ? 'classic' : 'status';
   const font = existingStats?.font || 'standard';
 
-  // Deny connect to everyone (Locked voice channels)
-  const permissionOverwrites = [
-    {
-      id: guild.id, // @everyone
-      deny: [PermissionFlagsBits.Connect],
-      allow: [PermissionFlagsBits.ViewChannel]
-    },
-    {
-      id: guild.client.user.id,
-      allow: [
-        PermissionFlagsBits.ViewChannel,
-        PermissionFlagsBits.ManageChannels,
-        PermissionFlagsBits.Connect
-      ]
-    }
-  ];
+  const me = guild.members?.me || await guild.members?.fetchMe?.().catch(() => null);
+  if (me && !me.permissions?.has(PermissionFlagsBits.ManageChannels) && !me.permissions?.has(PermissionFlagsBits.Administrator)) {
+    const permErr = new Error('Missing Manage Channels permission');
+    permErr.code = 50013;
+    throw permErr;
+  }
+
+  const permissionOverwrites = buildSafeStatsOverwrites(guild, me);
 
   // 1. Category: ╭・Statistics
   let category = existingStats?.categoryId
     ? guild.channels.cache.get(existingStats.categoryId) || await guild.channels.fetch(existingStats.categoryId).catch(() => null)
     : null;
+  let createdNewCategory = false;
 
   if (!category) {
-    category = await guild.channels.create({
+    category = await createStatsChannelSafe(guild, {
       name: '╭・Statistics',
       type: ChannelType.GuildCategory,
-      permissionOverwrites: [
-        {
-          id: guild.id,
-          deny: [PermissionFlagsBits.Connect],
-          allow: [PermissionFlagsBits.ViewChannel]
-        }
-      ],
+      ...(permissionOverwrites ? { permissionOverwrites } : {}),
       reason: 'Athena Server Stats Category Deployment'
     });
-  } else if (category.name !== '╭・Statistics') {
-    await category.setName('╭・Statistics').catch(() => null);
+    createdNewCategory = true;
+  } else {
+    if (category.name !== '╭・Statistics') {
+      await category.setName('╭・Statistics').catch(() => null);
+    }
+    // Ensure bot retains channel/connect permissions inside reused categories before creating child VCs
+    if (permissionOverwrites) {
+      await category.permissionOverwrites.set(permissionOverwrites).catch(() => null);
+    }
   }
   markRestorationQueued(category.id);
 
   let savedData = {};
 
-  if (mode === 'status') {
-    // Clean up classic channels if migrating from classic mode
-    if (existingStats?.humansId || existingStats?.botsId || existingStats?.boosterId) {
-      for (const oldId of [existingStats.humansId, existingStats.botsId, existingStats.boosterId, existingStats.totalId]) {
-        if (!oldId) continue;
-        markRestorationQueued(oldId);
-        const oldCh = guild.channels.cache.get(oldId) || await guild.channels.fetch(oldId).catch(() => null);
-        if (oldCh) await oldCh.delete('Athena: Migrating to Voice Status Serverstats').catch(() => null);
+  try {
+    if (mode === 'status') {
+      // Clean up classic channels if migrating from classic mode
+      if (existingStats?.humansId || existingStats?.botsId || existingStats?.boosterId) {
+        for (const oldId of [existingStats.humansId, existingStats.botsId, existingStats.boosterId, existingStats.totalId]) {
+          if (!oldId) continue;
+          markRestorationQueued(oldId);
+          const oldCh = guild.channels.cache.get(oldId) || await guild.channels.fetch(oldId).catch(() => null);
+          if (oldCh) await oldCh.delete('Athena: Migrating to Voice Status Serverstats').catch(() => null);
+        }
       }
-    }
 
-    // Channel 1: Server Statistics
-    let serverStatsCh = existingStats?.serverStatsId
-      ? guild.channels.cache.get(existingStats.serverStatsId) || await guild.channels.fetch(existingStats.serverStatsId).catch(() => null)
-      : null;
+      // Channel 1: Server Statistics
+      let serverStatsCh = existingStats?.serverStatsId
+        ? guild.channels.cache.get(existingStats.serverStatsId) || await guild.channels.fetch(existingStats.serverStatsId).catch(() => null)
+        : null;
 
-    if (!serverStatsCh) {
-      serverStatsCh = await guild.channels.create({
-        name: 'Server Statistics',
-        type: ChannelType.GuildVoice,
-        parent: category.id,
-        permissionOverwrites,
-        reason: 'Athena Server Statistics Voice Channel'
-      });
-    } else {
-      if (serverStatsCh.parentId !== category.id) await serverStatsCh.setParent(category.id).catch(() => null);
-      if (serverStatsCh.name !== 'Server Statistics') await serverStatsCh.setName('Server Statistics').catch(() => null);
-      await serverStatsCh.permissionOverwrites.set(permissionOverwrites).catch(() => null);
-    }
-    markRestorationQueued(serverStatsCh.id);
-
-    // Channel 2: Voice Statistics
-    let voiceStatsCh = existingStats?.voiceStatsId
-      ? guild.channels.cache.get(existingStats.voiceStatsId) || await guild.channels.fetch(existingStats.voiceStatsId).catch(() => null)
-      : null;
-
-    if (!voiceStatsCh) {
-      voiceStatsCh = await guild.channels.create({
-        name: 'Voice Statistics',
-        type: ChannelType.GuildVoice,
-        parent: category.id,
-        permissionOverwrites,
-        reason: 'Athena Voice Statistics Voice Channel'
-      });
-    } else {
-      if (voiceStatsCh.parentId !== category.id) await voiceStatsCh.setParent(category.id).catch(() => null);
-      if (voiceStatsCh.name !== 'Voice Statistics') await voiceStatsCh.setName('Voice Statistics').catch(() => null);
-      await voiceStatsCh.permissionOverwrites.set(permissionOverwrites).catch(() => null);
-    }
-    markRestorationQueued(voiceStatsCh.id);
-
-    // Set voice channel statuses (Mathematical Bold 2-metric layout matching Image 1)
-    const serverStatus = `${BOUNCING_HEART} ${toSansBold('Online: ' + online)}  ${BOUNCING_HEART} ${toSansBold('Members: ' + total)}`;
-    const voiceStatus = `${BOUNCING_HEART} ${toSansBold('VC Users: ' + vcUsers)}  ${BOUNCING_HEART} ${toSansBold('Active VC: ' + activeVcs)}`;
-
-    await setVoiceChannelStatus(guild.client, serverStatsCh.id, serverStatus);
-    await setVoiceChannelStatus(guild.client, voiceStatsCh.id, voiceStatus);
-
-    savedData = {
-      mode: 'status',
-      categoryId: category.id,
-      serverStatsId: serverStatsCh.id,
-      voiceStatsId: voiceStatsCh.id,
-      font,
-      lastSyncedAt: Date.now()
-    };
-  } else {
-    // Mode is 'classic' (3 Channels)
-    // Clean up status channels if migrating from status mode
-    if (existingStats?.serverStatsId || existingStats?.voiceStatsId) {
-      for (const oldId of [existingStats.serverStatsId, existingStats.voiceStatsId]) {
-        if (!oldId) continue;
-        markRestorationQueued(oldId);
-        const oldCh = guild.channels.cache.get(oldId) || await guild.channels.fetch(oldId).catch(() => null);
-        if (oldCh) await oldCh.delete('Athena: Migrating to Classic Channel Serverstats').catch(() => null);
+      if (!serverStatsCh) {
+        serverStatsCh = await createStatsChannelSafe(guild, {
+          name: 'Server Statistics',
+          type: ChannelType.GuildVoice,
+          parent: category.id,
+          ...(permissionOverwrites ? { permissionOverwrites } : {}),
+          reason: 'Athena Server Statistics Voice Channel'
+        });
+      } else {
+        if (serverStatsCh.parentId !== category.id) await serverStatsCh.setParent(category.id).catch(() => null);
+        if (serverStatsCh.name !== 'Server Statistics') await serverStatsCh.setName('Server Statistics').catch(() => null);
+        if (permissionOverwrites) await serverStatsCh.permissionOverwrites.set(permissionOverwrites).catch(() => null);
       }
-    }
+      markRestorationQueued(serverStatsCh.id);
 
-    const hName = formatServerStatChannelName('MEMBERS', humans, null, font);
-    let humansCh = existingStats?.humansId
-      ? guild.channels.cache.get(existingStats.humansId) || await guild.channels.fetch(existingStats.humansId).catch(() => null)
-      : null;
+      // Channel 2: Voice Statistics
+      let voiceStatsCh = existingStats?.voiceStatsId
+        ? guild.channels.cache.get(existingStats.voiceStatsId) || await guild.channels.fetch(existingStats.voiceStatsId).catch(() => null)
+        : null;
 
-    if (!humansCh) {
-      humansCh = await guild.channels.create({
-        name: hName,
-        type: ChannelType.GuildVoice,
-        parent: category.id,
-        permissionOverwrites,
-        reason: 'Athena Classic Members Counter'
-      });
+      if (!voiceStatsCh) {
+        voiceStatsCh = await createStatsChannelSafe(guild, {
+          name: 'Voice Statistics',
+          type: ChannelType.GuildVoice,
+          parent: category.id,
+          ...(permissionOverwrites ? { permissionOverwrites } : {}),
+          reason: 'Athena Voice Statistics Voice Channel'
+        });
+      } else {
+        if (voiceStatsCh.parentId !== category.id) await voiceStatsCh.setParent(category.id).catch(() => null);
+        if (voiceStatsCh.name !== 'Voice Statistics') await voiceStatsCh.setName('Voice Statistics').catch(() => null);
+        if (permissionOverwrites) await voiceStatsCh.permissionOverwrites.set(permissionOverwrites).catch(() => null);
+      }
+      markRestorationQueued(voiceStatsCh.id);
+
+      // Set voice channel statuses (Mathematical Bold 2-metric layout matching Image 1)
+      const serverStatus = `${BOUNCING_HEART} ${toSansBold('Online: ' + online)}  ${BOUNCING_HEART} ${toSansBold('Members: ' + total)}`;
+      const voiceStatus = `${BOUNCING_HEART} ${toSansBold('VC Users: ' + vcUsers)}  ${BOUNCING_HEART} ${toSansBold('Active VC: ' + activeVcs)}`;
+
+      await setVoiceChannelStatus(guild.client, serverStatsCh.id, serverStatus);
+      await setVoiceChannelStatus(guild.client, voiceStatsCh.id, voiceStatus);
+
+      savedData = {
+        mode: 'status',
+        categoryId: category.id,
+        serverStatsId: serverStatsCh.id,
+        voiceStatsId: voiceStatsCh.id,
+        font,
+        lastSyncedAt: Date.now()
+      };
     } else {
-      if (humansCh.parentId !== category.id) await humansCh.setParent(category.id).catch(() => null);
-      if (humansCh.name !== hName) await humansCh.setName(hName).catch(() => null);
+      // Mode is 'classic' (3 Channels)
+      // Clean up status channels if migrating from status mode
+      if (existingStats?.serverStatsId || existingStats?.voiceStatsId) {
+        for (const oldId of [existingStats.serverStatsId, existingStats.voiceStatsId]) {
+          if (!oldId) continue;
+          markRestorationQueued(oldId);
+          const oldCh = guild.channels.cache.get(oldId) || await guild.channels.fetch(oldId).catch(() => null);
+          if (oldCh) await oldCh.delete('Athena: Migrating to Classic Channel Serverstats').catch(() => null);
+        }
+      }
+
+      const hName = formatServerStatChannelName('MEMBERS', humans, null, font);
+      let humansCh = existingStats?.humansId
+        ? guild.channels.cache.get(existingStats.humansId) || await guild.channels.fetch(existingStats.humansId).catch(() => null)
+        : null;
+
+      if (!humansCh) {
+        humansCh = await createStatsChannelSafe(guild, {
+          name: hName,
+          type: ChannelType.GuildVoice,
+          parent: category.id,
+          ...(permissionOverwrites ? { permissionOverwrites } : {}),
+          reason: 'Athena Classic Members Counter'
+        });
+      } else {
+        if (humansCh.parentId !== category.id) await humansCh.setParent(category.id).catch(() => null);
+        if (humansCh.name !== hName) await humansCh.setName(hName).catch(() => null);
+      }
+      markRestorationQueued(humansCh.id);
+
+      const bName = formatServerStatChannelName('BOTS', bots, null, font);
+      let botsCh = existingStats?.botsId
+        ? guild.channels.cache.get(existingStats.botsId) || await guild.channels.fetch(existingStats.botsId).catch(() => null)
+        : null;
+
+      if (!botsCh) {
+        botsCh = await createStatsChannelSafe(guild, {
+          name: bName,
+          type: ChannelType.GuildVoice,
+          parent: category.id,
+          ...(permissionOverwrites ? { permissionOverwrites } : {}),
+          reason: 'Athena Classic Bots Counter'
+        });
+      } else {
+        if (botsCh.parentId !== category.id) await botsCh.setParent(category.id).catch(() => null);
+        if (botsCh.name !== bName) await botsCh.setName(bName).catch(() => null);
+      }
+      markRestorationQueued(botsCh.id);
+
+      const sName = formatServerStatChannelName('BOOSTER', boosters, null, font);
+      let boosterCh = existingStats?.boosterId
+        ? guild.channels.cache.get(existingStats.boosterId) || await guild.channels.fetch(existingStats.boosterId).catch(() => null)
+        : null;
+
+      if (!boosterCh) {
+        boosterCh = await createStatsChannelSafe(guild, {
+          name: sName,
+          type: ChannelType.GuildVoice,
+          parent: category.id,
+          ...(permissionOverwrites ? { permissionOverwrites } : {}),
+          reason: 'Athena Classic Booster Counter'
+        });
+      } else {
+        if (boosterCh.parentId !== category.id) await boosterCh.setParent(category.id).catch(() => null);
+        if (boosterCh.name !== sName) await boosterCh.setName(sName).catch(() => null);
+      }
+      markRestorationQueued(boosterCh.id);
+
+      savedData = {
+        mode: 'classic',
+        categoryId: category.id,
+        humansId: humansCh.id,
+        botsId: botsCh.id,
+        boosterId: boosterCh.id,
+        font,
+        lastSyncedAt: Date.now()
+      };
     }
-    markRestorationQueued(humansCh.id);
-
-    const bName = formatServerStatChannelName('BOTS', bots, null, font);
-    let botsCh = existingStats?.botsId
-      ? guild.channels.cache.get(existingStats.botsId) || await guild.channels.fetch(existingStats.botsId).catch(() => null)
-      : null;
-
-    if (!botsCh) {
-      botsCh = await guild.channels.create({
-        name: bName,
-        type: ChannelType.GuildVoice,
-        parent: category.id,
-        permissionOverwrites,
-        reason: 'Athena Classic Bots Counter'
-      });
-    } else {
-      if (botsCh.parentId !== category.id) await botsCh.setParent(category.id).catch(() => null);
-      if (botsCh.name !== bName) await botsCh.setName(bName).catch(() => null);
+  } catch (err) {
+    if (createdNewCategory && category?.id) {
+      markRestorationQueued(category.id);
+      await category.delete('Athena: Rollback failed Server Stats setup').catch(() => null);
     }
-    markRestorationQueued(botsCh.id);
-
-    const sName = formatServerStatChannelName('BOOSTER', boosters, null, font);
-    let boosterCh = existingStats?.boosterId
-      ? guild.channels.cache.get(existingStats.boosterId) || await guild.channels.fetch(existingStats.boosterId).catch(() => null)
-      : null;
-
-    if (!boosterCh) {
-      boosterCh = await guild.channels.create({
-        name: sName,
-        type: ChannelType.GuildVoice,
-        parent: category.id,
-        permissionOverwrites,
-        reason: 'Athena Classic Booster Counter'
-      });
-    } else {
-      if (boosterCh.parentId !== category.id) await boosterCh.setParent(category.id).catch(() => null);
-      if (boosterCh.name !== sName) await boosterCh.setName(sName).catch(() => null);
-    }
-    markRestorationQueued(boosterCh.id);
-
-    savedData = {
-      mode: 'classic',
-      categoryId: category.id,
-      humansId: humansCh.id,
-      botsId: botsCh.id,
-      boosterId: boosterCh.id,
-      font,
-      lastSyncedAt: Date.now()
-    };
+    throw err;
   }
 
   db.saveServerStats(guild.id, savedData);
@@ -540,6 +581,9 @@ export async function handleServerStatsInteraction(interaction) {
         db.saveServerStats(guild.id, stats);
       }
     } catch (err) {
+      if (!stats) {
+        return interaction.editReply(cv2.danger(`Error | ${WRONG_EMOJI}`, 'Failed to create channels. Ensure the bot has `Manage Channels` and `Manage Roles` permissions.')).catch(() => null);
+      }
       note = `Live counts verified! Note: Discord limits channel renames to 2 per 10 mins. If counts changed recently, rename will apply automatically on schedule.`;
     }
 
@@ -560,7 +604,7 @@ export async function handleServerStatsInteraction(interaction) {
       return interaction.editReply(panel).catch(() => null);
     } catch (err) {
       console.error('[ServerStats] Mode toggle error:', err);
-      return interaction.editReply(cv2.danger(`Error | ${WRONG_EMOJI}`, 'Failed to toggle mode. Ensure the bot has `Manage Channels` permission.')).catch(() => null);
+      return interaction.editReply(cv2.danger(`Error | ${WRONG_EMOJI}`, 'Failed to toggle mode. Ensure the bot has `Manage Channels` and `Manage Roles` permissions.')).catch(() => null);
     }
   }
 
@@ -835,7 +879,7 @@ export const commands = [
           return m.edit(buildServerStatsPanel(message.guild, savedData, `\`╭・Statistics\` deployed in **${modeTitle}**!`));
         } catch (err) {
           console.error('[ServerStats] Setup error:', err);
-          return m.edit({ content: '', ...cv2.danger(`Error | ${WRONG_EMOJI}`, 'Failed to create channels. Ensure the bot has `Manage Channels` permission.') });
+          return m.edit({ content: '', ...cv2.danger(`Error | ${WRONG_EMOJI}`, 'Failed to create channels. Ensure the bot has `Manage Channels` and `Manage Roles` permissions.') }).catch(() => null);
         }
       }
       
@@ -870,7 +914,7 @@ export const commands = [
             return interaction.editReply(buildServerStatsPanel(interaction.guild, savedData, 'Channels created and synchronized to live counts!'));
           } catch (err) {
             console.error('[ServerStats] Setup error:', err);
-            return interaction.editReply(cv2.danger(`Error | ${WRONG_EMOJI}`, 'Failed to create channels. Ensure the bot has `Manage Channels` permission.'));
+            return interaction.editReply(cv2.danger(`Error | ${WRONG_EMOJI}`, 'Failed to create channels. Ensure the bot has `Manage Channels` and `Manage Roles` permissions.')).catch(() => null);
           }
         }
 
@@ -911,7 +955,7 @@ export const commands = [
           return interaction.editReply(buildServerStatsPanel(interaction.guild, savedData, `\`╭・Statistics\` deployed in **${modeTitle}**!`));
         } catch (err) {
           console.error('[ServerStats] Slash setup error:', err);
-          return interaction.editReply(cv2.danger(`Error | ${WRONG_EMOJI}`, 'Failed to create channels. Ensure the bot has `Manage Channels` permission.'));
+          return interaction.editReply(cv2.danger(`Error | ${WRONG_EMOJI}`, 'Failed to create channels. Ensure the bot has `Manage Channels` and `Manage Roles` permissions.')).catch(() => null);
         }
       }
     }

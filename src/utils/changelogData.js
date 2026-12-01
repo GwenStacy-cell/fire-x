@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '02 December 2026',
+    version: 'v4.0.65',
+    headline: 'Eliminated 50027 Invalid Webhook Token Crash & ServerStats 50013 Permission Lockout',
+    summary: 'Fixed Uncaught DiscordAPIError[50027] Invalid Webhook Token rejections on expired interaction edits and resolved ServerStats channel creation 50013 Missing Permissions failures caused by category permission lockouts in non-Administrator servers.',
+    whatsNew: [],
+    improvements: [
+      { title: 'Interaction Webhook Resilience (50027 Guard)', desc: 'Added auth: false, stale webhook token detection (50027, 10062, 10008, 40060), seamless message.edit fallback for panel updates, and global benign-error filtering in index.js.' },
+      { title: 'ServerStats Permission-Safe Setup', desc: 'Added bot overwrite inclusion on the ╭・Statistics category, held-permission overwrite filtering, 50013 no-overwrite fallback creation, and orphan category rollback.' }
+    ],
+    fixes: [
+      { title: 'Fixed ServerStats setup/mode toggle 50013 failure on child voice channel creation when bot lacks Administrator.' },
+      { title: 'Fixed Uncaught DiscordAPIError[50027] when PATCH /webhooks/.../messages/@original runs after interaction token expiry.' }
+    ]
+  },
+  {
+    date: '02 December 2026',
     version: 'v4.0.64',
     headline: 'VC Cam-Mode Gate (!cammode / /cammode) with 3-Second Camera & Audio Enforcement',
     summary: 'Added per-VC Cam-Mode enforcement (!cammode / /cammode) requiring all members—except Server Owner and Bot Owner—to join and remain undeafened and mic-unmuted and turn ON their camera within 3 seconds of joining or be automatically disconnected until turned off.',

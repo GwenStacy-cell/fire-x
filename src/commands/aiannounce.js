@@ -666,7 +666,7 @@ export const commands = [
 
       const previewContainer = buildAnnouncementStudioContainer(draft, true);
       const replyMsg = await interaction.editReply({ components: [previewContainer], flags: MessageFlags.IsComponentsV2 });
-      announcementDrafts.set(replyMsg.id, draft);
+      if (replyMsg?.id) announcementDrafts.set(replyMsg.id, draft);
     }
   }
 ];
