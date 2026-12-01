@@ -16,6 +16,17 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '01 December 2026',
+    version: 'v4.0.59',
+    headline: 'Refined Executive Enuke Announcement Card (No-PFP Layout)',
+    summary: 'Removed the PFP thumbnail accessory from buildNukeAnnouncement() in enuke.js, switched the header to a full-width randomized animated glyph heading with ATHENA OVERLORD · EXECUTIVE INFRASTRUCTURE OVERRIDE subheader, tightened mention spacing, and structured the EXECUTION DOSSIER telemetry block.',
+    whatsNew: [
+      { title: 'Clean Full-Width Enuke Card', desc: 'Removed the PFP accessory box, tightened @everyone/@here spacing above the blockquote banner, replaced the subheader with ATHENA OVERLORD · EXECUTIVE INFRASTRUCTURE OVERRIDE, and formatted telemetry under EXECUTION DOSSIER.' }
+    ],
+    improvements: [],
+    fixes: []
+  },
+  {
+    date: '01 December 2026',
     version: 'v4.0.58',
     headline: 'Redesigned Enuke Announcement Card Components V2 UI',
     summary: 'Upgraded buildNukeAnnouncement() in enuke.js to a modern Components V2 Section + executor avatar thumbnail card with symmetrical ninja-bullet heading, blockquote banner, code-pill channel/actor telemetry, and live Discord relative timestamps.',

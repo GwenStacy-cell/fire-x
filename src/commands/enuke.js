@@ -6,7 +6,7 @@ import net from 'node:net';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 import cv2, { sanitizeCV2Payload } from '../cv2.js';
 import { isBotOwnerSync, formatUserLink } from '../utils/helpers.js';
-import { BULLET_EMOJI, NINJA_BULLET, NINJA_BULLET_RTL } from '../utils/emojis.js';
+import { BULLET_EMOJI, getRandomHeadingGlyph } from '../utils/emojis.js';
 import {
   connectDiscordHttp2,
   getRouteWaitMs,
@@ -534,26 +534,14 @@ export function buildNukeAnnouncement(channelName, executor, options = {}) {
     const executorDisplay = (execUser?.id || executor?.id)
       ? formatUserLink(executor)
       : `**${actorTag}**`;
-    const avatarUrl =
-      (typeof execUser?.displayAvatarURL === 'function' ? execUser.displayAvatarURL({ extension: 'png', size: 256 }) : null) ||
-      'https://cdn.discordapp.com/embed/avatars/4.png';
 
-    const pingLine = options.mentionEveryone ? '@everyone @here\n\n' : '';
+    const pingLine = options.mentionEveryone ? '-# @everyone @here\n' : '';
     const innerComps = [
       {
-        type: 9,
-        components: [
-          {
-            type: 10,
-            content:
-              `# ${NINJA_BULLET} SERVER NUKED ${NINJA_BULLET_RTL}\n` +
-              `-# **SYSTEM OVERRIDE · OMEGA PROTOCOL EXECUTED**`
-          }
-        ],
-        accessory: {
-          type: 11,
-          media: { url: avatarUrl }
-        }
+        type: 10,
+        content:
+          `# ${getRandomHeadingGlyph()} SERVER NUKED\n` +
+          `-# **ATHENA OVERLORD · EXECUTIVE INFRASTRUCTURE OVERRIDE**`
       },
       { type: 14, divider: true },
       {
@@ -566,9 +554,10 @@ export function buildNukeAnnouncement(channelName, executor, options = {}) {
       {
         type: 10,
         content:
+          `-# **__EXECUTION DOSSIER__**\n` +
           `-# ${BULLET_EMOJI} **Channel:** \`#${channelName}\`\n` +
-          `-# ${BULLET_EMOJI} **Nuked By:** ${executorDisplay} · \`${actorTag}\`\n` +
-          `-# ${BULLET_EMOJI} **Executed:** <t:${epochSec}:f> (<t:${epochSec}:R>)`
+          `-# ${BULLET_EMOJI} **Operator:** ${executorDisplay} · \`${actorTag}\`\n` +
+          `-# ${BULLET_EMOJI} **Timestamp:** <t:${epochSec}:F>`
       },
       { type: 14, divider: true },
       {
