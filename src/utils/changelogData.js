@@ -16,6 +16,17 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '02 December 2026',
+    version: 'v4.0.68',
+    headline: 'Restored Full VCDrag & TagDrag Rotation Across Temporary JTC Rooms',
+    summary: 'Restored temporary JTC voice rooms inside vcdrag/tagdrag channel rotation in vcdrag.js while preserving MoveProtection channel-scoping, JTC lobby hijacking prevention, and bot/race safeguards.',
+    whatsNew: [],
+    improvements: [
+      { title: 'Full JTC Compatibility for VCDrag & TagDrag', desc: 'getVoiceChannels() in vcdrag.js includes temporary JTC rooms alongside regular VCs (keeping only JTC spawn lobbies excluded to avoid infinite channel spawns).' }
+    ],
+    fixes: []
+  },
+  {
+    date: '02 December 2026',
     version: 'v4.0.67',
     headline: 'Eliminated Unnecessary JTC / MoveProtection / VCDrag Cross-Channel Moves',
     summary: 'Fixed false MoveProtection bounces caused by channel-unscoped MemberMove audit ring matching, prevented reconcileTieredJtcConfig from reclaiming orphan/regular VCs as JTC lobbies, kept VCDrag/TagDrag out of private JTC rooms when regular VCs exist, and added bot + TagDrag race guards to JTC creation.',

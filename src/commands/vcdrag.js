@@ -679,8 +679,8 @@ async function handleVcDrag(guild, moderator, target, intervalSec, options = {})
     ].filter(Boolean)
   );
 
-  const getVoiceChannels = () => {
-    const usable = guild.channels.cache
+  const getVoiceChannels = () =>
+    guild.channels.cache
       .filter(c =>
         c.type === ChannelType.GuildVoice &&
         !excludedVcIds.has(c.id) &&
@@ -690,10 +690,6 @@ async function handleVcDrag(guild, moderator, target, intervalSec, options = {})
         c.permissionsFor?.(botMember)?.has(PermissionFlagsBits.Connect)
       )
       .map(c => c);
-    // Avoid pulling dragged targets into private temporary JTC rooms when >= 2 regular VCs exist
-    const nonTempRegular = usable.filter(c => !db.isJtcChannel(c.id));
-    return nonTempRegular.length >= 2 ? nonTempRegular : usable;
-  };
 
   let vcList = getVoiceChannels();
 
