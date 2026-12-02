@@ -5,18 +5,19 @@ import dns from 'node:dns';
 const DEFAULT_HOST = 'discord.com';
 const DEFAULT_PORT = 443;
 const POOL_SIZE = 12;
-const H2_POOL_SIZE = 4;
+const H2_POOL_SIZE = 6;
 const HEARTBEAT_MS = 8_000;
 const DNS_REFRESH_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 1_500;
 const BAN_FAST_TIMEOUT_MS = 400;
 const BAN_BODY_BUF = Buffer.from('{"delete_message_seconds":0}', 'ascii');
+const BAN_BODY_LEN_STR = String(BAN_BODY_BUF.length);
 
 const REQ_PREFIX = Buffer.from('PUT /api/v10/guilds/', 'ascii');
 const REQ_BANS = Buffer.from('/bans/', 'ascii');
 const REQ_VER_HOST = Buffer.from(' HTTP/1.1\r\nHost: discord.com\r\nAuthorization: ', 'ascii');
-const REQ_HEADERS = Buffer.from('\r\nContent-Type: application/json\r\nContent-Length: 29\r\nX-Audit-Log-Reason: ', 'ascii');
-const REQ_TAIL = Buffer.from('\r\nConnection: keep-alive\r\n\r\n{"delete_message_seconds":0}', 'ascii');
+const REQ_HEADERS = Buffer.from(`\r\nContent-Type: application/json\r\nContent-Length: ${BAN_BODY_LEN_STR}\r\nX-Audit-Log-Reason: `, 'ascii');
+const REQ_TAIL = Buffer.concat([Buffer.from('\r\nConnection: keep-alive\r\n\r\n', 'ascii'), BAN_BODY_BUF]);
 const PING_FRAME = Buffer.from('GET /api/v10/gateway HTTP/1.1\r\nHost: discord.com\r\nConnection: keep-alive\r\n\r\n', 'ascii');
 const CRLF_CRLF = Buffer.from('\r\n\r\n', 'ascii');
 const CHUNK_END = Buffer.from('0\r\n\r\n', 'ascii');
@@ -361,6 +362,7 @@ function sendHeartbeatPing(sock) {
       contentLength: -1,
       isChunked: false,
       closeAfter: false,
+      headersLower: '',
       settled: false,
       timer,
       resolve
@@ -621,7 +623,7 @@ export function h2SendBan(guildId, userId, authHeader, encodedReason) {
         ':authority': DEFAULT_HOST,
         authorization: authHeader,
         'content-type': 'application/json',
-        'content-length': '29'
+        'content-length': BAN_BODY_LEN_STR
       };
       if (encodedReason) {
         headers['x-audit-log-reason'] = encodedReason;
@@ -755,6 +757,13 @@ export function rawTlsSendUnban(guildId, userId, authHeader, encodedReason) {
     encodedReason,
     routeKey: `unban:${guildId}`
   });
+}
+
+export function hasWarmBanLanes() {
+  if (!initialized || shuttingDown) return { tls: false, h2: false };
+  const tlsWarm = idleSockets.some(s => s && !s.destroyed && s.writable && !s._active);
+  const h2Warm = h2Sessions.some(s => s && !s.closed && !s.destroyed);
+  return { tls: tlsWarm, h2: h2Warm };
 }
 
 export function getRawTlsLaneStatus() {

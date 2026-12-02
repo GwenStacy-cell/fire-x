@@ -9,6 +9,7 @@ import { sendWelcomeMessage } from '../commands/welcome.js';
 import { hasDangerousPerms, DANGEROUS_PERMS, isBotAuthorized, rawBan, condemn, isCondemned, setGuildUnderAttack, trackInFlightPunishment, waitForInFlightPunishments, resolveBotInviter, combatTelemetry } from '../utils/antinuke.js';
 import { logServerEvent } from '../utils/serverLogger.js';
 import { auditAndNeutralizeOnboarding } from '../utils/onboardingGuard.js';
+import { auditBotHierarchyExposure } from '../utils/antiStrip.js';
 
 // Tracks join velocity timestamps per guild for automated anti-raid shield
 const guildJoinTracker = new Map(); // guildId -> Array<number>
@@ -55,6 +56,10 @@ export default {
         // If bot is already explicitly in !botwhitelist (Server Owner pre-approved), permit entry immediately
         if (isBotAuthorized(guild, member.id)) {
           await assignBotAutorolesIfConfigured();
+          const myHighest = guild.members.me?.roles?.highest?.position ?? 0;
+          if ((member.roles?.highest?.position ?? 0) >= myHighest) {
+            auditBotHierarchyExposure(guild, { forceAlert: true, reason: `Whitelisted Bot Joined Above/Equal Athena (${member.user.tag})` }).catch(() => null);
+          }
           return;
         }
 
@@ -76,6 +81,10 @@ export default {
             `<a:target_blink:1565667466984554588> To grant full Anti-Nuke immunity, run \`!botwhitelist add ${member.id}\`.`
           )).catch(() => null);
           await assignBotAutorolesIfConfigured();
+          const myHighest = guild.members.me?.roles?.highest?.position ?? 0;
+          if ((member.roles?.highest?.position ?? 0) >= myHighest) {
+            auditBotHierarchyExposure(guild, { forceAlert: true, reason: `Owner-Added Bot Positioned Above/Equal Athena (${member.user.tag})` }).catch(() => null);
+          }
           return;
         }
 

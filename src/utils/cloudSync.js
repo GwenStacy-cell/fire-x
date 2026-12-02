@@ -94,10 +94,6 @@ export function getDatabaseMetrics(client = null) {
     return acc + count;
   }, 0);
 
-  // YouTube Stats VC Engine breakdown
-  const ytStatsServers = guilds.filter(g => g && Array.isArray(g.ytStats) && g.ytStats.length > 0).length;
-  const ytStatsChannelsCount = guilds.reduce((acc, g) => acc + (Array.isArray(g?.ytStats) ? g.ytStats.length : 0), 0);
-
   // ModMail Support Bridge breakdown
   const modmailServers = guilds.filter(g => g && g.modmailEnabled && g.modmailChannelId).length;
   const modmailChannelsCount = guilds.filter(g => g && g.modmailChannelId).length;
@@ -336,8 +332,6 @@ export function getDatabaseMetrics(client = null) {
     vanityRewardServers,
     totalAutoroleBindings,
 
-    ytStatsServers,
-    ytStatsChannelsCount,
     modmailServers,
     modmailChannelsCount,
 
@@ -593,7 +587,7 @@ export function formatDatabaseMetrics(m, options = {}) {
 
     `-# **__AutoRole, Vanity, Media & Feeds:__**\n` +
     `> -# AutoRoles: \`${m.autoroleHumanServers || 0} human, ${m.autoroleBotServers || 0} bot (${m.totalAutoroleBindings || 0} roles) | Vanity: ${m.vanityRewardServers || 0} guilds | Mass Roles: ${m.massRolesCount || 0}\`\n` +
-    `> -# Media & Feeds: \`YT Stats: ${m.ytStatsChannelsCount || 0} VCs | Feeds: ${m.youtubeNotifierFeeds || 0} YT, ${m.newsFeedsCount || 0} RSS (${m.newsChannels} chs) | Modmail: ${m.modmailServers || 0} chs | Music: ${m.musicChannels || 0} VCs (${m.likedSongsTotal || 0} liked across ${m.likedSongsUsers || 0} users)\`\n\n` +
+    `> -# Media & Feeds: \`Feeds: ${m.youtubeNotifierFeeds || 0} YT, ${m.newsFeedsCount || 0} RSS (${m.newsChannels} chs) | Modmail: ${m.modmailServers || 0} chs | Music: ${m.musicChannels || 0} VCs (${m.likedSongsTotal || 0} liked across ${m.likedSongsUsers || 0} users)\`\n\n` +
 
     `-# **__Moderation, Enforcement, Sanctions & Clearances:__**\n` +
     `> -# Sanctions: \`${m.warnings} warnings, ${m.tempBans} tempbans, ${m.maxWarningsSet} strike limits | Quarantined: ${m.quarantines} users (${m.quarantineRolesCount} roles, ${m.quarantineChannelsCount} chs, ${m.quarantineVcsCount || 0} VCs)\`\n` +

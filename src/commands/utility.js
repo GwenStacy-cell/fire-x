@@ -3420,7 +3420,6 @@ export const helpModules = [
     "`!serverlogs bind <#channel>` - Bind channel for server modification logs `[Extra Owner]`",
     "`!serverlogs test` - Dispatch test log embed `[Extra Owner]`",
     "`!serverlogs disable` - Disable server modification logging `[Extra Owner]`",
-    "`!ytstats` - YouTube Stats VC live subscriber counter `[Extra Owner]`",
     "`!autorole / !autorole-config` - AutoRole & vanity status reward engine `[Extra Owner]`",
     "`!autovcstatus / !randomvc [on|off|shuffle]` - Rotate statuses on regular VCs `[Extra Owner]`",
     "`!accent <hex>` - Set server global CV2 accent color `[Extra Owner]`",

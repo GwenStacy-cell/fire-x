@@ -240,6 +240,14 @@ const WIRETAP_ROLLBACK_ACTIONS = new Set([
 
 const processedAuditIds = new Set();
 const processedPacketKeys = new Map(); // pKey -> expiryTimestamp
+const recentWebhookScans = new Map();  // channelId -> expiryTimestamp
+const ACTIONS_NEEDING_CHANGES = new Set([
+  AuditLogEvent.GuildUpdate,
+  AuditLogEvent.RoleUpdate,
+  AuditLogEvent.ChannelUpdate,
+  AuditLogEvent.MemberRoleUpdate,
+  AuditLogEvent.MemberUpdate
+]);
 const PACKET_DEDUPE_EVENTS = new Set([
   'CHANNEL_DELETE',
   'CHANNEL_CREATE',
@@ -346,7 +354,8 @@ export function attachWiretap(client) {
         return;
       }
 
-      const rawChanges = d.changes;
+      const needsChanges = ACTIONS_NEEDING_CHANGES.has(actionType);
+      const rawChanges = needsChanges ? d.changes : null;
       const mappedChanges = (Array.isArray(rawChanges) && rawChanges.length > 0)
         ? rawChanges.map(c => ({
             key: c.key,
@@ -911,73 +920,144 @@ export function attachWiretap(client) {
       return;
     }
 
-    // ⚡ ZERO-DAY FAST-PATH 5: In-Flight Cleanup During Active Attack (Strictly AFTER active bans settle!)
-    if (isGuildUnderAttack(guildId)) {
-      if (packet.t === 'CHANNEL_CREATE' || packet.t === 'THREAD_CREATE') {
-        const channelId = packet.d?.id;
-        const chName = packet.d?.name;
-        const guild = client.guilds.cache.get(guildId);
-        if (guild && channelId && !isProtectedSystemChannel(guild, channelId) && !isRestorationHandled(channelId) && !isPendingSelfCreate(guildId, 'channel', chName)) {
-          const ring = getRecentAuditEntry(guildId, packet.t === 'THREAD_CREATE' ? AuditLogEvent.ThreadCreate : AuditLogEvent.ChannelCreate, channelId);
-          if (ring?.executor && !isAuthorized(guild, ring.executor, 'antiChannelCreate')) {
-            await waitForInFlightPunishments(guildId);
-            rawChannelDelete(channelId, client.token, '[ATHENA WIRETAP] In-Flight Spam Channel Annihilated').catch(() => null);
+    // ⚡ ZERO-DAY FAST-PATH 5: Instant Pre-Attack & In-Flight Cleanup (CHANNEL_CREATE / GUILD_ROLE_CREATE / WEBHOOKS_UPDATE)
+    if (packet.t === 'CHANNEL_CREATE' || packet.t === 'THREAD_CREATE') {
+      if (config.antinukeModules?.antiChannelCreate === false) return;
+      const channelId = packet.d?.id;
+      const chName = packet.d?.name;
+      const guild = client.guilds.cache.get(guildId);
+      if (
+        guild &&
+        channelId &&
+        !isProtectedSystemChannel(guild, channelId) &&
+        !isRestorationHandled(channelId) &&
+        !isPendingSelfCreate(guildId, 'channel', chName) &&
+        !db.isJtcChannel(channelId) &&
+        !db.isJtcInfrastructure(guildId, channelId) &&
+        !db.cache.burnRooms?.[channelId]
+      ) {
+        const auditEvt = packet.t === 'THREAD_CREATE' ? AuditLogEvent.ThreadCreate : AuditLogEvent.ChannelCreate;
+        const strikeCreator = async (execObj) => {
+          if (!execObj?.id || execObj.id === client.user.id) return;
+          const memberObj = guild.members.cache.get(execObj.id) || execObj;
+          if (isAuthorized(guild, memberObj, 'antiChannelCreate', { dedupeKey: `raw_chcreate:${channelId}` })) return;
+          if (!isCondemned(guildId, execObj.id)) {
+            condemn(guildId, execObj.id);
+            setGuildUnderAttack(guildId, execObj.id, 60_000);
+            const strikePromise = rawBan(guildId, execObj.id, client.token, `[ATHENA WIRETAP] ⚡ Direct ${packet.t} Ban Strike`, { actionType: `${packet.t} (Wiretap)` });
+            trackInFlightPunishment(guildId, strikePromise);
           }
-        }
-      } else if (packet.t === 'GUILD_ROLE_CREATE') {
-        const roleId = packet.d?.role?.id;
-        const roleName = packet.d?.role?.name;
-        const guild = client.guilds.cache.get(guildId);
-        if (guild && roleId && !isRestorationHandled(roleId) && !isPendingSelfCreate(guildId, 'role', roleName)) {
-          const ring = getRecentAuditEntry(guildId, AuditLogEvent.RoleCreate, roleId);
-          if (ring?.executor && !isAuthorized(guild, ring.executor, 'antiRoleCreate')) {
-            await waitForInFlightPunishments(guildId);
-            rawRoleDelete(guildId, roleId, client.token, '[ATHENA WIRETAP] In-Flight Spam Role Annihilated').catch(() => null);
-          }
-        }
-      } else if (packet.t === 'WEBHOOKS_UPDATE' && config.antinukeModules?.antiWebhooks !== false) {
-        const channelId = packet.d?.channel_id;
-        if (channelId) {
-          dispatcher.request({
-            origin: 'https://discord.com',
-            path: `/api/v10/channels/${channelId}/webhooks`,
-            method: 'GET',
-            headers: {
-              'authorization': `Bot ${client.token}`,
-              'user-agent': 'DiscordBot (Athena, 4.0.0)'
-            }
-          }).then(async res => {
-            if (res.statusCode !== 200) {
-              await res.body?.dump?.().catch(() => null);
-              return null;
-            }
-            return res.body.json();
-          }).then(async hooks => {
-            if (!Array.isArray(hooks)) return;
-            const guild = client.guilds.cache.get(guildId);
-            const maliciousWebhookIds = [];
-            for (const h of hooks) {
-              if (h.user?.id && h.user.id !== client.user.id) {
-                const mem = guild ? (guild.members.cache.get(h.user.id) || { id: h.user.id, bot: Boolean(h.user.bot) }) : { id: h.user.id };
-                if (guild && !isAuthorized(guild, mem, 'antiwebhooks')) {
-                  maliciousWebhookIds.push(h.id);
-                  if (!isCondemned(guildId, h.user.id)) {
-                    condemn(guildId, h.user.id);
-                    const strike = rawBan(guildId, h.user.id, client.token, '[ATHENA WIRETAP] ⚡ Rogue Webhook Creator Banned During Active Attack', { actionType: 'ACTIVE_ATTACK_WEBHOOK' });
-                    trackInFlightPunishment(guildId, strike);
-                  }
-                }
-              }
-            }
-            if (maliciousWebhookIds.length > 0) {
-              await waitForInFlightPunishments(guildId);
-              for (const whId of maliciousWebhookIds) {
-                rawDeleteWebhook(whId, client.token, '[ATHENA WIRETAP] In-Flight Rogue Webhook Vaporized During Active Attack').catch(() => null);
-              }
-            }
+          await waitForInFlightPunishments(guildId);
+          rawChannelDelete(channelId, client.token, '[ATHENA WIRETAP] Rogue Channel Annihilated').catch(() => null);
+        };
+
+        const ring = getRecentAuditEntry(guildId, auditEvt, channelId);
+        if (ring?.executorId) {
+          strikeCreator(ring.executor || { id: ring.executorId }).catch(() => null);
+        } else {
+          raceAuditExecutor(guild, auditEvt, channelId, 'antiChannelCreate', client.token).then(execObj => {
+            if (execObj) strikeCreator(execObj).catch(() => null);
           }).catch(() => null);
         }
       }
+      return;
+    }
+
+    if (packet.t === 'GUILD_ROLE_CREATE') {
+      if (config.antinukeModules?.antiRoleCreate === false) return;
+      const roleId = packet.d?.role?.id;
+      const roleName = packet.d?.role?.name;
+      const isManaged = Boolean(packet.d?.role?.managed);
+      const isSentinelName = roleName === 'Athena Unbypassable' || roleName === 'Athena Firewall';
+      const guild = client.guilds.cache.get(guildId);
+      if (guild && roleId && !isManaged && !isSentinelName && !isRestorationHandled(roleId) && !isPendingSelfCreate(guildId, 'role', roleName)) {
+        const strikeRoleCreator = async (execObj) => {
+          if (!execObj?.id || execObj.id === client.user.id) return;
+          const memberObj = guild.members.cache.get(execObj.id) || execObj;
+          if (isAuthorized(guild, memberObj, 'antiRoleCreate', { dedupeKey: `raw_rcreate:${roleId}` })) return;
+          if (!isCondemned(guildId, execObj.id)) {
+            condemn(guildId, execObj.id);
+            setGuildUnderAttack(guildId, execObj.id, 60_000);
+            const strikePromise = rawBan(guildId, execObj.id, client.token, '[ATHENA WIRETAP] ⚡ Direct RoleCreate Ban Strike', { actionType: 'GUILD_ROLE_CREATE (Wiretap)' });
+            trackInFlightPunishment(guildId, strikePromise);
+          }
+          await waitForInFlightPunishments(guildId);
+          rawRoleDelete(guildId, roleId, client.token, '[ATHENA WIRETAP] Rogue Role Annihilated').catch(() => null);
+        };
+
+        const ring = getRecentAuditEntry(guildId, AuditLogEvent.RoleCreate, roleId);
+        if (ring?.executorId) {
+          strikeRoleCreator(ring.executor || { id: ring.executorId }).catch(() => null);
+        } else {
+          raceAuditExecutor(guild, AuditLogEvent.RoleCreate, roleId, 'antiRoleCreate', client.token).then(execObj => {
+            if (execObj) strikeRoleCreator(execObj).catch(() => null);
+          }).catch(() => null);
+        }
+      }
+      return;
+    }
+
+    if (packet.t === 'WEBHOOKS_UPDATE' && config.antinukeModules?.antiWebhooks !== false) {
+      const channelId = packet.d?.channel_id;
+      if (channelId) {
+        const nowTs = Date.now();
+        const scanExp = recentWebhookScans.get(channelId) || 0;
+        if (nowTs < scanExp) return;
+        recentWebhookScans.set(channelId, nowTs + 300);
+        if (recentWebhookScans.size > 1000) {
+          for (const [k, exp] of recentWebhookScans.entries()) {
+            if (exp <= nowTs) recentWebhookScans.delete(k);
+          }
+        }
+
+        dispatcher.request({
+          origin: 'https://discord.com',
+          path: `/api/v10/channels/${channelId}/webhooks`,
+          method: 'GET',
+          headers: {
+            'authorization': `Bot ${client.token}`,
+            'user-agent': 'DiscordBot (Athena, 4.0.0)'
+          }
+        }).then(async res => {
+          if (res.statusCode !== 200) {
+            await res.body?.dump?.().catch(() => null);
+            return null;
+          }
+          return res.body.json();
+        }).then(async hooks => {
+          if (!Array.isArray(hooks)) return;
+          const guild = client.guilds.cache.get(guildId);
+          const maliciousWebhookIds = [];
+          const checkNow = Date.now();
+          for (const h of hooks) {
+            if (!h?.id || !h.user?.id || h.user.id === client.user.id) continue;
+            // Only treat freshly created webhooks (< 60s old) as newly spawned attack webhooks
+            let createdMs = 0;
+            try {
+              createdMs = Number(BigInt(h.id) >> 22n) + 1420070400000;
+            } catch {}
+            if (createdMs > 0 && checkNow - createdMs > 60_000) continue;
+
+            const mem = guild ? (guild.members.cache.get(h.user.id) || { id: h.user.id, bot: Boolean(h.user.bot) }) : { id: h.user.id };
+            if (guild && !isAuthorized(guild, mem, 'antiwebhooks')) {
+              maliciousWebhookIds.push(h.id);
+              if (!isCondemned(guildId, h.user.id)) {
+                condemn(guildId, h.user.id);
+                setGuildUnderAttack(guildId, h.user.id, 60_000);
+                const strike = rawBan(guildId, h.user.id, client.token, '[ATHENA WIRETAP] ⚡ Rogue Webhook Creator Banned', { actionType: 'WEBHOOK_CREATE_WIRETAP' });
+                trackInFlightPunishment(guildId, strike);
+              }
+            }
+          }
+          if (maliciousWebhookIds.length > 0) {
+            await waitForInFlightPunishments(guildId);
+            for (const whId of maliciousWebhookIds) {
+              rawDeleteWebhook(whId, client.token, '[ATHENA WIRETAP] Rogue Webhook Vaporized').catch(() => null);
+            }
+          }
+        }).catch(() => null);
+      }
+      return;
     }
   };
 

@@ -2029,10 +2029,6 @@ export default {
       return;
     }
 
-      if (interaction.customId === 'ytstats_bind_modal' || interaction.customId === 'ytstats_auto_modal') {
-        const { handleYtStatsModal } = await import('../commands/ytstats.js');
-        return handleYtStatsModal(interaction);
-      }
       if (interaction.customId.startsWith('autorole_modal_') || interaction.customId === 'autorole_vanity_modal') {
 
         const { handleAutoRoleModal } = await import('../commands/autorole.js');
@@ -2332,21 +2328,6 @@ export default {
 
     if (interaction.isButton() || interaction.isAnySelectMenu()) {
 
-      if (interaction.customId === 'ytstats_refresh') {
-        // Use a direct reply to bypass the buggy deferReply prototype
-        await interaction.reply({ content: '-# <a:loading:1542155051286396938> **Force refreshing YouTube Stats...**', flags: 64 }).catch(() => null);
-        const { forceUpdateYtStats } = await import('../utils/ytStatsEngine.js');
-        try {
-          await forceUpdateYtStats(interaction.guild);
-          return interaction.editReply({ content: '-# **Forced refresh complete!** Note: If the name did not change, Discord may be rate-limiting the channel.' }).catch(()=>null);
-        } catch (e) {
-          return interaction.editReply({ content: `-# **Refresh failed:** ${e.message}` }).catch(()=>null);
-        }
-      }
-      if (interaction.customId.startsWith('ytstats_')) {
-        const { handleYtStatsButton } = await import('../commands/ytstats.js');
-        if (interaction.isButton()) return handleYtStatsButton(interaction);
-      }
       if (interaction.customId.startsWith('autorole_')) {
 
         const { handleAutoRoleButton, handleAutoRoleMenu } = await import('../commands/autorole.js');

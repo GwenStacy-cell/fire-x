@@ -342,21 +342,34 @@ export default {
     if (message.guild && message.author.id !== message.client.user.id && (message.author.bot || message.webhookId)) {
         try {
             const config = db.getGuildConfig(message.guild.id);
-            if (config && (config.securityEnabled || config.antiNukeEnabled)) {
+            if (config && config.securityEnabled && config.antiNukeEnabled) {
                 const mods = config.antinukeModules || {};
                 const content = message.content || '';
-                const isMassPing = content.includes('@everyone') || content.includes('@here');
-                const hasInvite = /(?:https?:\/\/)?(?:www\.)?(?:discord\.(?:gg|io|me|li)|discord(?:app)?\.com\/invite)\/[a-zA-Z0-9]+/i.test(content);
-                const hasPhishOrScam = scanTextForScam(content) || scanForPhishing(content).isPhishing;
+                const embedText = message.embeds?.length
+                    ? message.embeds.map(e => `${e.title || ''} ${e.description || ''} ${e.url || ''} ${(e.fields || []).map(f => `${f.name || ''} ${f.value || ''}`).join(' ')}`).join(' ')
+                    : '';
+                const combined = embedText ? `${content} ${embedText}` : content;
+                const isMassPing = Boolean(message.mentions?.everyone) || combined.includes('@everyone') || combined.includes('@here');
+                const hasInvite = /(?:https?:\/\/)?(?:www\.)?(?:discord\.(?:gg|io|me|li)|discord(?:app)?\.com\/invite)\/[a-zA-Z0-9]+/i.test(combined);
+                const hasPhishOrScam = scanTextForScam(combined) || scanForPhishing(combined).isPhishing;
 
-                // Track rapid bursts (> 5 msgs in 2s) or mass-ping bursts (>= 2 in 5s)
+                // Track rapid bursts (> 5 msgs in 2s per bot / > 4 per webhook / > 8 across all webhooks guild-wide) or mass-ping bursts (>= 2 in 5s)
                 if (!message.client.botFloodTracker) message.client.botFloodTracker = new Map();
                 const actorKey = message.webhookId ? `wh:${message.webhookId}` : `${message.guild.id}-${message.author.id}`;
                 const now = Date.now();
                 const timestamps = (message.client.botFloodTracker.get(actorKey) || []).filter(t => now - t < 2000);
                 timestamps.push(now);
                 message.client.botFloodTracker.set(actorKey, timestamps);
-                const isFlooding = timestamps.length > 5;
+
+                let isGuildWebhookFlood = false;
+                if (message.webhookId) {
+                    const gKey = `wh_guild:${message.guild.id}`;
+                    const gTimestamps = (message.client.botFloodTracker.get(gKey) || []).filter(t => now - t < 2000);
+                    gTimestamps.push(now);
+                    message.client.botFloodTracker.set(gKey, gTimestamps);
+                    isGuildWebhookFlood = gTimestamps.length > 8;
+                }
+                const isFlooding = (message.webhookId ? timestamps.length > 4 : timestamps.length > 5) || isGuildWebhookFlood;
 
                 if (message.webhookId && mods.antiWebhooks !== false) {
                     if (!message.client.webhookPingTracker) message.client.webhookPingTracker = new Map();
@@ -368,7 +381,8 @@ export default {
                     if (isWebhookPingRaid || hasInvite || hasPhishOrScam || isFlooding) {
                         const reasonText = hasPhishOrScam
                             ? 'Malicious Webhook Phishing/Scam'
-                            : (hasInvite ? 'Unauthorized Webhook Invite Raid' : (isFlooding ? 'Webhook Flood Burst (>5 msgs/2s)' : 'Webhook Mass-Ping Raid (@everyone/@here)'));
+                            : (hasInvite ? 'Unauthorized Webhook Invite Raid' : (isGuildWebhookFlood ? 'Distributed Guild Webhook Flood (>8 msgs/2s)' : (isFlooding ? 'Webhook Flood Burst (>4 msgs/2s)' : 'Webhook Mass-Ping Raid (@everyone/@here)')));
+                        setGuildUnderAttack(message.guild.id, `wh:${message.webhookId}`, 60_000);
                         // Vaporize rogue webhook FIRST, then delete the spam message
                         await rawDeleteWebhook(message.webhookId, message.client.token, `[ATHENA FIREWALL] ${reasonText}`).catch(() => null);
                         await message.delete().catch(() => null);
@@ -386,7 +400,7 @@ export default {
                             logToSecurityChannel(message.guild, logCard).catch(() => null);
                         }
                     }
-                } else if (message.author.bot && !message.webhookId && mods.antiBotAdd !== false) {
+                } else if (message.author.bot && !message.webhookId) {
                     const authorized = isBotAuthorized(message.guild, message.author.id);
                     if (!authorized && (isMassPing || hasInvite || hasPhishOrScam || isFlooding)) {
                         // Phase 1: RawBan unauthorized nuking bot FIRST

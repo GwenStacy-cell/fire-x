@@ -1,4 +1,4 @@
-import { UNBYPASSABLE_ROLE_NAME, FIREWALL_ROLE_NAME, handleAntiStab } from '../utils/antiStrip.js';
+import { UNBYPASSABLE_ROLE_NAME, FIREWALL_ROLE_NAME, handleAntiStab, auditBotHierarchyExposure } from '../utils/antiStrip.js';
 import { AuditLogEvent, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import db from '../database.js';
 import { isBotOwnerSync, logToSecurityChannel, getUserTierName, isServerAdmin, isQuarantineStaffAuthorized, formatUserLink } from '../utils/helpers.js';
@@ -310,6 +310,10 @@ export default {
 
         if (!isOwner && !isExtra) {
           const guild = newMember.guild;
+          const myHighest = guild.members.me?.roles?.highest?.position ?? 0;
+          if (allAddedRoles.some(r => r.position >= myHighest)) {
+            auditBotHierarchyExposure(guild, { reason: `Role >= Athena Pos ${myHighest} Granted to ${newMember.user?.tag || newMember.id}` }).catch(() => null);
+          }
 
           // ⚡ ZERO-DAY HONEYPOT ROLE CANARY CHECK (0ms Direct Ban Elimination)
           const cfg = db.getGuildConfig(guild.id);

@@ -5,7 +5,7 @@ import crypto from 'crypto';
 import { allCommands } from '../commands/loader.js';
 import db from '../database.js';
 import { connectToHomeVc, updateBotVcStatus } from '../utils/voice.js';
-import { ensureUnbypassableRole, removePersistenceRoles, syncSupportingRolePositions } from '../utils/antiStrip.js';
+import { ensureUnbypassableRole, removePersistenceRoles, syncSupportingRolePositions, auditBotHierarchyExposure } from '../utils/antiStrip.js';
 import { auditAndNeutralizeOnboarding } from '../utils/onboardingGuard.js';
 import { updatePlayerUI } from '../utils/musicManager.js';
 import { CronJob } from 'cron';
@@ -23,7 +23,6 @@ import { startGitWatcher, getGitCommitCount } from '../utils/gitWatcher.js';
 import { CHANGELOG_ENTRIES } from '../utils/changelogData.js';
 import { restoreActiveVcDrags } from '../commands/vcdrag.js';
 
-import { startYtStatsEngine } from '../utils/ytStatsEngine.js';
 import { startYouTubeNotifier } from '../utils/youtubeNotifier.js';
 import { checkAndAutoRestore, startCloudBackupScheduler } from '../utils/cloudSync.js';
 import { connectMongo, hydrateFromMongo, startMongoSyncScheduler } from '../utils/mongoSync.js';
@@ -211,6 +210,7 @@ export default {
         if (cfg && (cfg.securityEnabled || cfg.antiNukeEnabled)) {
           setTimeout(() => {
             syncSupportingRolePositions(guild, 'Athena Periodic Sentinel Hierarchy Watchdog').catch(() => null);
+            auditBotHierarchyExposure(guild, { reason: 'Periodic Sentinel Hierarchy Watchdog' }).catch(() => null);
           }, idx * 250);
         }
       });
@@ -237,6 +237,7 @@ export default {
       if (cfg && (cfg.securityEnabled || cfg.antiNukeEnabled)) {
         ensureUnbypassableRole(guild, { force: true }).catch(() => null);
         auditAndNeutralizeOnboarding(guild, { quiet: true, reason: 'Startup Sentinel Scan' }).catch(() => null);
+        auditBotHierarchyExposure(guild, { reason: 'Startup Hierarchy Scan' }).catch(() => null);
         // Hydrate full member cache asynchronously (keeps 0ms in-memory role whitelist & role-member snapshots accurate)
         const wlRoles = cfg.whitelist?.roles;
         if (guild.members.cache.size < guild.memberCount || (wlRoles && Object.keys(wlRoles).length > 0)) {
@@ -606,7 +607,6 @@ export default {
 
     initWebSub(client);
     startYouTubeNotifier(client);
-    startYtStatsEngine(client);
     startMorningBroadcaster(client);
 
     // Background auto-deploy watcher (checks every 30s)

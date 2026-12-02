@@ -77,16 +77,25 @@ export async function connectToHomeVc(guild, channelId, force = false) {
 
   // Fetch voice channel strictly by ID
   let channel = guild.channels.cache.get(channelId);
+  let missingPermanently = false;
   if (!channel) {
     try {
       channel = await guild.channels.fetch(channelId);
     } catch (e) {
-      // ignore
+      if (e?.code === 10003) missingPermanently = true;
     }
   }
 
   if (!channel || !channel.isVoiceBased()) {
-    console.error(`[Athena Prime] Home Voice Channel ${channelId} not found or not voice-based in guild ${guild.name}`);
+    if (missingPermanently || (channel && !channel.isVoiceBased())) {
+      const cfg = db.getGuildConfig(guild.id);
+      if (cfg?.homeVcId === channelId) {
+        db.updateGuildConfig(guild.id, { homeVcId: null });
+        console.warn(`[Athena Prime] Cleared deleted/invalid Home Voice Channel ${channelId} in guild ${guild.name}`);
+      }
+    } else {
+      console.error(`[Athena Prime] Home Voice Channel ${channelId} not found or not voice-based in guild ${guild.name}`);
+    }
     return { success: false, reason: 'Voice channel not found or is not voice-based.' };
   }
 

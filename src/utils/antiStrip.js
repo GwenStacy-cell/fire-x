@@ -1,6 +1,8 @@
 import { PermissionFlagsBits } from 'discord.js';
 import db from '../database.js';
-import { formatUserLink, isBotOwnerSync } from './helpers.js';
+import cv2 from '../cv2.js';
+import { formatUserLink, isBotOwnerSync, logToSecurityChannel } from './helpers.js';
+import { getRandomHeadingGlyph, BULLET_EMOJI } from './emojis.js';
 
 export const UNBYPASSABLE_ROLE_NAME = 'Athena Unbypassable';
 export const FIREWALL_ROLE_NAME = 'Athena Firewall';
@@ -650,4 +652,126 @@ export async function handleAntiStab(guild, actionText, auditLogType) {
   } catch (err) {
     // Ignore if DMs are closed
   }
+}
+
+const HIERARCHY_CRITICAL_PERMS = [
+  PermissionFlagsBits.Administrator,
+  PermissionFlagsBits.ManageGuild,
+  PermissionFlagsBits.ManageChannels,
+  PermissionFlagsBits.ManageRoles,
+  PermissionFlagsBits.BanMembers,
+  PermissionFlagsBits.KickMembers,
+  PermissionFlagsBits.ManageWebhooks,
+  PermissionFlagsBits.ModerateMembers
+];
+
+const hierarchyAlertCooldowns = new Map(); // guildId -> nextAlertAtMs
+
+/**
+ * Finds bots or unmanaged dangerous roles sitting at or above Athena's highest role.
+ * Any bot/member in those slots causes Discord to return 403 Missing Permissions on ban/kick/strip.
+ */
+export function getHierarchyBlockingEntities(guild) {
+  const me = guild?.members?.me;
+  const cfg = guild?.id ? (db.getGuildConfig(guild.id) || {}) : {};
+  const botPos = me?.roles?.highest?.position ?? 0;
+  if (!guild || !me) {
+    return { botPos: 0, maxPos: 0, blockingBots: [], blockingRoles: [] };
+  }
+
+  const athenaRoleIds = new Set([
+    guild.id,
+    me.roles?.botRole?.id,
+    cfg.firewallRoleId,
+    cfg.unbypassableRoleId,
+    cfg.athenFirewallRoleId,
+    cfg.athenaUnbypassableRoleId
+  ].filter(Boolean));
+
+  const blockingBots = [];
+  const seenBots = new Set();
+  for (const m of guild.members?.cache?.values?.() || []) {
+    if (!m?.user?.bot || m.id === me.id) continue;
+    const mPos = m.roles?.highest?.position ?? 0;
+    if (mPos >= botPos) {
+      seenBots.add(m.id);
+      blockingBots.push({ id: m.id, name: m.user.tag || m.user.username || m.id, pos: mPos });
+    }
+  }
+
+  const blockingRoles = [];
+  let maxPos = botPos;
+  for (const r of guild.roles?.cache?.values?.() || []) {
+    if (!r) continue;
+    if (r.position > maxPos) maxPos = r.position;
+    if (athenaRoleIds.has(r.id) || r.position < botPos) continue;
+    if (r.managed && r.tags?.botId && r.tags.botId !== me.id) {
+      if (!seenBots.has(r.tags.botId)) {
+        seenBots.add(r.tags.botId);
+        const botMember = guild.members?.cache?.get(r.tags.botId);
+        blockingBots.push({
+          id: r.tags.botId,
+          name: botMember?.user?.tag || r.name || r.tags.botId,
+          pos: r.position
+        });
+      }
+      continue;
+    }
+    if (!r.managed && HIERARCHY_CRITICAL_PERMS.some(p => r.permissions?.has?.(p))) {
+      blockingRoles.push({ id: r.id, name: r.name, pos: r.position });
+    }
+  }
+
+  blockingBots.sort((a, b) => b.pos - a.pos);
+  blockingRoles.sort((a, b) => b.pos - a.pos);
+  return { botPos, maxPos, blockingBots, blockingRoles };
+}
+
+/**
+ * Alerts the Server Owner & security-logs whenever another bot or privileged role outranks Athena.
+ */
+export async function auditBotHierarchyExposure(guild, options = {}) {
+  if (!guild?.id || !guild.members?.me) return { exposed: false };
+  const cfg = db.getGuildConfig(guild.id);
+  if (!cfg?.securityEnabled || !cfg?.antiNukeEnabled) return { exposed: false };
+
+  const { botPos, blockingBots, blockingRoles } = getHierarchyBlockingEntities(guild);
+  if (blockingBots.length === 0 && blockingRoles.length === 0) {
+    hierarchyAlertCooldowns.delete(guild.id);
+    return { exposed: false, blockingBots, blockingRoles };
+  }
+
+  const now = Date.now();
+  const nextAllowed = hierarchyAlertCooldowns.get(guild.id) || 0;
+  if (!options.forceAlert && now < nextAllowed) {
+    return { exposed: true, blockingBots, blockingRoles, throttled: true };
+  }
+  hierarchyAlertCooldowns.set(guild.id, now + 10 * 60_000);
+
+  const lines = [];
+  for (const b of blockingBots.slice(0, 5)) {
+    lines.push(`${BULLET_EMOJI} **Bot Above/Equal:** ${formatUserLink(b.id, guild)} (\`${b.id}\` · Pos \`${b.pos}\`)`);
+  }
+  for (const r of blockingRoles.slice(0, 5)) {
+    lines.push(`${BULLET_EMOJI} **Privileged Role Above/Equal:** \`${r.name}\` (\`${r.id}\` · Pos \`${r.pos}\`)`);
+  }
+
+  const contextNote = options.reason ? `\n${BULLET_EMOJI} **Trigger:** \`${options.reason}\`` : '';
+  const body =
+    `Discord enforces strict role hierarchy (**403 Missing Permissions**). Athena Prime (**Pos \`${botPos}\`**) **CANNOT ban, kick, or strip** any bot or admin positioned at or above her role:\n\n` +
+    `${lines.join('\n')}${contextNote}\n\n` +
+    `${BULLET_EMOJI} **Action Required:** Open **Server Settings -> Roles** and drag **Athena Prime** to **Position #1** above all bots and staff roles immediately.`;
+
+  const alertCard = cv2.danger(
+    `${getRandomHeadingGlyph()} Role Hierarchy Exposure Detected | <a:exclamation_outline1:1565666739356827759>`,
+    body
+  );
+
+  logToSecurityChannel(guild, alertCard).catch(() => null);
+  const owner = guild.members.cache.get(guild.ownerId) || await guild.members.fetch(guild.ownerId).catch(() => null);
+  if (owner) {
+    owner.send(alertCard).catch(() => null);
+  }
+
+  return { exposed: true, blockingBots, blockingRoles };
 }

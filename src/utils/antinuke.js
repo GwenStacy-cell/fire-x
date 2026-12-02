@@ -19,7 +19,8 @@ import {
   getRouteWaitMs,
   recordRateLimitState,
   initRawTlsLane,
-  getRawTlsLaneStatus
+  getRawTlsLaneStatus,
+  hasWarmBanLanes
 } from './rawTlsBanLane.js';
 
 // Force IPv4 DNS lookups first to eliminate dual-stack IPv6 DNS resolution latency (saves 15-30ms)
@@ -266,8 +267,8 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
         await new Promise(r => setTimeout(r, banWaitMs));
       }
 
-      // Fast-path #1: Simultaneous Dual-Lane Race (Raw TLS HTTP/1.1 + Persistent HTTP/2) at t=0ms,
-      // plus an 80ms hedged Undici Keep-Alive backup. First 200/204 wins immediately!
+      // Fast-path #1: Simultaneous Triple-Lane Race (Raw TLS HTTP/1.1 + Persistent HTTP/2) at t=0ms,
+      // plus an 18ms hedged Undici Keep-Alive backup (or 0ms immediately if raw pools are cold).
       if (canUseRawTls) {
         const outcome = await new Promise((resolve) => {
           let settled = false;
@@ -292,8 +293,13 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
               .catch(() => ({ handled: false, ok: false, statusCode: 0 }));
           };
 
-          hedgeTimer = setTimeout(launchUndiciHedge, 80);
-          hedgeTimer.unref?.();
+          const warm = hasWarmBanLanes();
+          if (!warm.tls && !warm.h2) {
+            launchUndiciHedge();
+          } else {
+            hedgeTimer = setTimeout(launchUndiciHedge, 18);
+            hedgeTimer.unref?.();
+          }
 
           const onLaneResult = async (res, label) => {
             completedLanes++;
@@ -2163,8 +2169,6 @@ export function isBotAuthorized(guild, botId, options = {}) {
   if (db.isBotWhitelisted && db.isBotWhitelisted(guild, botId)) return true;
   const botWhitelist = db.getBotWhitelist ? db.getBotWhitelist(guild.id) : [];
   if (botWhitelist.includes(botId)) return true;
-  const member = guild.members.cache.get(botId);
-  if (member && botWhitelist.some(id => member.roles.cache.has(id))) return true;
   if (db.isWhitelisted(guild, botId, 'antinuke', options)) return true;
   return false;
 }
@@ -2723,9 +2727,9 @@ export async function directStrike(guild, auditType, eventType, targetId, rollba
     }
   }
 
-  // ⚡ Step 1.5: Race WebSocket ring push vs coalesced REST audit log lookup (throttled per (guild, type) to 1.2s during lockdown)
+  // ⚡ Step 1.5: Race WebSocket ring push vs coalesced REST audit log lookup (throttled per (guild, type) to 350ms during lockdown)
   if (!executor) {
-    const canFetch = canFetchRestAudit(guild.id, auditType, 1_200);
+    const canFetch = canFetchRestAudit(guild.id, auditType, 350);
     if (canFetch) {
       const token = guild.client.token;
       const wsPromise = waitForRingMatch(guild, auditType, targetId, eventType, 250);

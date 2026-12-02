@@ -49,7 +49,6 @@ export const commands = [
       `> ${BULLET_EMOJI} \`!bs\` or \`!bi\` ➔ \`!botstats\`\n` +
       `> ${BULLET_EMOJI} \`!ui\` or \`!whois\` ➔ \`!userinfo\`\n` +
       `> ${BULLET_EMOJI} \`!sinfo\` or \`!si\` ➔ \`!serverinfo\`\n` +
-      `> ${BULLET_EMOJI} \`!yts\` ➔ \`!ytstats\`\n` +
       `> ${BULLET_EMOJI} \`!yt\` ➔ \`!youtube\`\n` +
       `> ${BULLET_EMOJI} \`!h\` or \`!cmds\` ➔ \`!help\`\n\n` +
       `### Voice & Channels\n` +

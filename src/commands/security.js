@@ -34,6 +34,7 @@ import { resolveMediaUrl, isPinterestUrl } from '../utils/pinterest.js';
 import { StringSelectMenuBuilder, UserSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder } from 'discord.js';
 import { auditAndNeutralizeOnboarding, CRITICAL_ONBOARDING_PERMS, hasCriticalOnboardingPerms, getDangerousPermNames } from '../utils/onboardingGuard.js';
 import { hasDangerousPerms, DANGEROUS_PERMS, isAuthorized, combatTelemetry, isGuildUnderAttack } from '../utils/antinuke.js';
+import { getHierarchyBlockingEntities } from '../utils/antiStrip.js';
 import { getRawTlsLaneStatus } from '../utils/rawTlsBanLane.js';
 import { performance } from 'perf_hooks';
 import { 
@@ -4984,26 +4985,31 @@ async function handleBotWhitelist(guild, action, botId) {
     if (!cleanId || !/^\d{17,20}$/.test(cleanId)) {
       return cv2.warn(
         'Invalid ID | <a:exclamation_outline1:1565666739356827759>',
-        'Please provide a valid bot User ID (or role ID) to whitelist.'
+        'Please provide a valid bot User ID to whitelist.'
+      );
+    }
+    if (guild.roles.cache.has(cleanId)) {
+      return cv2.danger(
+        'Role Whitelist Blocked | <a:04_cross_circle:1565665644806934639>',
+        'Whitelisting a **Role ID** in `!botwhitelist` is blocked because any rogue bot granted that role would inherit full Anti-Nuke immunity.\n\n' +
+        '<a:target_blink:1565667466984554588> Pass the explicit **Bot User ID** instead (`!botwhitelist add <botUserId>`).'
+      );
+    }
+    const targetUser = guild.client.users.cache.get(cleanId) || await guild.client.users.fetch(cleanId).catch(() => null);
+    if (targetUser && !targetUser.bot) {
+      return cv2.danger(
+        'Bot User Required | <a:04_cross_circle:1565665644806934639>',
+        `${formatUserLink(targetUser, guild)} (\`${cleanId}\`) is a human user account, not a Discord bot.\n\n` +
+        '<a:target_blink:1565667466984554588> Use `!whitelist` for scoped user exemptions or pass a valid **Bot User ID**.'
       );
     }
     db.addBotToWhitelist(guild.id, cleanId);
-    
-    const isRole = guild.roles.cache.has(cleanId);
-    let desc = '';
-    if (isRole) {
-      const role = guild.roles.cache.get(cleanId);
-      desc = `Role **${role?.name || cleanId}** (\`${cleanId}\`) has been added to the **Bot Whitelist**.\n\n` +
-             `<a:target_blink:1565667466984554588> Any bot that holds this role is granted **100% full immunity to ALL Anti-Nuke protections**.\n` +
-             `<a:target_blink:1565667466984554588> They can create/delete channels, manage roles, kick, ban, and modify webhooks without triggering Athena's firewall.\n` +
-             `<a:target_blink:1565667466984554588> To revoke a specific bot's immunity, remove the role or run \`!botwhitelist remove ${cleanId}\`.`;
-    } else {
-      desc = `Bot ${formatUserLink(cleanId, guild)} (\`${cleanId}\`) has been added to the **Bot Whitelist**.\n\n` +
-             `<a:target_blink:1565667466984554588> This bot is granted **100% full immunity to ALL Anti-Nuke protections**.\n` +
-             `<a:target_blink:1565667466984554588> It can create/delete channels, manage roles, kick, ban, and modify webhooks without triggering Athena's firewall.\n` +
-             `<a:target_blink:1565667466984554588> To revoke this immunity at any time, run \`!botwhitelist remove ${cleanId}\`.`;
-    }
-    
+
+    const desc = `Bot ${formatUserLink(cleanId, guild)} (\`${cleanId}\`) has been added to the **Bot Whitelist**.\n\n` +
+                 `<a:target_blink:1565667466984554588> This bot is granted **100% full immunity to ALL Anti-Nuke protections**.\n` +
+                 `<a:target_blink:1565667466984554588> It can create/delete channels, manage roles, kick, ban, and modify webhooks without triggering Athena's firewall.\n` +
+                 `<a:target_blink:1565667466984554588> To revoke this immunity at any time, run \`!botwhitelist remove ${cleanId}\`.`;
+
     return cv2.success('Bot Whitelisted | <a:03_tick_circle:1565665642084827206>', desc);
   } else if (action === 'remove' || action === 'delete' || action === 'unwhitelist') {
     if (!cleanId) {
@@ -5325,12 +5331,11 @@ export function checkSecurityRequirements(guild, executor) {
     return { canEnable: true, isBotOwner: true, reasons: [] };
   }
 
-  const maxPos = guild.roles.cache.size > 0 ? Math.max(...guild.roles.cache.map(r => r.position)) : 0;
   const botMember = guild.members.me;
-  const botPos = botMember?.roles?.highest?.position ?? 0;
   const hasAdmin = botMember?.permissions?.has(PermissionFlagsBits.Administrator) ?? false;
-  
-  const meetsRoleHierarchy = botPos >= maxPos - 2;
+  const { botPos, maxPos, blockingBots, blockingRoles } = getHierarchyBlockingEntities(guild);
+
+  const meetsRoleHierarchy = botPos >= maxPos - 2 && blockingBots.length === 0 && blockingRoles.length === 0;
   const meetsMemberCount = (guild.memberCount || 0) >= 200;
 
   const reasons = [];
@@ -5338,7 +5343,12 @@ export function checkSecurityRequirements(guild, executor) {
     reasons.push(`• **Member Count:** Server requires at least **200 members** (Currently: **${guild.memberCount || 0} / 200**).`);
   }
   if (!meetsRoleHierarchy) {
-    reasons.push(`• **Role Hierarchy:** Athena's role must be placed within the **Top 3 roles** in Server Settings (Currently: **Pos ${botPos}**; Highest: **Pos ${maxPos}**).`);
+    if (blockingBots.length > 0 || blockingRoles.length > 0) {
+      const topBlocker = blockingBots[0] || blockingRoles[0];
+      reasons.push(`• **Role Hierarchy:** Athena (**Pos ${botPos}**) must sit **strictly ABOVE** all other bots and privileged roles (Blocked by **${topBlocker.name}** at **Pos ${topBlocker.pos}**). Drag Athena to **Position #1**.`);
+    } else {
+      reasons.push(`• **Role Hierarchy:** Athena's role must be placed within the **Top 3 roles** above all staff/bots in Server Settings (Currently: **Pos ${botPos}**; Highest: **Pos ${maxPos}**).`);
+    }
   }
   if (!hasAdmin) {
     reasons.push(`• **Administrator Permission:** Athena Prime must have the **Administrator** permission granted.`);

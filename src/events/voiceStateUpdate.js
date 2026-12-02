@@ -38,6 +38,7 @@ export default {
     if (!client.vcSessions) client.vcSessions = new Map();
 
     const guildCfg = db.getGuildConfig(guild.id);
+    let tagDragPromise = null;
 
     // ==========================================
     // VOICE ANALYTICS DURATION TRACKING
@@ -66,7 +67,6 @@ export default {
       if (newState.member && !newState.member.user?.bot && db.isJtcChannel(newState.channelId)) {
         syncJtcRoomTiming(guild, newState.channelId).catch(() => null);
       }
-      let tagDragPromise = null;
       if (newState.member && !newState.member.user?.bot) {
         tagDragPromise = evaluateTagDragForMember(newState.member, { reason: 'voiceStateUpdate: joined or switched VC' }).catch(() => false);
       }

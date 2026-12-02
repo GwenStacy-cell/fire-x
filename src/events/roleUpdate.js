@@ -1,6 +1,6 @@
 import { AuditLogEvent, PermissionFlagsBits } from 'discord.js';
 
-import { UNBYPASSABLE_ROLE_NAME, FIREWALL_ROLE_NAME, handleAntiStab, syncSupportingRolePositions, isSyncingSupportingRoles } from '../utils/antiStrip.js';
+import { UNBYPASSABLE_ROLE_NAME, FIREWALL_ROLE_NAME, handleAntiStab, syncSupportingRolePositions, isSyncingSupportingRoles, auditBotHierarchyExposure } from '../utils/antiStrip.js';
 import db from '../database.js';
 import { isRoleRestoring, markRoleRestoring, directStrike, triggerRoleStructureRestore, DANGEROUS_PERMS, triggerSnapshotSync, isGuildUnderAttack } from '../utils/antinuke.js';
 import { buildServerLogEmbed, logServerEvent, getAuditExecutorAndReason, isServerLogModuleEnabled } from '../utils/serverLogger.js';
@@ -108,6 +108,9 @@ export default {
       if (secActive && config.antinukeModules?.antiRoleReorder !== false) {
         const highestBotRole = newRole.guild.members.me.roles.highest;
         const isShieldBreach = newRole.position >= highestBotRole.position && newRole.id !== highestBotRole.id;
+        if (isShieldBreach) {
+          auditBotHierarchyExposure(newRole.guild, { reason: `Role "${newRole.name}" Moved >= Athena Pos ${highestBotRole.position}` }).catch(() => null);
+        }
         const eventLabel = isShieldBreach ? 'Hierarchy Shield Wall Breach' : 'Role Reorder / Hierarchy Tampering';
 
         directStrike(

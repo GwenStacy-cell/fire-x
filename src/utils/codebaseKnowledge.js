@@ -411,7 +411,6 @@ export const SEMANTIC_INTENTS = [
   { match: /\b(rank(s)?\s*(card|theme|reward|xp)s?|(card|theme|xp|reward)s?\s*(for\s*)?rank(s)?|ranktheme|god\s*of\s*war\s*theme|hogwarts\s*theme)\b/i, commands: ['ranktheme', 'leveling', 'profile'] },
   { match: /\b(rank\s*rewards?|level\s*roles?|role\s*rewards?)\b/i, commands: ['rankrewards', 'leveling'] },
   { match: /\b(quarantine|isolate\s*user|quarantined\s*role)\b/i, commands: ['quarantine', 'setupquarantine'] },
-  { match: /\b(youtube\s*stats?|ytstats|sub\s*counter|subscriber\s*vc)\b/i, commands: ['ytstats'] },
   { match: /\b(server\s*stats?|stats\s*vc|member\s*count\s*vc)\b/i, commands: ['serverstats'] },
   { match: /\b(voice\s*drag|vcdrag|mass\s*move|mass\s*dc|mass\s*disconnect)\b/i, commands: ['vcdrag', 'massmove', 'massdc'] },
   { match: /\b(auto\s*media|setmedia|media\s*downloader|download\s*reels?|tiktok\s*downloader)\b/i, commands: ['setmedia', 'utility'] },

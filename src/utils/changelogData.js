@@ -16,6 +16,38 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '02 December 2026',
+    version: 'v4.0.71',
+    headline: 'Fixed JTC tagDragPromise ReferenceError, Home VC Auto-Cleanup & Removed YT Stats',
+    summary: 'Fixed Uncaught ReferenceError: tagDragPromise is not defined in voiceStateUpdate.js during JTC room joins, auto-cleared permanently deleted Home Voice Channels (10003) on startup to prevent recurring boot errors, and cleanly removed the legacy ytstats command, background scraper engine, shortcuts, and help entries.',
+    whatsNew: [],
+    improvements: [
+      { title: 'Deleted Home VC Self-Healing (src/utils/voice.js)', desc: 'Automatically clears homeVcId from guild config when Discord returns 10003 Unknown Channel or a non-voice channel on connect, stopping recurring boot errors.' }
+    ],
+    fixes: [
+      { title: 'Hoisted tagDragPromise declaration in voiceStateUpdate.js so JTC lobby joins outside/inside state branches never throw ReferenceError.' },
+      { title: 'Removed ytstats command, ytStatsEngine HTML scraper, interaction routes, help/shortcut entries, and CloudSync metrics cleanly pending future rebuild.' }
+    ]
+  },
+  {
+    date: '02 December 2026',
+    version: 'v4.0.70',
+    headline: 'Sub-Millisecond Ban Lane Fix & Zero-Delay Wiretap Hardening',
+    summary: 'Fixed a critical HTTP Content-Length: 29 vs 28-byte payload mismatch that broke both Raw TLS and HTTP/2 fast ban lanes, dropped Undici race hedge delay from 80ms to 18ms (0ms when cold), moved CHANNEL_CREATE / ROLE_CREATE / WEBHOOKS_UPDATE fast-paths to fire on packet #1, closed webhook flood & bot whitelist role-inheritance bypasses, and added an automated Role Hierarchy Exposure Watchdog.',
+    whatsNew: [
+      { title: 'Raw TLS & HTTP/2 Ban Payload Repair (src/utils/rawTlsBanLane.js)', desc: 'Synced Content-Length dynamically to BAN_BODY_BUF.length (28 bytes instead of 29) across HTTP/1.1 raw sockets and HTTP/2 streams, eliminating framing stalls and restoring immediate 1-RTT hostile bans.' },
+      { title: 'Role Hierarchy Exposure Watchdog (src/utils/antiStrip.js)', desc: 'Detects bots or privileged roles positioned at or above Athena\'s highest role on startup, 90s watchdog, bot joins, and role/member updates, alerting the Server Owner and security-logs immediately; tightened !security enable and !botwhitelist.' }
+    ],
+    improvements: [
+      { title: '18ms / 0ms Triple-Lane Ban Race & Packet-1 Wiretap (antinuke.js & fastWiretap.js)', desc: 'rawBan now fires Undici at 0ms when fast lanes are cold and 18ms when warm (down from 80ms); directStrike REST cooldown dropped from 1.2s to 350ms; CHANNEL_CREATE, ROLE_CREATE, and WEBHOOKS_UPDATE trigger on packet #1.' },
+      { title: 'Distributed Webhook & Embed Bot-Spam Intercepts (messageCreate.js)', desc: 'Added guild-wide webhook flood detection (>8 msgs/2s), 4 msgs/2s per-webhook flood cap, and bot embed mass-ping/scam scanning independent of antiBotAdd.' }
+    ],
+    fixes: [
+      { title: 'Blocked !botwhitelist Role ID inheritance (security.js & antinuke.js) so rogue bots cannot inherit Anti-Nuke immunity from a role.' },
+      { title: 'Added 60-second webhook creation age filter in fastWiretap WEBHOOKS_UPDATE so unrelated updates never target historical webhooks.' }
+    ]
+  },
+  {
+    date: '02 December 2026',
     version: 'v4.0.69',
     headline: 'Ezal Runtime Admin Suite & Container Telemetry Alignment (Pterodactyl / cgroup)',
     summary: 'Added Bot-Owner-only container runtime administration inside ezal (sys/ptero, disk/diskclean, mem/trim/gc, jobs/daemons, logs/errors, sockets/rest, restart, env) backed by hybrid Pterodactyl Client API + Linux cgroup telemetry, and aligned !ping and !botstats memory reporting with container RAM.',
