@@ -1311,6 +1311,64 @@ export default {
           return interaction.reply({ components: [saveContainer], flags: (MessageFlags.IsComponentsV2 || 32768) | MessageFlags.Ephemeral });
         }
 
+    // --- STICKY UI MANAGER BUTTONS ---
+    if (interaction.customId.startsWith('sticky_btn:')) {
+      try {
+        const { hasStickyManageAccess, unsetStickyForChannel } = await import('../commands/sticky.js');
+        const { sendStickyToChannel, clearStickyDebounce } = await import('../utils/stickyEngine.js');
+        if (!hasStickyManageAccess(interaction.member, interaction.guild)) {
+          return cv2.respond(
+            interaction,
+            cv2.e.danger('Permission Denied', `${cv2.BULLET_EMOJI} You need **Manage Messages** permissions to modify sticky messages.`),
+            4
+          ).catch(() => null);
+        }
+
+        const [, action, targetChannelId] = interaction.customId.split(':');
+        const targetChannel = interaction.guild.channels.cache.get(targetChannelId)
+          || await interaction.guild.channels.fetch(targetChannelId).catch(() => null);
+
+        if (!targetChannel) {
+          return cv2.respond(
+            interaction,
+            cv2.e.warn('Channel Not Found', `${cv2.BULLET_EMOJI} That target channel no longer exists.`),
+            4
+          ).catch(() => null);
+        }
+
+        if (action === 'unset') {
+          const resultPayload = await unsetStickyForChannel(interaction.guild, targetChannel, interaction.user);
+          return cv2.respond(interaction, resultPayload, 7).catch(() => null);
+        }
+
+        if (action === 'repost') {
+          const stickyData = db.getStickyMessage(interaction.guild.id, targetChannel.id);
+          if (!stickyData) {
+            return cv2.respond(
+              interaction,
+              cv2.e.info('No Sticky Active', `${cv2.BULLET_EMOJI} No active sticky message is set in that channel anymore.`),
+              4
+            ).catch(() => null);
+          }
+          clearStickyDebounce(targetChannel.id);
+          await sendStickyToChannel(interaction.guild, targetChannel, stickyData);
+          return cv2.respond(
+            interaction,
+            cv2.e.success('Sticky Reposted', `${cv2.BULLET_EMOJI} Active sticky pushed to the bottom of ${formatChannelLink(targetChannel, interaction.guild)}.`),
+            4
+          ).catch(() => null);
+        }
+      } catch (stickyErr) {
+        console.error('[Sticky Button] Error:', stickyErr);
+        return cv2.respond(
+          interaction,
+          cv2.e.danger('Sticky Action Failed', `${cv2.BULLET_EMOJI} ${stickyErr?.message || 'Unexpected error.'}`),
+          4
+        ).catch(() => null);
+      }
+      return;
+    }
+
     // --- VC PANEL BUTTONS ---
     if (interaction.customId.startsWith('vcp_')) {
       if (!isExtraOwnerOrHigher(interaction.user.id, interaction.guild)) {

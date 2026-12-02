@@ -2795,18 +2795,49 @@ class Database {
     return this.cache.stickyMessages[guildId][channelId] || null;
   }
 
-  setStickyMessage(guildId, channelId, content) {
+  getGuildStickyMessages(guildId) {
+    if (!this.cache.stickyMessages || !this.cache.stickyMessages[guildId]) return [];
+    return Object.entries(this.cache.stickyMessages[guildId])
+      .filter(([, data]) => Boolean(data))
+      .map(([channelId, data]) => ({ channelId, data }));
+  }
+
+  setStickyMessage(guildId, channelId, contentOrData, extra = {}) {
     if (!this.cache.stickyMessages) this.cache.stickyMessages = {};
     if (!this.cache.stickyMessages[guildId]) {
       this.cache.stickyMessages[guildId] = {};
     }
     const existing = this.cache.stickyMessages[guildId][channelId] || {};
-    this.cache.stickyMessages[guildId][channelId] = {
-      content: content,
-      footerText: existing.footerText || null,
-      lastMessageId: existing.lastMessageId || null,
-      lastSentAt: 0
-    };
+    if (contentOrData && typeof contentOrData === 'object') {
+      const payloadObj = contentOrData.payload || contentOrData;
+      this.cache.stickyMessages[guildId][channelId] = {
+        mode: 'payload',
+        payload: payloadObj,
+        previewTitle: contentOrData.previewTitle || extra.previewTitle || 'Custom UI / Message',
+        sourceMessageId: contentOrData.sourceMessageId || extra.sourceMessageId || null,
+        sourceChannelId: contentOrData.sourceChannelId || extra.sourceChannelId || null,
+        setBy: contentOrData.setBy || extra.setBy || null,
+        setAt: Date.now(),
+        content: null,
+        footerText: null,
+        lastMessageId: extra.lastMessageId !== undefined ? extra.lastMessageId : (existing.lastMessageId || null),
+        lastSentAt: 0
+      };
+    } else {
+      this.cache.stickyMessages[guildId][channelId] = {
+        mode: 'text',
+        content: String(contentOrData || ''),
+        payload: null,
+        previewTitle: null,
+        sourceMessageId: null,
+        sourceChannelId: null,
+        setBy: extra.setBy || existing.setBy || null,
+        setAt: Date.now(),
+        footerText: extra.footerText !== undefined ? extra.footerText : (existing.footerText || null),
+        lastMessageId: extra.lastMessageId !== undefined ? extra.lastMessageId : (existing.lastMessageId || null),
+        lastSentAt: 0
+      };
+    }
     this.save();
     return true;
   }

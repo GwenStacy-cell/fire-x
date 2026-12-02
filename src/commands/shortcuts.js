@@ -84,7 +84,9 @@ export const commands = [
       `> ${BULLET_EMOJI} \`!qm\` ➔ \`!quotemaker\`\n` +
       `> ${BULLET_EMOJI} \`!sq\` ➔ \`!setquote\`\n` +
       `> ${BULLET_EMOJI} \`!bday\` ➔ \`!birthday\`\n` +
-      `> ${BULLET_EMOJI} \`!bserver\` ➔ \`!buildserver\`\n\n` +
+      `> ${BULLET_EMOJI} \`!bserver\` ➔ \`!buildserver\`\n` +
+      `> ${BULLET_EMOJI} \`!stick\` ➔ \`!sticky\` (Reply to ANY UI card to pin it at the bottom)\n` +
+      `> ${BULLET_EMOJI} \`!unsticky\` ➔ \`!sticky unset\`\n\n` +
       `- Use \`!shortcuts enable\` or \`!shortcuts disable\` to toggle these aliases globally for your server.`;
       
       const container = { type: 17, components: [{ type: 10, content: text }] };

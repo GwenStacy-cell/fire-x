@@ -24,6 +24,7 @@ import { scanForPhishing } from '../utils/phishingShield.js';
 import { scanToxicityAndSentiment } from '../utils/ai.js';
 import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI } from '../utils/emojis.js';
 import { recordCommandExecution } from '../utils/liveOpsMonitor.js';
+import { scheduleStickyRepost } from '../utils/stickyEngine.js';
 
 function markIgnoredDelete(client, messageId) {
   if (!client || !messageId) return;
@@ -604,39 +605,23 @@ export default {
     }
 
     // ==========================================
-    // STICKY MESSAGE LOGIC
+    // STICKY MESSAGE LOGIC (Debounced CV2 / UI / Text)
     // ==========================================
-    if (message.guild) {
-      const guildId = message.guild.id;
-      const channelId = message.channel.id;
-      setTimeout(() => {
-        const stickyData = db.getStickyMessage(guildId, channelId);
-        if (stickyData) {
-          const COOLDOWN = 1000; // 1 second
-          const now = Date.now();
-          if (now - stickyData.lastSentAt > COOLDOWN) {
-            // Delete old sticky message if it exists
-            if (stickyData.lastMessageId) {
-              message.channel.messages.delete(stickyData.lastMessageId).catch(() => null);
-            }
-            
-            let title = '';
-            let desc = stickyData.content;
-            if (stickyData.content.includes('|')) {
-              const parts = stickyData.content.split('|');
-              title = parts.shift().trim();
-              desc = parts.join('|').trim();
-            }
-            
-            const stickyPayload = cv2.success(title, desc);
-
-            // Send new sticky and update DB
-            message.channel.send(stickyPayload).then(sentMessage => {
-              db.updateStickyMessageData(message.guild.id, message.channel.id, sentMessage.id, now);
-            }).catch(() => null);
-          }
+    if (message.guild && message.channel && message.author?.id !== message.client.user?.id) {
+      const stickyData = db.getStickyMessage(message.guild.id, message.channel.id);
+      if (stickyData && stickyData.lastMessageId !== message.id) {
+        const gCfg = db.getGuildConfig(message.guild.id);
+        const prefix = gCfg?.prefix || '!';
+        const trimmed = (message.content || '').trim().toLowerCase();
+        const withoutPrefix = trimmed.startsWith(prefix)
+          ? trimmed.slice(prefix.length).trim()
+          : (trimmed.startsWith('!') ? trimmed.slice(1).trim() : trimmed);
+        const firstToken = withoutPrefix.split(/ +/)[0] || '';
+        const isStickyCmd = ['sticky', 'stick', 'unsticky', 'removesticky', 'unsetsticky'].includes(firstToken);
+        if (!isStickyCmd) {
+          scheduleStickyRepost(message.guild, message.channel, 1500);
         }
-      }, 1500); // 1.5s delay ensures it falls below command responses
+      }
     }
     
     // ==========================================

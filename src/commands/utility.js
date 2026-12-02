@@ -195,6 +195,23 @@ function getTagDragHelpOverride(cmdName, prefix) {
         `> ${BULLET_EMOJI} **Aliases:** \`${prefix}camvc\`, \`${prefix}camgate\`, \`${prefix}vccam\`, \`${prefix}forcecam\``
     };
   }
+  if (['sticky', 'stick', 'unsticky', 'removesticky', 'unsetsticky'].includes(cmdName)) {
+    return {
+      usageText: `${prefix}sticky set [msgId/link | Title | msg] / ${prefix}sticky unset / ${prefix}unsticky`,
+      descContent: `Universal Sticky UI & Message Manager - Clone and keep **any interactive UI card** (Components V2 panels like \`${prefix}vcpanel\`, ticket/verify/role panels, embeds, buttons, selects, media) or custom text card pinned at the bottom of any channel.\n\n` +
+        `> -# <a:uptime:1552608831060844575> **__How to Set Any UI Card as Sticky:__**\n` +
+        `> ${BULLET_EMOJI} **Reply Method (Fastest):** Reply directly to any bot UI (e.g. \`${prefix}vcpanel\`) or message and type \`${prefix}sticky set\` (also works as \`${prefix} sticky set\` or bare \`${prefix}sticky\` while replying).\n` +
+        `> ${BULLET_EMOJI} **Link / ID Method:** \`${prefix}sticky set <messageId | messageLink> [#channel]\` to clone a UI from this or another channel.\n` +
+        `> ${BULLET_EMOJI} **Text Card Method:** \`${prefix}sticky set <Title> | <Description>\` to create a custom CV2 sticky card.\n` +
+        `> ${BULLET_EMOJI} **Full Interactive Cloning:** Preserves Components V2 containers, dividers, accents, buttons (\`vcp_*\`, tickets, roles, links), select menus, embeds, and attachments.\n\n` +
+        `> -# **__How to Unset & Manage:__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}sticky unset [#channel]\` / \`${prefix}unsticky [#channel]\` — Remove sticky and delete the active bottom message (also supports \`remove\`, \`off\`, \`clear\`, \`delete\`).\n` +
+        `> ${BULLET_EMOJI} \`${prefix}sticky\` / \`${prefix}sticky status\` — View channel & server sticky panels with interactive **Repost Now** and **Unset Sticky** buttons.\n` +
+        `> ${BULLET_EMOJI} \`${prefix}sticky repost [#channel]\` — Immediately push the sticky UI back to the bottom.\n\n` +
+        `> -# **__Aliases:__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}sticky\`, \`${prefix}stick\`, \`${prefix}unsticky\`, \`${prefix}unsetsticky\`, \`${prefix}removesticky\``
+    };
+  }
   return null;
 }
 
@@ -572,7 +589,9 @@ export const commands = [
                   permsText = "Extra Owner (or Server Owner)";
               } else if (targetCmd.name === "stats" || targetCmd.name === "serveroverview" || targetCmd.name === "so") {
                   permsText = "Public (Everyone)";
-              } else if (cmdClearance.requiredClearance === 'Extra Owner') {
+              } else if (cmdClearance.requiredClearance === 'Manage Messages / Extra Owner') {
+          permsText = "Manage Messages / Extra Owner+";
+        } else if (cmdClearance.requiredClearance === 'Extra Owner') {
                   permsText = "Extra Owner (or Server Owner)";
               } else if (cmdClearance.requiredClearance === 'Bot Owner') {
                   permsText = "Bot Owner ONLY";
@@ -1626,6 +1645,8 @@ export const commands = [
           permsText = "Extra Owner (or Server Owner)";
         } else if (targetCmd.name === "stats" || targetCmd.name === "serveroverview" || targetCmd.name === "so") {
           permsText = "Public (Everyone)";
+        } else if (cmdClearance.requiredClearance === 'Manage Messages / Extra Owner') {
+          permsText = "Manage Messages / Extra Owner+";
         } else if (cmdClearance.requiredClearance === 'Extra Owner') {
           permsText = "Extra Owner (or Server Owner)";
         } else if (cmdClearance.requiredClearance === 'Bot Owner') {
@@ -3728,7 +3749,10 @@ export const helpModules = [
     "`!emojis / !emojilist` - Emoji inventory with IDs & codes `[Server Owner]`",
     "`!fileupload [#channel]` - Upload & mirror files in channel `[Extra Owner]`",
     "`!upload <url>` - Mirror file from direct URL `[Public]`",
-    "`!morning [panel|enable]` - Thought dispatcher & scheduler `[Extra Owner]`"
+    "`!morning [panel|enable]` - Thought dispatcher & scheduler `[Extra Owner]`",
+    "`!sticky set` *(reply to !vcpanel or any UI)* / `!sticky set <msgId/link | Title | msg>` - Clone ANY interactive UI card or message as channel sticky `[Manage Messages]`",
+    "`!sticky unset / !unsticky [#channel]` - Unset & clean up the active sticky UI/message `[Manage Messages]`",
+    "`!sticky [status|repost]` - View server sticky UIs or push sticky to bottom `[Manage Messages]`"
   ] }
 ];
 

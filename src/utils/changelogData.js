@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '02 December 2026',
+    version: 'v4.0.73',
+    headline: 'Universal Sticky UI Panel Cloner (!sticky / !unsticky) & Debounced CV2 Repost Engine',
+    summary: 'Upgraded !sticky / !unsticky to clone and pin ANY interactive Components V2 UI (such as !vcpanel), embed card, button/select menu, or media message at the bottom of a channel by replying or passing a message ID/link, added instant Unset / Repost panel controls, and rewrote messageCreate sticky reposting with per-channel debouncing and self-loop protection.',
+    whatsNew: [
+      { title: 'Sticky UI Panel & Message Cloner (src/utils/stickyEngine.js & sticky.js)', desc: 'Reply to any Components V2 UI (including !vcpanel), embed, or button card with !sticky set (or bare !sticky) — or pass !sticky set <msgId|msgLink> [#channel] — to clone and keep that exact interactive UI pinned at the bottom. Added !sticky unset / !unsticky / !sticky remove / !sticky off plus inline Unset Sticky & Repost Now buttons.' }
+    ],
+    improvements: [
+      { title: 'Debounced Non-Looping Sticky Repost Engine (messageCreate.js & database.js)', desc: 'Added per-channel debounce timers and in-flight locks so chat bursts trigger only one bottom repost, preserved legacy Title | Description and footer stickies, added database getGuildStickyMessages(), and skipped Athena self-messages to prevent sticky feedback loops.' },
+      { title: 'Help, Shortcuts & Clearance Updated (utility.js, shortcuts.js & helpers.js)', desc: 'Documented replying !sticky set / ! sticky set to !vcpanel and other UIs inside !help / !help sticky / !shortcuts, and enabled Manage Messages clearance directly inside checkCommandClearance().' }
+    ],
+    fixes: [
+      { title: 'Replaced raw user mentions in sticky.js with formatUserLink/formatChannelLink clickable links and animated custom status emojis.' }
+    ]
+  },
+  {
+    date: '02 December 2026',
     version: 'v4.0.72',
     headline: 'Anti-Nuke Audit-Lag Rescue, Non-Blocking Role Recovery & Autonomous Snapshot Rebuild',
     summary: 'Eliminated fast-lane TLS ban timeouts above 400ms, closed !whitelist role inheritance for bots inside isWhitelisted/isBotAuthorized, removed role member re-assignment blocking before category/channel restoration, prevented audit-log lag from dropping deletions during active lockdowns, and added recoverMissingSnapshotInfrastructure() to autonomously rebuild missing baseline roles, categories, channels, and guild name.',

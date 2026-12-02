@@ -182,6 +182,18 @@ export function checkCommandClearance(cmdName, userId, guild) {
     };
   }
 
+  // 3.55. Channel Sticky UI & Message Management (Manage Messages / Administrator / Extra Owner+)
+  if (['sticky', 'stick', 'unsticky', 'removesticky', 'unsetsticky'].includes(name)) {
+    const member = guild?.members?.cache?.get(uid);
+    const canManageSticky = isExtraOwnerOrHigher(uid, guild) ||
+      Boolean(member?.permissions?.has?.('ManageMessages') || member?.permissions?.has?.('Administrator'));
+    return {
+      allowed: canManageSticky,
+      requiredClearance: 'Manage Messages / Extra Owner',
+      reason: canManageSticky ? null : 'This command requires Manage Messages permissions or Extra Owner clearance.'
+    };
+  }
+
   // 3.6. Server Owner & Extra Owner Commands (Combat Operations, LiveOps, etc.)
   if (['combatops', 'strikeops', 'strikemonitor', 'combattelemetry', 'combatmon', 'strikemon', 'strikes', 'liveops', 'livemonitor', 'telemetry', 'sysmon', 'matrixmon', 'perfmon', 'mon'].includes(name)) {
     const isAllowed = isExtraOwnerOrHigher(uid, guild);
