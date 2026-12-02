@@ -9,7 +9,7 @@ const H2_POOL_SIZE = 6;
 const HEARTBEAT_MS = 8_000;
 const DNS_REFRESH_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 1_500;
-const BAN_FAST_TIMEOUT_MS = 400;
+const BAN_FAST_TIMEOUT_MS = 1_200;
 const BAN_BODY_BUF = Buffer.from('{"delete_message_seconds":0}', 'ascii');
 const BAN_BODY_LEN_STR = String(BAN_BODY_BUF.length);
 

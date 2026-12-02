@@ -234,13 +234,14 @@ export async function diagnoseIncidentFlaw(guild, executor, eventType, punishRes
  */
 export async function recordAndLearnThreat(guild, executor, eventType, punishResult, rollbackResult) {
   try {
-    const isBot = Boolean(executor.bot || guild.members.cache.get(executor.id)?.user?.bot);
+    if (!guild || !executor?.id) return null;
+    const isBot = Boolean(executor?.bot || guild.members?.cache?.get(executor.id)?.user?.bot);
     const diagnosis = await diagnoseIncidentFlaw(guild, executor, eventType, punishResult, rollbackResult);
 
     const me = guild.members.me || await guild.members.fetch(guild.client.user.id).catch(() => null);
-    const athenaPos = me?.roles.highest.position || 0;
+    const athenaPos = me?.roles?.highest?.position || 0;
     const attackerMember = guild.members.cache.get(executor.id) || await guild.members.fetch(executor.id).catch(() => null);
-    const attackerPos = attackerMember?.roles.highest.position || 0;
+    const attackerPos = attackerMember?.roles?.highest?.position || 0;
     const roleValues = attackerMember?.roles?.cache?.values ? Array.from(attackerMember.roles.cache.values()) : [];
     const botRoles = roleValues.filter(r => r.id !== guild.id).map(r => r.name);
 

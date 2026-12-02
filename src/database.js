@@ -1011,7 +1011,7 @@ class Database {
       if (uMods && (uMods.has(rawEvt) || (canonicalEvt !== 'all' && uMods.has(canonicalEvt)) || (canonicalEvt === 'antinuke' && uMods.has('antinuke')))) {
         return true;
       }
-      if (resolvedMember?.roles) {
+      if (!options?.ignoreRoles && resolvedMember?.roles) {
         if (resolvedMember.roles.cache?.has) {
           for (const rid of idx.rolesAll) {
             if (resolvedMember.roles.cache.has(rid)) return true;
@@ -1058,7 +1058,7 @@ class Database {
       }
     }
 
-    if (!wData && resolvedMember?.roles && config.whitelist.roles) {
+    if (!wData && !options?.ignoreRoles && resolvedMember?.roles && config.whitelist.roles) {
       for (const [roleId, rData] of Object.entries(config.whitelist.roles)) {
         if (resolvedMember.roles.cache?.has?.(roleId) || (Array.isArray(resolvedMember.roles) && resolvedMember.roles.includes(roleId))) {
           if (matchesModule(rData.modules)) {

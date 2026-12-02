@@ -795,7 +795,11 @@ export async function sharedFetchAuditLogs(guildId, token, auditType = null) {
 // LIVE CONTINUOUS INFRASTRUCTURE SNAPSHOTS
 // Automatically tracks the ground-truth channel structure, categories, and role states
 // ==========================================
-export const infrastructureSnapshots = new Map(); // guildId -> { channels: Map, roles: Map, lastUpdated: number }
+export const infrastructureSnapshots = new Map(); // guildId -> { channels: Map, roles: Map, guildName?: string, lastUpdated: number }
+const knownGuildRefs = new Map(); // guildId -> Guild instance for autonomous recovery timers
+const snapshotRecoveryTimers = new Map(); // guildId -> Timeout
+const activeSnapshotRecoveries = new Set(); // Set<guildId>
+const deferredRoleMemberRestoresByGuild = new Map(); // guildId -> Array<{ newRole, membersToRestore }>
 
 function ensureSnapshotHydrated(guildId) {
   if (!guildId) return null;
@@ -807,6 +811,7 @@ function ensureSnapshotHydrated(guildId) {
     const hydrated = {
       channels: new Map((persisted.channels || []).map(ch => [ch.id, ch])),
       roles: new Map((persisted.roles || []).map(r => [r.id, r])),
+      guildName: persisted.guildName || null,
       lastUpdated: persisted.lastUpdated || Date.now()
     };
     infrastructureSnapshots.set(guildId, hydrated);
@@ -818,6 +823,7 @@ function ensureSnapshotHydrated(guildId) {
 
 export function snapshotGuildInfrastructure(guild, options = {}) {
   if (!guild || !guild.id) return;
+  knownGuildRefs.set(guild.id, guild);
   if (!options.force) {
     if (isGuildUnderAttack(guild.id)) return;
     if (typeof activeGuildRestores !== 'undefined' && activeGuildRestores.has(guild.id)) return;
@@ -828,6 +834,7 @@ export function snapshotGuildInfrastructure(guild, options = {}) {
     const rolesMap = new Map();
 
     for (const ch of guild.channels.cache.values()) {
+      if (db.isJtcChannel?.(guild.id, ch.id)) continue;
       channelsMap.set(ch.id, {
         id: ch.id,
         name: ch.name,
@@ -872,15 +879,19 @@ export function snapshotGuildInfrastructure(guild, options = {}) {
     }
 
     const lastUpdated = Date.now();
+    const existingSnap = infrastructureSnapshots.get(guild.id);
+    const preservedGuildName = guild.name || existingSnap?.guildName || null;
     infrastructureSnapshots.set(guild.id, {
       channels: channelsMap,
       roles: rolesMap,
+      guildName: preservedGuildName,
       lastUpdated
     });
 
     if (!isGuildUnderAttack(guild.id) && typeof db.setInfraSnapshot === 'function') {
       db.setInfraSnapshot(guild.id, {
         lastUpdated,
+        guildName: preservedGuildName,
         channels: Array.from(channelsMap.values()),
         roles: Array.from(rolesMap.values()).map(r => ({
           ...r,
@@ -1126,17 +1137,26 @@ if (typeof db.setAttackStateChecker === 'function') {
 
 export function setGuildUnderAttack(guildId, attackerId = null, durationMs = 60_000) {
   const existing = activeAttacks.get(guildId);
+  const now = Date.now();
+  const targetEndsAt = Math.max(existing?.endsAt || 0, now + durationMs);
+  const effectiveDuration = Math.max(1000, targetEndsAt - now);
   if (existing?.timer) clearTimeout(existing.timer);
 
   const timer = setTimeout(() => {
-    activeAttacks.delete(guildId);
-  }, durationMs);
+    const current = activeAttacks.get(guildId);
+    if (current && Date.now() >= current.endsAt - 25) {
+      activeAttacks.delete(guildId);
+    }
+  }, effectiveDuration);
 
   activeAttacks.set(guildId, {
-    startTime: existing?.startTime || Date.now(),
+    startTime: existing?.startTime || now,
+    endsAt: targetEndsAt,
     attackerId: attackerId || existing?.attackerId || null,
     timer
   });
+
+  scheduleSnapshotRecovery(guildId, 2_500, { onlyIfUnscheduled: true });
 }
 
 /**
@@ -1324,8 +1344,8 @@ export async function annihilateRogueChannels(guild, attackerId = null) {
       if (baselineChannelIds.has(ch.id)) continue;
 
       // Created in the last 60 seconds and not in our pre-attack baseline snapshot
-      const createdAt = ch.createdTimestamp || (Number(BigInt(ch.id) >> 22n) + 1420070400000);
-      if (now - createdAt < 60_000) {
+      const createdAt = ch.createdTimestamp || (/^\d+$/.test(String(ch.id)) ? (Number(BigInt(ch.id) >> 22n) + 1420070400000) : 0);
+      if (createdAt && now - createdAt < 60_000) {
         channelsToDelete.push(ch.id);
       }
     }
@@ -1358,9 +1378,11 @@ export async function annihilateRogueRoles(guild, attackerId = null) {
     config.unbypassableRoleId,
     config.firewallRoleId,
     config.quarantineRoleId,
+    config.muteRoleId,
     guild.roles.everyone?.id,
-    guild.members.me?.roles.botRole?.id,
-    guild.members.me?.roles.highest?.id
+    guild.members.me?.roles?.botRole?.id,
+    guild.members.me?.roles?.highest?.id,
+    ...Array.from(restorationRegistry.restoredRoles.values())
   ].filter(Boolean));
 
   try {
@@ -1371,11 +1393,12 @@ export async function annihilateRogueRoles(guild, attackerId = null) {
     for (const r of liveRoles.values()) {
       if (!r || !r.id || r.managed) continue;
       if (protectedRoleIds.has(r.id)) continue;
+      if (restorationRegistry.restored.has(r.id) || restorationRegistry.inFlight.has(r.id)) continue;
       if (r.name === 'Athena Unbypassable' || r.name === 'Athena Firewall') continue;
       if (baselineRoleIds.has(r.id)) continue;
 
-      const createdAt = r.createdTimestamp || (Number(BigInt(r.id) >> 22n) + 1420070400000);
-      if (now - createdAt < 60_000) {
+      const createdAt = r.createdTimestamp || (/^\d+$/.test(String(r.id)) ? (Number(BigInt(r.id) >> 22n) + 1420070400000) : 0);
+      if (createdAt && now - createdAt < 60_000) {
         rolesToDelete.push(r.id);
       }
     }
@@ -1431,6 +1454,7 @@ const lastQueuePushAt = new Map();     // guildId -> timestamp of latest task pu
  */
 export function enqueueRestorationTask({ guild, targetId = null, isRole = false, isCategory = null, itemType = null, rawPosition = null, execute }) {
   if (!guild || typeof execute !== 'function') return;
+  if (guild.id) knownGuildRefs.set(guild.id, guild);
   const cached = targetId ? deletedCache.get(targetId) : null;
   const snap = targetId
     ? (isRole ? getRoleSnapshot(guild.id, targetId) : getChannelSnapshot(guild.id, targetId))
@@ -1549,9 +1573,184 @@ async function processGuildRestorationQueue(guildId) {
     return;
   }
 
-  // Post-restoration atomic topological reconciliation (restores all parent categories + positions)
+  // Recover any missed baseline infrastructure + revert identity rename, then reconcile hierarchy & drain member role restores
   if (activeGuild) {
-    reconcileGuildStructure(activeGuild).catch(() => null);
+    await recoverMissingSnapshotInfrastructure(activeGuild, { skipQueueWait: true }).catch(() => null);
+    await reconcileGuildStructure(activeGuild).catch(() => null);
+    drainDeferredRoleMemberRestores(activeGuild).catch(() => null);
+  }
+}
+
+const activeRoleMemberDrains = new Set();
+
+export async function drainDeferredRoleMemberRestores(guild) {
+  if (!guild || !guild.id || activeRoleMemberDrains.has(guild.id)) return;
+  const list = deferredRoleMemberRestoresByGuild.get(guild.id);
+  if (!list || list.length === 0) return;
+
+  activeRoleMemberDrains.add(guild.id);
+  try {
+    while (true) {
+      const queue = deferredRoleMemberRestoresByGuild.get(guild.id);
+      if (!queue || queue.length === 0) break;
+
+      await waitForInFlightPunishments(guild.id);
+      if (restorationQueue.some(t => t.guild?.id === guild.id)) break;
+
+      const entry = queue.shift();
+      if (!entry || !entry.newRole || !entry.membersToRestore?.length) continue;
+
+      const BATCH_SIZE = 5;
+      for (let i = 0; i < entry.membersToRestore.length; i += BATCH_SIZE) {
+        if (inFlightPunishments.has(guild.id)) {
+          await waitForInFlightPunishments(guild.id);
+        }
+        const batch = entry.membersToRestore.slice(i, i + BATCH_SIZE);
+        await Promise.allSettled(batch.map(async mId => {
+          try {
+            const m = guild.members.cache.get(mId) || await guild.members.fetch(mId).catch(() => null);
+            if (m && !m.roles.cache.has(entry.newRole.id)) {
+              await m.roles.add(entry.newRole, 'Athena Anti-Nuke: Re-assigning restored role to member');
+            }
+          } catch {}
+        }));
+        if (i + BATCH_SIZE < entry.membersToRestore.length) {
+          await new Promise(r => setTimeout(r, 80));
+        }
+      }
+    }
+  } finally {
+    activeRoleMemberDrains.delete(guild.id);
+  }
+}
+
+export function scheduleSnapshotRecovery(guildOrId, delayMs = 2_500, options = {}) {
+  const guildId = typeof guildOrId === 'string' ? guildOrId : guildOrId?.id;
+  if (!guildId) return;
+  if (typeof guildOrId === 'object' && guildOrId?.id) {
+    knownGuildRefs.set(guildId, guildOrId);
+  }
+  if (options.onlyIfUnscheduled && snapshotRecoveryTimers.has(guildId)) return;
+  if (snapshotRecoveryTimers.has(guildId)) {
+    clearTimeout(snapshotRecoveryTimers.get(guildId));
+  }
+  const timer = setTimeout(() => {
+    snapshotRecoveryTimers.delete(guildId);
+    const targetGuild = knownGuildRefs.get(guildId);
+    if (targetGuild) {
+      recoverMissingSnapshotInfrastructure(targetGuild).catch(() => null);
+    }
+  }, delayMs);
+  timer.unref?.();
+  snapshotRecoveryTimers.set(guildId, timer);
+}
+
+export async function recoverMissingSnapshotInfrastructure(guild, options = {}) {
+  const stats = { recoveredRoles: 0, recoveredCategories: 0, recoveredChannels: 0, nameRestored: false };
+  if (!guild || !guild.id || activeSnapshotRecoveries.has(guild.id)) return stats;
+  knownGuildRefs.set(guild.id, guild);
+
+  if (!options.skipQueueWait) {
+    if (activeGuildRestores.has(guild.id) || inFlightPunishments.has(guild.id)) {
+      scheduleSnapshotRecovery(guild, 1_500);
+      return { ...stats, deferred: true };
+    }
+    if (restorationQueue.some(t => t.guild?.id === guild.id)) {
+      await processGuildRestorationQueue(guild.id);
+      return { ...stats, delegatedToQueue: true };
+    }
+  }
+
+  activeSnapshotRecoveries.add(guild.id);
+  try {
+    await waitForInFlightPunishments(guild.id);
+    await guild.channels?.fetch?.()?.catch?.(() => null);
+    await guild.roles?.fetch?.()?.catch?.(() => null);
+
+    const snap = ensureSnapshotHydrated(guild.id);
+    if (!snap) return stats;
+
+    // 1. Purge any remaining rogue spam channels/roles from attack burst
+    await annihilateRogueChannels(guild).catch(() => null);
+    await annihilateRogueRoles(guild).catch(() => null);
+
+    // 2. Restore baseline guild identity name if changed during lockdown
+    if (snap.guildName && guild.name !== snap.guildName) {
+      try {
+        if (typeof guild.setName === 'function') {
+          await guild.setName(snap.guildName, 'Athena Anti-Nuke: Restoring Baseline Server Name');
+          stats.nameRestored = true;
+        } else if (typeof guild.edit === 'function') {
+          await guild.edit({ name: snap.guildName }, 'Athena Anti-Nuke: Restoring Baseline Server Name');
+          stats.nameRestored = true;
+        }
+      } catch (nameErr) {
+        console.warn(`[AntiNuke] Failed to revert server name in ${guild.id}: ${nameErr.message}`);
+      }
+    }
+
+    // 3. Restore missing baseline roles in rawPosition order
+    const snapRoles = Array.from(snap.roles?.values?.() || [])
+      .filter(r => r && r.id && r.id !== guild.id && !r.managed)
+      .sort((a, b) => (a.rawPosition ?? a.position ?? 0) - (b.rawPosition ?? b.position ?? 0));
+
+    for (const rSnap of snapRoles) {
+      const mappedRoleId = restorationRegistry.restoredRoles.get(rSnap.id);
+      const roleAlive = guild.roles.cache.has(rSnap.id) || (mappedRoleId && guild.roles.cache.has(mappedRoleId));
+      if (roleAlive) continue;
+      if (restorationRegistry.inFlight.has(rSnap.id) || restorationRegistry.queued.has(rSnap.id)) continue;
+      if (restorationRegistry.restored.has(rSnap.id)) restorationRegistry.restored.delete(rSnap.id);
+
+      const created = await executeIntelligentRoleRepair(guild, rSnap.id, rSnap).catch(() => null);
+      if (created) stats.recoveredRoles++;
+    }
+
+    // 4. Restore missing baseline categories BEFORE child channels
+    const isCatType = (t) => t === ChannelType.GuildCategory || t === 4;
+    const isThreadType = (t) =>
+      t === ChannelType.PublicThread || t === ChannelType.PrivateThread || t === ChannelType.AnnouncementThread ||
+      t === 10 || t === 11 || t === 12;
+
+    const allSnapChannels = Array.from(snap.channels?.values?.() || [])
+      .filter(c => c && c.id && !isThreadType(c.type) && !db.isJtcChannel?.(guild.id, c.id))
+      .sort((a, b) => (a.rawPosition ?? a.position ?? 0) - (b.rawPosition ?? b.position ?? 0));
+
+    const snapCategories = allSnapChannels.filter(c => isCatType(c.type));
+    const snapNonCatChannels = allSnapChannels.filter(c => !isCatType(c.type));
+
+    for (const catSnap of snapCategories) {
+      const mappedCatId = restorationRegistry.restoredCategories.get(catSnap.id) || restorationRegistry.restoredChannels.get(catSnap.id);
+      const catAlive = guild.channels.cache.has(catSnap.id) || (mappedCatId && guild.channels.cache.has(mappedCatId));
+      if (catAlive) continue;
+      if (restorationRegistry.inFlight.has(catSnap.id) || restorationRegistry.queued.has(catSnap.id)) continue;
+      if (restorationRegistry.restored.has(catSnap.id)) restorationRegistry.restored.delete(catSnap.id);
+
+      const created = await executeIntelligentChannelRepair(guild, catSnap.id, catSnap).catch(() => null);
+      if (created) stats.recoveredCategories++;
+    }
+
+    // 5. Restore missing baseline child/top-level channels
+    for (const chSnap of snapNonCatChannels) {
+      const mappedChId = restorationRegistry.restoredChannels.get(chSnap.id);
+      const chAlive = guild.channels.cache.has(chSnap.id) || (mappedChId && guild.channels.cache.has(mappedChId));
+      if (chAlive) continue;
+      if (restorationRegistry.inFlight.has(chSnap.id) || restorationRegistry.queued.has(chSnap.id)) continue;
+      if (restorationRegistry.restored.has(chSnap.id)) restorationRegistry.restored.delete(chSnap.id);
+
+      const created = await executeIntelligentChannelRepair(guild, chSnap.id, chSnap).catch(() => null);
+      if (created) stats.recoveredChannels++;
+    }
+
+    if (stats.recoveredRoles > 0 || stats.recoveredCategories > 0 || stats.recoveredChannels > 0) {
+      await reconcileGuildStructure(guild).catch(() => null);
+    }
+    drainDeferredRoleMemberRestores(guild).catch(() => null);
+    return stats;
+  } catch (err) {
+    console.error(`[AntiNuke] Snapshot recovery sweep failed for ${guild.name || guild.id}:`, err.message);
+    return stats;
+  } finally {
+    activeSnapshotRecoveries.delete(guild.id);
   }
 }
 
@@ -1811,11 +2010,24 @@ export async function executeIntelligentChannelRepair(guild, channelId, fallback
   } catch (err) {
     console.error(`[AntiNuke] Intelligent channel repair failed for ${channelId}:`, err.message);
     try {
-      const fallbackName = fallbackChannel?.name || 'restored-channel';
+      const cached = deletedCache.get(channelId);
+      const snap = getChannelSnapshot(guild.id, channelId);
+      const fallbackName = cached?.name || snap?.name || fallbackChannel?.name || 'restored-channel';
+      const rawFallbackType = cached?.type ?? snap?.type ?? fallbackChannel?.type ?? ChannelType.GuildText;
+      let safeFallbackType = rawFallbackType;
+      if (
+        rawFallbackType === ChannelType.GuildAnnouncement || rawFallbackType === 5 ||
+        rawFallbackType === ChannelType.GuildForum || rawFallbackType === 15 ||
+        rawFallbackType === ChannelType.GuildMedia || rawFallbackType === 16
+      ) {
+        safeFallbackType = ChannelType.GuildText;
+      } else if (rawFallbackType === ChannelType.GuildStageVoice || rawFallbackType === 13) {
+        safeFallbackType = ChannelType.GuildVoice;
+      }
       markPendingSelfCreate(guild.id, 'channel', fallbackName);
       const basicOptions = {
         name: fallbackName,
-        type: fallbackChannel?.type ?? ChannelType.GuildText,
+        type: safeFallbackType,
         reason: 'Athena Anti-Nuke: Basic Fallback Channel'
       };
       const resolvedFallbackParent = oldParentId
@@ -1824,7 +2036,18 @@ export async function executeIntelligentChannelRepair(guild, channelId, fallback
       if (resolvedFallbackParent && basicOptions.type !== ChannelType.GuildCategory && basicOptions.type !== 4) {
         basicOptions.parent = resolvedFallbackParent;
       }
-      const basic = await guild.channels.create(basicOptions);
+      let basic;
+      try {
+        basic = await guild.channels.create(basicOptions);
+      } catch (parentErr) {
+        if (basicOptions.parent) {
+          delete basicOptions.parent;
+          markPendingSelfCreate(guild.id, 'channel', fallbackName);
+          basic = await guild.channels.create(basicOptions);
+        } else {
+          throw parentErr;
+        }
+      }
       restorationRegistry.restored.set(channelId, Date.now());
       restorationRegistry.restored.set(basic.id, Date.now());
       restorationRegistry.restoredChannels.set(channelId, basic.id);
@@ -1869,15 +2092,39 @@ export async function executeIntelligentRoleRepair(guild, roleId, fallbackRole =
     const membersToRestore = snap?.members || (cached?.members ? Array.from(cached.members.keys()) : []) || (fallbackRole?.members ? Array.from(fallbackRole.members.keys()) : []) || [];
 
     markPendingSelfCreate(guild.id, 'role', name);
-    const newRole = await guild.roles.create({
-      name,
-      colors: { primaryColor: color },
-      hoist,
-      permissions,
-      mentionable,
-      unicodeEmoji,
-      reason: 'Athena Anti-Nuke: Autonomous Intelligent Role Restoration'
-    });
+    let newRole;
+    try {
+      newRole = await guild.roles.create({
+        name,
+        colors: { primaryColor: color },
+        hoist,
+        permissions,
+        mentionable,
+        unicodeEmoji,
+        reason: 'Athena Anti-Nuke: Autonomous Intelligent Role Restoration'
+      });
+    } catch (createErr) {
+      markPendingSelfCreate(guild.id, 'role', name);
+      try {
+        newRole = await guild.roles.create({
+          name,
+          colors: { primaryColor: color },
+          hoist,
+          permissions,
+          mentionable,
+          reason: 'Athena Anti-Nuke: Fallback Role Restoration'
+        });
+      } catch {
+        markPendingSelfCreate(guild.id, 'role', name);
+        newRole = await guild.roles.create({
+          name,
+          hoist,
+          permissions: 0n,
+          mentionable,
+          reason: 'Athena Anti-Nuke: Safe Zero-Perm Fallback Role Restoration'
+        });
+      }
+    }
 
     // Register restored ID SYNCHRONOUSLY before setPosition or member role assignments
     restorationRegistry.restoredRoles.set(roleId, newRole.id);
@@ -1889,32 +2136,20 @@ export async function executeIntelligentRoleRepair(guild, roleId, fallbackRole =
     }, 15 * 60 * 1000);
 
     // Enforce hierarchy placement (capped just below Athena's highest role)
-    const botHighest = guild.members.me?.roles.highest.position || 1;
+    const botHighest = guild.members.me?.roles?.highest?.position || 1;
     const targetPos = Math.min(Math.max(1, rawPos), Math.max(1, botHighest - 1));
     await newRole.setPosition(targetPos, { relative: false, reason: 'Athena Anti-Nuke: Role Hierarchy Alignment' }).catch(() => null);
 
-    // Wait until all active hostile bans settle before batch-restoring role memberships (zero REST 429 contention)
-    await waitForInFlightPunishments(guild.id);
-
-    // Re-assign restored role back to previous members in rate-limit safe batches of 5
+    // Defer member role assignments until ALL roles, categories, and channels finish restoring!
     if (membersToRestore && membersToRestore.length > 0) {
-      const BATCH_SIZE = 5;
-      for (let i = 0; i < membersToRestore.length; i += BATCH_SIZE) {
-        if (inFlightPunishments.has(guild.id)) {
-          await waitForInFlightPunishments(guild.id);
-        }
-        const batch = membersToRestore.slice(i, i + BATCH_SIZE);
-        await Promise.allSettled(batch.map(async mId => {
-          try {
-            const m = guild.members.cache.get(mId) || await guild.members.fetch(mId).catch(() => null);
-            if (m && !m.roles.cache.has(newRole.id)) {
-              await m.roles.add(newRole, 'Athena Anti-Nuke: Re-assigning restored role to member');
-            }
-          } catch {}
-        }));
-        if (i + BATCH_SIZE < membersToRestore.length) {
-          await new Promise(r => setTimeout(r, 80));
-        }
+      if (!deferredRoleMemberRestoresByGuild.has(guild.id)) {
+        deferredRoleMemberRestoresByGuild.set(guild.id, []);
+      }
+      deferredRoleMemberRestoresByGuild.get(guild.id).push({ newRole, membersToRestore });
+      if (!activeGuildRestores.has(guild.id) && !activeSnapshotRecoveries.has(guild.id) && !restorationQueue.some(t => t.guild?.id === guild.id)) {
+        queueMicrotask(() => {
+          drainDeferredRoleMemberRestores(guild).catch(() => null);
+        });
       }
     }
 
@@ -2090,26 +2325,48 @@ export async function reconcileGuildStructure(guild) {
 // Once a nuker is detected, condemned synchronously (0ms).
 // Every subsequent event skips ALL processing → straight to restoration.
 // ==========================================
-const condemnedNukers = new Map();
+const condemnedNukers = new Map(); // guildId -> Map<userId, expiresAt>
+const activePunishments = new Map();
 
 export function isCondemned(guildId, userId) {
-  return condemnedNukers.get(guildId)?.has(userId) ?? false;
+  const guildMap = condemnedNukers.get(guildId);
+  if (!guildMap) return false;
+  const expiresAt = guildMap.get(userId);
+  if (!expiresAt) return false;
+  if (Date.now() > expiresAt) {
+    guildMap.delete(userId);
+    return false;
+  }
+  return true;
 }
 
-export function condemn(guildId, userId) {
+export function condemn(guildId, userId, ttlMs = 15_000) {
   if (!guildId || !userId) return;
   // Extra owners and ALL Bot Owners can NEVER be condemned
   if (db.isExtraOwner(guildId, userId)) return;
   if (isBotOwnerSync(userId)) return;
-  if (!condemnedNukers.has(guildId)) condemnedNukers.set(guildId, new Set());
-  condemnedNukers.get(guildId).add(userId);
-  setTimeout(() => condemnedNukers.get(guildId)?.delete(userId), 180_000);
+  if (!condemnedNukers.has(guildId)) condemnedNukers.set(guildId, new Map());
+  const guildMap = condemnedNukers.get(guildId);
+  const expiresAt = Date.now() + ttlMs;
+  const prev = guildMap.get(userId) || 0;
+  guildMap.set(userId, Math.max(prev, expiresAt));
+  const cleanup = setTimeout(() => {
+    const gm = condemnedNukers.get(guildId);
+    const exp = gm?.get(userId);
+    if (exp && Date.now() >= exp) gm.delete(userId);
+  }, ttlMs + 50);
+  cleanup.unref?.();
+}
+
+export function uncondemn(guildId, userId) {
+  if (!guildId || !userId) return;
+  condemnedNukers.get(guildId)?.delete(userId);
+  activePunishments.get(guildId)?.delete(userId);
 }
 
 // ==========================================
 // PUNISHMENT LOCK — prevents duplicate punishment for same nuker
 // ==========================================
-const activePunishments = new Map();
 
 function isPunishmentActive(guildId, userId) {
   return activePunishments.get(guildId)?.has(userId) ?? false;
@@ -2169,7 +2426,7 @@ export function isBotAuthorized(guild, botId, options = {}) {
   if (db.isBotWhitelisted && db.isBotWhitelisted(guild, botId)) return true;
   const botWhitelist = db.getBotWhitelist ? db.getBotWhitelist(guild.id) : [];
   if (botWhitelist.includes(botId)) return true;
-  if (db.isWhitelisted(guild, botId, 'antinuke', options)) return true;
+  if (db.isWhitelisted(guild, botId, 'antinuke', { ...options, ignoreRoles: true })) return true;
   return false;
 }
 
@@ -2283,7 +2540,8 @@ export function isAuthorized(guild, executor, eventType = 'antinuke', options = 
   // Bots added to !botwhitelist via Server Owner are granted immunity across Antinuke modules;
   // ANY unwhitelisted bot (even if added by Server Owner / Bot Owner) stays 100% monitored (zero immunity).
   const member = guild.members?.cache?.get(executor.id) || executor;
-  const isBot = Boolean(executor.bot || member?.user?.bot);
+  const cachedUser = guild.client?.users?.cache?.get(executor.id);
+  const isBot = Boolean(executor.bot || executor.user?.bot || member?.user?.bot || cachedUser?.bot);
   if (isBot) {
     return isBotAuthorized(guild, executor.id, options);
   }
@@ -2656,6 +2914,7 @@ async function punish(guild, executor, eventType, config, forceBan = true) {
 // 4. Queues deduplicated intelligent damage repair
 // ==========================================
 export async function directStrike(guild, auditType, eventType, targetId, rollbackFn) {
+  if (guild?.id) knownGuildRefs.set(guild.id, guild);
   const clearQueuedLock = () => {
     if (targetId) restorationRegistry.queued.delete(targetId);
   };
@@ -2795,6 +3054,20 @@ export async function directStrike(guild, auditType, eventType, targetId, rollba
   }
 
   if (!executor) {
+    if (rollbackFn && isGuildUnderAttack(guild.id)) {
+      waitForInFlightPunishments(guild.id).then(() => {
+        enqueueRestorationTask({
+          guild,
+          targetId,
+          isRole: eventType.includes('Role'),
+          isCategory: eventType.includes('Category') ? true : null,
+          execute: rollbackFn
+        });
+        processRestorationQueue(guild.id);
+      }).catch(() => clearQueuedLock());
+      scheduleSnapshotRecovery(guild, 2_500, { onlyIfUnscheduled: true });
+      return;
+    }
     clearQueuedLock();
     return;
   }
@@ -2851,7 +3124,7 @@ export async function directStrike(guild, auditType, eventType, targetId, rollba
 
   // ⚡ CONDEMN — synchronous 0ms lock, subsequent attempts skip straight to post-ban repair
   const alreadyCondemned = isCondemned(guild.id, executor.id);
-  condemn(guild.id, executor.id);
+  if (!alreadyCondemned) condemn(guild.id, executor.id);
   setGuildUnderAttack(guild.id, executor.id, 60_000);
 
   if (alreadyCondemned) {
@@ -3408,7 +3681,7 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
   checkGlobalBurst(guild, action, executor.id);
 
   // ⚡ STEP 1: ELIMINATE THE VIOLATOR FIRST! (0ms Delay)
-  condemn(guild.id, executor.id);
+  if (!isCondemned(guild.id, executor.id)) condemn(guild.id, executor.id);
   const punishPromise = effectiveSkipStrike
     ? Promise.resolve(preExecutedPunishResult || 'Eliminated (Direct Raw Ban — Instant)')
     : punish(guild, executor, eventType, config, forceBan);

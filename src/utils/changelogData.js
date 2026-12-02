@@ -16,6 +16,25 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '02 December 2026',
+    version: 'v4.0.72',
+    headline: 'Anti-Nuke Audit-Lag Rescue, Non-Blocking Role Recovery & Autonomous Snapshot Rebuild',
+    summary: 'Eliminated fast-lane TLS ban timeouts above 400ms, closed !whitelist role inheritance for bots inside isWhitelisted/isBotAuthorized, removed role member re-assignment blocking before category/channel restoration, prevented audit-log lag from dropping deletions during active lockdowns, and added recoverMissingSnapshotInfrastructure() to autonomously rebuild missing baseline roles, categories, channels, and guild name.',
+    whatsNew: [
+      { title: 'Autonomous Snapshot Recovery Sweep (src/utils/antinuke.js)', desc: 'Added recoverMissingSnapshotInfrastructure() + scheduleSnapshotRecovery() to automatically purge rogue nuke channels/roles, revert unauthorized guild renames (using persisted guildName baselines), recreate any missing baseline roles/categories/channels, and reconcile positions even when rapid bursts outpace audit logs.' }
+    ],
+    improvements: [
+      { title: 'Non-Blocking Role Restoration Queue (executeIntelligentRoleRepair)', desc: 'Decoupled batch member role re-assignments into background drainDeferredRoleMemberRestores() so recreating roles never stalls category and channel reconstruction; added fallback creation without Boost/emoji/permission failure propagation.' },
+      { title: 'Community-Safe Channel Fallbacks (executeIntelligentChannelRepair)', desc: 'Fixed fallback variable scoping and mapped Community-gated channel types (Announcement, Forum, Media, Stage) safely to Text/Voice if Discord rejects creation after Community lockdown/removal.' },
+      { title: 'Raised Raw TLS Fast-Ban Window (rawTlsBanLane.js)', desc: 'Increased BAN_FAST_TIMEOUT_MS from 400ms to 1,200ms so cross-region TLS spikes never time out before the HTTP/1.1/HTTP2 ban completes.' }
+    ],
+    fixes: [
+      { title: 'Closed Bot Role-Whitelist Bypass (database.js & antinuke.js)', desc: 'Enforced ignoreRoles: true for bot authorization checks so rogue bots wearing a !whitelist role never inherit Anti-Nuke immunity.' },
+      { title: 'Fixed 180s Condemn Re-Invite Bypass, Lockdown Shrink & Honest Wiretap Telemetry (fastWiretap.js & antinuke.js)', desc: 'Reduced condemn lock TTL from 180s to 15s, cleared condemn locks automatically on GUILD_BAN_REMOVE and GUILD_MEMBER_ADD so re-invited test/nuke bots are eliminated immediately every time, prevented 60s attack locks from shrinking 15m burst lockdowns, and deferred wiretap console logs until rawBan settles (with fallback on 403/timeout).' },
+      { title: 'Fixed directStrike Audit-Lag Restoration Drops, Self-Purge Role Bug, !nuke 10003 & Learner Crash', desc: 'Ensured directStrike still queues rollback tasks when audit lookups lag during an active attack, protected newly restored roles in annihilateRogueRoles(), guarded executeNuke against 10003 Unknown Channel races, and added optional chaining around roles.highest.position in botThreatLearner.js.' }
+    ]
+  },
+  {
+    date: '02 December 2026',
     version: 'v4.0.71',
     headline: 'Fixed JTC tagDragPromise ReferenceError, Home VC Auto-Cleanup & Removed YT Stats',
     summary: 'Fixed Uncaught ReferenceError: tagDragPromise is not defined in voiceStateUpdate.js during JTC room joins, auto-cleared permanently deleted Home Voice Channels (10003) on startup to prevent recurring boot errors, and cleanly removed the legacy ytstats command, background scraper engine, shortcuts, and help entries.',

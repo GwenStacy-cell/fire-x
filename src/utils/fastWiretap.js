@@ -15,6 +15,7 @@ import {
   rawClearTimeout,
   isCondemned, 
   condemn, 
+  uncondemn,
   setGuildUnderAttack, 
   isGuildUnderAttack,
   canFetchRestAudit,
@@ -95,6 +96,27 @@ function raceFirstTruthy(promises) {
 }
 
 // Coalesced WS-ring + multi-step REST audit lookup so single immediate stale audit fetches never lose attackers
+function runWiretapBanWithFallback(guild, executorId, token, reason, actionType, logTag) {
+  const startTime = performance.now();
+  const promise = (async () => {
+    const ok = await rawBan(guild.id, executorId, token, reason, { actionType }).catch(() => false);
+    const elapsedMs = (performance.now() - startTime).toFixed(1);
+    if (ok) {
+      console.log(`[ATHENA WIRETAP] ⚡ ${logTag}: Banned ${executorId} in ${elapsedMs}ms!`);
+      return true;
+    }
+    const fallbackResult = await resolveBanFailureFallback(guild, executorId, reason).catch(err => `Total failure (${err?.message || 'error'})`);
+    console.warn(`[ATHENA WIRETAP] ⚠️ ${logTag} rawBan failed for ${executorId} (${elapsedMs}ms) -> ${fallbackResult}`);
+    if (fallbackResult.startsWith('Hierarchy blocked') || fallbackResult.startsWith('Total failure')) {
+      uncondemn(guild.id, executorId);
+      condemn(guild.id, executorId, 5_000);
+    }
+    return false;
+  })();
+  trackInFlightPunishment(guild.id, promise);
+  return promise;
+}
+
 function raceAuditExecutor(guild, auditEvt, targetId, modKey, token, allowAuthorized = false) {
   const racers = [
     waitForRingMatch(guild, auditEvt, targetId, modKey, 800, allowAuthorized)
@@ -348,6 +370,9 @@ export function attachWiretap(client) {
         if (actionType === AuditLogEvent.MemberRoleUpdate && targetId) {
           db.removeExploitTaint(guildId, targetId);
         }
+        if (actionType === AuditLogEvent.MemberBanRemove && targetId) {
+          uncondemn(guildId, targetId);
+        }
         return;
       }
       if (actionType === AuditLogEvent.BotAdd && targetId && isBotAuthorized(guild, targetId, { consume: false })) {
@@ -494,15 +519,15 @@ export function attachWiretap(client) {
 
         // ⚡ PHASE 1: HOSTILE ELIMINATION FIRST (0ms, zero parallel repair/log calls)
         let banStrikePromise = null;
+        let banStartTime = 0;
         if (!isCondemned(guildId, executorId)) {
           condemn(guildId, executorId);
           setGuildUnderAttack(guildId, executorId, 60_000);
+          banStartTime = performance.now();
 
           const reason = `[ATHENA WIRETAP] ⚡ RAW WebSocket Ban Strike: Neutralized Action ${actionType}`;
           banStrikePromise = rawBan(guildId, executorId, client.token, reason, { actionType: `GUILD_AUDIT_LOG (${actionType})` });
           trackInFlightPunishment(guildId, banStrikePromise);
-
-          queueMicrotask(() => console.log(`[ATHENA WIRETAP] ⚡ Zero-Day Intercepted GUILD_AUDIT_LOG_ENTRY_CREATE (${actionType})! Neutralized ${executorId} in 0ms!`));
         }
 
         // Always ban newly introduced rogue bots / privilege-escalation recipients in Phase 1 (even on condemned packets 2..N)
@@ -526,12 +551,20 @@ export function attachWiretap(client) {
         const trackedBanFlow = (async () => {
           if (banStrikePromise) {
             const rawBanSucceeded = await banStrikePromise.catch(() => false);
-            if (!rawBanSucceeded) {
+            const elapsedMs = (performance.now() - banStartTime).toFixed(1);
+            if (rawBanSucceeded) {
+              console.log(`[ATHENA WIRETAP] ⚡ Zero-Day Intercepted GUILD_AUDIT_LOG_ENTRY_CREATE (${actionType})! Banned ${executorId} in ${elapsedMs}ms!`);
+            } else {
               banResultText = await resolveBanFailureFallback(
                 guild,
                 executorId,
                 `[ATHENA WIRETAP] Fallback strike for action ${actionType}`
               );
+              console.warn(`[ATHENA WIRETAP] ⚠️ Action ${actionType} by ${executorId}: rawBan failed (${elapsedMs}ms) -> ${banResultText}`);
+              if (banResultText.startsWith('Hierarchy blocked') || banResultText.startsWith('Total failure')) {
+                uncondemn(guildId, executorId);
+                condemn(guildId, executorId, 5_000);
+              }
             }
           }
         })();
@@ -640,6 +673,11 @@ export function attachWiretap(client) {
     // Sync cache check (0ms latency)
     const config = db.getGuildConfig(guildId);
     if (!config || !config.securityEnabled || !config.antiNukeEnabled) return;
+
+    // ⚡ Clear any stale condemn lock when a member/bot is newly added to the guild
+    if (packet.t === 'GUILD_MEMBER_ADD' && packet.d?.user?.id) {
+      uncondemn(guildId, packet.d.user.id);
+    }
 
     // ⚡ ZERO-DAY FAST-PATH 2: Unauthorized Bot Elimination On Join (0ms)
     if (packet.t === 'GUILD_MEMBER_ADD' && packet.d?.user?.bot) {
@@ -754,9 +792,14 @@ export function attachWiretap(client) {
         if (!isCondemned(guildId, execObj.id)) {
           condemn(guildId, execObj.id);
           setGuildUnderAttack(guildId, execObj.id, 60_000);
-          const strikePromise = rawBan(guildId, execObj.id, client.token, `[ATHENA WIRETAP] ⚡ Direct ${isThread ? 'ThreadDelete' : 'ChannelDelete'} Ban Strike`, { actionType: `${packet.t} (Wiretap)` });
-          trackInFlightPunishment(guildId, strikePromise);
-          queueMicrotask(() => console.log(`[ATHENA WIRETAP] ⚡ Instant ${packet.t} Ban neutralized ${execObj.id}!`));
+          runWiretapBanWithFallback(
+            guild,
+            execObj.id,
+            client.token,
+            `[ATHENA WIRETAP] ⚡ Direct ${isThread ? 'ThreadDelete' : 'ChannelDelete'} Ban Strike`,
+            `${packet.t} (Wiretap)`,
+            `Instant ${packet.t}`
+          );
         }
       };
 
@@ -791,9 +834,14 @@ export function attachWiretap(client) {
         if (!isCondemned(guildId, execObj.id)) {
           condemn(guildId, execObj.id);
           setGuildUnderAttack(guildId, execObj.id, 60_000);
-          const strikePromise = rawBan(guildId, execObj.id, client.token, '[ATHENA WIRETAP] ⚡ Direct RoleDelete Ban Strike', { actionType: 'GUILD_ROLE_DELETE (Wiretap)' });
-          trackInFlightPunishment(guildId, strikePromise);
-          queueMicrotask(() => console.log(`[ATHENA WIRETAP] ⚡ Instant RoleDelete Ban neutralized ${execObj.id}!`));
+          runWiretapBanWithFallback(
+            guild,
+            execObj.id,
+            client.token,
+            '[ATHENA WIRETAP] ⚡ Direct RoleDelete Ban Strike',
+            'GUILD_ROLE_DELETE (Wiretap)',
+            'Instant RoleDelete'
+          );
         }
       };
 
@@ -847,6 +895,7 @@ export function attachWiretap(client) {
 
     if (packet.t === 'GUILD_BAN_REMOVE' && packet.d?.user?.id) {
       const unbannedId = packet.d.user.id;
+      uncondemn(guildId, unbannedId);
       if (unbannedId === client.user.id) return;
       if (config.antinukeModules?.antiUnban === false) return;
       const guild = client.guilds.cache.get(guildId);
@@ -944,8 +993,14 @@ export function attachWiretap(client) {
           if (!isCondemned(guildId, execObj.id)) {
             condemn(guildId, execObj.id);
             setGuildUnderAttack(guildId, execObj.id, 60_000);
-            const strikePromise = rawBan(guildId, execObj.id, client.token, `[ATHENA WIRETAP] ⚡ Direct ${packet.t} Ban Strike`, { actionType: `${packet.t} (Wiretap)` });
-            trackInFlightPunishment(guildId, strikePromise);
+            runWiretapBanWithFallback(
+              guild,
+              execObj.id,
+              client.token,
+              `[ATHENA WIRETAP] ⚡ Direct ${packet.t} Ban Strike`,
+              `${packet.t} (Wiretap)`,
+              `Instant ${packet.t}`
+            );
           }
           await waitForInFlightPunishments(guildId);
           rawChannelDelete(channelId, client.token, '[ATHENA WIRETAP] Rogue Channel Annihilated').catch(() => null);
@@ -978,8 +1033,14 @@ export function attachWiretap(client) {
           if (!isCondemned(guildId, execObj.id)) {
             condemn(guildId, execObj.id);
             setGuildUnderAttack(guildId, execObj.id, 60_000);
-            const strikePromise = rawBan(guildId, execObj.id, client.token, '[ATHENA WIRETAP] ⚡ Direct RoleCreate Ban Strike', { actionType: 'GUILD_ROLE_CREATE (Wiretap)' });
-            trackInFlightPunishment(guildId, strikePromise);
+            runWiretapBanWithFallback(
+              guild,
+              execObj.id,
+              client.token,
+              '[ATHENA WIRETAP] ⚡ Direct RoleCreate Ban Strike',
+              'GUILD_ROLE_CREATE (Wiretap)',
+              'Instant RoleCreate'
+            );
           }
           await waitForInFlightPunishments(guildId);
           rawRoleDelete(guildId, roleId, client.token, '[ATHENA WIRETAP] Rogue Role Annihilated').catch(() => null);

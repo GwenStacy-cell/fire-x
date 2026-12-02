@@ -5,6 +5,7 @@ import cv2 from '../cv2.js';
 import { parseDuration, canModerate, logToSecurityChannel, isBotOwnerSync, isExtraOwner, getUserTierName, cleanDisplayName, renderSleekProgressBar, sendGuildMemberDM, formatChannelLink } from '../utils/helpers.js';
 import { executeQuarantine, executeUnquarantine } from './security.js';
 import { logServerEvent } from '../utils/serverLogger.js';
+import { markPendingSelfCreate, restorationRegistry } from '../utils/antinuke.js';
 
 export const commands = [
   // --- MUTEALL COMMAND ---
@@ -1431,16 +1432,23 @@ async function executeNuke(channel, moderator, guild) {
     const pos = channel.position;
     const author = moderator.user || moderator;
     const modTier = getUserTierName(guild, moderator);
+    markPendingSelfCreate(guild.id, 'channel', channel.name);
     const cloned = await channel.clone({
       name: channel.name,
       reason: `Channel nuked by ${author.tag || author.username}`
     });
+    if (cloned?.id) {
+      restorationRegistry.restored.set(cloned.id, Date.now());
+      setTimeout(() => restorationRegistry.restored.delete(cloned.id), 15 * 60 * 1000).unref?.();
+    }
     await cloned.setPosition(pos).catch(() => null);
     await channel.delete(`Channel nuked by ${author.tag || author.username}`).catch(() => null);
     await cloned.send(cv2.success(
       'Channel Nuked | <a:03_tick_circle:1565665642084827206>',
       `Successfully cloned and nuked this channel.\n-# Initiated by <@${author.id}>`
-    ));
+    )).catch(err => {
+      if (err?.code !== 10003 && err?.code !== 50001) throw err;
+    });
     logToSecurityChannel(guild, cv2.log(
       'Channel Nuked',
       `Channel **${cloned.name}** was cloned and nuked.`,
