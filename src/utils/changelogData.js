@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '02 December 2026',
+    version: 'v4.0.67',
+    headline: 'Eliminated Unnecessary JTC / MoveProtection / VCDrag Cross-Channel Moves',
+    summary: 'Fixed false MoveProtection bounces caused by channel-unscoped MemberMove audit ring matching, prevented reconcileTieredJtcConfig from reclaiming orphan/regular VCs as JTC lobbies, kept VCDrag/TagDrag out of private JTC rooms when regular VCs exist, and added bot + TagDrag race guards to JTC creation.',
+    whatsNew: [],
+    improvements: [
+      { title: 'Channel-Scoped MoveProtection & JTC Exemption', desc: 'antinuke.js recordAuditEntry/getRecentAuditEntry now track extraChannelId and extraCount updates; voiceStateUpdate.js MoveProtection skips JTC lobbies and newly spawned user JTC rooms.' },
+      { title: 'VCDrag Private JTC Room Exclusion', desc: 'vcdrag.js getVoiceChannels() excludes temporary JTC rooms whenever 2+ non-JTC voice channels exist.' }
+    ],
+    fixes: [
+      { title: 'Prevented reconcileTieredJtcConfig from accidentally hijacking orphan JTC temp rooms or member-owned VCs as JTC trigger lobbies.' },
+      { title: 'Added bot bypass, live-channel sanity check, and TagDrag race guard inside JTC voiceStateUpdate creation.' }
+    ]
+  },
+  {
+    date: '02 December 2026',
     version: 'v4.0.66',
     headline: 'Integrated VC Cam-Mode (!cammode) Across Help Catalog & Architecture Explainer',
     summary: 'Registered cammode and its aliases across !help, /help command inspection, Moderation & Voice module pages, SERVER_OWNER_COMMANDS clearance, and !explain cammode architecture docs.',

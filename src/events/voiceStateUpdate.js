@@ -66,8 +66,9 @@ export default {
       if (newState.member && !newState.member.user?.bot && db.isJtcChannel(newState.channelId)) {
         syncJtcRoomTiming(guild, newState.channelId).catch(() => null);
       }
+      let tagDragPromise = null;
       if (newState.member && !newState.member.user?.bot) {
-        evaluateTagDragForMember(newState.member, { reason: 'voiceStateUpdate: joined or switched VC' }).catch(() => null);
+        tagDragPromise = evaluateTagDragForMember(newState.member, { reason: 'voiceStateUpdate: joined or switched VC' }).catch(() => false);
       }
 
       // JTC Welcome Chime Alert
@@ -295,14 +296,36 @@ export default {
         // ==========================================
         // MOVE PROTECTION INTERCEPTOR
         // ==========================================
-        if (oldChannelId && newChannelId && !db.isJtcLobbyChannel(guild.id, oldChannelId) && guild.channels.cache.has(oldChannelId)) {
+        const joinedJtcRec = newChannelId ? db.getJtcChannel(newChannelId) : null;
+        const isNewJtcAutoMove = Boolean(
+          (newChannelId && db.isJtcLobbyChannel(guild.id, newChannelId)) ||
+          (joinedJtcRec && joinedJtcRec.ownerId === userId && Date.now() - (joinedJtcRec.createdAt || 0) < 10_000)
+        );
+        if (
+          oldChannelId &&
+          newChannelId &&
+          !isNewJtcAutoMove &&
+          !db.isJtcLobbyChannel(guild.id, oldChannelId) &&
+          guild.channels.cache.has(oldChannelId)
+        ) {
           if (db.isMoveProtected(guild.id, userId)) {
             (async () => {
-              let ring = getRecentAuditEntry(guild.id, AuditLogEvent.MemberMove, userId);
+              let ring = getRecentAuditEntry(guild.id, AuditLogEvent.MemberMove, userId, newChannelId);
               if (!ring) await new Promise(r => setTimeout(r, 350));
-              ring = ring || getRecentAuditEntry(guild.id, AuditLogEvent.MemberMove, userId);
+              ring = ring || getRecentAuditEntry(guild.id, AuditLogEvent.MemberMove, userId, newChannelId);
 
               let executor = ring?.executor || null;
+              if (ring && ring.id) {
+                if (!client.auditLogCounts) client.auditLogCounts = new Map();
+                const ringCount = ring.extraCount ?? 1;
+                const seenRingCount = client.auditLogCounts.get(ring.id);
+                if (seenRingCount !== undefined && ringCount <= seenRingCount) {
+                  executor = null;
+                } else {
+                  client.auditLogCounts.set(ring.id, ringCount);
+                }
+              }
+
               if (!executor) {
                 const auditLogs = await guild.fetchAuditLogs({ limit: 5, type: AuditLogEvent.MemberMove }).catch(err => {
                   console.error('[MoveProtection] Error fetching audit logs:', err);
@@ -316,7 +339,7 @@ export default {
                     if (e.extra && e.extra.channel && e.extra.channel.id === newChannelId) {
                       const count = e.extra.count || 1;
                       const lastCount = client.auditLogCounts.get(e.id);
-                      const isRecent = Math.abs(Date.now() - e.createdTimestamp) < 5000;
+                      const isRecent = Math.abs(Date.now() - e.createdTimestamp) < 2500;
                       const isNewMove = lastCount !== undefined ? count > lastCount : isRecent;
 
                       if (isNewMove) {
@@ -494,7 +517,16 @@ export default {
 
     if (joinedChannelId && oldState.channelId !== joinedChannelId && (isStandardLobby || tierInfo)) {
       const member = newState.member;
-      if (!member) return;
+      if (!member || member.user?.bot) return;
+
+      // Wait briefly if a Server Tag auto-drag rule is evaluating this join so JTC & TagDrag never race
+      if (typeof tagDragPromise?.then === 'function' && db.getTagDragConfig(guild.id)?.rules?.some(r => r.enabled)) {
+        await Promise.race([tagDragPromise, new Promise(r => setTimeout(r, 800))]).catch(() => null);
+      }
+
+      // Abort if the member already moved/left the JTC lobby while async hooks settled
+      const currentLiveChId = guild.voiceStates?.cache?.get(member.id)?.channelId;
+      if (guild.voiceStates?.cache?.has(member.id) && currentLiveChId !== joinedChannelId) return;
 
       // Skip JTC room creation if user is actively in a VCDrag / TagDrag loop
       if (isUserInDragSession(guild.id, member.id)) return;

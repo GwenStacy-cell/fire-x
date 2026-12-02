@@ -647,8 +647,22 @@ export function recordAuditEntry(guildId, entry) {
   if (!list) {
     list = [];
     auditRing.set(guildId, list);
-  } else if (entry.id && list.some(e => e.id === entry.id)) {
-    return;
+  }
+
+  const extraChannelId = entry.extra?.channel?.id || entry.extra?.channelId || null;
+  const extraCount = entry.extra?.count ?? null;
+
+  if (entry.id) {
+    const existingIdx = list.findIndex(e => e.id === entry.id);
+    if (existingIdx !== -1) {
+      const existing = list[existingIdx];
+      // MemberMove / MemberDisconnect reuse the same audit entry id and bump extra.count
+      if (extraCount !== null && existing.extraCount !== extraCount) {
+        list.splice(existingIdx, 1);
+      } else {
+        return;
+      }
+    }
   }
 
   const now = Date.now();
@@ -658,6 +672,8 @@ export function recordAuditEntry(guildId, entry) {
     executor: entry.executor,
     executorId: entry.executorId || entry.executor?.id,
     targetId: entry.targetId,
+    extraChannelId,
+    extraCount,
     timestamp: now
   });
 
@@ -728,7 +744,7 @@ export function waitForRingMatch(guild, auditType, targetId, eventType, timeoutM
   });
 }
 
-export function getRecentAuditEntry(guildId, auditType, targetId) {
+export function getRecentAuditEntry(guildId, auditType, targetId, extraChannelId = null) {
   const list = auditRing.get(guildId);
   if (!list || list.length === 0) return null;
   const now = Date.now();
@@ -737,6 +753,7 @@ export function getRecentAuditEntry(guildId, auditType, targetId) {
   const exact = list.find(e => 
     e.action === auditType &&
     (!targetId || e.targetId === targetId) &&
+    (!extraChannelId || !e.extraChannelId || e.extraChannelId === extraChannelId) &&
     (now - e.timestamp < 10000)
   );
   if (exact) return exact;
@@ -746,6 +763,7 @@ export function getRecentAuditEntry(guildId, auditType, targetId) {
   return list.find(e =>
     e.action === auditType &&
     (!targetId || !e.targetId) &&
+    (!extraChannelId || e.extraChannelId === extraChannelId) &&
     (now - e.timestamp < 10000) &&
     e.executor &&
     e.executorId !== guildId

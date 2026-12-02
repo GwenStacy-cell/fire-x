@@ -141,6 +141,11 @@ export async function reconcileTieredJtcConfig(guild, tieredCfg) {
     if (!chId) continue;
     const ch = guild.channels.cache.get(chId) || await guild.channels.fetch(chId).catch(() => null);
     if (!ch || typeof ch.isVoiceBased !== 'function' || !ch.isVoiceBased() || typeof ch.userLimit !== 'number') continue;
+    if (db.getJtcChannel(ch.id) || isLikelyOrphanJtcChannel(guild, ch)) {
+      next[def.key] = null;
+      changed = true;
+      continue;
+    }
 
     if (ch.userLimit !== def.userLimit) {
       const actualDef = TIER_STATUS_DEFINITIONS.find((d) => d.userLimit === ch.userLimit);
@@ -167,7 +172,9 @@ export async function reconcileTieredJtcConfig(guild, tieredCfg) {
         ch.isVoiceBased() &&
         typeof ch.userLimit === 'number' &&
         !usedIds.has(ch.id) &&
-        !db.getJtcChannel(ch.id)
+        !db.getJtcChannel(ch.id) &&
+        !isLikelyOrphanJtcChannel(guild, ch) &&
+        !ch.permissionOverwrites?.cache?.some?.((ow) => ow.type === 1 && ow.allow?.has?.(PermissionFlagsBits.ManageChannels))
       )
       .sort((a, b) => (BigInt(a.id || 0) < BigInt(b.id || 0) ? -1 : 1));
 
