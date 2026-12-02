@@ -9,6 +9,7 @@ import { combatTelemetry, dispatcher } from '../utils/antinuke.js';
 import { generatePingGraph } from '../utils/graph.js';
 import { generateHelpBanner } from '../utils/helpBannerCanvas.js';
 import { CHANGELOG_ENTRIES } from '../utils/changelogData.js';
+import { getContainerTelemetry, formatContainerMemSummary, formatBytes } from '../utils/pteroRuntime.js';
 import { performance } from 'perf_hooks';
 import fs from 'fs';
 import os from 'os';
@@ -243,7 +244,11 @@ export async function buildPingPayload(client, guild, user, member = null) {
     }
   })();
 
-  const [restMs, socketMs] = await Promise.all([restPromise, tlsPromise]);
+  const [restMs, socketMs, containerTelemetry] = await Promise.all([
+    restPromise,
+    tlsPromise,
+    getContainerTelemetry({ includeDisk: false }).catch(() => null)
+  ]);
 
   const stats = combatTelemetry.getStats();
   const strikeSummaryShort = stats.totalStrikes > 0 ? `${stats.avgLatency}ms AVG` : 'STANDBY';
@@ -267,8 +272,12 @@ export async function buildPingPayload(client, guild, user, member = null) {
   const uptimeStr = [d ? `${d}d` : null, (h || d) ? `${h}h` : null, `${m}m`, `${s}s`].filter(Boolean).join(' ');
 
   const mem = process.memoryUsage();
-  const heapMb = (mem.heapUsed / 1048576).toFixed(1);
-  const rssMb = (mem.rss / 1048576).toFixed(1);
+  const heapStr = formatBytes(mem.heapUsed, 1);
+  const rssStr = formatBytes(mem.rss, 1);
+  const containerMemStr = formatContainerMemSummary(containerTelemetry);
+  const ramDisplay = containerMemStr
+    ? `**${heapStr} Heap** / **${rssStr} RSS** · **Container:** **${containerMemStr}**`
+    : `**${heapStr} Heap** / **${rssStr} RSS**`;
 
   const shardId = guild?.shardId ?? 0;
   const totalShards = client.ws?.shards?.size || 1;
@@ -286,7 +295,7 @@ export async function buildPingPayload(client, guild, user, member = null) {
 
   const runtimeBlockText =
     `-# **Runtime & Memory Health**\n` +
-    `> -# ${BULLET_EMOJI} **Config Cache Lookup:** **${dbMs}ms** · **Process RAM:** **${heapMb} MB Heap** / **${rssMb} MB RSS**\n` +
+    `> -# ${BULLET_EMOJI} **Config Cache Lookup:** **${dbMs}ms** · **RAM:** ${ramDisplay}\n` +
     `> -# ${BULLET_EMOJI} **System Uptime:** **${uptimeStr}** · **Cluster Scope:** **${guildCount.toLocaleString()} guilds**`;
 
   const components = [

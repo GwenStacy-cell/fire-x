@@ -5,10 +5,28 @@ import cv2 from '../cv2.js';
 import { isBotOwnerSync, getOrCreateQuarantineRole, isAuthorized } from '../utils/helpers.js';
 import { handleEmergency } from './security.js';
 import { buildStatusPanel } from './globalcontrols.js';
-import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WRONG_EMOJI } from '../utils/emojis.js';
+import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI, UPTIME_EMOJI } from '../utils/emojis.js';
+import {
+  formatBytes,
+  getContainerTelemetry,
+  formatContainerMemSummary,
+  getDirectoryStorageBreakdown,
+  getMemoryCacheAudit,
+  runCacheTrim,
+  runDiskCleanup,
+  getConsoleLogs,
+  getConsoleErrors,
+  getRedactedEnvAudit,
+  measureEventLoopLagMs
+} from '../utils/pteroRuntime.js';
+import statsDB from '../statsDB.js';
+import { performance } from 'perf_hooks';
+import { exec } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import util from 'util';
+
+const execPromise = util.promisify(exec);
 
 // Log helper - writes to restore-log.txt for easy VPS debugging
 const RESTORE_LOG = path.resolve('restore-log.txt');
@@ -895,7 +913,75 @@ export async function handleRollsnap(message, args) {
 // 📖 EZAL OWNER SUITE HELP (2-PAGE INTERACTIVE MENU)
 // ==========================================
 
+function buildEhelpNavRow(activePage) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('ezal_p1')
+      .setLabel('Core Suite')
+      .setEmoji('1567037361810833428')
+      .setStyle(activePage === 1 ? ButtonStyle.Success : ButtonStyle.Secondary)
+      .setDisabled(activePage === 1),
+    new ButtonBuilder()
+      .setCustomId('ezal_p2')
+      .setLabel('100 Snapshots Grid')
+      .setEmoji('1567037372133019710')
+      .setStyle(activePage === 2 ? ButtonStyle.Success : ButtonStyle.Secondary)
+      .setDisabled(activePage === 2),
+    new ButtonBuilder()
+      .setCustomId('ezal_p3')
+      .setLabel('Runtime & Host')
+      .setStyle(activePage === 3 ? ButtonStyle.Success : ButtonStyle.Secondary)
+      .setDisabled(activePage === 3),
+    new ButtonBuilder()
+      .setCustomId('ezal_rt_sys')
+      .setLabel('Host Telemetry')
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId('ezal_close')
+      .setEmoji('1567037365547962449')
+      .setStyle(ButtonStyle.Danger)
+  );
+}
+
 export function getEhelpPagePayload(page = 1) {
+  if (page === 3) {
+    const fields = [
+      {
+        name: 'Container & Pterodactyl Telemetry',
+        value:
+          '`ezal sys` / `ezal host` / `ezal ptero` - Live Container RAM, Disk, CPU, Network & V8 heap telemetry\n' +
+          '`ezal disk` / `ezal storage` - Top workspace folder sizes, `data/` DB & WAL sizes vs disk cap\n' +
+          '`ezal diskclean [apply] [git]` - Dry-run or prune temp files, checkpoint SQLite WAL & optional git GC\n' +
+          '`ezal env` - Redacted `.env` integration status (Pterodactyl API, MongoDB, Gemini, Tokens masked)'
+      },
+      {
+        name: 'Memory Profiler, Daemons & Socket Pools',
+        value:
+          '`ezal mem` / `ezal caches` - Discord.js guild/member/message caches + top `db.cache` memory breakdown\n' +
+          '`ezal trim` / `ezal gc` - Sweep stale cached messages (>15m) & trigger V8 GC (`--expose-gc`)\n' +
+          '`ezal jobs` / `ezal daemons` - Event-loop lag/utilization + active loops (`CloudSync`, `AutoDeploy`, `VCDrag`, `CamMode`, Music)\n' +
+          '`ezal sockets [rewarm]` / `ezal rest` - Undici 128-socket pool + Raw TLS latency & manual pre-warm'
+      },
+      {
+        name: 'Console Inspector & Safe Lifecycle Control',
+        value:
+          '`ezal logs [limit] [filter]` - Tail redacted in-memory stdout/stderr console ring buffer\n' +
+          '`ezal errors [limit]` - View recent caught runtime/API error lines (tokens masked)\n' +
+          '`ezal restart [pull|backup]` - Flush SQLite + MongoDB (optional backup/git pull) & exit cleanly for Pterodactyl reboot'
+      }
+    ];
+    const row = buildEhelpNavRow(3);
+    const payload = cv2.info(
+      `Ezal Suite • Runtime & Container Matrix | ${TICK_EMOJI}`,
+      `> -# Bot-Owner-only host telemetry, storage hygiene, cache trim, console inspection, and safe reboot controls.`,
+      fields
+    );
+    return {
+      ...payload,
+      components: [...payload.components, row.toJSON ? row.toJSON() : row]
+    };
+  }
+
   if (page === 2) {
     const fields = [
       {
@@ -935,18 +1021,8 @@ export function getEhelpPagePayload(page = 1) {
       }
     ];
 
-    const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId('ezal_p1')
-        .setLabel('Core Suite')
-        .setEmoji('1567037361810833428')
-        .setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder()
-        .setCustomId('ezal_p2')
-        .setLabel('100 Snapshots Grid')
-        .setEmoji('1567037372133019710')
-        .setStyle(ButtonStyle.Success)
-        .setDisabled(true),
+    const row = buildEhelpNavRow(2);
+    const snapRow = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId('ezal_takesnap')
         .setLabel('Take Snapshot')
@@ -954,11 +1030,7 @@ export function getEhelpPagePayload(page = 1) {
       new ButtonBuilder()
         .setCustomId('ezal_viewsnaps')
         .setLabel('View Snapshots')
-        .setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder()
-        .setCustomId('ezal_close')
-        .setEmoji('1567037365547962449')
-        .setStyle(ButtonStyle.Danger)
+        .setStyle(ButtonStyle.Secondary)
     );
 
     const payload = cv2.info(
@@ -968,7 +1040,7 @@ export function getEhelpPagePayload(page = 1) {
     );
     return {
       ...payload,
-      components: [...payload.components, row.toJSON ? row.toJSON() : row]
+      components: [...payload.components, row.toJSON ? row.toJSON() : row, snapRow.toJSON ? snapRow.toJSON() : snapRow]
     };
   }
 
@@ -1054,31 +1126,7 @@ export function getEhelpPagePayload(page = 1) {
     }
   ];
 
-  const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId('ezal_p1')
-      .setLabel('Core Suite')
-      .setEmoji('1567037361810833428')
-      .setStyle(ButtonStyle.Success)
-      .setDisabled(true),
-    new ButtonBuilder()
-      .setCustomId('ezal_p2')
-      .setLabel('100 Snapshots Grid')
-      .setEmoji('1567037372133019710')
-      .setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId('ezal_takesnap')
-      .setLabel('Take Snapshot')
-      .setStyle(ButtonStyle.Primary),
-    new ButtonBuilder()
-      .setCustomId('ezal_viewsnaps')
-      .setLabel('View Snapshots')
-      .setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId('ezal_close')
-      .setEmoji('1567037365547962449')
-      .setStyle(ButtonStyle.Danger)
-  );
+  const row = buildEhelpNavRow(1);
 
   const payload = cv2.info(
     'Ezal Owner Suite • Core Operations | <a:03_tick_circle:1565665642084827206>',
@@ -1106,6 +1154,9 @@ async function handleEhelp(message) {
         await i.update(getEhelpPagePayload(1));
       } else if (i.customId === 'ezal_p2') {
         await i.update(getEhelpPagePayload(2));
+      } else if (i.customId === 'ezal_p3' || i.customId.startsWith('ezal_rt_')) {
+        // Handled cleanly by persistent interactionCreate.js router to prevent double acknowledgment
+        return;
       } else if (i.customId === 'ezal_takesnap') {
         await i.deferReply({ flags: 64 });
         const targetGuild = i.guild;
@@ -1587,6 +1638,65 @@ export async function handleEzal(message) {
       const panel = await getSecurityStatusPanel(targetGuild);
       return message.reply(panel);
     }
+    case 'sys':
+    case 'host':
+    case 'ptero':
+    case 'runtime':
+      return message.reply(await buildEzalSysPanel(message.client, { forceRefresh: true }));
+
+    case 'disk':
+    case 'storage':
+      return message.reply(await buildEzalDiskPanel({ apply: false, pruneGit: false }));
+
+    case 'diskclean':
+    case 'diskprune': {
+      const subFlags = targetArgs.map((a) => String(a || '').toLowerCase());
+      const apply = subFlags.includes('apply') || subFlags.includes('clean') || subFlags.includes('confirm');
+      const pruneGit = subFlags.includes('git');
+      return message.reply(await buildEzalDiskPanel({ apply, pruneGit }));
+    }
+
+    case 'mem':
+    case 'caches':
+      return message.reply(await buildEzalMemPanel(message.client, { trim: false }));
+
+    case 'trim':
+    case 'gc':
+      return message.reply(await buildEzalMemPanel(message.client, { trim: true }));
+
+    case 'jobs':
+    case 'daemons':
+    case 'tasks':
+      return message.reply(await buildEzalJobsPanel(message.client));
+
+    case 'logs':
+    case 'console': {
+      const maybeNum = Number(targetArgs[0]);
+      const hasCount = Number.isFinite(maybeNum) && maybeNum > 0;
+      const limit = hasCount ? maybeNum : 25;
+      const filter = (hasCount ? targetArgs.slice(1) : targetArgs).join(' ').trim() || null;
+      return message.reply(buildEzalLogsPanel({ mode: 'logs', limit, filter }));
+    }
+
+    case 'errors':
+    case 'errs': {
+      const limit = Number(targetArgs[0]) || 20;
+      return message.reply(buildEzalLogsPanel({ mode: 'errors', limit }));
+    }
+
+    case 'sockets':
+    case 'rest': {
+      const rewarm = targetArgs.some((a) => ['rewarm', 'warm', 'ping', 'refresh'].includes(String(a || '').toLowerCase()));
+      return message.reply(await buildEzalSocketsPanel(message.client, { rewarm }));
+    }
+
+    case 'restart':
+    case 'reboot':
+      return handleEzalRestart(message, targetArgs);
+
+    case 'env':
+      return message.reply(buildEzalEnvPanel());
+
     default: {
       const { default: commandMap } = await import('./loader.js');
       const knownCmd = commandMap.get(targetAction);
@@ -2267,5 +2377,404 @@ async function handleSecurityGlobal(message, args) {
   }
 
   return message.reply('<:cross_red:1533860128015519895> Invalid action. Please use `ezal security enable all`, `ezal security disable all`, `ezal security records [serverId]`, or `ezal security status [serverId]`');
+}
+
+// =========================================================================
+// BOT-OWNER RUNTIME, CONTAINER & PTERODACTYL ADMIN SUITE
+// =========================================================================
+
+function buildEzalRuntimeRow(activeTab = 'sys', extraBtn = null) {
+  const buttons = [
+    new ButtonBuilder()
+      .setCustomId('ezal_rt_sys')
+      .setLabel(activeTab === 'sys' ? 'Refresh Host' : 'Host Telemetry')
+      .setStyle(activeTab === 'sys' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId('ezal_rt_disk')
+      .setLabel('Disk Audit')
+      .setStyle(activeTab === 'disk' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId('ezal_rt_mem')
+      .setLabel('RAM Caches')
+      .setStyle(activeTab === 'mem' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId('ezal_rt_jobs')
+      .setLabel('Daemons & Loop')
+      .setStyle(activeTab === 'jobs' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId('ezal_rt_logs')
+      .setLabel('Console Logs')
+      .setStyle(activeTab === 'logs' ? ButtonStyle.Primary : ButtonStyle.Secondary)
+  ];
+
+  const rows = [new ActionRowBuilder().addComponents(...buttons)];
+  if (extraBtn) {
+    rows.push(
+      new ActionRowBuilder().addComponents(
+        extraBtn,
+        new ButtonBuilder().setCustomId('ezal_close').setEmoji('1567037365547962449').setStyle(ButtonStyle.Danger)
+      )
+    );
+  } else {
+    rows.push(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('ezal_p3').setLabel('Runtime Help').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('ezal_close').setEmoji('1567037365547962449').setStyle(ButtonStyle.Danger)
+      )
+    );
+  }
+  return rows;
+}
+
+export async function buildEzalSysPanel(client, { forceRefresh = true } = {}) {
+  const [tel, elLag] = await Promise.all([
+    getContainerTelemetry({ forceRefresh, includeDisk: true }),
+    measureEventLoopLagMs()
+  ]);
+
+  const containerMemStr = formatContainerMemSummary(tel) || `\`Unbounded / Host Mode\``;
+  const pageCacheStr = tel.container.memCacheBytes > 0 ? formatBytes(tel.container.memCacheBytes) : '0 B';
+  const cpuStr = tel.container.cpuPct != null
+    ? `\`${tel.container.cpuPct}%\`${tel.container.cpuLimitPct ? ` / \`${tel.container.cpuLimitPct}%\`` : ''}`
+    : `\`Sampled\`${tel.container.cpuLimitPct ? ` (Cap \`${tel.container.cpuLimitPct}%\`)` : ''}`;
+  const diskLimit = tel.container.diskLimitBytes ? ` / \`${formatBytes(tel.container.diskLimitBytes)}\`` : '';
+  const diskPct = tel.container.diskPct != null ? ` (${tel.container.diskPct}%)` : '';
+  const diskStr = tel.container.diskUsedBytes != null
+    ? `\`${formatBytes(tel.container.diskUsedBytes)}\`${diskLimit}${diskPct}`
+    : '`Unknown`';
+  const netRx = tel.network.rxBytes != null ? formatBytes(tel.network.rxBytes) : 'N/A';
+  const netTx = tel.network.txBytes != null ? formatBytes(tel.network.txBytes) : 'N/A';
+  const uptimeH = Math.floor(tel.host.uptimeSec / 3600);
+  const uptimeM = Math.floor((tel.host.uptimeSec % 3600) / 60);
+
+  const fields = [
+    {
+      name: 'Memory Allocation Breakdown',
+      value:
+        `> ${BULLET_EMOJI} **Container RAM (Ptero/Cgroup):** **${containerMemStr}**\n` +
+        `> ${BULLET_EMOJI} **Node RSS / External:** \`${formatBytes(tel.process.rssBytes)}\` RSS · \`${formatBytes(tel.process.externalBytes)}\` Ext\n` +
+        `> ${BULLET_EMOJI} **V8 Heap:** \`${formatBytes(tel.process.heapUsedBytes)}\` used / \`${formatBytes(tel.process.heapTotalBytes)}\` alloc (Cap \`${formatBytes(tel.process.heapLimitBytes)}\`)\n` +
+        `> ${BULLET_EMOJI} **Kernel Page Cache:** \`${pageCacheStr}\` · **Source:** \`${tel.source}\``
+    },
+    {
+      name: 'Container Storage, CPU & Network',
+      value:
+        `> ${BULLET_EMOJI} **Disk Footprint:** ${diskStr}\n` +
+        `> ${BULLET_EMOJI} **CPU Usage / Cap:** ${cpuStr} · **Cores:** \`${tel.host.cpuCores}\` (${tel.host.arch})\n` +
+        `> ${BULLET_EMOJI} **Network Traffic:** Inbound \`${netRx}\` · Outbound \`${netTx}\`\n` +
+        `> ${BULLET_EMOJI} **Load Avg / Loop Lag:** \`${tel.host.loadAvg.join(', ')}\` · \`${elLag.toFixed(2)}ms\` · Up \`${uptimeH}h ${uptimeM}m\``
+    }
+  ];
+
+  const payload = cv2.info(
+    `Ezal Runtime • Container Telemetry | ${TICK_EMOJI}`,
+    `-# Live container cgroup / Pterodactyl telemetry alongside Node.js V8 memory internals.`,
+    fields
+  );
+  return {
+    ...payload,
+    components: [...payload.components, ...buildEzalRuntimeRow('sys').map((r) => r.toJSON())]
+  };
+}
+
+export async function buildEzalDiskPanel({ apply = false, pruneGit = false } = {}) {
+  const cleanup = await runDiskCleanup(process.cwd(), { apply, pruneGit, statsDb: statsDB });
+  const tel = await getContainerTelemetry({ forceRefresh: true, includeDisk: true });
+  const disk = tel.disk || { totalBytes: 0, folders: [], dbFiles: {} };
+
+  const folderLines = disk.folders.slice(0, 7).map((f) =>
+    `> ${BULLET_EMOJI} \`${f.name}/\` — **${formatBytes(f.bytes)}** (\`${f.files.toLocaleString()}\` files${f.truncated ? '+' : ''})`
+  ).join('\n') || `> ${BULLET_EMOJI} No subdirectories measured`;
+
+  const dbLines = [
+    `> ${BULLET_EMOJI} \`data/db.json\`: \`${disk.dbFiles?.dbJson != null ? formatBytes(disk.dbFiles.dbJson) : 'Missing'}\``,
+    `> ${BULLET_EMOJI} \`data/stats.db\`: \`${disk.dbFiles?.statsDb != null ? formatBytes(disk.dbFiles.statsDb) : 'Missing'}\` · WAL: \`${disk.dbFiles?.statsWal != null ? formatBytes(disk.dbFiles.statsWal) : '0 B'}\``,
+    disk.dbFiles?.restoreLog != null ? `> ${BULLET_EMOJI} \`restore-log.txt\`: \`${formatBytes(disk.dbFiles.restoreLog)}\`` : null
+  ].filter(Boolean).join('\n');
+
+  const cleanText = apply
+    ? `> ${TICK_EMOJI} **Cleanup Applied:** Removed \`${cleanup.removedFiles}\` temp file(s), freed **${formatBytes(cleanup.reclaimedBytes)}**, WAL Checkpointed: \`${cleanup.walCheckpointed}\`${cleanup.gitResult ? ` · ${cleanup.gitResult}` : ''}`
+    : `> ${WARN_EMOJI} **Dry-Run Reclaimable:** \`${cleanup.candidateFiles}\` temp file(s) (**${formatBytes(cleanup.candidateBytes)}**) + SQLite WAL (\`${formatBytes(cleanup.walBytesBefore)}\`). Run \`ezal diskclean apply\` (or \`apply git\`).`;
+
+  const limitStr = tel.container.diskLimitBytes ? ` / **${formatBytes(tel.container.diskLimitBytes)}**` : '';
+  const payload = cv2.info(
+    `Ezal Runtime • Container Storage Audit | ${apply ? TICK_EMOJI : UPTIME_EMOJI}`,
+    `-# **Workspace Total:** **${formatBytes(disk.totalBytes)}**${limitStr}`,
+    [
+      { name: 'Largest Workspace Directories', value: folderLines },
+      { name: 'Database & Log Files', value: dbLines },
+      { name: 'Hygiene & Pruning', value: cleanText }
+    ]
+  );
+
+  const cleanBtn = new ButtonBuilder()
+    .setCustomId('ezal_rt_diskclean')
+    .setLabel('Clean Temp & WAL')
+    .setStyle(ButtonStyle.Danger);
+
+  return {
+    ...payload,
+    components: [...payload.components, ...buildEzalRuntimeRow('disk', cleanBtn).map((r) => r.toJSON())]
+  };
+}
+
+export async function buildEzalMemPanel(client, { trim = false } = {}) {
+  const trimRes = trim ? runCacheTrim(client, db) : null;
+  const audit = getMemoryCacheAudit(client, db);
+
+  const topDbLines = audit.topDbCaches.slice(0, 6).map((c) =>
+    `\`${c.key}\` (\`${c.entries.toLocaleString()}\`)`
+  ).join(' · ') || '`Empty`';
+
+  const trimLine = trimRes
+    ? `> ${TICK_EMOJI} **Cache Trim Executed:** Swept \`${trimRes.sweptMessages}\` stale msg(s), V8 GC: \`${trimRes.gcRan ? 'Triggered' : 'Unavailable (no --expose-gc)'}\` · RSS: \`${formatBytes(trimRes.beforeRssBytes)}\` -> \`${formatBytes(trimRes.afterRssBytes)}\`\n`
+    : '';
+
+  const payload = cv2.info(
+    `Ezal Runtime • Memory & Cache Audit | ${trim ? TICK_EMOJI : UPTIME_EMOJI}`,
+    `${trimLine}-# Inspects live Discord.js caches and \`db.cache\` allocations without restarting.`,
+    [
+      {
+        name: 'Discord.js Gateway Caches',
+        value:
+          `> ${BULLET_EMOJI} **Guilds / Channels / Users:** \`${audit.discord.guilds}\` · \`${audit.discord.channels.toLocaleString()}\` · \`${audit.discord.users.toLocaleString()}\`\n` +
+          `> ${BULLET_EMOJI} **Members / VoiceStates / Presences:** \`${audit.discord.members.toLocaleString()}\` · \`${audit.discord.voiceStates.toLocaleString()}\` · \`${audit.discord.presences.toLocaleString()}\`\n` +
+          `> ${BULLET_EMOJI} **Cached Text Messages:** \`${audit.discord.cachedMessages.toLocaleString()}\` · **Log Ring:** \`${audit.logRingCount}\` (\`${audit.errorRingCount}\` errs)`
+      },
+      {
+        name: 'Largest In-Memory Database Maps',
+        value: `> ${BULLET_EMOJI} ${topDbLines}`
+      }
+    ]
+  );
+
+  const trimBtn = new ButtonBuilder()
+    .setCustomId('ezal_rt_trim')
+    .setLabel('Trim Caches & GC')
+    .setStyle(ButtonStyle.Primary);
+
+  return {
+    ...payload,
+    components: [...payload.components, ...buildEzalRuntimeRow('mem', trimBtn).map((r) => r.toJSON())]
+  };
+}
+
+export async function buildEzalJobsPanel(client) {
+  const [elLag, vcdragMod, camMod, voiceSessionsMod, musicMod, gitMod, antinukeMod] = await Promise.all([
+    measureEventLoopLagMs(),
+    import('./vcdrag.js').catch(() => null),
+    import('./cammode.js').catch(() => null),
+    import('../utils/soundboardEngine.js').catch(() => null),
+    import('../utils/musicManager.js').catch(() => null),
+    import('../utils/gitWatcher.js').catch(() => null),
+    import('../utils/antinuke.js').catch(() => null)
+  ]);
+
+  let eluPct = 'N/A';
+  try {
+    eluPct = `${(performance.eventLoopUtilization().utilization * 100).toFixed(2)}%`;
+  } catch {}
+
+  const activeDrags = vcdragMod?.getActiveDragCount?.() ?? 0;
+  const activeCamTimers = camMod?.getCamModeTimerCount?.() ?? 0;
+  const activeCamVcs = Object.values(db.cache.guilds || {}).reduce(
+    (sum, g) => sum + (Array.isArray(g?.camModeVcIds) ? g.camModeVcIds.length : 0),
+    0
+  );
+  const sfxSessions = voiceSessionsMod?.activeVoiceSessions?.size ?? 0;
+  const musicQueues = musicMod?.getActiveMusicQueueCount?.() ?? 0;
+  const commitCount = await gitMod?.getGitCommitCount?.().catch(() => 'N/A');
+  const combat = antinukeMod?.combatTelemetry?.getStats?.() || {};
+  const lastBackup = db.cache.lastCloudBackup ? `<t:${Math.floor(db.cache.lastCloudBackup / 1000)}:R>` : '`Pending`';
+
+  const payload = cv2.info(
+    `Ezal Runtime • Daemons & Event Loop | ${UPTIME_EMOJI}`,
+    `-# Active background intervals, voice guard timers, and socket daemons.`,
+    [
+      {
+        name: 'Node Event Loop & Deploy Engine',
+        value:
+          `> ${BULLET_EMOJI} **Event Loop Lag / ELU:** \`${elLag.toFixed(2)}ms\` · \`${eluPct}\` utilization\n` +
+          `> ${BULLET_EMOJI} **AutoDeploy Git Commits:** \`${commitCount}\` tracked on branch \`main\`\n` +
+          `> ${BULLET_EMOJI} **Last Cloud Backup:** ${lastBackup} · **Needs Save:** \`${Boolean(db.needsSave)}\``
+      },
+      {
+        name: 'Active Realtime Monitors & Sessions',
+        value:
+          `> ${BULLET_EMOJI} **VCDrag / TagDrag Loops:** \`${activeDrags}\` active session(s)\n` +
+          `> ${BULLET_EMOJI} **VC Cam-Mode Guards:** \`${activeCamVcs}\` VC(s) guarded · \`${activeCamTimers}\` live 3s countdown(s)\n` +
+          `> ${BULLET_EMOJI} **Audio & Media:** \`${sfxSessions}\` soundboard/radio · \`${musicQueues}\` music queue(s)\n` +
+          `> ${BULLET_EMOJI} **Socket Pool:** \`${combat.socketPool?.connections || 128} Undici\` + Raw TLS Lane`
+      }
+    ]
+  );
+
+  return {
+    ...payload,
+    components: [...payload.components, ...buildEzalRuntimeRow('jobs').map((r) => r.toJSON())]
+  };
+}
+
+export function buildEzalLogsPanel({ mode = 'logs', limit = 25, filter = null } = {}) {
+  const entries = mode === 'errors'
+    ? getConsoleErrors(limit)
+    : getConsoleLogs({ limit, filter });
+
+  const lines = entries.map((e) => {
+    const t = new Date(e.ts).toISOString().slice(11, 19);
+    const prefix = e.stream === 'err' ? '[ERR]' : '[OUT]';
+    return `${t} ${prefix} ${e.text}`;
+  });
+
+  let bodyText = lines.length > 0 ? lines.join('\n') : 'No matching log entries captured yet in this runtime session.';
+  if (bodyText.length > 1800) {
+    bodyText = '...\n' + bodyText.slice(-1790);
+  }
+
+  const title = mode === 'errors'
+    ? `Ezal Runtime • Recent Error Stream | ${WARN_EMOJI}`
+    : `Ezal Runtime • Console Ring Buffer | ${UPTIME_EMOJI}`;
+
+  const sub = filter
+    ? `-# Showing last \`${entries.length}\` redacted line(s) matching \`${filter}\`.`
+    : `-# Showing last \`${entries.length}\` redacted line(s) (tokens/URIs automatically masked).`;
+
+  const payload = cv2.info(
+    title,
+    `${sub}\n\`\`\`text\n${bodyText.replace(/```/g, "'''")}\n\`\`\``
+  );
+
+  const errBtn = new ButtonBuilder()
+    .setCustomId(mode === 'errors' ? 'ezal_rt_logs' : 'ezal_rt_errors')
+    .setLabel(mode === 'errors' ? 'All Logs' : 'Errors Only')
+    .setStyle(mode === 'errors' ? ButtonStyle.Secondary : ButtonStyle.Danger);
+
+  return {
+    ...payload,
+    components: [...payload.components, ...buildEzalRuntimeRow('logs', errBtn).map((r) => r.toJSON())]
+  };
+}
+
+export async function buildEzalSocketsPanel(client, { rewarm = false } = {}) {
+  const { combatTelemetry, dispatcher, initRawTlsLane } = await import('../utils/antinuke.js').catch(() => ({}));
+  let rawWarmNote = 'Standby';
+  if (rewarm && dispatcher) {
+    const t0 = performance.now();
+    try {
+      const r = await dispatcher.request({ origin: 'https://discord.com', path: '/api/v10/gateway', method: 'GET' });
+      await r.body?.dump?.().catch(() => null);
+      rawWarmNote = `Re-warmed cleanly in \`${Math.max(1, Math.round(performance.now() - t0))}ms\``;
+    } catch (err) {
+      rawWarmNote = `Warm failed: \`${err?.message || 'error'}\``;
+    }
+    if (typeof initRawTlsLane === 'function' && client?.token) {
+      try { initRawTlsLane(client.token); } catch {}
+    }
+  }
+
+  let restRtt = 'N/A';
+  if (client?.rest?.get) {
+    const t0 = performance.now();
+    const ok = await client.rest.get('/gateway').then(() => true).catch(() => false);
+    if (ok) restRtt = `${Math.max(1, Math.round(performance.now() - t0))}ms`;
+  }
+
+  const stats = combatTelemetry?.getStats?.() || {};
+  const payload = cv2.info(
+    `Ezal Runtime • Socket Pool & REST Pipeline | ${rewarm ? TICK_EMOJI : UPTIME_EMOJI}`,
+    `-# Direct diagnostics for Undici keep-alive pool, Raw Kernel TLS ban lane, and REST gateway RTT.`,
+    [
+      {
+        name: 'Connection & Strike Telemetry',
+        value:
+          `> ${BULLET_EMOJI} **WebSocket Ping / REST RTT:** \`${Math.round(client?.ws?.ping || 0)}ms\` · \`${restRtt}\`\n` +
+          `> ${BULLET_EMOJI} **Undici Pool / Heartbeat:** \`${stats.socketPool?.connections || 128} sockets\` · \`${stats.socketPool?.heartbeatDaemon || 'Active'}\`\n` +
+          `> ${BULLET_EMOJI} **Combat Strikes Recorded:** \`${stats.totalStrikes || 0}\` (Avg: \`${stats.avgLatency || 0}ms\`)\n` +
+          `> ${BULLET_EMOJI} **Manual Re-Warm Status:** ${rawWarmNote}`
+      }
+    ]
+  );
+
+  return {
+    ...payload,
+    components: [...payload.components, ...buildEzalRuntimeRow('jobs').map((r) => r.toJSON())]
+  };
+}
+
+function buildEzalEnvPanel() {
+  const entries = getRedactedEnvAudit();
+  const lines = entries.map((e) =>
+    `> ${BULLET_EMOJI} \`${e.key}\`: ${e.set ? `${TICK_EMOJI} Configured${e.value ? ` (\`${e.value}\`)` : ''}` : `${WARN_EMOJI} \`Unset\``}`
+  ).join('\n');
+
+  return cv2.info(
+    `Ezal Runtime • Redacted Environment Audit | ${TICK_EMOJI}`,
+    `-# Secret credentials are masked cleanly; add \`PTERO_PANEL_URL\`, \`PTERO_CLIENT_API_KEY\`, and \`PTERO_SERVER_ID\` for direct Pterodactyl API telemetry.\n\n${lines}`
+  );
+}
+
+async function handleEzalRestart(message, args = []) {
+  const mode = String(args[0] || '').toLowerCase();
+  const statusMsg = await message.reply(
+    cv2.info(`Initiating Safe Reboot | ${UPTIME_EMOJI}`, 'Flushing SQLite, MongoDB Cloud state, and preparing clean exit...')
+  );
+
+  try {
+    if (db.needsSave || db.saveTimeout) {
+      db.flushSync();
+    }
+    statsDB.checkpoint?.();
+    const { flushMongoSyncNow } = await import('../utils/mongoSync.js').catch(() => ({}));
+    if (typeof flushMongoSyncNow === 'function') {
+      await flushMongoSyncNow(db, null, 'Ezal Owner Safe Restart', 4000).catch(() => null);
+    }
+    if (mode === 'backup') {
+      const { createCloudBackup } = await import('../utils/cloudSync.js').catch(() => ({}));
+      if (typeof createCloudBackup === 'function') {
+        await createCloudBackup(message.client, 'Pre-Restart Ezal Owner Snapshot').catch(() => null);
+      }
+    } else if (mode === 'pull' || mode === 'update') {
+      await execPromise('git pull origin main --ff-only', { timeout: 25_000 }).catch(() => null);
+    }
+  } catch (err) {
+    return cv2.edit(statusMsg, cv2.danger(`Restart Aborted | ${WRONG_EMOJI}`, `Flush error: \`${err?.message || err}\``));
+  }
+
+  await cv2.edit(
+    statusMsg,
+    cv2.success(
+      `State Flushed • Rebooting | ${TICK_EMOJI}`,
+      `SQLite + MongoDB state persisted cleanly${mode ? ` (mode: \`${mode}\`)` : ''}. Container process exiting cleanly in 1s...`
+    )
+  ).catch(() => null);
+
+  setTimeout(() => {
+    process.exit(0);
+  }, 1000);
+}
+
+export async function handleEzalRuntimeInteraction(interaction) {
+  const cid = interaction.customId;
+  if (cid === 'ezal_p3') {
+    await interaction.deferUpdate().catch(() => null);
+    return interaction.editReply(getEhelpPagePayload(3)).catch(() => null);
+  }
+  if (!cid.startsWith('ezal_rt_')) return false;
+
+  await interaction.deferUpdate().catch(() => null);
+  let payload = null;
+  if (cid === 'ezal_rt_sys') payload = await buildEzalSysPanel(interaction.client, { forceRefresh: true });
+  else if (cid === 'ezal_rt_disk') payload = await buildEzalDiskPanel({ apply: false, pruneGit: false });
+  else if (cid === 'ezal_rt_diskclean') payload = await buildEzalDiskPanel({ apply: true, pruneGit: false });
+  else if (cid === 'ezal_rt_mem') payload = await buildEzalMemPanel(interaction.client, { trim: false });
+  else if (cid === 'ezal_rt_trim') payload = await buildEzalMemPanel(interaction.client, { trim: true });
+  else if (cid === 'ezal_rt_jobs') payload = await buildEzalJobsPanel(interaction.client);
+  else if (cid === 'ezal_rt_logs') payload = buildEzalLogsPanel({ mode: 'logs', limit: 25 });
+  else if (cid === 'ezal_rt_errors') payload = buildEzalLogsPanel({ mode: 'errors', limit: 20 });
+
+  if (payload) {
+    return interaction.editReply(payload).catch(() => null);
+  }
+  return false;
 }
 

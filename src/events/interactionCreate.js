@@ -426,7 +426,11 @@ export default {
         });
       }
 
-      const { getEhelpPagePayload, handleTakeSnapshot, handleSnapshotsList } = await import('../commands/ezal.js');
+      const { getEhelpPagePayload, handleTakeSnapshot, handleSnapshotsList, handleEzalRuntimeInteraction } = await import('../commands/ezal.js');
+
+      if (interaction.customId === 'ezal_p3' || interaction.customId.startsWith('ezal_rt_')) {
+        return handleEzalRuntimeInteraction(interaction);
+      }
 
       if (interaction.customId === 'ezal_p1') {
         await interaction.deferUpdate().catch(() => null);

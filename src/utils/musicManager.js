@@ -9,6 +9,16 @@ import { fetchSpotifyData } from './spotify.js';
 const queues = new Map(); 
 const leaveTimeouts = new Map();
 
+export function getActiveMusicQueueCount() {
+  let count = 0;
+  for (const q of queues.values()) {
+    if (q && (q.isPlaying || q.current || (Array.isArray(q.songs) && q.songs.length > 0))) {
+      count++;
+    }
+  }
+  return count;
+}
+
 export function getQueue(guildId) {
   if (!queues.has(guildId)) {
     queues.set(guildId, {

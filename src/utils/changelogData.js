@@ -16,6 +16,20 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '02 December 2026',
+    version: 'v4.0.69',
+    headline: 'Ezal Runtime Admin Suite & Container Telemetry Alignment (Pterodactyl / cgroup)',
+    summary: 'Added Bot-Owner-only container runtime administration inside ezal (sys/ptero, disk/diskclean, mem/trim/gc, jobs/daemons, logs/errors, sockets/rest, restart, env) backed by hybrid Pterodactyl Client API + Linux cgroup telemetry, and aligned !ping and !botstats memory reporting with container RAM.',
+    whatsNew: [
+      { title: 'Ezal Container & Runtime Commands (ezal help Page 3)', desc: 'Added ezal sys/host/ptero, ezal disk/diskclean, ezal mem/trim/gc, ezal jobs/daemons, ezal logs/errors, ezal sockets [rewarm], ezal env, and ezal restart [pull|backup] with persistent interactive panel buttons.' },
+      { title: 'Hybrid Container Telemetry Engine (src/utils/pteroRuntime.js)', desc: 'Tracks exact container RAM/CPU/Disk/Network via Pterodactyl Client API (PTERO_PANEL_URL, PTERO_CLIENT_API_KEY, PTERO_SERVER_ID) with automatic Linux cgroup v2/v1 + /proc/net/dev + workspace disk walk fallback and redacted console ring buffer.' }
+    ],
+    improvements: [
+      { title: 'Aligned !ping & !botstats Container RAM', desc: '!ping and !botstats now distinguish Node V8 heap/RSS from container cgroup/Pterodactyl memory and disk limits.' }
+    ],
+    fixes: []
+  },
+  {
+    date: '02 December 2026',
     version: 'v4.0.68',
     headline: 'Restored Full VCDrag & TagDrag Rotation Across Temporary JTC Rooms',
     summary: 'Restored temporary JTC voice rooms inside vcdrag/tagdrag channel rotation in vcdrag.js while preserving MoveProtection channel-scoping, JTC lobby hijacking prevention, and bot/race safeguards.',

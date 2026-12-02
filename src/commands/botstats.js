@@ -2,6 +2,7 @@ import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, NINJA_BULLET, NINJA_BU
 import { MessageFlags } from 'discord.js';
 import { sanitizeCV2Payload } from '../cv2.js';
 import { CHANGELOG_ENTRIES } from '../utils/changelogData.js';
+import { getContainerTelemetry, formatContainerMemSummary, formatBytes } from '../utils/pteroRuntime.js';
 import db from '../database.js';
 import os from 'os';
 import path from 'path';
@@ -75,9 +76,18 @@ export const commands = [
       const uptimeStr = `${d}d ${h}h ${m}m ${s}s`;
 
       const memory = process.memoryUsage();
-      const heapUsed = (memory.heapUsed / 1024 / 1024).toFixed(2);
+      const heapUsed = formatBytes(memory.heapUsed, 2);
+      const rssUsed = formatBytes(memory.rss, 2);
       const freeMem = (os.freemem() / 1024 / 1024).toFixed(0);
       const totalMem = (os.totalmem() / 1024 / 1024).toFixed(0);
+      const cTelemetry = await getContainerTelemetry({ includeDisk: true }).catch(() => null);
+      const containerMemStr = formatContainerMemSummary(cTelemetry);
+      const containerRamLine = containerMemStr
+        ? `> -# <a:target_blink:1565667466984554588> **Container RAM:** **${containerMemStr}** · **Node RSS:** **${rssUsed}**\n`
+        : `> -# <a:target_blink:1565667466984554588> **Node RSS:** **${rssUsed}** · **Host RAM:** **${freeMem} MB free / ${totalMem} MB total**\n`;
+      const containerDiskLine = cTelemetry?.container?.diskUsedBytes
+        ? `> -# <a:target_blink:1565667466984554588> **Container Storage:** **${formatBytes(cTelemetry.container.diskUsedBytes)}${cTelemetry.container.diskLimitBytes ? ` / ${formatBytes(cTelemetry.container.diskLimitBytes)}` : ''}**\n`
+        : '';
       
       const totalServers = client.guilds.cache.size;
       const totalUsers = typeof client.guilds.cache.reduce === 'function'
@@ -159,8 +169,9 @@ export const commands = [
           {
             type: 10,
             content:
-              `> -# <a:uptime:1552608831060844575> **V8 Heap Memory:** **${heapUsed} MB consumed**\n` +
-              `> -# <a:target_blink:1565667466984554588> **Host RAM:** **${freeMem} MB free / ${totalMem} MB total**\n` +
+              `> -# <a:uptime:1552608831060844575> **V8 Heap Memory:** **${heapUsed} consumed**\n` +
+              containerRamLine +
+              containerDiskLine +
               `> -# <a:target_blink:1565667466984554588> **Hardware Arch:** **${os.cpus().length} Logical Cores** (${os.arch()})\n` +
               `> -# <a:target_blink:1565667466984554588> **Source Codebase:** **${cb.files} Files** · **${cb.linesStr} Lines** (${cb.wordsStr} words)\n` +
               `> -# <a:target_blink:1565667466984554588> **Tracked Emojis:** **${emojis.toLocaleString()} Custom Emojis**\n` +

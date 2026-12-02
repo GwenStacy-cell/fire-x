@@ -17,6 +17,10 @@ export function isUserInDragSession(guildId, userId) {
   return activeDrags.has(`${guildId}:${userId}`);
 }
 
+export function getActiveDragCount() {
+  return activeDrags.size;
+}
+
 function normalizePrimaryGuild(user) {
   const pg = user?.primaryGuild || user?.primary_guild || null;
   if (!pg) {

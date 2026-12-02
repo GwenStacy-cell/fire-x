@@ -24,9 +24,11 @@ import path from 'path';
 import fs from 'fs';
 import db from './src/database.js';
 import { Shoukaku, Connectors } from 'shoukaku';
+import { initConsoleRingBuffer } from './src/utils/pteroRuntime.js';
 
-// Load Environment Variables
+// Load Environment Variables & attach bounded console ring buffer
 dotenv.config();
+initConsoleRingBuffer();
 
 // Print boot header
 console.log(chalk.hex('#FFD700').bold('\n============================================='));

@@ -31,6 +31,10 @@ const camModeTimers = new Map();
 // Key: `${guildId}:${userId}` -> timestampMs
 const camModeNotices = new Map();
 
+export function getCamModeTimerCount() {
+  return camModeTimers.size;
+}
+
 /**
  * Checks whether a user is allowed to manage Cam-Mode (Server Owner & Bot Owner only).
  */
