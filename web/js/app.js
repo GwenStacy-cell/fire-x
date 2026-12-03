@@ -2336,6 +2336,7 @@
     setVal('genAntiNukeThreshold', d.antiNukeThreshold ?? 1);
     setVal('genStarboardThreshold', d.starboardThreshold ?? 3);
     setChecked('genAiModeEnabled', d.aiModeEnabled);
+    setChecked('genAiMentionEnabled', d.aiMentionEnabled !== false);
 
     populateChannelSelect('genAiChannel', d.aiChannelId, [0, 5], '— Disabled —', 'genAiChannelId');
     populateChannelSelect('genSecurityLogChannel', d.securityLogChannelId, [0, 5], '— None —', 'genSecurityLogChannelId');
@@ -3715,6 +3716,7 @@
             antiNukeThreshold: Number($('genAntiNukeThreshold')?.value || 1),
             starboardThreshold: Number($('genStarboardThreshold')?.value || 3),
             aiModeEnabled: isChecked('genAiModeEnabled'),
+            aiMentionEnabled: isChecked('genAiMentionEnabled'),
             aiChannelId: hybridVal('genAiChannel', 'genAiChannelId') || null,
             securityLogChannelId: hybridVal('genSecurityLogChannel', 'genSecurityLogChannelId') || null,
             starboardChannelId: hybridVal('genStarboardChannel', 'genStarboardChannelId') || null,

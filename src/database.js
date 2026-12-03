@@ -751,6 +751,14 @@ class Database {
         cfg.dualKey = { enabled: false, protectedCommands: ['unbanall', 'emergency', 'wipeemojis', 'lockdown', 'nuke'] };
         updated = true;
       }
+      if (!Array.isArray(cfg.aiChannelIds)) {
+        cfg.aiChannelIds = cfg.aiChannelId ? [String(cfg.aiChannelId)] : [];
+        updated = true;
+      }
+      if (cfg.aiMentionEnabled === undefined) {
+        cfg.aiMentionEnabled = true;
+        updated = true;
+      }
 
       if (updated) this.save();
     }
@@ -775,6 +783,18 @@ class Database {
       restUpdates.antiInviteEnabled = !restUpdates.allowInvitesGlobally;
     } else if (restUpdates.antiInviteEnabled !== undefined && restUpdates.allowInvitesGlobally === undefined) {
       restUpdates.allowInvitesGlobally = !restUpdates.antiInviteEnabled;
+    }
+    // Synchronize multi-channel aiChannelIds <-> legacy primary aiChannelId
+    if (Array.isArray(restUpdates.aiChannelIds)) {
+      const cleanedIds = Array.from(new Set(restUpdates.aiChannelIds.map(String).filter(id => /^\d{15,22}$/.test(id)))).slice(0, 10);
+      restUpdates.aiChannelIds = cleanedIds;
+      if (restUpdates.aiChannelId === undefined) {
+        restUpdates.aiChannelId = cleanedIds[0] || null;
+      }
+    } else if (restUpdates.aiChannelId !== undefined) {
+      const single = restUpdates.aiChannelId ? String(restUpdates.aiChannelId) : null;
+      restUpdates.aiChannelId = single;
+      restUpdates.aiChannelIds = single ? [single] : [];
     }
     Object.assign(config, restUpdates);
     normalizedGuildConfigs.delete(config);
@@ -811,6 +831,29 @@ class Database {
     const list = this.getGuildConfig(guildId)?.camModeVcIds;
     if (!Array.isArray(list)) return [];
     return Array.from(new Set(list.filter(Boolean).map(String)));
+  }
+
+  getAiChannels(guildId) {
+    if (!guildId) return [];
+    const cfg = this.getGuildConfig(guildId);
+    const list = Array.isArray(cfg?.aiChannelIds) ? cfg.aiChannelIds : [];
+    const primary = cfg?.aiChannelId ? [String(cfg.aiChannelId)] : [];
+    return Array.from(new Set([...list, ...primary].filter(id => /^\d{15,22}$/.test(String(id)))));
+  }
+
+  isAiChannel(guildId, channelId) {
+    if (!guildId || !channelId) return false;
+    return this.getAiChannels(guildId).includes(String(channelId));
+  }
+
+  setAiChannels(guildId, channelIds = [], extra = {}) {
+    if (!guildId) return null;
+    const cleaned = Array.from(new Set((channelIds || []).map(String).filter(id => /^\d{15,22}$/.test(id)))).slice(0, 10);
+    return this.updateGuildConfig(guildId, {
+      aiChannelIds: cleaned,
+      aiChannelId: cleaned[0] || null,
+      ...extra
+    });
   }
 
   isCamModeVc(guildId, channelId) {

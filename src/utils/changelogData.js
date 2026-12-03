@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '04 December 2026',
+    version: 'v4.0.76',
+    headline: 'Human-Like Multilingual Athena AI (English, Tamil & Tanglish), Live Self-Awareness & Flexible AI Channel Binding',
+    summary: 'Overhauled conversational AI mode and !aimode / /aimode channel binding so Athena speaks naturally like an intelligent human friend in English, Tamil, and everyday Tanglish/Thanglish, knows her own live server state (security shields, role position, blocking roles, permissions, bindings & capabilities), remembers multi-turn chat history, and lets admins bind channels smoothly in one step.',
+    whatsNew: [
+      { title: 'Live Bot Self-Awareness Engine (src/utils/athenaSelfState.js)', desc: 'Athena now reads live server state in real time before replying — knowing whether 32-shield Anti-Nuke Security is armed or disarmed, exact security requirement blockers, her highest role position and any higher roles above her, exact granted vs missing Discord permissions, VC/Move protection, AutoMod shields, channel bindings, and the speaker clearance tier.' },
+      { title: 'Interactive !aimode / /aimode Multi-Channel Binding (src/commands/ask.js & interactionCreate.js)', desc: 'Added optional channel selection directly to /aimode toggle, one-click ChannelSelectMenu picker (up to 5 channels), Bind Current Channel & Unbind All buttons, @Mention & Reply Chat toggle, direct !aimode #channel / !aimode bind support, and smart !ai routing.' }
+    ],
+    improvements: [
+      { title: 'Natural Trilingual Human Conversation & Multi-Turn Memory (src/utils/ai.js & personaEngine.js)', desc: 'Removed the robotic CV2 telemetry wrapper and -# grey text forcing from conversational AI mode, added rolling per-channel multi-turn memory, fluent natural English/Tamil/Tanglish detection and mirroring, multi-turn Gemini/Groq/OpenAI/Edge support, and bypassed static caching for stateful chats.' },
+      { title: 'Smart Message Routing & Clearances (src/events/messageCreate.js, database.js, helpers.js & web)', desc: 'Routes normal chat in bound AI channels ahead of prefix-less shortcuts so words like ur/ss never misfire, handles natural @Athena mentions and direct chat replies instead of throwing Unknown Command errors, syncs aiChannelIds & aiMentionEnabled across Discord & Web Dashboard, and adds ask/athena to PUBLIC_COMMANDS.' }
+    ],
+    fixes: [
+      { title: 'Replaced raw <@id> / <#id> tags inside ask.js / aimode cards with clickable formatUserLink() and formatChannelLink() helpers.' }
+    ]
+  },
+  {
+    date: '04 December 2026',
     version: 'v4.0.75',
     headline: 'Upgraded Web & Discord Command Center — Global Search, Full Config Hub & All-Command Armory',
     summary: 'Overhauled both the Web Control Plane and Discord !dashboard to make all 392+ commands and 1,440+ triggers/aliases instantly searchable and configurable, added a Global Ctrl+K Quick-Find palette and sidebar filter, and exposed dedicated Web Dashboard configuration UIs for !vcprotect, !moveprotect, !cammode, !sticky, !autonick, !linksallow, !antighostping, Raid Auto-Shield, Anomaly Guard, Dual-Key, ModMode, ModMail, Stocks, News, and Birthdays.',

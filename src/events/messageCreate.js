@@ -1789,6 +1789,25 @@ export default {
     }
 
     // ==========================================
+    // 3.95 BOUND AI CONVERSATIONAL CHANNEL (Natural Chat Before Prefix-less Shortcuts)
+    // ==========================================
+    const isBoundAiChannel = Boolean(dbConfig.aiModeEnabled && db.isAiChannel?.(message.guild.id, message.channel.id));
+    if (isBoundAiChannel && !message.author.bot && !message.webhookId) {
+      const rawMsgTrimmed = message.content.trim();
+      const hasExplicitServerPrefix = rawMsgTrimmed.startsWith(prefix);
+      const botOwnerEzalActive = isBotOwnerSync(message.author.id) && activeEzalSessions.has(message.author.id);
+
+      if (!hasExplicitServerPrefix && !botOwnerEzalActive && rawMsgTrimmed.length > 0) {
+        const mentionStripRe = new RegExp(`^<@!?${message.client.user.id}>\\s*`);
+        const strippedPrompt = rawMsgTrimmed.replace(mentionStripRe, '').trim() || 'Hey Athena!';
+        import('../commands/ask.js')
+          .then(({ respondConversationalMessage }) => respondConversationalMessage(message, strippedPrompt))
+          .catch(() => null);
+        return;
+      }
+    }
+
+    // ==========================================
     // 4. PREFIX-LESS COMMANDS: PING
     // ==========================================
     if (message.content.toLowerCase().trim() === 'ping') {
@@ -2090,24 +2109,30 @@ export default {
       }
     }
 
-    // --- CONVERSATIONAL AI MODE IN DEDICATED CHANNEL ---
-    if (usedPrefix === null && !message.author.bot && dbConfig.aiModeEnabled && dbConfig.aiChannelId && message.channel.id === dbConfig.aiChannelId) {
-      const prompt = message.content.trim();
-      if (prompt.length > 0) {
-        import('../utils/ai.js').then(async ({ generateAIResponse }) => {
-          import('../commands/ask.js').then(async ({ buildAICV2Container }) => {
-            const aiResult = await generateAIResponse(prompt, {
-              guildId: message.guild.id,
-              userTag: message.author.tag,
-              serverName: message.guild.name
-            });
-            if (aiResult.success) {
-              const accentColor = dbConfig.accentColor || '#00e5ff';
-              const container = buildAICV2Container(message.author, prompt, aiResult, accentColor);
-              await message.reply({ components: [container], flags: MessageFlags.IsComponentsV2 }).catch(() => null);
-            }
-          });
-        }).catch(() => null);
+    // --- CONVERSATIONAL AI MODE (@Athena Mention & Direct Chat Reply Outside Bound Channel) ---
+    if (usedPrefix === null && !message.author.bot && !message.webhookId && dbConfig.aiModeEnabled && dbConfig.aiMentionEnabled !== false) {
+      const cleanText = message.content.trim();
+      if (cleanText.length > 0 && message.reference?.messageId) {
+        const refMsg = message.channel.messages.cache.get(message.reference.messageId) ||
+          await message.channel.messages.fetch(message.reference.messageId).catch(() => null);
+        if (
+          refMsg?.author?.id === message.client.user.id &&
+          (refMsg.components?.length || 0) === 0 &&
+          (refMsg.embeds?.length || 0) === 0
+        ) {
+          import('../commands/ask.js')
+            .then(({ respondConversationalMessage }) => respondConversationalMessage(message, cleanText))
+            .catch(() => null);
+          return;
+        }
+      }
+    }
+
+    if (usedPrefix === botMention || usedPrefix === botMentionNick) {
+      if (dbConfig.aiModeEnabled && dbConfig.aiMentionEnabled !== false && !message.author.bot) {
+        import('../commands/ask.js')
+          .then(({ respondConversationalMessage }) => respondConversationalMessage(message, 'Hey Athena!'))
+          .catch(() => null);
         return;
       }
     }
@@ -2165,8 +2190,17 @@ export default {
       }
     }
 
-    // Intelligent command error correction with fuzzy matching
+    // Intelligent command error correction — or route @Athena natural mention conversationally when AI Mode is ON
     if (!cmd) {
+      const isBotMentionTrigger = usedPrefix === botMentionSpace || usedPrefix === botMentionNickSpace || usedPrefix === botMention || usedPrefix === botMentionNick;
+      if (isBotMentionTrigger && dbConfig.aiModeEnabled && dbConfig.aiMentionEnabled !== false) {
+        const mentionChatText = message.content.slice(usedPrefix.length).trim() || 'Hey Athena!';
+        import('../commands/ask.js')
+          .then(({ respondConversationalMessage }) => respondConversationalMessage(message, mentionChatText))
+          .catch(() => null);
+        return;
+      }
+
       const closest = findClosestCommand(commandName, getCommandKeys());
       const triggerUsed = usedPrefix === '' ? '' : (usedPrefix === prefix ? prefix : `@${message.client.user.username} `);
       

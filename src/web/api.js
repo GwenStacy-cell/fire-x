@@ -2392,7 +2392,9 @@ export function registerDashboardRoutes(app, client) {
       antiNukePunishment: cfg.antiNukePunishment || 'ban',
       antiNukeThreshold: cfg.antiNukeThreshold ?? 1,
       aiModeEnabled: Boolean(cfg.aiModeEnabled),
+      aiMentionEnabled: cfg.aiMentionEnabled !== false,
       aiChannelId: cfg.aiChannelId || '',
+      aiChannelIds: db.getAiChannels ? db.getAiChannels(guild.id) : (cfg.aiChannelId ? [cfg.aiChannelId] : []),
       rateChannelId: db.getRateChannel(guild.id) || '',
       quoteChannelId: cfg.quoteChannelId || '',
       suggestionChannelId: cfg.suggestionChannelId || '',
@@ -2432,7 +2434,13 @@ export function registerDashboardRoutes(app, client) {
       updates.antiNukeThreshold = Math.max(1, Math.min(20, Number.parseInt(b.antiNukeThreshold, 10) || 1));
     }
     if (b.aiModeEnabled !== undefined) updates.aiModeEnabled = Boolean(b.aiModeEnabled);
-    if (b.aiChannelId !== undefined) updates.aiChannelId = cleanId(b.aiChannelId) || null;
+    if (b.aiMentionEnabled !== undefined) updates.aiMentionEnabled = Boolean(b.aiMentionEnabled);
+    if (b.aiChannelIds !== undefined) {
+      updates.aiChannelIds = cleanIdArr(b.aiChannelIds);
+      updates.aiChannelId = updates.aiChannelIds[0] || null;
+    } else if (b.aiChannelId !== undefined) {
+      updates.aiChannelId = cleanId(b.aiChannelId) || null;
+    }
     if (b.rateChannelId !== undefined) db.setRateChannel(guild.id, cleanId(b.rateChannelId) || null);
     if (b.quoteChannelId !== undefined) updates.quoteChannelId = cleanId(b.quoteChannelId) || null;
     if (b.suggestionChannelId !== undefined) updates.suggestionChannelId = cleanId(b.suggestionChannelId) || null;

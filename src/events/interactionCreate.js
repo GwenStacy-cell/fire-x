@@ -650,6 +650,61 @@ export default {
       }).catch(() => null);
     }
 
+    // ==========================================
+    // AIMODE CONVERSATIONAL AI CHANNEL CONTROLS
+    // ==========================================
+    if (
+      (interaction.isChannelSelectMenu?.() && interaction.customId === 'aimode_channel_select') ||
+      (interaction.isButton() && ['aimode_toggle_btn', 'aimode_bind_here', 'aimode_mention_toggle', 'aimode_unbind_all'].includes(interaction.customId))
+    ) {
+      const { canManageAiMode, buildAiModePanel } = await import('../commands/ask.js');
+      if (!interaction.guild || !canManageAiMode(interaction.guild, interaction.member, interaction.user)) {
+        return interaction.reply({
+          ...cv2.danger('Access Denied', `${formatUserLink(interaction.user, interaction.guild)} Only **Extra Owners**, **Server Owner**, or **Bot Owner** can modify Athena AI Mode settings.`),
+          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
+        }).catch(() => null);
+      }
+
+      await interaction.deferUpdate().catch(() => null);
+      const gid = interaction.guild.id;
+      let notice = '';
+
+      if (interaction.customId === 'aimode_channel_select') {
+        const pickedIds = Array.isArray(interaction.values) ? interaction.values.filter(id => /^\d{15,22}$/.test(id)).slice(0, 5) : [];
+        db.setAiChannels(gid, pickedIds, pickedIds.length > 0 ? { aiModeEnabled: true } : {});
+        if (pickedIds.length > 0) {
+          const chLinks = pickedIds.map(id => {
+            const ch = interaction.guild.channels.cache.get(id);
+            return ch ? formatChannelLink(ch, interaction.guild) : `\`${id}\``;
+          }).join(', ');
+          notice = `AI Mode active & bound to ${chLinks}.`;
+        } else {
+          notice = 'Cleared bound AI channels.';
+        }
+      } else if (interaction.customId === 'aimode_toggle_btn') {
+        const cfg = db.getGuildConfig(gid);
+        const nextOn = !cfg.aiModeEnabled;
+        db.updateGuildConfig(gid, { aiModeEnabled: nextOn });
+        notice = nextOn ? 'Conversational AI Mode enabled!' : 'Conversational AI Mode disabled.';
+      } else if (interaction.customId === 'aimode_bind_here') {
+        const existing = db.getAiChannels(gid);
+        const nextIds = existing.includes(interaction.channel.id) ? existing : [...existing, interaction.channel.id];
+        db.setAiChannels(gid, nextIds, { aiModeEnabled: true });
+        notice = `Bound ${formatChannelLink(interaction.channel, interaction.guild)} and enabled AI Mode!`;
+      } else if (interaction.customId === 'aimode_mention_toggle') {
+        const cfg = db.getGuildConfig(gid);
+        const nextMention = !(cfg.aiMentionEnabled !== false);
+        db.updateGuildConfig(gid, { aiMentionEnabled: nextMention });
+        notice = `@Mention & reply conversations set to \`${nextMention ? 'ENABLED' : 'BOUND CHANNELS ONLY'}\`.`;
+      } else if (interaction.customId === 'aimode_unbind_all') {
+        db.setAiChannels(gid, []);
+        notice = 'Unbound all dedicated AI channels.';
+      }
+
+      const panel = await buildAiModePanel(interaction.guild, notice);
+      return interaction.editReply(panel).catch(() => null);
+    }
+
     if (interaction.isButton() && interaction.customId === 'play_tactical_dispatch') {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => null);
       const { dispatchTacticalAudioToVc, createTacticalDispatchAttachment, TACTICAL_DISPATCH_SCRIPTS } = await import('../utils/tacticalAudio.js');

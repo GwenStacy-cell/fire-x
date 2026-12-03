@@ -1,12 +1,107 @@
 import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI, UPTIME_EMOJI } from './emojis.js';
 import fetch from 'node-fetch';
 import { getPersonaSystemInstruction } from './personaEngine.js';
+import { buildAthenaSelfAwarenessBrief, detectConversationLanguageHint } from './athenaSelfState.js';
 
 /**
- * In-memory response cache to serve repeated prompts with ultra-low latency
+ * In-memory response cache to serve repeated static !ask queries with ultra-low latency
  */
 const responseCache = new Map();
 const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+
+/**
+ * Rolling conversational memory per channel so Athena remembers chat context like a real friend
+ */
+const aiChannelMemory = new Map(); // channelId -> [{ role: 'user'|'assistant', authorName, content, timestamp }]
+const MAX_CHANNEL_HISTORY = 16;
+const MEMORY_TTL_MS = 45 * 60 * 1000; // 45 minutes inactivity reset
+
+export function recordChannelConversationTurn(channelId, role, authorName, content) {
+  if (!channelId || !content) return;
+  const now = Date.now();
+  const prev = (aiChannelMemory.get(channelId) || []).filter(m => now - m.timestamp < MEMORY_TTL_MS);
+  prev.push({
+    role: role === 'assistant' ? 'assistant' : 'user',
+    authorName: String(authorName || (role === 'assistant' ? 'Athena' : 'User')).slice(0, 48),
+    content: String(content).slice(0, 1500),
+    timestamp: now
+  });
+  aiChannelMemory.set(channelId, prev.slice(-MAX_CHANNEL_HISTORY));
+}
+
+export async function getChannelConversationHistory(channel, currentMessageId = null, clientUserId = null) {
+  if (!channel?.id) return [];
+  const now = Date.now();
+  let mem = (aiChannelMemory.get(channel.id) || []).filter(m => now - m.timestamp < MEMORY_TTL_MS);
+
+  // If memory is cold (e.g. after bot restart), bootstrap seamlessly from recent Discord messages
+  if (mem.length === 0 && typeof channel.messages?.fetch === 'function') {
+    try {
+      const fetched = await channel.messages.fetch({ limit: 10 });
+      const ordered = Array.from(fetched.values())
+        .filter(m => m.id !== currentMessageId && (m.content || '').trim().length > 0)
+        .sort((a, b) => a.createdTimestamp - b.createdTimestamp)
+        .slice(-8);
+      mem = ordered.map(m => {
+        const isSelf = clientUserId && m.author?.id === clientUserId;
+        const name = m.member?.displayName || m.author?.globalName || m.author?.username || 'User';
+        return {
+          role: isSelf ? 'assistant' : 'user',
+          authorName: isSelf ? 'Athena' : name,
+          content: String(m.content || '').trim().slice(0, 1000),
+          timestamp: m.createdTimestamp || now
+        };
+      });
+      if (mem.length > 0) aiChannelMemory.set(channel.id, mem);
+    } catch { /* ignore */ }
+  }
+  return mem;
+}
+
+export function clearChannelConversationHistory(channelId) {
+  if (channelId) aiChannelMemory.delete(channelId);
+}
+
+/**
+ * Formats natural conversational responses without forcing ugly "-#" tiny grey wrappers,
+ * while strictly keeping AGENTS compliance (no native unicode emojis, no raw <@id>/<#id>).
+ */
+export function formatConversationalReply(rawText, guild = null) {
+  if (!rawText) return '';
+  let text = sanitizeNativeEmojis(rawText);
+  // Strip accidental raw user/channel ID mentions just in case model echoes one
+  text = text.replace(/<@!?(\d{15,22})>/g, (_m, uid) => {
+    const mbr = guild?.members?.cache?.get(uid);
+    return mbr ? (mbr.displayName || mbr.user?.username || `@user`) : 'you';
+  });
+  text = text.replace(/<#(\d{15,22})>/g, (_m, cid) => {
+    const ch = guild?.channels?.cache?.get(cid);
+    return ch ? `#${ch.name}` : `#channel`;
+  });
+  // Trim trailing cutoff bold markers cleanly
+  const boldCount = (text.match(/\*\*/g) || []).length;
+  if (boldCount % 2 !== 0) text += '**';
+  return text.replace(/\n{3,}/g, '\n\n').trim();
+}
+
+export function splitConversationalChunks(text, maxLen = 1950) {
+  const clean = String(text || '').trim();
+  if (!clean) return [];
+  if (clean.length <= maxLen) return [clean];
+  const chunks = [];
+  let rest = clean;
+  while (rest.length > maxLen) {
+    let idx = rest.lastIndexOf('\n\n', maxLen);
+    if (idx < maxLen * 0.5) idx = rest.lastIndexOf('\n', maxLen);
+    if (idx < maxLen * 0.5) idx = rest.lastIndexOf('. ', maxLen);
+    if (idx < maxLen * 0.4) idx = maxLen;
+    else if (rest[idx] === '.') idx += 1;
+    chunks.push(rest.slice(0, idx).trim());
+    rest = rest.slice(idx).trim();
+  }
+  if (rest) chunks.push(rest);
+  return chunks;
+}
 
 /**
  * Strips Discord native emojis from text and ensures 2026 factual ground truth
@@ -257,36 +352,41 @@ export async function generateAIResponse(prompt, context = {}) {
     return { success: false, error: 'Empty prompt provided.' };
   }
 
-  const cacheKey = (context.raw ? 'raw:' : '') + (context.customSystem ? 'sys:' : '') + cleanPrompt.toLowerCase();
-  const cached = responseCache.get(cacheKey);
-  if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
-    return {
-      success: true,
-      text: cached.text,
-      model: cached.model,
-      latencyMs: Math.max(15, Date.now() - startTime)
-    };
-  }
+  const isConversational = Boolean(context.conversational);
+  const bypassCache = Boolean(isConversational || context.forceFresh || (context.history && context.history.length > 0));
+  const cacheKey = (context.raw ? 'raw:' : '') + (context.customSystem ? 'sys:' : '') + (context.guildId || '0') + ':' + cleanPrompt.toLowerCase();
 
-  // Tier 0: Direct Authoritative Ground-Truth Match
-  const directMatch = matchGroundTruth(cleanPrompt);
-  if (directMatch) {
-    const latencyMs = Math.max(24, Date.now() - startTime);
-    const formattedMatch = formatAIToGreyMarkdown(directMatch);
-    responseCache.set(cacheKey, { text: formattedMatch, model: 'Athena Neural v3.8', timestamp: Date.now() });
-    return {
-      success: true,
-      text: formattedMatch,
-      model: 'Athena Neural v3.8',
-      latencyMs
-    };
+  if (!bypassCache) {
+    const cached = responseCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+      return {
+        success: true,
+        text: cached.text,
+        model: cached.model,
+        latencyMs: Math.max(15, Date.now() - startTime)
+      };
+    }
+
+    // Tier 0: Direct Authoritative Ground-Truth Match for direct static !ask queries
+    const directMatch = matchGroundTruth(cleanPrompt);
+    if (directMatch) {
+      const latencyMs = Math.max(24, Date.now() - startTime);
+      const formattedMatch = formatAIToGreyMarkdown(directMatch);
+      responseCache.set(cacheKey, { text: formattedMatch, model: 'Athena Neural', timestamp: Date.now() });
+      return {
+        success: true,
+        text: formattedMatch,
+        model: 'Athena Neural',
+        latencyMs
+      };
+    }
   }
 
   // Live Meteorological Ground-Truth Resolver
   let activePrompt = cleanPrompt;
   const liveWeather = await fetchLiveWeatherTelemetry(cleanPrompt);
   if (liveWeather) {
-    activePrompt += `\n\n[Live Meteorological Sensor Telemetry (Current Verified Ground Truth)]: Location: ${liveWeather.location} | Temperature: ${liveWeather.tempC}°C (${liveWeather.tempF}°F) | Feels Like: ${liveWeather.feelsLikeC}°C | Condition: ${liveWeather.condition} | Humidity: ${liveWeather.humidity}% | Wind: ${liveWeather.windSpeedKmph} km/h ${liveWeather.windDir} | Visibility: ${liveWeather.visibilityKm} km. Answer the user's weather inquiry using this exact live data with grey bold underlined headings.`;
+    activePrompt += `\n\n[Live Meteorological Sensor Telemetry (Current Verified Ground Truth)]: Location: ${liveWeather.location} | Temperature: ${liveWeather.tempC}°C (${liveWeather.tempF}°F) | Feels Like: ${liveWeather.feelsLikeC}°C | Condition: ${liveWeather.condition} | Humidity: ${liveWeather.humidity}% | Wind: ${liveWeather.windSpeedKmph} km/h ${liveWeather.windDir} | Visibility: ${liveWeather.visibilityKm} km. Answer naturally using this live telemetry.`;
   }
 
   // Live Picture / Image Request Resolver
@@ -300,71 +400,105 @@ export async function generateAIResponse(prompt, context = {}) {
         const imgResults = await searchWebImages(imgQuery, 5);
         if (imgResults && imgResults.length > 0) {
           liveImageUrl = imgResults[0].image;
-          activePrompt += `\n\n[Live High-Resolution Web Picture Retrieved from the Internet]: Query: "${imgQuery}" | Title: "${imgResults[0].title}" | Direct Image URL: ${liveImageUrl} | Source: ${imgResults[0].source}. Confirm you found the picture from the web and mention what is shown.`;
+          activePrompt += `\n\n[Live Web Picture Retrieved]: Query: "${imgQuery}" | Title: "${imgResults[0].title}" | URL: ${liveImageUrl}. Confirm you found the image and describe it briefly.`;
         }
       } catch (err) {}
     }
   }
 
-  const systemInstructions = context.customSystem || (context.guildId ? getPersonaSystemInstruction(context.guildId) : [
-    'You are Athena Prime, the elite security, administration, and community AI assistant for Discord servers.',
-    'Temporal Context: The current year is 2026.',
-    'Authoritative Real-World Ground Truth (2026 Timeline):',
-    '- Chief Minister of Tamil Nadu (TN): Thalapathy Vijay (Tamilaga Vettri Kazhagam - TVK) is the current / incumbent Chief Minister of Tamil Nadu. M. K. Stalin (DMK) is the former Chief Minister.',
-    '- Opposition Parties in Tamil Nadu: DMK (led by former CM M. K. Stalin) and AIADMK (led by Edappadi K. Palaniswami) are the main opposition parties. TVK is the ruling party.',
-    '- Under no circumstances state that M. K. Stalin is the current Chief Minister.',
-    'Human-Like Intelligence & Conversational Wit:',
-    '- Think and communicate like a sharp, brilliant, witty human software engineer and Discord security specialist.',
-    '- If a user asks a valid doubt, clarify it with technical depth and clarity.',
-    '- If a user asks for something impossible, humorous, or playful (such as "give me bot ownership", "make me god", or "hack the server"), DO NOT take it literally or invent fake commands. Answer with friendly human wit (e.g. "Nice try! 😄 Sovereignty isn\'t something you can transfer with a chat command..."), explain the technical reality clearly, and guide them to valid alternatives (such as Server Extra Owner !extraowner or temporary voice room transfer !vc transfer).',
-    'Styling and Formatting Rules:',
-    '- Never output horizontal rules, dashed underlines, or divider lines (DO NOT use "---", "===", or "-----").',
-    '- Always prefix every line with "-# " for Discord small grey font.',
-    '- Highlight headings and key concepts using grey bold and underline: "-# **__Heading__**" or "-# • **__Concept:__** Description".',
-    '- Always complete your sentences and words cleanly. Never stop mid-word or cut off.',
-    '- Do not use any standard unicode emojis (no checkmarks, crosses, warning signs).'
-  ].join(' '));
+  // Build live self-awareness snapshot whenever guild/member/client are passed
+  let selfContext = context.selfContext || '';
+  if (!selfContext && (context.guild || context.guildId || context.client)) {
+    try {
+      selfContext = await buildAthenaSelfAwarenessBrief({
+        guild: context.guild || null,
+        member: context.member || null,
+        user: context.user || null,
+        channel: context.channel || null,
+        client: context.client || context.guild?.client || null
+      });
+    } catch { /* fallback safely */ }
+  }
 
-  // Tier 1: Advanced Google Gemini Model (Gemini 3.8 Flash High Pipeline)
+  const languageHint = context.languageHint || detectConversationLanguageHint(cleanPrompt);
+  const systemInstructions = context.customSystem || getPersonaSystemInstruction(context.guildId || context.guild?.id || null, {
+    conversational: isConversational,
+    languageHint,
+    selfContext
+  });
+
+  const formatOutput = (raw) => {
+    if (context.raw) return raw.trim();
+    if (isConversational) return formatConversationalReply(raw, context.guild || null);
+    return formatAIToGreyMarkdown(raw.trim());
+  };
+
+  // Normalize multi-turn history
+  const historyList = Array.isArray(context.history) ? context.history.slice(-14) : [];
+  const speakerLabel = context.speakerName || context.userTag || 'User';
+  const currentUserTurnText = isConversational && speakerLabel ? `[${speakerLabel}]: ${activePrompt}` : activePrompt;
+
+  const openAiMessages = [
+    { role: 'system', content: systemInstructions },
+    ...historyList.map(h => ({
+      role: h.role === 'assistant' ? 'assistant' : 'user',
+      content: h.role === 'assistant' ? h.content : `[${h.authorName || 'User'}]: ${h.content}`
+    })),
+    { role: 'user', content: currentUserTurnText }
+  ];
+
+  // Build alternating Gemini contents array cleanly
+  const geminiContents = [];
+  for (const h of historyList) {
+    const gRole = h.role === 'assistant' ? 'model' : 'user';
+    const gText = h.role === 'assistant' ? h.content : `[${h.authorName || 'User'}]: ${h.content}`;
+    if (geminiContents.length > 0 && geminiContents[geminiContents.length - 1].role === gRole) {
+      geminiContents[geminiContents.length - 1].parts[0].text += `\n${gText}`;
+    } else {
+      geminiContents.push({ role: gRole, parts: [{ text: gText }] });
+    }
+  }
+  if (geminiContents.length > 0 && geminiContents[geminiContents.length - 1].role === 'user') {
+    geminiContents[geminiContents.length - 1].parts[0].text += `\n${currentUserTurnText}`;
+  } else {
+    geminiContents.push({ role: 'user', parts: [{ text: currentUserTurnText }] });
+  }
+
+  // Tier 1: Google Gemini Pipeline (fast real models prioritized so zero 404 stalls)
   const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.GEMINI_KEY;
   if (geminiKey) {
     const userModel = process.env.GEMINI_MODEL?.trim();
     const candidateModels = [
       ...(userModel ? [userModel] : []),
-      'gemini-3.8-flash',
-      'gemini-3.5-flash',
-      'gemini-flash-lite-latest',
-      'gemini-3.7-flash',
-      'gemini-flash-latest'
+      'gemini-2.5-flash',
+      'gemini-flash-latest',
+      'gemini-2.5-flash-lite',
+      'gemini-2.0-flash',
+      'gemini-flash-lite-latest'
     ].filter((v, i, a) => a.indexOf(v) === i);
 
     const modelDisplayNames = {
-      'gemini-3.8-flash': 'Gemini 3.8 Flash (High Intelligence)',
-      'gemini-3.5-flash': 'Gemini 3.5 Flash (High Intelligence)',
-      'gemini-flash-lite-latest': 'Gemini Flash Lite (Ultra-Fast)',
-      'gemini-3.7-flash': 'Gemini 3.7 Flash (High Intelligence)',
-      'gemini-flash-latest': 'Gemini Flash (High Intelligence)'
+      'gemini-2.5-flash': 'Gemini 2.5 Flash',
+      'gemini-flash-latest': 'Gemini Flash',
+      'gemini-2.5-flash-lite': 'Gemini 2.5 Flash Lite',
+      'gemini-2.0-flash': 'Gemini 2.0 Flash',
+      'gemini-flash-lite-latest': 'Gemini Flash Lite'
     };
 
     for (const modelId of candidateModels) {
       try {
         const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${geminiKey}`;
-        
-        // Structured payload with native system_instruction, thinkingConfig high reasoning, and safety settings
+
         const payload = {
           system_instruction: {
             parts: [{ text: systemInstructions }]
           },
-          contents: [
-            { role: 'user', parts: [{ text: activePrompt }] }
-          ],
+          contents: geminiContents,
           generationConfig: {
-            temperature: 0.7,
+            temperature: isConversational ? 0.85 : 0.7,
             topP: 0.95,
-            maxOutputTokens: 3072,
-            thinkingConfig: {
-              thinkingBudget: 2048
-            }
+            maxOutputTokens: isConversational ? 1800 : 3072,
+            ...(modelId.includes('2.5') && !modelId.includes('lite') ? { thinkingConfig: { thinkingBudget: 512 } } : {})
           },
           safetySettings: [
             { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
@@ -375,7 +509,7 @@ export async function generateAIResponse(prompt, context = {}) {
         };
 
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 25000);
+        const timeoutId = setTimeout(() => controller.abort(), 22000);
 
         let res = await fetch(geminiUrl, {
           method: 'POST',
@@ -383,14 +517,12 @@ export async function generateAIResponse(prompt, context = {}) {
           body: JSON.stringify(payload),
           signal: controller.signal
         });
-
         clearTimeout(timeoutId);
 
-        // If model rejected thinkingConfig (400), seamlessly retry once without thinkingConfig
-        if (res.status === 400) {
+        if (res.status === 400 && payload.generationConfig.thinkingConfig) {
           delete payload.generationConfig.thinkingConfig;
           const retryController = new AbortController();
-          const retryTimeoutId = setTimeout(() => retryController.abort(), 20000);
+          const retryTimeoutId = setTimeout(() => retryController.abort(), 18000);
           res = await fetch(geminiUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -402,12 +534,15 @@ export async function generateAIResponse(prompt, context = {}) {
 
         if (res.ok) {
           const data = await res.json();
-          const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          const parts = data?.candidates?.[0]?.content?.parts || [];
+          const text = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('') || parts[0]?.text;
           if (text && text.trim()) {
             const latencyMs = Date.now() - startTime;
-            const cleanedText = context.raw ? text.trim() : formatAIToGreyMarkdown(text.trim());
-            const displayModel = modelDisplayNames[modelId] || `Gemini 3.8 Flash (High Intelligence)`;
-            responseCache.set(cacheKey, { text: cleanedText, model: displayModel, timestamp: Date.now() });
+            const cleanedText = formatOutput(text.trim());
+            const displayModel = modelDisplayNames[modelId] || modelId;
+            if (!bypassCache) {
+              responseCache.set(cacheKey, { text: cleanedText, model: displayModel, timestamp: Date.now() });
+            }
             return {
               success: true,
               text: cleanedText,
@@ -417,13 +552,73 @@ export async function generateAIResponse(prompt, context = {}) {
             };
           }
         }
-      } catch (err) {
-        // Continue to next model in cascade
+      } catch {
+        // Cascade cleanly to next model
       }
     }
   }
 
-  // Tier 2: Resilient Neural Edge Provider (Pollinations.ai via POST JSON)
+  // Tier 2: Groq API (if GROQ_API_KEY configured — great multilingual/Llama-3.3 speed)
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  if (groqKey) {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 18000);
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKey}` },
+        body: JSON.stringify({
+          model: process.env.GROQ_MODEL?.trim() || 'llama-3.3-70b-versatile',
+          messages: openAiMessages,
+          temperature: isConversational ? 0.85 : 0.7,
+          max_tokens: isConversational ? 1600 : 2500
+        }),
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+      if (res.ok) {
+        const data = await res.json();
+        const text = data?.choices?.[0]?.message?.content;
+        if (text && text.trim()) {
+          const cleanedText = formatOutput(text.trim());
+          if (!bypassCache) responseCache.set(cacheKey, { text: cleanedText, model: 'Groq Llama 3.3', timestamp: Date.now() });
+          return { success: true, text: cleanedText, model: 'Groq Llama 3.3', imageUrl: liveImageUrl, latencyMs: Date.now() - startTime };
+        }
+      }
+    } catch { /* cascade */ }
+  }
+
+  // Tier 3: OpenAI API (if OPENAI_API_KEY configured)
+  const openaiKey = process.env.OPENAI_API_KEY?.trim();
+  if (openaiKey) {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 18000);
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${openaiKey}` },
+        body: JSON.stringify({
+          model: process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini',
+          messages: openAiMessages,
+          temperature: isConversational ? 0.85 : 0.7,
+          max_tokens: isConversational ? 1600 : 2500
+        }),
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+      if (res.ok) {
+        const data = await res.json();
+        const text = data?.choices?.[0]?.message?.content;
+        if (text && text.trim()) {
+          const cleanedText = formatOutput(text.trim());
+          if (!bypassCache) responseCache.set(cacheKey, { text: cleanedText, model: 'OpenAI', timestamp: Date.now() });
+          return { success: true, text: cleanedText, model: 'OpenAI', imageUrl: liveImageUrl, latencyMs: Date.now() - startTime };
+        }
+      }
+    } catch { /* cascade */ }
+  }
+
+  // Tier 4: Resilient Neural Edge Provider (Pollinations.ai via multi-turn POST JSON)
   const models = ['openai-fast', 'openai'];
   for (const model of models) {
     try {
@@ -434,12 +629,9 @@ export async function generateAIResponse(prompt, context = {}) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          messages: [
-            { role: 'system', content: systemInstructions },
-            { role: 'user', content: activePrompt }
-          ],
+          messages: openAiMessages,
           model,
-          seed: 42
+          seed: Math.floor(Math.random() * 10000)
         }),
         signal: controller.signal
       });
@@ -450,8 +642,10 @@ export async function generateAIResponse(prompt, context = {}) {
         const text = await res.text();
         if (text && text.trim() && !text.includes('Free limit reached') && !text.includes('pollen key')) {
           const latencyMs = Date.now() - startTime;
-          const cleanedText = context.raw ? text.trim() : formatAIToGreyMarkdown(text.trim());
-          responseCache.set(cacheKey, { text: cleanedText, model: `Athena Neural (${model})`, timestamp: Date.now() });
+          const cleanedText = formatOutput(text.trim());
+          if (!bypassCache) {
+            responseCache.set(cacheKey, { text: cleanedText, model: `Athena Neural (${model})`, timestamp: Date.now() });
+          }
           return {
             success: true,
             text: cleanedText,
@@ -461,22 +655,23 @@ export async function generateAIResponse(prompt, context = {}) {
           };
         }
       }
-    } catch (edgeErr) {
+    } catch {
       // Continue to next model
     }
   }
 
-  // Tier 3: Cloudflare Workers AI Edge Provider (Llama 3.2 3B)
+  // Tier 5: Cloudflare Workers AI Edge Provider (with conversation transcript)
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 12000);
+    const transcript = historyList.map(h => `${h.role === 'assistant' ? 'Athena' : (h.authorName || 'User')}: ${h.content}`).join('\n');
 
     const workerRes = await fetch('https://devtoolbox-api.devtoolbox-api.workers.dev/ai/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        prompt: `${systemInstructions}\n\nUser Question: ${activePrompt}`,
-        max_tokens: 2500
+        prompt: `${systemInstructions}\n\n${transcript ? `Recent Chat:\n${transcript}\n` : ''}${currentUserTurnText}\nAthena:`,
+        max_tokens: 1800
       }),
       signal: controller.signal
     });
@@ -488,8 +683,10 @@ export async function generateAIResponse(prompt, context = {}) {
       const responseText = data?.response || data?.text;
       if (responseText && responseText.trim()) {
         const latencyMs = Date.now() - startTime;
-        const cleanedText = context.raw ? responseText.trim() : formatAIToGreyMarkdown(responseText.trim());
-        responseCache.set(cacheKey, { text: cleanedText, model: 'Athena Neural Edge', timestamp: Date.now() });
+        const cleanedText = formatOutput(responseText.trim());
+        if (!bypassCache) {
+          responseCache.set(cacheKey, { text: cleanedText, model: 'Athena Neural Edge', timestamp: Date.now() });
+        }
         return {
           success: true,
           text: cleanedText,
@@ -499,7 +696,7 @@ export async function generateAIResponse(prompt, context = {}) {
         };
       }
     }
-  } catch (workerErr) {
+  } catch {
     // Edge failed
   }
 

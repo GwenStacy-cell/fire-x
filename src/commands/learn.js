@@ -428,7 +428,7 @@ export const commands = [
     description: 'Autonomous Self-Learning, Lambda AI Threat Autopsy & Defense Flaw Diagnostics.',
     category: 'security',
     permissions: [],
-    aliases: ['lambda', 'ai', 'heuristics', 'behavioral', 'lambdalearn', 'selflearn', 'autolearn'],
+    aliases: ['lambda', 'heuristics', 'behavioral', 'lambdalearn', 'selflearn', 'autolearn'],
     options: [
       {
         name: 'action',
