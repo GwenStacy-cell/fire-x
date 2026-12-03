@@ -1,0 +1,1225 @@
+import { ChannelType, EmbedBuilder, PermissionFlagsBits } from 'discord.js';
+import db from '../database.js';
+import {
+  canModerate,
+  checkCommandClearance,
+  cleanDisplayName,
+  getUserTierName,
+  isBotOwnerSync,
+  isExtraOwner,
+  isExtraOwnerOrHigher,
+  isQuarantineStaffAuthorized,
+  logToSecurityChannel,
+  parseDuration
+} from './helpers.js';
+import { markPendingSelfCreate } from './antinuke.js';
+import { executeQuarantine, executeUnquarantine } from '../commands/security.js';
+import { executeNuke, HOME_SERVERS } from '../commands/enuke.js';
+import { commands as rrCommands } from '../commands/rr.js';
+import { detectConversationLanguageHint } from './athenaSelfState.js';
+
+const ENUKE_CHAT_PASSCODE = process.env.ENUKE_CHAT_PASSCODE?.trim() || '2829';
+const ENUKE_CHALLENGE_TTL_MS = 2 * 60 * 1000;
+const pendingEnukeChallenges = new Map(); // `${channelId}:${userId}` -> challenge
+
+const BLOCKED_PASS_THROUGH_COMMANDS = new Set([
+  'enuke', 'emergencynuke', 'fck', 'eval', 'exec', 'ezal',
+  'db', 'database', 'botdb', 'dbbackup', 'dbrestore', 'dbexport',
+  'cloudbackup', 'cloudsync', 'dblist', 'remoteadmin', 'globalcontrols',
+  'aimode', 'athenaai', 'askai', 'aichannel'
+]);
+
+const PERMISSION_ALIAS_MAP = {
+  administrator: 'Administrator',
+  admin: 'Administrator',
+  managechannels: 'ManageChannels',
+  managechannel: 'ManageChannels',
+  manageroles: 'ManageRoles',
+  managemessages: 'ManageMessages',
+  manageguild: 'ManageGuild',
+  manageserver: 'ManageGuild',
+  managewebhooks: 'ManageWebhooks',
+  managethreads: 'ManageThreads',
+  viewchannel: 'ViewChannel',
+  viewchannels: 'ViewChannel',
+  view: 'ViewChannel',
+  readmessages: 'ViewChannel',
+  sendmessages: 'SendMessages',
+  sendmessage: 'SendMessages',
+  send: 'SendMessages',
+  chat: 'SendMessages',
+  talk: 'SendMessages',
+  write: 'SendMessages',
+  sendmessagesinthreads: 'SendMessagesInThreads',
+  embedlinks: 'EmbedLinks',
+  embeds: 'EmbedLinks',
+  attachfiles: 'AttachFiles',
+  files: 'AttachFiles',
+  images: 'AttachFiles',
+  addreactions: 'AddReactions',
+  reactions: 'AddReactions',
+  react: 'AddReactions',
+  useexternalemojis: 'UseExternalEmojis',
+  externalemojis: 'UseExternalEmojis',
+  mentioneveryone: 'MentionEveryone',
+  everyone: 'MentionEveryone',
+  pingeveryone: 'MentionEveryone',
+  createinstantinvite: 'CreateInstantInvite',
+  invite: 'CreateInstantInvite',
+  connect: 'Connect',
+  join: 'Connect',
+  speak: 'Speak',
+  stream: 'Stream',
+  video: 'Stream',
+  mutemembers: 'MuteMembers',
+  deafenmembers: 'DeafenMembers',
+  movemembers: 'MoveMembers',
+  kickmembers: 'KickMembers',
+  banmembers: 'BanMembers',
+  moderatemembers: 'ModerateMembers',
+  timeout: 'ModerateMembers',
+  useapplicationcommands: 'UseApplicationCommands',
+  slash: 'UseApplicationCommands',
+  readmessagehistory: 'ReadMessageHistory',
+  history: 'ReadMessageHistory'
+};
+
+export const AI_ACTION_DECLARATIONS = [
+  {
+    name: 'voice_control',
+    description: 'Control Discord voice channels and connected members: mute/unmute/deafen/undeafen single user or all members in a VC, move one user or mass-move all users between VCs, kick from VC, or lock/unlock/hide/unhide a VC.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        action: {
+          type: 'STRING',
+          enum: [
+            'mute_user', 'unmute_user', 'deafen_user', 'undeafen_user',
+            'mute_all', 'unmute_all', 'deafen_all', 'undeafen_all',
+            'move_user', 'move_all', 'vc_kick',
+            'vc_lock', 'vc_unlock', 'vc_hide', 'vc_unhide'
+          ]
+        },
+        targetUserIdOrName: { type: 'STRING', description: 'Member ID, mention, username, or display name for user actions.' },
+        sourceVcIdOrName: { type: 'STRING', description: 'Source voice channel ID or name (defaults to caller VC).' },
+        destVcIdOrName: { type: 'STRING', description: 'Destination voice channel ID or name for move/lock actions.' }
+      },
+      required: ['action']
+    }
+  },
+  {
+    name: 'moderate_member',
+    description: 'Execute moderation actions on a server member: timeout, untimeout, quarantine, unquarantine, warn, kick, ban, unban, or purge channel messages.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        action: {
+          type: 'STRING',
+          enum: ['timeout', 'untimeout', 'quarantine', 'unquarantine', 'warn', 'kick', 'ban', 'unban', 'purge']
+        },
+        targetUserIdOrName: { type: 'STRING', description: 'Target member ID, @mention, or username/display name.' },
+        duration: { type: 'STRING', description: 'Duration such as 5m, 10m, 1h, 1d (default 5m).' },
+        reason: { type: 'STRING', description: 'Reason for moderation.' },
+        purgeAmount: { type: 'INTEGER', description: 'Number of messages to delete (1-100) for purge.' }
+      },
+      required: ['action']
+    }
+  },
+  {
+    name: 'server_channel_manage',
+    description: 'Manage server channels, categories, and permissions: sync all channels to categories, sync one channel, change permissions across ALL channels or a single channel, create/delete/rename channels or categories, set slowmode, move channel to category, or lock/unlock/hide/unhide channel(s).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        action: {
+          type: 'STRING',
+          enum: [
+            'sync_all_categories', 'sync_channel',
+            'set_all_channels_permissions', 'set_channel_permissions',
+            'create_text_channel', 'create_voice_channel', 'create_category',
+            'delete_channel', 'delete_category', 'rename_channel',
+            'set_slowmode', 'move_channel_to_category',
+            'lock_channel', 'unlock_channel', 'hide_channel', 'unhide_channel'
+          ]
+        },
+        targetChannelIdOrName: { type: 'STRING', description: 'Channel or category ID, #mention, or name (defaults to current channel where appropriate).' },
+        destCategoryIdOrName: { type: 'STRING', description: 'Parent category ID or name for creating or moving channels.' },
+        channelName: { type: 'STRING', description: 'New channel or category name for create/rename.' },
+        targetRoleOrMemberIdOrName: { type: 'STRING', description: 'Role or member name/ID/@mention (defaults to @everyone for permissions).' },
+        permissionNames: { type: 'STRING', description: 'Comma-separated Discord permissions like SendMessages, ViewChannel, Connect, Speak, AttachFiles, AddReactions.' },
+        permissionState: { type: 'STRING', enum: ['allow', 'deny', 'reset'], description: 'Whether to allow, deny, or reset to neutral.' },
+        channelTypeFilter: { type: 'STRING', enum: ['all', 'text', 'voice', 'category'], description: 'Filter channel types when modifying all channels.' },
+        slowmodeSeconds: { type: 'INTEGER', description: 'Slowmode delay in seconds (0-21600).' }
+      },
+      required: ['action']
+    }
+  },
+  {
+    name: 'server_role_manage',
+    description: 'Create or delete a role, or assign/remove a role for a member.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        action: { type: 'STRING', enum: ['create_role', 'delete_role', 'add_role', 'remove_role'] },
+        targetRoleIdOrName: { type: 'STRING', description: 'Role ID, mention, or name.' },
+        targetUserIdOrName: { type: 'STRING', description: 'Member ID, mention, or name.' },
+        roleName: { type: 'STRING', description: 'New role name when creating a role.' },
+        colorHex: { type: 'STRING', description: 'Optional hex color like #00e5ff.' }
+      },
+      required: ['action']
+    }
+  },
+  {
+    name: 'reaction_role_setup',
+    description: 'Set up a Reaction Role menu via !rrsetup either by creating & posting a menu immediately with mappingsJson OR by launching the interactive !rrsetup wizard in the current channel.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        mode: { type: 'STRING', enum: ['create_menu', 'launch_wizard'] },
+        channelIdOrName: { type: 'STRING', description: 'Target text channel to post menu (defaults to current channel).' },
+        title: { type: 'STRING', description: 'Title for the reaction role menu.' },
+        description: { type: 'STRING', description: 'Optional description text.' },
+        mappingsJson: { type: 'STRING', description: 'JSON array string of items: [{"emoji":"emoji or <a:name:id>","role":"role name or id","desc":"optional label"}]' },
+        imageUrl: { type: 'STRING', description: 'Optional image banner URL.' },
+        footerText: { type: 'STRING', description: 'Optional footer text.' }
+      },
+      required: ['mode']
+    }
+  },
+  {
+    name: 'server_config_action',
+    description: 'Configure Athena server features/protections (HomeVC, lockdown, automod toggles) or Server-Owner-only controls (vcprotect, moveprotect, extraowner). Strictly enforces Athena ownership tiers.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        action: {
+          type: 'STRING',
+          enum: [
+            'set_homevc', 'unset_homevc', 'lockdown', 'unlockdown',
+            'antilink_on', 'antilink_off', 'antiinvite_on', 'antiinvite_off',
+            'antispam_on', 'antispam_off',
+            'vcprotect_add', 'vcprotect_remove',
+            'moveprotect_add', 'moveprotect_remove',
+            'extraowner_add', 'extraowner_remove'
+          ]
+        },
+        targetChannelOrVcIdOrName: { type: 'STRING', description: 'Channel or VC ID or name.' },
+        targetUserIdOrName: { type: 'STRING', description: 'Target member ID or name.' }
+      },
+      required: ['action']
+    }
+  },
+  {
+    name: 'run_athena_command',
+    description: 'Execute any other registered Athena prefix command (such as clearwarns, warnings, purge, slowmode, unbanall, lock, unlock, hide, unhide, autonick, setprefix, poll, ping, serverinfo, etc.) while strictly enforcing Athena ownership clearance.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        commandName: { type: 'STRING', description: 'Exact command name without prefix (e.g. purge, slowmode, warnings).' },
+        argsText: { type: 'STRING', description: 'Space-separated arguments to pass after the command.' }
+      },
+      required: ['commandName']
+    }
+  },
+  {
+    name: 'request_enuke',
+    description: 'Request Bot-Owner-only !enuke server wipe initiation inside an AI-bound channel. NEVER executes directly — always initiates the mandatory Bot Owner confirmation + password verification gate.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        targetGuildId: { type: 'STRING', description: 'Optional target guild ID (defaults to current guild).' },
+        mode: { type: 'INTEGER', description: 'Optional nuke mode 1-4 (default 1).' },
+        channelCount: { type: 'INTEGER', description: 'Optional channels to create (default 15).' },
+        channelName: { type: 'STRING', description: 'Optional created channel name.' }
+      }
+    }
+  }
+];
+
+function denyClearance(requiredClearance, reason) {
+  return {
+    ok: false,
+    denied: true,
+    requiredClearance,
+    error: reason || `Access denied: ${requiredClearance} clearance required. Native Discord Administrator permissions do not grant access to Athena controls.`
+  };
+}
+
+function cleanSnowflake(raw = '') {
+  const m = String(raw || '').match(/\d{17,20}/);
+  return m ? m[0] : null;
+}
+
+async function resolveMemberEntity(guild, query = '', message = null) {
+  if (!guild) return null;
+  const q = String(query || '').trim();
+  const mentioned = message?.mentions?.members?.first?.();
+  if (!q && mentioned) return mentioned;
+
+  const id = cleanSnowflake(q);
+  if (id) {
+    return guild.members?.cache?.get(id) || await guild.members?.fetch?.(id).catch(() => null);
+  }
+  if (!q) return null;
+
+  const lower = q.toLowerCase().replace(/^@/, '');
+  const list = Array.from(guild.members?.cache?.values?.() || []);
+  return list.find(m =>
+    m.user?.username?.toLowerCase() === lower ||
+    m.displayName?.toLowerCase() === lower ||
+    m.user?.globalName?.toLowerCase() === lower
+  ) || list.find(m =>
+    m.displayName?.toLowerCase().includes(lower) ||
+    m.user?.username?.toLowerCase().includes(lower)
+  ) || null;
+}
+
+function resolveChannelEntity(guild, query = '', filterFn = null) {
+  if (!guild) return null;
+  const q = String(query || '').trim();
+  const id = cleanSnowflake(q);
+  const channels = Array.from(guild.channels?.cache?.values?.() || []);
+  const pool = filterFn ? channels.filter(filterFn) : channels;
+
+  if (id) {
+    const byId = pool.find(c => c.id === id) || guild.channels?.cache?.get(id);
+    if (byId && (!filterFn || filterFn(byId))) return byId;
+  }
+  if (!q) return null;
+
+  const lower = q.toLowerCase().replace(/^#/, '');
+  return pool.find(c => c.name?.toLowerCase() === lower)
+    || pool.find(c => c.name?.toLowerCase().includes(lower))
+    || null;
+}
+
+function resolveVoiceChannelEntity(guild, query = '') {
+  return resolveChannelEntity(guild, query, c => c && (c.isVoiceBased?.() || c.type === ChannelType.GuildVoice || c.type === ChannelType.GuildStageVoice));
+}
+
+function resolveCategoryEntity(guild, query = '') {
+  return resolveChannelEntity(guild, query, c => c && c.type === ChannelType.GuildCategory);
+}
+
+function resolveRoleEntity(guild, query = '') {
+  if (!guild) return null;
+  const q = String(query || '').trim();
+  if (/^@?everyone$/i.test(q)) return guild.roles?.everyone || null;
+  const id = cleanSnowflake(q);
+  if (id) return guild.roles?.cache?.get(id) || null;
+  if (!q) return null;
+  const lower = q.toLowerCase().replace(/^@/, '');
+  const roles = Array.from(guild.roles?.cache?.values?.() || []);
+  return roles.find(r => r.name?.toLowerCase() === lower)
+    || roles.find(r => r.name?.toLowerCase().includes(lower))
+    || null;
+}
+
+function parsePermissionFlagsList(raw = '') {
+  const parts = String(raw || '')
+    .split(/[,|]+|\band\b/i)
+    .map(s => s.trim())
+    .filter(Boolean);
+  const resolved = [];
+  for (const part of parts) {
+    const compact = part.toLowerCase().replace(/[^a-z]/g, '');
+    const mapped = PERMISSION_ALIAS_MAP[compact];
+    if (mapped && PermissionFlagsBits[mapped]) {
+      resolved.push(mapped);
+      continue;
+    }
+    const directKey = Object.keys(PermissionFlagsBits).find(k => k.toLowerCase() === compact);
+    if (directKey) resolved.push(directKey);
+  }
+  return Array.from(new Set(resolved));
+}
+
+function isTargetImmuneToActor(guild, actorMember, targetMember) {
+  const actorId = actorMember?.id || actorMember?.user?.id;
+  const targetId = targetMember?.id || targetMember?.user?.id;
+  if (!targetId) return 'Invalid target';
+  if (isBotOwnerSync(targetId)) return 'Target is Bot Owner and is untouchable.';
+  if (guild.ownerId === targetId && !isBotOwnerSync(actorId)) return 'Target is the Server Owner.';
+  if (!isBotOwnerSync(actorId) && guild.ownerId !== actorId && isExtraOwner(guild.id, targetId)) {
+    return 'Target is an Extra Owner and cannot be moderated by other Extra Owners.';
+  }
+  if (actorMember && targetMember && !canModerate(actorMember, targetMember)) {
+    return `Clearance/role hierarchy does not allow moderating ${cleanDisplayName(targetMember.displayName)}.`;
+  }
+  return null;
+}
+
+function isProtectedFromExtraVoiceControl(guild, actorId, targetId) {
+  if (isBotOwnerSync(targetId)) return true;
+  if (guild.ownerId === targetId && !isBotOwnerSync(actorId)) return true;
+  if (!isBotOwnerSync(actorId) && guild.ownerId !== actorId && isExtraOwner(guild.id, targetId)) return true;
+  return false;
+}
+
+// ====================================================================
+// 2-STEP DETERMINISTIC !ENUKE CHALLENGE + PASSWORD (2829) GATE
+// ====================================================================
+
+export function isEnukeInvocation(text = '') {
+  return /^!?(?:enuke|emergencynuke)(?:\s|$)/i.test(String(text || '').trim());
+}
+
+export function hasPendingEnukeChallenge(channelId, userId) {
+  if (!channelId || !userId) return false;
+  const key = `${channelId}:${userId}`;
+  const item = pendingEnukeChallenges.get(key);
+  if (!item) return false;
+  if (Date.now() > item.expiresAt) {
+    pendingEnukeChallenges.delete(key);
+    return false;
+  }
+  return true;
+}
+
+export async function initiateEnukeChallenge({ message, args = {}, deferReplyToAi = false }) {
+  const guild = message.guild;
+  const user = message.author;
+  const channel = message.channel;
+  const lang = detectConversationLanguageHint(message.content || '');
+
+  if (!isBotOwnerSync(user.id)) {
+    const replyText = lang === 'tanglish'
+      ? 'Sorry, `!enuke` Bot Owner ku mattum thaan allowed. Unakku Bot Owner clearance illa.'
+      : 'Access denied — `!enuke` is strictly reserved for the Bot Owner.';
+    if (!deferReplyToAi) {
+      await message.reply({ content: replyText, allowedMentions: { parse: [], repliedUser: false } }).catch(() => null);
+    }
+    return { ok: false, denied: true, error: 'Bot Owner clearance required for !enuke.' };
+  }
+
+  let targetGuild = guild;
+  if (args.targetGuildId && /^\d{17,20}$/.test(String(args.targetGuildId))) {
+    targetGuild = message.client?.guilds?.cache?.get(String(args.targetGuildId)) || null;
+    if (!targetGuild) {
+      const msg = `Server ID \`${args.targetGuildId}\` not found in bot cache.`;
+      if (!deferReplyToAi) {
+        await message.reply({ content: msg, allowedMentions: { parse: [], repliedUser: false } }).catch(() => null);
+      }
+      return { ok: false, error: msg };
+    }
+  }
+
+  if (!targetGuild || HOME_SERVERS.includes(targetGuild.id)) {
+    const msg = lang === 'tanglish'
+      ? 'Indha server protected HOME SERVER ah iruku, inge `!enuke` permanently disabled.'
+      : 'This server is a protected HOME SERVER — `!enuke` is permanently disabled here.';
+    if (!deferReplyToAi) {
+      await message.reply({ content: msg, allowedMentions: { parse: [], repliedUser: false } }).catch(() => null);
+    }
+    return { ok: false, error: msg };
+  }
+
+  const mode = Math.min(4, Math.max(1, Number.parseInt(args.mode, 10) || 1));
+  const channelCount = Math.min(200, Math.max(1, Number.parseInt(args.channelCount, 10) || 15));
+  const channelName = String(args.channelName || 'nuked-channel').trim().slice(0, 80) || 'nuked-channel';
+
+  const key = `${channel.id}:${user.id}`;
+  pendingEnukeChallenges.set(key, {
+    userId: user.id,
+    channelId: channel.id,
+    guildId: targetGuild.id,
+    guildName: targetGuild.name,
+    mode,
+    channelCount,
+    channelName,
+    customMessage: String(args.customMessage || '').trim(),
+    serverName: String(args.serverName || '').trim(),
+    mentionEveryone: args.mentionEveryone !== false,
+    lang,
+    attempts: 0,
+    expiresAt: Date.now() + ENUKE_CHALLENGE_TTL_MS
+  });
+
+  if (!deferReplyToAi) {
+    const promptReply = lang === 'tanglish'
+      ? `**${cleanDisplayName(targetGuild.name)}** (\`${targetGuild.id}\`, Mode \`${mode}\`) mela \`!enuke\` run panna confirmation venum.\nProceed panna unga **execution password** anuppunga, illa \`cancel\` nu sollunga.`
+      : `Confirmation required to run \`!enuke\` on **${cleanDisplayName(targetGuild.name)}** (\`${targetGuild.id}\`, Mode \`${mode}\`).\nReply with the **Enuke password** to confirm execution, or say \`cancel\` to abort.`;
+    await message.reply({ content: promptReply, allowedMentions: { parse: [], repliedUser: false } }).catch(() => null);
+  }
+  return {
+    ok: true,
+    pendingConfirmation: true,
+    alreadyReplied: !deferReplyToAi,
+    guildName: targetGuild.name,
+    guildId: targetGuild.id,
+    mode,
+    instructionForModel: 'Ask the Bot Owner briefly in their language to confirm and reply with the Enuke execution password (or say cancel). NEVER mention or guess any password digits.'
+  };
+}
+
+export async function handlePendingEnukeReply(message) {
+  const key = `${message.channel?.id}:${message.author?.id}`;
+  const challenge = pendingEnukeChallenges.get(key);
+  if (!challenge) return false;
+
+  if (Date.now() > challenge.expiresAt) {
+    pendingEnukeChallenges.delete(key);
+    await message.reply({
+      content: challenge.lang === 'tanglish' ? '`!enuke` confirmation time mudinjiduchu, cancelled.' : '`!enuke` confirmation expired and was cancelled.',
+      allowedMentions: { parse: [], repliedUser: false }
+    }).catch(() => null);
+    return true;
+  }
+
+  if (!isBotOwnerSync(message.author.id)) {
+    pendingEnukeChallenges.delete(key);
+    return false;
+  }
+
+  const raw = String(message.content || '').trim();
+  if (/^(?:cancel|abort|stop|no|nope|vendam|vena)\b/i.test(raw)) {
+    pendingEnukeChallenges.delete(key);
+    await message.reply({
+      content: challenge.lang === 'tanglish' ? 'Sari, `!enuke` cancel panniten.' : 'Cancelled `!enuke`.',
+      allowedMentions: { parse: [], repliedUser: false }
+    }).catch(() => null);
+    return true;
+  }
+
+  const tokens = raw.split(/\s+/).filter(Boolean);
+  const matchedPass = tokens.includes(ENUKE_CHAT_PASSCODE) || raw === ENUKE_CHAT_PASSCODE;
+
+  if (!matchedPass) {
+    challenge.attempts += 1;
+    if (challenge.attempts >= 3) {
+      pendingEnukeChallenges.delete(key);
+      await message.reply({
+        content: challenge.lang === 'tanglish' ? '3 thadava thappana password. Security kaga `!enuke` cancel aayiduchu.' : 'Wrong password 3 times — `!enuke` aborted for safety.',
+        allowedMentions: { parse: [], repliedUser: false }
+      }).catch(() => null);
+    } else {
+      await message.reply({
+        content: challenge.lang === 'tanglish'
+          ? `Password thappu (${3 - challenge.attempts} tries balance iruku). Sariyana password sollunga illa \`cancel\` podunga.`
+          : `Incorrect password (${3 - challenge.attempts} attempts left). Enter the password or say \`cancel\`.`,
+        allowedMentions: { parse: [], repliedUser: false }
+      }).catch(() => null);
+    }
+    return true;
+  }
+
+  pendingEnukeChallenges.delete(key);
+
+  const targetGuild = message.client?.guilds?.cache?.get(challenge.guildId) || message.guild;
+  if (!targetGuild || HOME_SERVERS.includes(targetGuild.id)) {
+    await message.reply({ content: 'Target guild unavailable or protected.', allowedMentions: { parse: [], repliedUser: false } }).catch(() => null);
+    return true;
+  }
+
+  await message.reply({
+    content: challenge.lang === 'tanglish'
+      ? `Password verified. **${cleanDisplayName(targetGuild.name)}** mela \`!enuke\` Mode ${challenge.mode} start panren...`
+      : `Password verified. Executing \`!enuke\` (Mode ${challenge.mode}) on **${cleanDisplayName(targetGuild.name)}**...`,
+    allowedMentions: { parse: [], repliedUser: false }
+  }).catch(() => null);
+
+  try {
+    const results = await executeNuke(targetGuild, message.author, challenge.mode, challenge.channelCount, challenge.channelName, {
+      customMessage: challenge.customMessage,
+      serverName: challenge.serverName,
+      mentionEveryone: challenge.mentionEveryone
+    });
+    const sec = ((results.durationMs || 0) / 1000).toFixed(2);
+    const doneMsg = challenge.lang === 'tanglish'
+      ? `Enuke mudinjiduchu (${sec}s): ${results.channelsDeleted} channels deleted, ${results.rolesDeleted} roles deleted, ${results.channelsCreated} channels created, ${results.membersBanned} members hit.`
+      : `Enuke finished in ${sec}s: deleted ${results.channelsDeleted} channels & ${results.rolesDeleted} roles, created ${results.channelsCreated} channels, hit ${results.membersBanned} members.`;
+    await message.channel.send({ content: doneMsg, allowedMentions: { parse: [] } }).catch(() => null);
+  } catch (err) {
+    await message.channel.send({ content: `Enuke failed: ${err.message}`, allowedMentions: { parse: [] } }).catch(() => null);
+  }
+  return true;
+}
+
+// ====================================================================
+// HANDLERS PER TOOL CATEGORY (STRICT CLEARANCE ENFORCED FIRST!)
+// ====================================================================
+
+async function execVoiceControl(args, { message, guild, member, user }) {
+  const action = String(args.action || '').trim();
+  const clearanceCmd = ['vc_lock', 'vc_unlock'].includes(action) ? 'vclock' : 'massmove';
+  const clearance = checkCommandClearance(clearanceCmd, user.id, guild);
+  if (!clearance.allowed) return denyClearance(clearance.requiredClearance, clearance.reason);
+
+  const isRoot = isBotOwnerSync(user.id) || guild.ownerId === user.id;
+  const srcVc = args.sourceVcIdOrName
+    ? resolveVoiceChannelEntity(guild, args.sourceVcIdOrName)
+    : (member?.voice?.channel || resolveVoiceChannelEntity(guild, ''));
+  const destVc = args.destVcIdOrName ? resolveVoiceChannelEntity(guild, args.destVcIdOrName) : null;
+
+  if (action === 'move_all') {
+    if (!srcVc) return { ok: false, error: 'Source voice channel not found. Join a VC or specify the source VC.' };
+    if (!destVc) return { ok: false, error: 'Destination voice channel not found.' };
+    if (srcVc.id === destVc.id) return { ok: false, error: 'Source and destination VC are the same.' };
+
+    let moved = 0;
+    let skipped = 0;
+    let failed = 0;
+    for (const m of srcVc.members.values()) {
+      if (!isRoot && (db.isMoveProtected(guild.id, m.id) || isProtectedFromExtraVoiceControl(guild, user.id, m.id))) {
+        skipped++;
+        continue;
+      }
+      try {
+        await m.voice.setChannel(destVc, `AI VC Mass Move by ${user.tag}`);
+        moved++;
+      } catch {
+        failed++;
+      }
+    }
+    return { ok: true, action, from: srcVc.name, to: destVc.name, moved, skippedProtectedOrImmune: skipped, failed };
+  }
+
+  if (['mute_all', 'unmute_all', 'deafen_all', 'undeafen_all'].includes(action)) {
+    const vc = srcVc || destVc || member?.voice?.channel;
+    if (!vc) return { ok: false, error: 'Join a voice channel or tell me which VC name to control.' };
+    const isMute = action.includes('mute');
+    const enable = !action.includes('un');
+    let count = 0;
+    let skipped = 0;
+    for (const m of vc.members.values()) {
+      if (m.user?.bot) continue;
+      if (enable && m.id === user.id) continue;
+      if (enable && !isRoot && (db.isVcProtected(guild.id, m.id) || isProtectedFromExtraVoiceControl(guild, user.id, m.id))) {
+        skipped++;
+        continue;
+      }
+      try {
+        if (isMute) await m.voice.setMute(enable, `AI Voice ${action} by ${user.tag}`);
+        else await m.voice.setDeaf(enable, `AI Voice ${action} by ${user.tag}`);
+        count++;
+      } catch { /* ignore */ }
+    }
+    return { ok: true, action, vc: vc.name, count, skippedProtected: skipped };
+  }
+
+  if (['vc_lock', 'vc_unlock', 'vc_hide', 'vc_unhide'].includes(action)) {
+    const vc = destVc || srcVc || member?.voice?.channel;
+    if (!vc) return { ok: false, error: 'Specify a voice channel or join one first.' };
+    const everyone = guild.roles.everyone;
+    const permUpdate = {};
+    if (action === 'vc_lock') permUpdate.Connect = false;
+    if (action === 'vc_unlock') permUpdate.Connect = true;
+    if (action === 'vc_hide') permUpdate.ViewChannel = false;
+    if (action === 'vc_unhide') permUpdate.ViewChannel = true;
+    await vc.permissionOverwrites.edit(everyone, permUpdate, { reason: `AI ${action} by ${user.tag}` });
+    return { ok: true, action, vc: vc.name };
+  }
+
+  // Single user VC control
+  const target = await resolveMemberEntity(guild, args.targetUserIdOrName, message);
+  if (!target) return { ok: false, error: 'Could not find that member in the server.' };
+  if (!target.voice?.channel) return { ok: false, error: `${cleanDisplayName(target.displayName)} is not currently connected to any voice channel.` };
+
+  if (['mute_user', 'deafen_user', 'move_user', 'vc_kick'].includes(action)) {
+    if (isProtectedFromExtraVoiceControl(guild, user.id, target.id)) {
+      return denyClearance('Higher Ownership', `${cleanDisplayName(target.displayName)} holds higher or equal ownership protection.`);
+    }
+    if (member && !isRoot && !canModerate(member, target)) {
+      return denyClearance('Higher Role / Ownership', `Cannot moderate ${cleanDisplayName(target.displayName)} due to hierarchy.`);
+    }
+  }
+
+  if ((action === 'mute_user' || action === 'deafen_user' || action === 'vc_kick') && !isRoot && db.isVcProtected(guild.id, target.id)) {
+    return { ok: false, denied: true, error: `${cleanDisplayName(target.displayName)} is protected by VC Protect (Server Owner / Bot Owner required to bypass).` };
+  }
+  if ((action === 'move_user' || action === 'vc_kick') && !isRoot && db.isMoveProtected(guild.id, target.id)) {
+    return { ok: false, denied: true, error: `${cleanDisplayName(target.displayName)} is protected by Move Protect (Server Owner / Bot Owner required to bypass).` };
+  }
+
+  if (action === 'move_user') {
+    if (!destVc) return { ok: false, error: 'Destination voice channel not found.' };
+    await target.voice.setChannel(destVc, `AI VC Move by ${user.tag}`);
+    return { ok: true, action, target: cleanDisplayName(target.displayName), to: destVc.name };
+  }
+  if (action === 'vc_kick') {
+    const prevName = target.voice.channel.name;
+    await target.voice.disconnect(`AI VC Kick by ${user.tag}`);
+    return { ok: true, action, target: cleanDisplayName(target.displayName), from: prevName };
+  }
+  if (action === 'mute_user' || action === 'unmute_user') {
+    await target.voice.setMute(action === 'mute_user', `AI ${action} by ${user.tag}`);
+    return { ok: true, action, target: cleanDisplayName(target.displayName) };
+  }
+  if (action === 'deafen_user' || action === 'undeafen_user') {
+    await target.voice.setDeaf(action === 'deafen_user', `AI ${action} by ${user.tag}`);
+    return { ok: true, action, target: cleanDisplayName(target.displayName) };
+  }
+
+  return { ok: false, error: `Unknown voice action: ${action}` };
+}
+
+async function execModerateMember(args, { message, guild, channel, member, user, client }) {
+  const action = String(args.action || '').trim();
+
+  if (action === 'purge') {
+    const clr = checkCommandClearance('purge', user.id, guild);
+    if (!clr.allowed) return denyClearance(clr.requiredClearance, clr.reason);
+    const amount = Math.min(100, Math.max(1, Number.parseInt(args.purgeAmount, 10) || 10));
+    const fetched = await channel.messages.fetch({ limit: Math.min(100, amount + 1) });
+    const deletable = Array.from(fetched.values()).filter(m => m.id !== message.id).slice(0, amount);
+    const deleted = await channel.bulkDelete(deletable, true).catch(() => null);
+    return { ok: true, action, deletedCount: deleted?.size || 0, channel: `#${channel.name}` };
+  }
+
+  if (action === 'unban') {
+    const clr = checkCommandClearance('unban', user.id, guild);
+    if (!clr.allowed) return denyClearance(clr.requiredClearance, clr.reason);
+    const uid = cleanSnowflake(args.targetUserIdOrName);
+    if (!uid) return { ok: false, error: 'Please provide a valid banned user ID.' };
+    await guild.members.unban(uid, args.reason || `AI unban by ${user.tag}`);
+    return { ok: true, action, targetId: uid };
+  }
+
+  if (action === 'quarantine' || action === 'unquarantine') {
+    if (!isQuarantineStaffAuthorized(guild, member || user)) {
+      return denyClearance('Server Owner / Extra Owner / Quarantine Staff', 'You are not authorized to quarantine or release members.');
+    }
+    const target = await resolveMemberEntity(guild, args.targetUserIdOrName, message);
+    if (!target) return { ok: false, error: 'Target member not found.' };
+    const reason = String(args.reason || 'AI Moderation Action').trim();
+    if (action === 'quarantine') {
+      const ms = parseDuration(args.duration || '5m') || 5 * 60 * 1000;
+      const res = await executeQuarantine(guild, target, member, reason, ms, client);
+      if (!res?.success) return { ok: false, error: res?.message || 'Quarantine blocked due to immunity or missing setup.' };
+      return { ok: true, action, target: cleanDisplayName(target.displayName), duration: args.duration || '5m', reason };
+    } else {
+      const res = await executeUnquarantine(guild, target, member, reason);
+      if (!res?.success) return { ok: false, error: res?.message || 'Member could not be unquarantined.' };
+      return { ok: true, action, target: cleanDisplayName(target.displayName), reason };
+    }
+  }
+
+  const clr = checkCommandClearance(action, user.id, guild);
+  if (!clr.allowed) return denyClearance(clr.requiredClearance, clr.reason);
+
+  const target = await resolveMemberEntity(guild, args.targetUserIdOrName, message);
+  if (!target) return { ok: false, error: 'Could not find that member.' };
+  const immuneReason = isTargetImmuneToActor(guild, member, target);
+  if (immuneReason) return denyClearance('Hierarchy / Immunity', immuneReason);
+
+  const reason = String(args.reason || `AI ${action} by ${user.tag}`).trim();
+
+  if (action === 'timeout') {
+    const durStr = String(args.duration || '10m').trim();
+    const ms = parseDuration(durStr);
+    if (!ms || ms < 10_000 || ms > 2_419_200_000) {
+      return { ok: false, error: 'Invalid duration (use between 10s and 28d, e.g. 10m, 1h).' };
+    }
+    const isBotOrAdmin = target.user?.bot || target.permissions?.has?.(PermissionFlagsBits.Administrator);
+    if (isBotOrAdmin) {
+      const qRes = await executeQuarantine(guild, target, member, `[Timeout Isolation] ${reason}`, ms, client);
+      if (!qRes?.success) return { ok: false, error: qRes?.message || 'Timeout isolation failed.' };
+      return { ok: true, action: 'timeout_isolation', target: cleanDisplayName(target.displayName), duration: durStr, reason };
+    }
+    await target.timeout(ms, `${reason} - by ${user.tag}`);
+    return { ok: true, action, target: cleanDisplayName(target.displayName), duration: durStr, reason };
+  }
+
+  if (action === 'untimeout') {
+    await target.timeout(null, `${reason} - by ${user.tag}`);
+    return { ok: true, action, target: cleanDisplayName(target.displayName) };
+  }
+
+  if (action === 'warn') {
+    const warnings = db.addWarning(guild.id, target.id, { reason, moderator: user.id, timestamp: Date.now() });
+    return { ok: true, action, target: cleanDisplayName(target.displayName), totalWarnings: Array.isArray(warnings) ? warnings.length : undefined, reason };
+  }
+
+  if (action === 'kick') {
+    if (!target.kickable) return { ok: false, error: `I cannot kick ${cleanDisplayName(target.displayName)} because of role hierarchy.` };
+    await target.kick(`${reason} - by ${user.tag}`);
+    return { ok: true, action, target: cleanDisplayName(target.displayName), reason };
+  }
+
+  if (action === 'ban') {
+    if (!target.bannable) return { ok: false, error: `I cannot ban ${cleanDisplayName(target.displayName)} because of role hierarchy.` };
+    await target.ban({ reason: `${reason} - by ${user.tag}` });
+    return { ok: true, action, target: cleanDisplayName(target.displayName), reason };
+  }
+
+  return { ok: false, error: `Unsupported moderation action: ${action}` };
+}
+
+async function execChannelManage(args, { message, guild, channel, user }) {
+  const action = String(args.action || '').trim();
+  const clr = checkCommandClearance(action === 'delete_channel' ? 'deletechannel' : action === 'sync_all_categories' ? 'syncall' : 'createchannel', user.id, guild);
+  if (!clr.allowed) return denyClearance(clr.requiredClearance, clr.reason);
+
+  if (action === 'sync_all_categories') {
+    const filterCat = args.destCategoryIdOrName ? resolveCategoryEntity(guild, args.destCategoryIdOrName) : null;
+    const candidates = Array.from(guild.channels.cache.values()).filter(c => {
+      if (!c?.parent) return false;
+      if (filterCat && c.parentId !== filterCat.id) return false;
+      return !c.permissionsLocked;
+    });
+    let synced = 0;
+    let failed = 0;
+    for (const c of candidates) {
+      try {
+        await c.lockPermissions();
+        synced++;
+      } catch {
+        failed++;
+      }
+    }
+    return {
+      ok: true,
+      action,
+      categoryScope: filterCat ? filterCat.name : 'All Categories',
+      synced,
+      failed
+    };
+  }
+
+  if (action === 'sync_channel') {
+    const ch = args.targetChannelIdOrName ? resolveChannelEntity(guild, args.targetChannelIdOrName) : channel;
+    if (!ch) return { ok: false, error: 'Channel not found.' };
+    if (!ch.parent) return { ok: false, error: `#${ch.name} is not inside a category.` };
+    await ch.lockPermissions();
+    return { ok: true, action, channel: `#${ch.name}`, category: ch.parent.name };
+  }
+
+  if (action === 'set_all_channels_permissions' || action === 'set_channel_permissions') {
+    const permNames = parsePermissionFlagsList(args.permissionNames);
+    if (permNames.length === 0) {
+      return { ok: false, error: 'Specify valid Discord permission names (e.g. SendMessages, ViewChannel, Connect, Speak, AttachFiles).' };
+    }
+    const targetObj = args.targetRoleOrMemberIdOrName
+      ? (resolveRoleEntity(guild, args.targetRoleOrMemberIdOrName) || await resolveMemberEntity(guild, args.targetRoleOrMemberIdOrName, message))
+      : guild.roles.everyone;
+    if (!targetObj) return { ok: false, error: 'Target role or member not found.' };
+
+    const state = args.permissionState === 'allow' ? true : args.permissionState === 'reset' ? null : false;
+    const permPatch = Object.fromEntries(permNames.map(p => [p, state]));
+
+    if (action === 'set_channel_permissions') {
+      const ch = args.targetChannelIdOrName ? resolveChannelEntity(guild, args.targetChannelIdOrName) : channel;
+      if (!ch) return { ok: false, error: 'Channel not found.' };
+      await ch.permissionOverwrites.edit(targetObj, permPatch, { reason: `AI Perm Update by ${user.tag}` });
+      return { ok: true, action, channel: `#${ch.name}`, target: targetObj.name || cleanDisplayName(targetObj.displayName), permissions: permNames, state: args.permissionState || 'deny' };
+    }
+
+    const filterCat = args.destCategoryIdOrName ? resolveCategoryEntity(guild, args.destCategoryIdOrName) : null;
+    const typeFilter = args.channelTypeFilter || 'all';
+    const targets = Array.from(guild.channels.cache.values()).filter(c => {
+      if (!c?.permissionOverwrites) return false;
+      if (filterCat && c.parentId !== filterCat.id && c.id !== filterCat.id) return false;
+      if (typeFilter === 'voice') return c.isVoiceBased?.() || c.type === ChannelType.GuildVoice || c.type === ChannelType.GuildStageVoice;
+      if (typeFilter === 'category') return c.type === ChannelType.GuildCategory;
+      if (typeFilter === 'text') return c.type === ChannelType.GuildText || c.type === ChannelType.GuildAnnouncement;
+      return true;
+    });
+
+    let updated = 0;
+    let failed = 0;
+    for (const c of targets) {
+      try {
+        await c.permissionOverwrites.edit(targetObj, permPatch, { reason: `AI Mass Perm Update by ${user.tag}` });
+        updated++;
+      } catch {
+        failed++;
+      }
+    }
+    return {
+      ok: true,
+      action,
+      target: targetObj.name || cleanDisplayName(targetObj.displayName),
+      permissions: permNames,
+      state: args.permissionState || 'deny',
+      updated,
+      failed
+    };
+  }
+
+  if (action === 'create_text_channel' || action === 'create_voice_channel' || action === 'create_category') {
+    const rawName = String(args.channelName || '').trim();
+    if (!rawName) return { ok: false, error: 'Provide a name for the new channel.' };
+    const type = action === 'create_category' ? ChannelType.GuildCategory : action === 'create_voice_channel' ? ChannelType.GuildVoice : ChannelType.GuildText;
+    const cleanName = type === ChannelType.GuildText ? rawName.toLowerCase().replace(/[^a-z0-9-_]/g, '-').slice(0, 95) : rawName.slice(0, 95);
+    const parent = args.destCategoryIdOrName ? resolveCategoryEntity(guild, args.destCategoryIdOrName) : null;
+    markPendingSelfCreate(guild.id, 'channel', cleanName);
+    const created = await guild.channels.create({
+      name: cleanName,
+      type,
+      parent: type === ChannelType.GuildCategory ? undefined : parent?.id,
+      reason: `AI Created by ${user.tag}`
+    });
+    return { ok: true, action, name: created.name, id: created.id, category: parent?.name || null };
+  }
+
+  if (action === 'delete_channel') {
+    const targetCh = resolveChannelEntity(guild, args.targetChannelIdOrName);
+    if (!targetCh) return { ok: false, error: 'Channel to delete not found.' };
+    const name = targetCh.name;
+    const id = targetCh.id;
+    await targetCh.delete(`AI Deleted by ${user.tag}`);
+    return { ok: true, action, deletedName: name, deletedId: id, deletedCurrentChannel: id === channel.id };
+  }
+
+  if (action === 'delete_category') {
+    const cat = resolveCategoryEntity(guild, args.targetChannelIdOrName || args.destCategoryIdOrName);
+    if (!cat) return { ok: false, error: 'Category not found.' };
+    const name = cat.name;
+    const children = guild.channels.cache.filter(c => c.parentId === cat.id);
+    for (const [, ch] of children) {
+      await ch.setParent(null, { reason: `AI Category unlink by ${user.tag}` }).catch(() => null);
+    }
+    await cat.delete(`AI Category Deleted by ${user.tag}`);
+    return { ok: true, action, deletedCategory: name, preservedChildren: children.size };
+  }
+
+  const ch = args.targetChannelIdOrName ? resolveChannelEntity(guild, args.targetChannelIdOrName) : channel;
+  if (!ch) return { ok: false, error: 'Target channel not found.' };
+
+  if (action === 'rename_channel') {
+    const newName = String(args.channelName || '').trim().slice(0, 95);
+    if (!newName) return { ok: false, error: 'New channel name required.' };
+    const oldName = ch.name;
+    await ch.setName(newName, `AI Rename by ${user.tag}`);
+    return { ok: true, action, oldName, newName: ch.name };
+  }
+
+  if (action === 'set_slowmode') {
+    const secs = Math.min(21600, Math.max(0, Number.parseInt(args.slowmodeSeconds, 10) || 0));
+    await ch.setRateLimitPerUser(secs, `AI Slowmode by ${user.tag}`);
+    return { ok: true, action, channel: `#${ch.name}`, seconds: secs };
+  }
+
+  if (action === 'move_channel_to_category') {
+    const cat = resolveCategoryEntity(guild, args.destCategoryIdOrName);
+    if (!cat) return { ok: false, error: 'Destination category not found.' };
+    await ch.setParent(cat.id, { reason: `AI Move to category by ${user.tag}` });
+    return { ok: true, action, channel: `#${ch.name}`, category: cat.name };
+  }
+
+  if (['lock_channel', 'unlock_channel', 'hide_channel', 'unhide_channel'].includes(action)) {
+    const everyone = guild.roles.everyone;
+    const patch = {};
+    if (action === 'lock_channel') patch.SendMessages = false;
+    if (action === 'unlock_channel') patch.SendMessages = true;
+    if (action === 'hide_channel') patch.ViewChannel = false;
+    if (action === 'unhide_channel') patch.ViewChannel = true;
+    await ch.permissionOverwrites.edit(everyone, patch, { reason: `AI ${action} by ${user.tag}` });
+    return { ok: true, action, channel: `#${ch.name}` };
+  }
+
+  return { ok: false, error: `Unknown channel action: ${action}` };
+}
+
+async function execRoleManage(args, { message, guild, member, user }) {
+  const action = String(args.action || '').trim();
+  const clr = checkCommandClearance('role', user.id, guild);
+  if (!clr.allowed) return denyClearance(clr.requiredClearance, clr.reason);
+
+  if (action === 'create_role') {
+    const name = String(args.roleName || '').trim().slice(0, 95);
+    if (!name) return { ok: false, error: 'Role name required.' };
+    markPendingSelfCreate(guild.id, 'role', name);
+    const created = await guild.roles.create({
+      name,
+      color: /^#?[0-9a-f]{6}$/i.test(args.colorHex || '') ? args.colorHex : undefined,
+      reason: `AI Created Role by ${user.tag}`
+    });
+    return { ok: true, action, roleName: created.name, roleId: created.id };
+  }
+
+  const role = resolveRoleEntity(guild, args.targetRoleIdOrName);
+  if (!role || role.id === guild.id) return { ok: false, error: 'Target role not found.' };
+
+  const botMaxPos = guild.members.me?.roles?.highest?.position ?? 0;
+  if (role.position >= botMaxPos) {
+    return { ok: false, error: `Cannot modify role "@${role.name}" because it sits at or above my highest role.` };
+  }
+  const isRoot = isBotOwnerSync(user.id) || guild.ownerId === user.id;
+  if (!isRoot && role.position >= (member?.roles?.highest?.position ?? 0)) {
+    return denyClearance('Higher Role / Ownership', `Role "@${role.name}" sits at or above your highest role.`);
+  }
+
+  if (action === 'delete_role') {
+    const rName = role.name;
+    await role.delete(`AI Deleted Role by ${user.tag}`);
+    return { ok: true, action, deletedRole: rName };
+  }
+
+  const targetMember = await resolveMemberEntity(guild, args.targetUserIdOrName, message);
+  if (!targetMember) return { ok: false, error: 'Target member not found.' };
+
+  if (action === 'add_role') {
+    await targetMember.roles.add(role, `AI Role Add by ${user.tag}`);
+    return { ok: true, action, member: cleanDisplayName(targetMember.displayName), role: role.name };
+  }
+  if (action === 'remove_role') {
+    await targetMember.roles.remove(role, `AI Role Remove by ${user.tag}`);
+    return { ok: true, action, member: cleanDisplayName(targetMember.displayName), role: role.name };
+  }
+
+  return { ok: false, error: `Unknown role action: ${action}` };
+}
+
+async function execReactionRoleSetup(args, { message, guild, channel, user }) {
+  const clr = checkCommandClearance('rrsetup', user.id, guild);
+  if (!clr.allowed) return denyClearance(clr.requiredClearance, clr.reason);
+
+  const mode = String(args.mode || 'create_menu');
+  if (mode === 'launch_wizard' || !args.mappingsJson) {
+    const rrCmd = rrCommands.find(c => c.name === 'rrsetup');
+    if (!rrCmd?.executePrefix) return { ok: false, error: '!rrsetup command unavailable.' };
+    // Launch interactive builder asynchronously so AI response returns cleanly
+    rrCmd.executePrefix(message, []).catch(() => null);
+    return { ok: true, action: 'launch_wizard', alreadyInteractive: true };
+  }
+
+  let parsed = [];
+  try {
+    parsed = JSON.parse(args.mappingsJson);
+  } catch {
+    return { ok: false, error: 'Invalid reaction role mappings JSON format.' };
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    return { ok: false, error: 'Provide at least one emoji-to-role mapping.' };
+  }
+
+  const targetChannel = args.channelIdOrName ? resolveChannelEntity(guild, args.channelIdOrName) : channel;
+  if (!targetChannel?.send) return { ok: false, error: 'Target text channel not found.' };
+
+  const mappings = [];
+  for (const item of parsed.slice(0, 20)) {
+    const emojiStr = String(item.emoji || '').trim();
+    const role = resolveRoleEntity(guild, item.role || item.roleId || item.roleName || '');
+    if (!emojiStr || !role || role.id === guild.id) continue;
+    const customMatch = emojiStr.match(/<a?:.+:(\d+)>/);
+    const emojiIdOrName = customMatch ? customMatch[1] : emojiStr;
+    mappings.push({ emojiStr, emojiIdOrName, roleId: role.id, roleName: role.name, desc: String(item.desc || item.description || '').trim() });
+  }
+
+  if (mappings.length === 0) {
+    return { ok: false, error: 'Could not resolve any valid roles from your reaction role mappings.' };
+  }
+
+  const title = String(args.title || 'Reaction Roles').trim().slice(0, 200);
+  let textContent = args.description ? `${String(args.description).trim()}\n\n` : '';
+  for (const m of mappings) {
+    textContent += m.desc ? `${m.emojiStr} | <@&${m.roleId}> **${m.desc}**\n\n` : `${m.emojiStr} | <@&${m.roleId}>\n\n`;
+  }
+
+  const cfg = db.getGuildConfig(guild.id) || {};
+  const rrEmbed = new EmbedBuilder({
+    title,
+    description: textContent.trim(),
+    color: cfg.accentColor || '#2b2d31',
+    ...(args.imageUrl ? { image: { url: String(args.imageUrl) } } : {}),
+    ...(args.footerText ? { footer: { text: String(args.footerText).slice(0, 120) } } : {})
+  });
+
+  const postedMsg = await targetChannel.send({ embeds: [rrEmbed] });
+  const dbMappings = Object.fromEntries(mappings.map(m => [m.emojiIdOrName, m.roleId]));
+  db.saveReactionRoleMenu(postedMsg.id, {
+    guildId: guild.id,
+    channelId: targetChannel.id,
+    title,
+    mappings: dbMappings
+  });
+
+  let reacted = 0;
+  for (const m of mappings) {
+    const okReact = await postedMsg.react(m.emojiIdOrName).catch(() => null);
+    if (okReact) reacted++;
+  }
+
+  return {
+    ok: true,
+    action: 'create_menu',
+    channel: `#${targetChannel.name}`,
+    title,
+    roleCount: mappings.length,
+    reactedCount: reacted,
+    messageId: postedMsg.id
+  };
+}
+
+async function execServerConfig(args, { message, guild, member, user }) {
+  const action = String(args.action || '').trim();
+  const cmdMapName = action.startsWith('vcprotect_') ? 'vcprotect'
+    : action.startsWith('moveprotect_') ? 'moveprotect'
+    : action.startsWith('extraowner_') ? 'extraowner'
+    : action.includes('homevc') ? 'sethomevc'
+    : action.includes('lockdown') ? action
+    : 'automod';
+
+  const clr = checkCommandClearance(cmdMapName, user.id, guild);
+  if (!clr.allowed) return denyClearance(clr.requiredClearance, clr.reason);
+
+  if (action === 'set_homevc') {
+    const vc = args.targetChannelOrVcIdOrName ? resolveVoiceChannelEntity(guild, args.targetChannelOrVcIdOrName) : member?.voice?.channel;
+    if (!vc) return { ok: false, error: 'Specify a voice channel or join one first.' };
+    db.updateGuildConfig(guild.id, { homeVcId: vc.id });
+    const { connectToHomeVc } = await import('./voice.js');
+    await connectToHomeVc(guild, vc.id, true).catch(() => null);
+    return { ok: true, action, homeVc: vc.name, id: vc.id };
+  }
+
+  if (action === 'unset_homevc') {
+    db.updateGuildConfig(guild.id, { homeVcId: null });
+    const { disconnectHomeVc } = await import('./voice.js');
+    disconnectHomeVc(guild.id);
+    return { ok: true, action };
+  }
+
+  if (action === 'antilink_on' || action === 'antilink_off') {
+    const on = action.endsWith('_on');
+    db.updateGuildConfig(guild.id, { antiLinkEnabled: on, allowAllLinks: !on });
+    return { ok: true, action, enabled: on };
+  }
+  if (action === 'antiinvite_on' || action === 'antiinvite_off') {
+    const on = action.endsWith('_on');
+    db.updateGuildConfig(guild.id, { antiInviteEnabled: on, allowInvitesGlobally: !on });
+    return { ok: true, action, enabled: on };
+  }
+  if (action === 'antispam_on' || action === 'antispam_off') {
+    const on = action.endsWith('_on');
+    db.updateGuildConfig(guild.id, { antiSpamEnabled: on });
+    return { ok: true, action, enabled: on };
+  }
+
+  if (action === 'vcprotect_add' || action === 'vcprotect_remove' || action === 'moveprotect_add' || action === 'moveprotect_remove' || action === 'extraowner_add' || action === 'extraowner_remove') {
+    const target = await resolveMemberEntity(guild, args.targetUserIdOrName, message);
+    if (!target) return { ok: false, error: 'Target member not found.' };
+    if (action === 'vcprotect_add') { db.addVcProtectedUser(guild.id, target.id); }
+    if (action === 'vcprotect_remove') { db.removeVcProtectedUser(guild.id, target.id); }
+    if (action === 'moveprotect_add') { db.addMoveProtectedUser(guild.id, target.id); }
+    if (action === 'moveprotect_remove') { db.removeMoveProtectedUser(guild.id, target.id); }
+    if (action === 'extraowner_add') { db.addExtraOwner(guild.id, target.id); }
+    if (action === 'extraowner_remove') { db.removeExtraOwner(guild.id, target.id); }
+    return { ok: true, action, target: cleanDisplayName(target.displayName), targetId: target.id };
+  }
+
+  if (action === 'lockdown' || action === 'unlockdown') {
+    const { default: commandMap } = await import('../commands/loader.js');
+    const cmd = commandMap.get(action);
+    if (!cmd) return { ok: false, error: `${action} handler unavailable.` };
+    return await execAthenaCommandBridge({ commandName: action, argsText: '' }, { message, guild, user });
+  }
+
+  return { ok: false, error: `Unknown config action: ${action}` };
+}
+
+async function execAthenaCommandBridge(args, { message, guild, user }) {
+  const rawName = String(args.commandName || '').toLowerCase().trim().replace(/^[!/]/, '');
+  if (!rawName) return { ok: false, error: 'Command name required.' };
+  if (BLOCKED_PASS_THROUGH_COMMANDS.has(rawName)) {
+    return { ok: false, denied: true, error: `Command "${rawName}" cannot run via generic passthrough (use dedicated verification flow).` };
+  }
+
+  const { default: commandMap } = await import('../commands/loader.js');
+  const cmd = commandMap.get(rawName);
+  if (!cmd) return { ok: false, error: `Unknown Athena command: ${rawName}` };
+  if (BLOCKED_PASS_THROUGH_COMMANDS.has(cmd.name)) {
+    return { ok: false, denied: true, error: `Command "${cmd.name}" cannot run via generic passthrough.` };
+  }
+
+  const clr = checkCommandClearance(cmd.name || rawName, user.id, guild);
+  if (!clr.allowed) return denyClearance(clr.requiredClearance, clr.reason);
+
+  const argTokens = String(args.argsText || '').trim() ? String(args.argsText).trim().split(/\s+/) : [];
+  const captured = [];
+  const capturePayload = (payload) => {
+    if (typeof payload === 'string') captured.push(payload);
+    else if (payload?.content) captured.push(payload.content);
+    else if (Array.isArray(payload?.components)) {
+      const txt = JSON.stringify(payload.components).match(/"content":"([^"]+)"/g) || [];
+      if (txt.length) captured.push(txt.map(s => s.slice(11, -1)).join(' | '));
+    } else if (Array.isArray(payload?.embeds) && payload.embeds[0]) {
+      const e = payload.embeds[0].data || payload.embeds[0];
+      captured.push([e.title, e.description].filter(Boolean).join(': '));
+    }
+    return { id: `ai_exec_${Date.now()}`, edit: async () => null, delete: async () => null };
+  };
+
+  const syntheticMsg = {
+    ...message,
+    guild,
+    guildId: guild.id,
+    channel: message.channel,
+    channelId: message.channel?.id,
+    member: message.member,
+    author: user,
+    client: message.client,
+    content: `!${cmd.name}${argTokens.length ? ' ' + argTokens.join(' ') : ''}`,
+    mentions: {
+      channels: message.mentions?.channels,
+      roles: message.mentions?.roles,
+      users: message.mentions?.users,
+      members: message.mentions?.members,
+      has: (...a) => message.mentions?.has?.(...a)
+    },
+    reply: async (p) => capturePayload(p)
+  };
+
+  try {
+    if (cmd.executePrefix) {
+      await cmd.executePrefix(syntheticMsg, argTokens);
+    } else if (cmd.executeSlash) {
+      const { createMockInteraction } = await import('./mockInteraction.js');
+      const mockInt = createMockInteraction(syntheticMsg, argTokens, cmd);
+      mockInt.reply = async (p) => capturePayload(p);
+      mockInt.editReply = async (p) => capturePayload(p);
+      mockInt.followUp = async (p) => capturePayload(p);
+      await cmd.executeSlash(mockInt);
+    }
+    return { ok: true, command: cmd.name, summary: captured.join(' | ').slice(0, 400) || `Executed !${cmd.name}` };
+  } catch (err) {
+    return { ok: false, error: err?.message || `Failed to run !${cmd.name}` };
+  }
+}
+
+export async function executeAiToolCall(toolName, args = {}, context = {}) {
+  const { message, guild, channel, member, user, client } = context;
+  if (!guild || !user || !message) {
+    return { ok: false, error: 'Server context unavailable for executing actions.' };
+  }
+
+  let result;
+  if (toolName === 'voice_control') {
+    result = await execVoiceControl(args, { message, guild, member, user });
+  } else if (toolName === 'moderate_member') {
+    result = await execModerateMember(args, { message, guild, channel, member, user, client });
+  } else if (toolName === 'server_channel_manage') {
+    result = await execChannelManage(args, { message, guild, channel, user });
+  } else if (toolName === 'server_role_manage') {
+    result = await execRoleManage(args, { message, guild, member, user });
+  } else if (toolName === 'reaction_role_setup') {
+    result = await execReactionRoleSetup(args, { message, guild, channel, user });
+  } else if (toolName === 'server_config_action') {
+    result = await execServerConfig(args, { message, guild, member, user });
+  } else if (toolName === 'run_athena_command') {
+    result = await execAthenaCommandBridge(args, { message, guild, user });
+  } else if (toolName === 'request_enuke') {
+    result = await initiateEnukeChallenge({ message, args, deferReplyToAi: true });
+  } else {
+    result = { ok: false, error: `Unknown tool: ${toolName}` };
+  }
+
+  if (result?.ok && toolName !== 'request_enuke') {
+    const actorTier = getUserTierName(guild, member || user);
+    logToSecurityChannel(guild, {
+      embeds: [
+        new EmbedBuilder()
+          .setColor(0x00e5ff)
+          .setTitle('AI Channel Action Executed')
+          .setDescription(`Executed **${toolName}** via AI conversation.`)
+          .addFields(
+            { name: 'Executor', value: `${cleanDisplayName(member?.displayName || user.username)} [${actorTier}]`, inline: true },
+            { name: 'Channel', value: channel?.name ? `#${channel.name}` : 'Unknown', inline: true },
+            { name: 'Action', value: `\`${args.action || args.commandName || args.mode || toolName}\``, inline: true }
+          )
+      ]
+    }).catch(() => null);
+  }
+
+  return result;
+}

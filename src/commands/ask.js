@@ -26,6 +26,7 @@ import {
   splitConversationalChunks
 } from '../utils/ai.js';
 import { AI_PERSONAS } from '../utils/personaEngine.js';
+import { AI_ACTION_DECLARATIONS, executeAiToolCall } from '../utils/aiActionExecutor.js';
 import { cleanDisplayName, formatChannelLink, formatUserLink, isExtraOwnerOrHigher, isBotOwnerSync } from '../utils/helpers.js';
 
 const AI_ALLOWED_CHANNEL_TYPES = [
@@ -85,6 +86,17 @@ export async function respondConversationalMessage(message, rawPromptText) {
     conversational: true,
     history,
     replyText,
+    tools: guild ? AI_ACTION_DECLARATIONS : undefined,
+    onToolCall: guild
+      ? (toolName, toolArgs) => executeAiToolCall(toolName, toolArgs, {
+          message,
+          guild,
+          channel,
+          member,
+          user,
+          client: message.client
+        })
+      : undefined,
     forceFresh: true
   });
 
@@ -94,6 +106,10 @@ export async function respondConversationalMessage(message, rawPromptText) {
 
   recordChannelConversationTurn(channel.id, 'user', speakerName, promptText);
   recordChannelConversationTurn(channel.id, 'assistant', 'Athena', aiResult.text);
+
+  if (aiResult.alreadyReplied) {
+    return true;
+  }
 
   const chunks = splitConversationalChunks(aiResult.text, 1950);
   const allowedMentions = { parse: [], repliedUser: false };

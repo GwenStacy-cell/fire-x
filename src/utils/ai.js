@@ -508,76 +508,121 @@ export async function generateAIResponse(prompt, context = {}) {
       try {
         const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${geminiKey}`;
         const supportsThinkingBudget = modelId.includes('gemini-3-') || modelId.includes('gemini-3.1-') || modelId.includes('2.5');
+        const hasTools = Array.isArray(context.tools) && context.tools.length > 0 && typeof context.onToolCall === 'function';
+        const turnContents = geminiContents.map(c => ({ role: c.role, parts: c.parts.map(p => ({ ...p })) }));
+        const executedActions = [];
+        let alreadyReplied = false;
+        let finalText = '';
+        let abortedByError = false;
 
-        const payload = {
-          system_instruction: {
-            parts: [{ text: systemInstructions }]
-          },
-          contents: geminiContents,
-          generationConfig: {
-            temperature: isConversational ? 0.65 : 0.7,
-            topP: 0.9,
-            maxOutputTokens: isConversational ? 1000 : 3072,
-            ...(supportsThinkingBudget ? { thinkingConfig: { thinkingBudget: isConversational ? 0 : 256 } } : {})
-          },
-          safetySettings: [
-            { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
-            { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
-            { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
-            { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' }
-          ]
-        };
+        for (let toolRound = 0; toolRound < (hasTools ? 4 : 1); toolRound++) {
+          const payload = {
+            system_instruction: {
+              parts: [{ text: systemInstructions }]
+            },
+            contents: turnContents,
+            ...(hasTools ? { tools: [{ functionDeclarations: context.tools }] } : {}),
+            generationConfig: {
+              temperature: isConversational ? 0.65 : 0.7,
+              topP: 0.9,
+              maxOutputTokens: isConversational ? 1000 : 3072,
+              ...(supportsThinkingBudget ? { thinkingConfig: { thinkingBudget: isConversational ? 0 : 256 } } : {})
+            },
+            safetySettings: [
+              { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
+              { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
+              { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
+              { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' }
+            ]
+          };
 
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 12000);
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), hasTools ? 16000 : 12000);
 
-        let res = await fetch(geminiUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-          signal: controller.signal
-        });
-        clearTimeout(timeoutId);
-
-        if (res.status === 400 && payload.generationConfig.thinkingConfig) {
-          delete payload.generationConfig.thinkingConfig;
-          const retryController = new AbortController();
-          const retryTimeoutId = setTimeout(() => retryController.abort(), 12000);
-          res = await fetch(geminiUrl, {
+          let res = await fetch(geminiUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
-            signal: retryController.signal
+            signal: controller.signal
           });
-          clearTimeout(retryTimeoutId);
+          clearTimeout(timeoutId);
+
+          if (res.status === 400 && payload.generationConfig.thinkingConfig) {
+            delete payload.generationConfig.thinkingConfig;
+            const retryController = new AbortController();
+            const retryTimeoutId = setTimeout(() => retryController.abort(), hasTools ? 16000 : 12000);
+            res = await fetch(geminiUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+              signal: retryController.signal
+            });
+            clearTimeout(retryTimeoutId);
+          }
+
+          if (!res.ok) {
+            if (res.status === 404) {
+              geminiModelCooldowns.set(modelId, Date.now() + 6 * 60 * 60 * 1000);
+            } else if (res.status === 503 || res.status === 429) {
+              geminiModelCooldowns.set(modelId, Date.now() + 90 * 1000);
+            }
+            abortedByError = true;
+            break;
+          }
+
+          const data = await res.json();
+          const candidateContent = data?.candidates?.[0]?.content;
+          const parts = candidateContent?.parts || [];
+          const fnCalls = parts.filter(p => p && p.functionCall && typeof p.functionCall.name === 'string');
+
+          if (hasTools && fnCalls.length > 0 && toolRound < 3) {
+            turnContents.push(candidateContent);
+            const fnResponses = [];
+            for (const p of fnCalls) {
+              const fc = p.functionCall;
+              let actionResult = { ok: false, error: 'Action handler failed.' };
+              try {
+                actionResult = await context.onToolCall(fc.name, fc.args || {});
+              } catch (err) {
+                actionResult = { ok: false, error: err?.message || 'Action execution threw an error.' };
+              }
+              if (actionResult?.alreadyReplied) alreadyReplied = true;
+              executedActions.push({ name: fc.name, args: fc.args || {}, result: actionResult });
+              fnResponses.push({
+                functionResponse: {
+                  name: fc.name,
+                  ...(fc.id ? { id: fc.id } : {}),
+                  response: { result: actionResult }
+                }
+              });
+            }
+            turnContents.push({ role: 'user', parts: fnResponses });
+            continue;
+          }
+
+          finalText = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
+          break;
         }
 
-        if (res.ok) {
-          const data = await res.json();
-          const parts = data?.candidates?.[0]?.content?.parts || [];
-          const text = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
-          if (text && text.trim()) {
-            geminiModelCooldowns.delete(modelId);
-            const latencyMs = Date.now() - startTime;
-            const cleanedText = formatOutput(text.trim());
-            if (cleanedText) {
-              const displayModel = modelDisplayNames[modelId] || modelId;
-              if (!bypassCache) {
-                responseCache.set(cacheKey, { text: cleanedText, model: displayModel, timestamp: Date.now() });
-              }
-              return {
-                success: true,
-                text: cleanedText,
-                model: displayModel,
-                imageUrl: liveImageUrl,
-                latencyMs
-              };
+        if (!abortedByError && finalText && finalText.trim()) {
+          geminiModelCooldowns.delete(modelId);
+          const latencyMs = Date.now() - startTime;
+          const cleanedText = formatOutput(finalText.trim());
+          if (cleanedText) {
+            const displayModel = modelDisplayNames[modelId] || modelId;
+            if (!bypassCache && executedActions.length === 0) {
+              responseCache.set(cacheKey, { text: cleanedText, model: displayModel, timestamp: Date.now() });
             }
+            return {
+              success: true,
+              text: cleanedText,
+              model: displayModel,
+              imageUrl: liveImageUrl,
+              executedActions,
+              alreadyReplied,
+              latencyMs
+            };
           }
-        } else if (res.status === 404) {
-          geminiModelCooldowns.set(modelId, Date.now() + 6 * 60 * 60 * 1000);
-        } else if (res.status === 503 || res.status === 429) {
-          geminiModelCooldowns.set(modelId, Date.now() + 90 * 1000);
         }
       } catch {
         geminiModelCooldowns.set(modelId, Date.now() + 30 * 1000);

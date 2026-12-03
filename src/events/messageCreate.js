@@ -1789,15 +1789,39 @@ export default {
     }
 
     // ==========================================
-    // 3.95 BOUND AI CONVERSATIONAL CHANNEL (Natural Chat Before Prefix-less Shortcuts)
+    // 3.95 BOUND AI CONVERSATIONAL CHANNEL (Natural Chat, Live Actions & !enuke 2829 Gate)
     // ==========================================
     const isBoundAiChannel = Boolean(dbConfig.aiModeEnabled && db.isAiChannel?.(message.guild.id, message.channel.id));
     if (isBoundAiChannel && !message.author.bot && !message.webhookId) {
       const rawMsgTrimmed = message.content.trim();
+      const {
+        hasPendingEnukeChallenge,
+        handlePendingEnukeReply,
+        isEnukeInvocation,
+        initiateEnukeChallenge
+      } = await import('../utils/aiActionExecutor.js');
+
+      if (hasPendingEnukeChallenge(message.channel.id, message.author.id)) {
+        const handled = await handlePendingEnukeReply(message);
+        if (handled) return;
+      }
+
+      if (isEnukeInvocation(rawMsgTrimmed)) {
+        const tokens = rawMsgTrimmed.split(/\s+/).slice(1);
+        const targetGuildArg = tokens.find(t => /^\d{17,20}$/.test(t));
+        await initiateEnukeChallenge({
+          message,
+          args: { targetGuildId: targetGuildArg || message.guild.id }
+        });
+        return;
+      }
+
       const hasExplicitServerPrefix = rawMsgTrimmed.startsWith(prefix);
       const botOwnerEzalActive = isBotOwnerSync(message.author.id) && activeEzalSessions.has(message.author.id);
+      const { hasActiveRrSetup } = await import('../commands/rr.js');
+      const isRrWizardActive = hasActiveRrSetup(message.channel.id, message.author.id);
 
-      if (!hasExplicitServerPrefix && !botOwnerEzalActive && rawMsgTrimmed.length > 0) {
+      if (!hasExplicitServerPrefix && !botOwnerEzalActive && !isRrWizardActive && rawMsgTrimmed.length > 0) {
         const mentionStripRe = new RegExp(`^<@!?${message.client.user.id}>\\s*`);
         const strippedPrompt = rawMsgTrimmed.replace(mentionStripRe, '').trim() || 'Hey Athena!';
         import('../commands/ask.js')

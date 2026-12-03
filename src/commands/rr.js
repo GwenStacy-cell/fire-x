@@ -4,6 +4,13 @@ import cv2 from '../cv2.js';
 import chalk from 'chalk';
 import { resolveMediaUrl, isPinterestUrl } from '../utils/pinterest.js';
 
+const activeRrSetupSessions = new Set(); // `${channelId}:${userId}`
+
+export function hasActiveRrSetup(channelId, userId) {
+  if (!channelId || !userId) return false;
+  return activeRrSetupSessions.has(`${channelId}:${userId}`);
+}
+
 export const commands = [
   {
     name: 'rrsetup',
@@ -11,10 +18,14 @@ export const commands = [
     permissions: [PermissionFlagsBits.Administrator],
     aliases: ['reactionrole', 'rrmanager'],
     executePrefix: async (message) => {
+      const sessionKey = `${message.channel?.id}:${message.author?.id}`;
+      activeRrSetupSessions.add(sessionKey);
       try {
         await runInteractiveBuilder(message);
       } catch (err) {
         await message.reply(`\`\`\`js\n${err.stack || err}\n\`\`\``).catch(() => null);
+      } finally {
+        activeRrSetupSessions.delete(sessionKey);
       }
     }
   }

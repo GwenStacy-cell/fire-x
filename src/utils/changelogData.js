@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '04 December 2026',
+    version: 'v4.0.79',
+    headline: 'Conversational Server Execution Engine in AI Bound Channels, Strict 4-Tier Clearance & Enuke Passcode Gate',
+    summary: 'Empowered Athena inside AI-bound channels to understand full channel context naturally and directly execute VC controls (move user, move all, mute/unmute/deafen all, VC lock/hide), moderation (timeout, quarantine, warn, kick, ban, purge), server-wide channel & category modifications (sync all channels to categories, edit permissions across all channels, create/delete channels & categories, roles, !rrsetup menus) while strictly enforcing Athena 4-Tier Ownership Clearance and a mandatory Bot-Owner-only confirmation + passcode gate for !enuke.',
+    whatsNew: [
+      { title: 'AI Channel Live Action Executor (src/utils/aiActionExecutor.js, ai.js & ask.js)', desc: 'Wired multi-turn Gemini Function Calling tools into conversational AI mode for voice controls, member moderation, mass/single channel & permission updates, category syncs, role management, one-shot/wizard !rrsetup reaction role menus, and safe command passthrough with friendly natural language confirmations.' },
+      { title: 'Bot-Owner-Only !enuke Confirmation & Passcode Gate (src/utils/aiActionExecutor.js & messageCreate.js)', desc: 'Inside AI-bound channels, both !enuke invocations and natural-language nuke requests strictly require Bot Owner identity, HOME_SERVERS protection, explicit confirmation, and exact execution passcode verification before running executeNuke().' }
+    ],
+    improvements: [
+      { title: 'Strict Athena 4-Tier Ownership Clearance Enforcement', desc: 'Deterministic JS clearance guards verify Bot Owner > Server Owner > Extra Owner > Public on every AI action tool call — Discord native Administrator perms do not grant access, Extra Owners cannot bypass vcprotect/moveprotect or moderate owners/Extra Owners, and Server-Owner-only controls (vcprotect, moveprotect, extraowner) stay gated.' },
+      { title: 'Interactive !rrsetup Wizard Harmony in AI Channels (src/commands/rr.js & messageCreate.js)', desc: 'Tracked active !rrsetup builder sessions per channel & user so Athena pauses casual replies while a reaction-role menu wizard is collecting step inputs in an AI-bound channel.' }
+    ],
+    fixes: [
+      { title: 'Prevented duplicate replies when deterministic interactive gates handle confirmation prompts directly.' }
+    ]
+  },
+  {
+    date: '04 December 2026',
     version: 'v4.0.78',
     headline: 'Fluent Tanglish Explanations, Direct Brief Replies & Live Utility ID/Command Lookups',
     summary: 'Expanded Athena conversational intelligence so she detects natural Tanglish reliably (including panrathu/sollu/kudu forms), explains bot setups directly in crisp Tanglish when asked in Tanglish, answers briefly and straightforwardly without long tutorials, and performs everyday server utility lookups like VC IDs, channel IDs, custom emoji IDs, role IDs, member IDs, and snowflake creation dates directly in chat.',
