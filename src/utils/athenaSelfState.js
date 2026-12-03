@@ -3,14 +3,36 @@ import { CHANGELOG_ENTRIES } from './changelogData.js';
 import { cleanDisplayName, isBotOwnerSync, isExtraOwner } from './helpers.js';
 
 const TAMIL_SCRIPT_RE = /[\u0B80-\u0BFF]/;
-const TANGLISH_KEYWORDS_RE = /\b(epdi|eppadi|machi|machan|thala|nanba|nanban|thambi|saptiya|sapdiya|ennada|ennanga|iruka|irukku|irukka|iruken|irukinga|panra|panringa|pannu|panni|panna|pannunga|sollu|sollunga|theriyuma|theriyum|theriyadhu|mudiyuma|mudiyum|mudiyadhu|vaanga|ponga|unakku|enakku|ennakku|unna|enna|ennala|unnaala|unaala|konjam|romba|nalla|semma|paaru|paru|kitta|pathi|patti|seri|aama|illai|illa|inga|anga|yenda|yenna|evlo|eppavum|indha|andha|avanga|ivanga|neenga|naanga|naan|venum|vendam|kedaikum|poiduchi|vanthuchu|aachu|kekura|thanglish|tanglish|tamil\s+la)\b/i;
+const TANGLISH_KEYWORDS_RE = /\b(epdi|eppadi|machi|machan|thala|nanba|nanban|thambi|saptiya|sapdiya|ennada|ennanga|iruka|irukku|irukka|iruken|irukinga|panra|panringa|pannu|panni|panna|pannunga|sollu|sollunga|theriyuma|theriyum|theriyadhu|mudiyuma|mudiyum|mudiyadhu|vaanga|ponga|unakku|enakku|ennakku|unna|enna|ennala|unnaala|unaala|konjam|romba|nalla|semma|paaru|paru|kitta|pathi|patti|seri|aama|illai|illa|inga|anga|yenda|yenna|evlo|eppavum|indha|andha|avanga|ivanga|neenga|naanga|naan|venum|vendam|kedaikum|poiduchi|vanthuchu|aachu|kekura|thanglish|tanglish)\b/gi;
+const ENGLISH_DOMINANT_RE = /\b(hi|hello|hey|yo|sup|what|where|when|why|how|who|whom|which|are|is|am|were|was|can|could|would|should|will|do|does|did|have|has|had|boy|girl|gender|name|server|channel|role|security|antinuke|status|position|thanks|thank|please|explain|tell|help|about|you|your|me|my|this|that|the|for|with)\b/gi;
 
 export function detectConversationLanguageHint(text = '') {
   const s = String(text || '').trim();
-  if (!s) return 'auto';
-  if (TAMIL_SCRIPT_RE.test(s)) return 'tamil';
-  if (TANGLISH_KEYWORDS_RE.test(s)) return 'tanglish';
-  return 'auto';
+  if (!s) return 'english';
+
+  // Explicitly requested language overrides
+  if (/\b(?:speak|talk|reply|chat)\s+(?:in\s+)?tanglish\b|\btanglish\s+la\b|\bthanglish\s+la\b|\btamil\s+la\s+pesu\b/i.test(s)) {
+    return 'tanglish';
+  }
+  if (/\b(?:speak|talk|reply|chat)\s+(?:in\s+)?english\b|\benglish\s+la\b/i.test(s)) {
+    return 'english';
+  }
+
+  // Never trigger native Tamil script replies — keep output strictly in English letters.
+  // Only select Romanized Tanglish when the message is predominantly Tanglish.
+  const tanglishMatches = s.match(TANGLISH_KEYWORDS_RE) || [];
+  const englishMatches = s.match(ENGLISH_DOMINANT_RE) || [];
+
+  if (TAMIL_SCRIPT_RE.test(s) && englishMatches.length === 0) {
+    return 'tanglish';
+  }
+
+  if (tanglishMatches.length === 0) return 'english';
+  if (englishMatches.length > tanglishMatches.length) return 'english';
+  if (tanglishMatches.length >= 2) return 'tanglish';
+
+  const wordCount = s.split(/\s+/).filter(Boolean).length;
+  return wordCount <= 3 && englishMatches.length === 0 ? 'tanglish' : 'english';
 }
 
 function formatDurationCompact(secTotal = 0) {
@@ -145,7 +167,7 @@ export async function buildAthenaSelfAwarenessBrief({ guild = null, member = nul
   );
 
   lines.push(
-    `- Strict Honesty Rule: Only claim capabilities, permissions, role positions, and enabled/disabled features matching the live facts above. Note that chatting naturally does NOT execute server commands directly — if the user wants to run an action (like !security enable all, !vcprotect, !lockdown, !aimode), explain warmly whether their clearance & my current permissions allow it and share the exact command using "${prefix}".`
+    `- Strict Honesty Rule: Only claim capabilities, permissions, role positions, and enabled/disabled features matching the live facts above. Do NOT bring up these server diagnostics during casual small talk — share them only when relevant or actually asked. Chatting does NOT execute commands directly; if the user wants an action done, tell them clearly whether they and I can do it and mention the command using "${prefix}".`
   );
 
   return lines.join('\n');

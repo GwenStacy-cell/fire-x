@@ -447,7 +447,7 @@ export function getDatabaseMetrics(client = null) {
     shopItemsCount: Object.values(cache.shopItems || {}).reduce((acc, g) => acc + (Array.isArray(g) ? g.length : 0), 0),
     shopGuilds: Object.keys(cache.shopItems || {}).filter(k => (cache.shopItems[k] || []).length > 0).length,
     aiModeServers: guilds.filter(g => g && g.aiModeEnabled).length,
-    aiDedicatedChannels: guilds.filter(g => g && g.aiChannelId).length,
+    aiDedicatedChannels: guilds.reduce((acc, g) => acc + (Array.isArray(g?.aiChannelIds) && g.aiChannelIds.length > 0 ? g.aiChannelIds.length : (g?.aiChannelId ? 1 : 0)), 0),
     rankRewardsCount: Object.values(cache.xpSystems || {}).reduce((acc, s) => acc + Object.keys(s?.roleRewards || {}).length, 0),
     customThemesCount: Object.keys(cache.userRankThemes || {}).length,
 

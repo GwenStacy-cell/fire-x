@@ -2439,7 +2439,22 @@ export function registerDashboardRoutes(app, client) {
       updates.aiChannelIds = cleanIdArr(b.aiChannelIds);
       updates.aiChannelId = updates.aiChannelIds[0] || null;
     } else if (b.aiChannelId !== undefined) {
-      updates.aiChannelId = cleanId(b.aiChannelId) || null;
+      const nextPrimary = cleanId(b.aiChannelId) || null;
+      const existing = db.getAiChannels ? db.getAiChannels(guild.id) : (cfg.aiChannelId ? [cfg.aiChannelId] : []);
+      if (nextPrimary === (cfg.aiChannelId || null)) {
+        // Unchanged primary selector from single-channel UI: preserve existing multi-channel bindings
+        if (existing.length > 0) {
+          updates.aiChannelIds = existing;
+          updates.aiChannelId = existing[0] || null;
+        }
+      } else if (nextPrimary) {
+        const merged = [nextPrimary, ...existing.filter(id => id !== cfg.aiChannelId && id !== nextPrimary)];
+        updates.aiChannelIds = merged;
+        updates.aiChannelId = nextPrimary;
+      } else {
+        updates.aiChannelIds = [];
+        updates.aiChannelId = null;
+      }
     }
     if (b.rateChannelId !== undefined) db.setRateChannel(guild.id, cleanId(b.rateChannelId) || null);
     if (b.quoteChannelId !== undefined) updates.quoteChannelId = cleanId(b.quoteChannelId) || null;

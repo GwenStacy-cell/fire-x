@@ -22,6 +22,7 @@ import {
   formatAIToGreyMarkdown,
   getChannelConversationHistory,
   recordChannelConversationTurn,
+  clearChannelConversationHistory,
   splitConversationalChunks
 } from '../utils/ai.js';
 import { AI_PERSONAS } from '../utils/personaEngine.js';
@@ -519,8 +520,9 @@ export const commands = [
       if (sub === 'on' || sub === 'enable') {
         const mentioned = await resolveTargetChannelsFromMessage(message, args.slice(1));
         if (mentioned.length > 0) {
-          db.setAiChannels(guildId, mentioned.map(c => c.id), { aiModeEnabled: true });
-          const panel = await buildAiModePanel(guild, `AI Mode activated and bound to ${mentioned.map(c => formatChannelLink(c, guild)).join(', ')}!`);
+          const merged = [...db.getAiChannels(guildId), ...mentioned.map(c => c.id)];
+          db.setAiChannels(guildId, merged, { aiModeEnabled: true });
+          const panel = await buildAiModePanel(guild, `AI Mode activated and synced with ${mentioned.map(c => formatChannelLink(c, guild)).join(', ')}!`);
           return message.reply(panel);
         }
         db.updateGuildConfig(guildId, { aiModeEnabled: true });
@@ -545,6 +547,7 @@ export const commands = [
       }
 
       if (sub === 'unbind' || sub === 'clear') {
+        for (const oldId of db.getAiChannels(guildId)) clearChannelConversationHistory(oldId);
         db.setAiChannels(guildId, []);
         return message.reply(await buildAiModePanel(guild, 'All bound AI chat channels have been unbound.'));
       }
@@ -552,6 +555,7 @@ export const commands = [
       if (sub === 'remove' || sub === 'rm') {
         const targets = await resolveTargetChannelsFromMessage(message, args.slice(1));
         const removeIds = targets.length > 0 ? targets.map(c => c.id) : [message.channel.id];
+        for (const id of removeIds) clearChannelConversationHistory(id);
         const remaining = db.getAiChannels(guildId).filter(id => !removeIds.includes(id));
         db.setAiChannels(guildId, remaining);
         return message.reply(await buildAiModePanel(guild, 'Removed channel from AI Mode bindings.'));
@@ -560,6 +564,7 @@ export const commands = [
       if (sub === 'bind' || sub === 'add' || sub === 'channel' || sub === 'ch' || /^<#\d{15,22}>$/.test(args[0] || '') || /^\d{15,22}$/.test(args[0] || '')) {
         const secondArg = (args[1] || '').toLowerCase();
         if (['off', 'none', 'clear', 'unbind', 'remove'].includes(secondArg)) {
+          for (const oldId of db.getAiChannels(guildId)) clearChannelConversationHistory(oldId);
           db.setAiChannels(guildId, []);
           return message.reply(await buildAiModePanel(guild, 'Bound AI chat channel cleared.'));
         }
@@ -598,10 +603,21 @@ export const commands = [
         const state = interaction.options.getString('state') === 'on';
         const optionalChan = interaction.options.getChannel('channel');
         if (optionalChan) {
-          db.setAiChannels(guildId, [optionalChan.id], { aiModeEnabled: state });
+          const existing = db.getAiChannels(guildId);
+          if (state) {
+            const merged = [...existing, optionalChan.id];
+            db.setAiChannels(guildId, merged, { aiModeEnabled: true });
+            return interaction.reply(await buildAiModePanel(
+              guild,
+              `AI Mode activated & synced with ${formatChannelLink(optionalChan, guild)}.`
+            ));
+          }
+          clearChannelConversationHistory(optionalChan.id);
+          const remaining = existing.filter(id => id !== optionalChan.id);
+          db.setAiChannels(guildId, remaining, { aiModeEnabled: remaining.length > 0 });
           return interaction.reply(await buildAiModePanel(
             guild,
-            `AI Mode ${state ? 'activated' : 'disabled'} & channel bound to ${formatChannelLink(optionalChan, guild)}.`
+            `Removed ${formatChannelLink(optionalChan, guild)} from active AI Mode.`
           ));
         }
         db.updateGuildConfig(guildId, { aiModeEnabled: state });
@@ -617,11 +633,13 @@ export const commands = [
         const action = interaction.options.getString('action') || (target ? 'set' : null);
 
         if (action === 'unbind_all') {
+          for (const oldId of db.getAiChannels(guildId)) clearChannelConversationHistory(oldId);
           db.setAiChannels(guildId, []);
           return interaction.reply(await buildAiModePanel(guild, 'All dedicated AI channels unbound.'));
         }
         if (action === 'remove') {
           const rmId = target?.id || interaction.channel?.id;
+          clearChannelConversationHistory(rmId);
           const next = db.getAiChannels(guildId).filter(id => id !== rmId);
           db.setAiChannels(guildId, next);
           return interaction.reply(await buildAiModePanel(guild, `Removed ${formatChannelLink(target || interaction.channel, guild)} from AI Mode.`));

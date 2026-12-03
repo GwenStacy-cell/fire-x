@@ -288,6 +288,26 @@ class Database {
             needsSave = true;
           }
         }
+        // Sync AI channel bindings across all loaded/restored guilds immediately
+        for (const cfg of Object.values(this.cache.guilds || {})) {
+          if (!cfg || typeof cfg !== 'object') continue;
+          const rawList = Array.isArray(cfg.aiChannelIds) ? cfg.aiChannelIds : [];
+          const legacyId = cfg.aiChannelId ? [String(cfg.aiChannelId)] : [];
+          const syncedAiIds = Array.from(new Set([...rawList, ...legacyId].map(String).filter(id => /^\d{15,22}$/.test(id)))).slice(0, 10);
+          if (!Array.isArray(cfg.aiChannelIds) || cfg.aiChannelIds.length !== syncedAiIds.length || cfg.aiChannelIds.some((v, i) => v !== syncedAiIds[i])) {
+            cfg.aiChannelIds = syncedAiIds;
+            needsSave = true;
+          }
+          const primaryAi = syncedAiIds[0] || null;
+          if ((cfg.aiChannelId || null) !== primaryAi) {
+            cfg.aiChannelId = primaryAi;
+            needsSave = true;
+          }
+          if (cfg.aiModeEnabled === undefined && syncedAiIds.length > 0) {
+            cfg.aiModeEnabled = true;
+            needsSave = true;
+          }
+        }
         if (needsSave) {
           this.save();
         }
@@ -751,8 +771,19 @@ class Database {
         cfg.dualKey = { enabled: false, protectedCommands: ['unbanall', 'emergency', 'wipeemojis', 'lockdown', 'nuke'] };
         updated = true;
       }
-      if (!Array.isArray(cfg.aiChannelIds)) {
-        cfg.aiChannelIds = cfg.aiChannelId ? [String(cfg.aiChannelId)] : [];
+      const rawAiList = Array.isArray(cfg.aiChannelIds) ? cfg.aiChannelIds : [];
+      const legacyAi = cfg.aiChannelId ? [String(cfg.aiChannelId)] : [];
+      const syncedAi = Array.from(new Set([...rawAiList, ...legacyAi].map(String).filter(id => /^\d{15,22}$/.test(id)))).slice(0, 10);
+      if (!Array.isArray(cfg.aiChannelIds) || cfg.aiChannelIds.length !== syncedAi.length || cfg.aiChannelIds.some((v, i) => v !== syncedAi[i])) {
+        cfg.aiChannelIds = syncedAi;
+        updated = true;
+      }
+      if ((cfg.aiChannelId || null) !== (syncedAi[0] || null)) {
+        cfg.aiChannelId = syncedAi[0] || null;
+        updated = true;
+      }
+      if (cfg.aiModeEnabled === undefined && syncedAi.length > 0) {
+        cfg.aiModeEnabled = true;
         updated = true;
       }
       if (cfg.aiMentionEnabled === undefined) {

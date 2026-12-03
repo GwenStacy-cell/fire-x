@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '04 December 2026',
+    version: 'v4.0.77',
+    headline: 'Natural Modern AI Chat, Strict English-Letters Single-Language Output & Synced Bound AI Channels',
+    summary: 'Fixed Gemini model failover stalling onto broken fallback providers, streamlined Athena conversational tone to speak calmly and naturally like modern Discord bots, enforced single-language replies strictly using English letters with zero native Tamil Unicode leakage, and synchronized existing/legacy AI channel bindings cleanly across DB load, CloudSync restore, !aimode, /aimode, and the Web Dashboard.',
+    whatsNew: [
+      { title: 'Verified Live Gemini Model Cascade & Cooldown Failover (src/utils/ai.js)', desc: 'Replaced deprecated 2.0/2.5 404 endpoints with verified live fast Gemini models (gemini-3.5-flash-lite, gemini-3-flash-preview, gemini-3.1-flash-lite, gemini-flash-lite-latest), added automatic thinkingBudget=0 tuning for Gemini 3 chat speed without thought-trace leakage, and added per-model 404/503 cooldown failover so busy models skip instantly on follow-up messages.' }
+    ],
+    improvements: [
+      { title: 'Natural Modern Tone & Single-Language English-Letters Rule (src/utils/personaEngine.js, athenaSelfState.js & ai.js)', desc: 'Removed over-dramatic server-guardian banter, forced emoticons, and Tamil Unicode priming; Athena now matches user energy naturally, responds calmly in one consistent language per reply, uses English letters (Latin script) exclusively even for Romanized Tanglish, and applies a hard non-Latin script sanitizer in formatConversationalReply().' },
+      { title: 'Automatic Sync Across Currently Bound AI Channels (src/database.js, commands/ask.js, web/api.js & cloudSync.js)', desc: 'Normalized legacy aiChannelId <-> aiChannelIds bindings on DB load and CloudSync restore so existing bound channels activate immediately, updated !aimode on #ch and /aimode toggle to preserve existing bound channels when adding/toggling, and prevented Web Dashboard single-channel saves from wiping multi-channel bindings.' }
+    ],
+    fixes: [
+      { title: 'Fixed mid-word native Tamil Unicode script leakage and mixed-language replies caused by low-tier fallback failover and aggressive Tanglish keyword triggering on mostly-English messages.' }
+    ]
+  },
+  {
+    date: '04 December 2026',
     version: 'v4.0.76',
     headline: 'Human-Like Multilingual Athena AI (English, Tamil & Tanglish), Live Self-Awareness & Flexible AI Channel Binding',
     summary: 'Overhauled conversational AI mode and !aimode / /aimode channel binding so Athena speaks naturally like an intelligent human friend in English, Tamil, and everyday Tanglish/Thanglish, knows her own live server state (security shields, role position, blocking roles, permissions, bindings & capabilities), remembers multi-turn chat history, and lets admins bind channels smoothly in one step.',

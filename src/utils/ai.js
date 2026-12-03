@@ -8,6 +8,8 @@ import { buildAthenaSelfAwarenessBrief, detectConversationLanguageHint } from '.
  */
 const responseCache = new Map();
 const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+// Short-lived per-model backoff cache so 404/503 models don't stall live chat on every turn
+const geminiModelCooldowns = new Map(); // modelId -> expiresAtMs
 
 /**
  * Rolling conversational memory per channel so Athena remembers chat context like a real friend
@@ -64,11 +66,20 @@ export function clearChannelConversationHistory(channelId) {
 
 /**
  * Formats natural conversational responses without forcing ugly "-#" tiny grey wrappers,
- * while strictly keeping AGENTS compliance (no native unicode emojis, no raw <@id>/<#id>).
+ * while strictly keeping AGENTS compliance (no native unicode emojis, no raw <@id>/<#id>,
+ * and strictly English letters / Latin script only — zero Tamil or non-Latin Unicode leakage).
  */
 export function formatConversationalReply(rawText, guild = null) {
   if (!rawText) return '';
   let text = sanitizeNativeEmojis(rawText);
+  // Strip accidental thinking-trace / speaker prefix labels if any model leaked them
+  text = text.replace(/^(?:Drafting Response|Thinking Process|Athena|\[Athena\]):\s*/i, '');
+  // Hard guard: remove any native Tamil Unicode or other non-Latin script characters completely
+  text = text.replace(/[\u0900-\u0DFF\u0600-\u06FF\u4E00-\u9FFF]+/g, '');
+  // Clean up spacing artifacts left if non-Latin characters were stripped
+  text = text
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/ +([,.!?;:])/g, '$1');
   // Strip accidental raw user/channel ID mentions just in case model echoes one
   text = text.replace(/<@!?(\d{15,22})>/g, (_m, uid) => {
     const mbr = guild?.members?.cache?.get(uid);
@@ -464,30 +475,36 @@ export async function generateAIResponse(prompt, context = {}) {
     geminiContents.push({ role: 'user', parts: [{ text: currentUserTurnText }] });
   }
 
-  // Tier 1: Google Gemini Pipeline (fast real models prioritized so zero 404 stalls)
+  // Tier 1: Google Gemini Pipeline (verified active models first + instant cooldown failover)
   const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.GEMINI_KEY;
   if (geminiKey) {
     const userModel = process.env.GEMINI_MODEL?.trim();
     const candidateModels = [
       ...(userModel ? [userModel] : []),
-      'gemini-2.5-flash',
-      'gemini-flash-latest',
-      'gemini-2.5-flash-lite',
-      'gemini-2.0-flash',
-      'gemini-flash-lite-latest'
-    ].filter((v, i, a) => a.indexOf(v) === i);
+      'gemini-3.5-flash-lite',
+      'gemini-3-flash-preview',
+      'gemini-3.1-flash-lite',
+      'gemini-flash-lite-latest',
+      'gemini-flash-latest'
+    ].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i);
 
     const modelDisplayNames = {
-      'gemini-2.5-flash': 'Gemini 2.5 Flash',
-      'gemini-flash-latest': 'Gemini Flash',
-      'gemini-2.5-flash-lite': 'Gemini 2.5 Flash Lite',
-      'gemini-2.0-flash': 'Gemini 2.0 Flash',
-      'gemini-flash-lite-latest': 'Gemini Flash Lite'
+      'gemini-3.8-flash': 'Gemini 3.8 Flash',
+      'gemini-3.5-flash-lite': 'Gemini 3.5 Flash Lite',
+      'gemini-3-flash-preview': 'Gemini 3 Flash',
+      'gemini-3.1-flash-lite': 'Gemini 3.1 Flash Lite',
+      'gemini-flash-lite-latest': 'Gemini Flash Lite',
+      'gemini-flash-latest': 'Gemini Flash'
     };
 
-    for (const modelId of candidateModels) {
+    const nowMs = Date.now();
+    const activeCandidates = candidateModels.filter(id => (geminiModelCooldowns.get(id) || 0) <= nowMs);
+    const orderedModels = activeCandidates.length > 0 ? activeCandidates : candidateModels;
+
+    for (const modelId of orderedModels) {
       try {
         const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${geminiKey}`;
+        const supportsThinkingBudget = modelId.includes('gemini-3-') || modelId.includes('gemini-3.1-') || modelId.includes('2.5');
 
         const payload = {
           system_instruction: {
@@ -495,10 +512,10 @@ export async function generateAIResponse(prompt, context = {}) {
           },
           contents: geminiContents,
           generationConfig: {
-            temperature: isConversational ? 0.85 : 0.7,
-            topP: 0.95,
-            maxOutputTokens: isConversational ? 1800 : 3072,
-            ...(modelId.includes('2.5') && !modelId.includes('lite') ? { thinkingConfig: { thinkingBudget: 512 } } : {})
+            temperature: isConversational ? 0.65 : 0.7,
+            topP: 0.9,
+            maxOutputTokens: isConversational ? 1000 : 3072,
+            ...(supportsThinkingBudget ? { thinkingConfig: { thinkingBudget: isConversational ? 0 : 256 } } : {})
           },
           safetySettings: [
             { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
@@ -509,7 +526,7 @@ export async function generateAIResponse(prompt, context = {}) {
         };
 
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 22000);
+        const timeoutId = setTimeout(() => controller.abort(), 12000);
 
         let res = await fetch(geminiUrl, {
           method: 'POST',
@@ -522,7 +539,7 @@ export async function generateAIResponse(prompt, context = {}) {
         if (res.status === 400 && payload.generationConfig.thinkingConfig) {
           delete payload.generationConfig.thinkingConfig;
           const retryController = new AbortController();
-          const retryTimeoutId = setTimeout(() => retryController.abort(), 18000);
+          const retryTimeoutId = setTimeout(() => retryController.abort(), 12000);
           res = await fetch(geminiUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -535,25 +552,32 @@ export async function generateAIResponse(prompt, context = {}) {
         if (res.ok) {
           const data = await res.json();
           const parts = data?.candidates?.[0]?.content?.parts || [];
-          const text = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('') || parts[0]?.text;
+          const text = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
           if (text && text.trim()) {
+            geminiModelCooldowns.delete(modelId);
             const latencyMs = Date.now() - startTime;
             const cleanedText = formatOutput(text.trim());
-            const displayModel = modelDisplayNames[modelId] || modelId;
-            if (!bypassCache) {
-              responseCache.set(cacheKey, { text: cleanedText, model: displayModel, timestamp: Date.now() });
+            if (cleanedText) {
+              const displayModel = modelDisplayNames[modelId] || modelId;
+              if (!bypassCache) {
+                responseCache.set(cacheKey, { text: cleanedText, model: displayModel, timestamp: Date.now() });
+              }
+              return {
+                success: true,
+                text: cleanedText,
+                model: displayModel,
+                imageUrl: liveImageUrl,
+                latencyMs
+              };
             }
-            return {
-              success: true,
-              text: cleanedText,
-              model: displayModel,
-              imageUrl: liveImageUrl,
-              latencyMs
-            };
           }
+        } else if (res.status === 404) {
+          geminiModelCooldowns.set(modelId, Date.now() + 6 * 60 * 60 * 1000);
+        } else if (res.status === 503 || res.status === 429) {
+          geminiModelCooldowns.set(modelId, Date.now() + 90 * 1000);
         }
       } catch {
-        // Cascade cleanly to next model
+        geminiModelCooldowns.set(modelId, Date.now() + 30 * 1000);
       }
     }
   }
