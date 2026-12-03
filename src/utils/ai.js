@@ -417,7 +417,10 @@ export async function generateAIResponse(prompt, context = {}) {
     }
   }
 
-  // Build live self-awareness snapshot whenever guild/member/client are passed
+  // Normalize multi-turn history
+  const historyList = Array.isArray(context.history) ? context.history.slice(-14) : [];
+
+  // Build live self-awareness snapshot + server entity/command lookups whenever guild/member/client are passed
   let selfContext = context.selfContext || '';
   if (!selfContext && (context.guild || context.guildId || context.client)) {
     try {
@@ -426,12 +429,15 @@ export async function generateAIResponse(prompt, context = {}) {
         member: context.member || null,
         user: context.user || null,
         channel: context.channel || null,
-        client: context.client || context.guild?.client || null
+        client: context.client || context.guild?.client || null,
+        prompt: cleanPrompt,
+        history: historyList,
+        replyText: context.replyText || ''
       });
     } catch { /* fallback safely */ }
   }
 
-  const languageHint = context.languageHint || detectConversationLanguageHint(cleanPrompt);
+  const languageHint = context.languageHint || detectConversationLanguageHint(cleanPrompt, historyList);
   const systemInstructions = context.customSystem || getPersonaSystemInstruction(context.guildId || context.guild?.id || null, {
     conversational: isConversational,
     languageHint,
@@ -443,9 +449,6 @@ export async function generateAIResponse(prompt, context = {}) {
     if (isConversational) return formatConversationalReply(raw, context.guild || null);
     return formatAIToGreyMarkdown(raw.trim());
   };
-
-  // Normalize multi-turn history
-  const historyList = Array.isArray(context.history) ? context.history.slice(-14) : [];
   const speakerLabel = context.speakerName || context.userTag || 'User';
   const currentUserTurnText = isConversational && speakerLabel ? `[${speakerLabel}]: ${activePrompt}` : activePrompt;
 

@@ -3,14 +3,13 @@ import { CHANGELOG_ENTRIES } from './changelogData.js';
 import { cleanDisplayName, isBotOwnerSync, isExtraOwner } from './helpers.js';
 
 const TAMIL_SCRIPT_RE = /[\u0B80-\u0BFF]/;
-const TANGLISH_KEYWORDS_RE = /\b(epdi|eppadi|machi|machan|thala|nanba|nanban|thambi|saptiya|sapdiya|ennada|ennanga|iruka|irukku|irukka|iruken|irukinga|panra|panringa|pannu|panni|panna|pannunga|sollu|sollunga|theriyuma|theriyum|theriyadhu|mudiyuma|mudiyum|mudiyadhu|vaanga|ponga|unakku|enakku|ennakku|unna|enna|ennala|unnaala|unaala|konjam|romba|nalla|semma|paaru|paru|kitta|pathi|patti|seri|aama|illai|illa|inga|anga|yenda|yenna|evlo|eppavum|indha|andha|avanga|ivanga|neenga|naanga|naan|venum|vendam|kedaikum|poiduchi|vanthuchu|aachu|kekura|thanglish|tanglish)\b/gi;
-const ENGLISH_DOMINANT_RE = /\b(hi|hello|hey|yo|sup|what|where|when|why|how|who|whom|which|are|is|am|were|was|can|could|would|should|will|do|does|did|have|has|had|boy|girl|gender|name|server|channel|role|security|antinuke|status|position|thanks|thank|please|explain|tell|help|about|you|your|me|my|this|that|the|for|with)\b/gi;
+const TANGLISH_KEYWORDS_RE = /\b(epdi|eppadi|machi|machan|thala|nanba|nanban|thambi|saptiya|sapdiya|ennada|ennanga|iruka|irukku|irukka|iruken|irukinga|irukkeenga|irukum|irukkuma|irukom|irukan|panra|panringa|pannu|panni|panna|pannunga|panrathu|panradhu|pandrathu|pandradhu|pannalam|panlam|pannalama|pannanu|pannanum|pannuven|pannen|sollu|sollunga|solra|soldra|theriyuma|theriyum|theriyadhu|theriyala|therila|mudiyuma|mudiyum|mudiyadhu|mudiyala|mudila|puriyuma|puriyala|purila|vaanga|ponga|unakku|unaku|enakku|enaku|ennakku|unna|enna|ennala|unnaala|unaala|konjam|romba|nalla|semma|paaru|paru|parunga|kitta|pathi|patti|seri|aama|illai|illa|illaya|ilaya|inga|anga|yenda|yenna|evlo|eppavum|indha|andha|avanga|ivanga|neenga|naanga|naan|venum|vendam|venuma|kedaikum|kedaikuma|poiduchi|vanthuchu|vandhuchu|vanthu|vandhu|aachu|achu|aagala|agala|kekura|kekkura|ketta|kudu|kudunga|thaa|thariya|tharuviya|kaatu|kaattu|eduthu|edu|edukka|veiko|vaiko|veikrathu|vaikrathu|podu|poda|yaaru|yaru|enga|eppo|ethuku|edhuku|etho|avlo|ivlo|apdi|appadi|ipdi|ippadi|apram|apparam|athu|adhu|ithu|idhu|thaan|than|mattum|kooda|kuda|namma|oda|thanglish|tanglish)\b/gi;
+const ENGLISH_DOMINANT_RE = /\b(hi|hello|hey|yo|sup|what|where|when|why|how|who|whom|which|are|is|am|were|was|can|could|would|should|will|do|does|did|have|has|had|boy|girl|gender|name|server|channel|role|security|antinuke|status|position|thanks|thank|please|explain|tell|find|give|show|help|about|you|your|me|my|this|that|the|for|with|its|it's)\b/gi;
 
-export function detectConversationLanguageHint(text = '') {
+export function detectConversationLanguageHint(text = '', history = []) {
   const s = String(text || '').trim();
   if (!s) return 'english';
 
-  // Explicitly requested language overrides
   if (/\b(?:speak|talk|reply|chat)\s+(?:in\s+)?tanglish\b|\btanglish\s+la\b|\bthanglish\s+la\b|\btamil\s+la\s+pesu\b/i.test(s)) {
     return 'tanglish';
   }
@@ -18,8 +17,6 @@ export function detectConversationLanguageHint(text = '') {
     return 'english';
   }
 
-  // Never trigger native Tamil script replies — keep output strictly in English letters.
-  // Only select Romanized Tanglish when the message is predominantly Tanglish.
   const tanglishMatches = s.match(TANGLISH_KEYWORDS_RE) || [];
   const englishMatches = s.match(ENGLISH_DOMINANT_RE) || [];
 
@@ -27,12 +24,20 @@ export function detectConversationLanguageHint(text = '') {
     return 'tanglish';
   }
 
-  if (tanglishMatches.length === 0) return 'english';
-  if (englishMatches.length > tanglishMatches.length) return 'english';
-  if (tanglishMatches.length >= 2) return 'tanglish';
+  if (tanglishMatches.length >= 2 && tanglishMatches.length >= englishMatches.length) return 'tanglish';
+  if (tanglishMatches.length === 1 && englishMatches.length <= 2) return 'tanglish';
+  if (tanglishMatches.length > 0 && englishMatches.length <= 1) return 'tanglish';
 
+  // Keep Tanglish sticky only on very brief ambiguous follow-ups
   const wordCount = s.split(/\s+/).filter(Boolean).length;
-  return wordCount <= 3 && englishMatches.length === 0 ? 'tanglish' : 'english';
+  if (tanglishMatches.length === 0 && englishMatches.length <= 1 && wordCount <= 3 && Array.isArray(history) && history.length > 0) {
+    const lastUser = [...history].reverse().find(h => h.role === 'user' && h.content);
+    if (lastUser && (String(lastUser.content).match(TANGLISH_KEYWORDS_RE) || []).length >= 2) {
+      return 'tanglish';
+    }
+  }
+
+  return 'english';
 }
 
 function formatDurationCompact(secTotal = 0) {
@@ -51,7 +56,190 @@ function chanLabel(guild, id) {
   return ch ? `#${ch.name} (${ch.id})` : `Bound(${id})`;
 }
 
-export async function buildAthenaSelfAwarenessBrief({ guild = null, member = null, user = null, channel = null, client = null } = {}) {
+function decodeSnowflakeIso(id) {
+  try {
+    const ms = Number((BigInt(id) >> 22n) + 1420070400000n);
+    if (!Number.isFinite(ms) || ms <= 0) return null;
+    return new Date(ms).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
+  } catch {
+    return null;
+  }
+}
+
+function tokenizeLookupQuery(text = '') {
+  const stop = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'what', 'how', 'can', 'you', 'please', 'find', 'tell', 'give', 'show', 'epdi', 'enna', 'panrathu', 'pandrathu', 'sollu', 'kudu', 'id', 'its']);
+  return Array.from(new Set(
+    String(text || '')
+      .toLowerCase()
+      .replace(/<a?:[a-z0-9_]+:\d+>|<[@#]&?!?\d+>/gi, ' ')
+      .split(/[^a-z0-9_]+/)
+      .filter(t => t.length >= 2 && !stop.has(t))
+  )).slice(0, 12);
+}
+
+function collectGuildLookupLines({ guild, member, channel, combinedText }) {
+  if (!guild) return [];
+  const out = [];
+  const qLower = String(combinedText || '').toLowerCase();
+  const tokens = tokenizeLookupQuery(combinedText);
+  const asksVc = /\b(vc|vcid|voice|homevc|stage|channel)\b/i.test(qLower);
+  const asksChannel = /\b(channel|ch|category|cat|forum|text)\b/i.test(qLower);
+  const asksEmoji = /\b(emoji|emojis|emote|emotes|sticker|stickers|gif)\b|<a?:[a-z0-9_]+:\d+>/i.test(qLower);
+  const asksRole = /\b(role|roles|rank|color|hex)\b|<@&\d+>/i.test(qLower);
+  const asksMember = /\b(user|member|userid|who|avatar|dp|id)\b|<@!?\d+>/i.test(qLower);
+  const scoreMatch = (name = '') => {
+    const n = String(name).toLowerCase();
+    let sc = 0;
+    for (const t of tokens) {
+      if (n === t) sc += 10;
+      else if (n.includes(t)) sc += 3;
+    }
+    return sc;
+  };
+
+  // 1. Pasted custom emojis anywhere in current message, reply target, or recent history
+  const pastedEmojis = Array.from(String(combinedText || '').matchAll(/<(a?):([a-zA-Z0-9_]+):(\d{15,22})>/g));
+  const seenEmojiIds = new Set();
+  for (const m of pastedEmojis) {
+    const isAnim = m[1] === 'a';
+    const eName = m[2];
+    const eId = m[3];
+    if (seenEmojiIds.has(eId)) continue;
+    seenEmojiIds.add(eId);
+    out.push(`- Pasted Emoji ":${eName}:": ID=\`${eId}\` | Animated=${isAnim ? 'YES' : 'NO'} | Code=\`<${m[1]}:${eName}:${eId}>\` | URL=https://cdn.discordapp.com/emojis/${eId}.${isAnim ? 'gif' : 'png'}`);
+  }
+
+  // 2. Mentioned channels / roles / users / raw snowflake IDs
+  for (const m of String(combinedText || '').matchAll(/<#(\d{15,22})>/g)) {
+    const ch = guild.channels?.cache?.get(m[1]);
+    if (ch) out.push(`- Mentioned Channel "#${ch.name}": ID=\`${ch.id}\``);
+  }
+  for (const m of String(combinedText || '').matchAll(/<@&(\d{15,22})>/g)) {
+    const r = guild.roles?.cache?.get(m[1]);
+    if (r) out.push(`- Mentioned Role "@${r.name}": ID=\`${r.id}\` | pos=${r.position} | color=${r.hexColor}`);
+  }
+  for (const m of String(combinedText || '').matchAll(/<@!?(\d{15,22})>/g)) {
+    const u = guild.members?.cache?.get(m[1]);
+    if (u) out.push(`- Mentioned Member "${cleanDisplayName(u.displayName)} (@${u.user?.username})": ID=\`${u.id}\``);
+  }
+  if (/\bid\b|\bwhen\b|\bcreated\b|\bsnowflake\b/i.test(qLower)) {
+    const rawIds = Array.from(new Set(Array.from(String(combinedText || '').matchAll(/(?<![:<@#&])\b(\d{17,20})\b/g)).map(x => x[1]))).slice(0, 4);
+    for (const rid of rawIds) {
+      const ch = guild.channels?.cache?.get(rid);
+      const rl = guild.roles?.cache?.get(rid);
+      const mb = guild.members?.cache?.get(rid);
+      const em = guild.emojis?.cache?.get(rid);
+      const created = decodeSnowflakeIso(rid);
+      const resolved = ch ? `Channel #${ch.name}` : rl ? `Role @${rl.name}` : mb ? `Member ${cleanDisplayName(mb.displayName)}` : em ? `Emoji :${em.name}:` : rid === guild.id ? `This Server (${guild.name})` : 'External Discord Entity';
+      out.push(`- Snowflake \`${rid}\`: ${resolved}${created ? ` | Created=${created}` : ''}`);
+    }
+  }
+
+  // 3. Speaker connected VC + guild Voice/Stage channels (always include matches; include up to 18)
+  if (member?.voice?.channel) {
+    const svc = member.voice.channel;
+    out.push(`- Speaker Current VC: "${svc.name}" ID=\`${svc.id}\` (${svc.members?.size || 0} connected)`);
+  }
+  const allChannels = Array.from(guild.channels?.cache?.values?.() || []);
+  const voiceChannels = allChannels
+    .filter(c => c && (c.isVoiceBased?.() || c.type === 2 || c.type === 13))
+    .map(c => ({ c, sc: scoreMatch(c.name) }))
+    .sort((a, b) => b.sc - a.sc || (a.c.rawPosition ?? 0) - (b.c.rawPosition ?? 0));
+
+  if (voiceChannels.length > 0 && (asksVc || voiceChannels.some(v => v.sc > 0) || tokens.length === 0)) {
+    const listedVcs = voiceChannels.slice(0, 18).map(({ c }) => {
+      const mList = Array.from(c.members?.values?.() || []).slice(0, 4).map(m => cleanDisplayName(m.displayName || m.user?.username)).join(', ');
+      return `"${c.name}"=\`${c.id}\`${mList ? ` [in: ${mList}]` : ''}`;
+    });
+    out.push(`- Server Voice Channels (${voiceChannels.length} total): ${listedVcs.join(' | ')}`);
+  }
+
+  // 4. Matching or visible Text / Category / Forum channels
+  const textAndOther = allChannels
+    .filter(c => c && !(c.isVoiceBased?.() || c.type === 2 || c.type === 13))
+    .map(c => ({ c, sc: scoreMatch(c.name) }))
+    .filter(x => x.sc > 0 || asksChannel)
+    .sort((a, b) => b.sc - a.sc || (a.c.rawPosition ?? 0) - (b.c.rawPosition ?? 0))
+    .slice(0, 14);
+  if (textAndOther.length > 0) {
+    out.push(`- Matching Channels: ${textAndOther.map(({ c }) => `#${c.name}=\`${c.id}\``).join(' | ')}`);
+  } else if (channel?.id) {
+    out.push(`- Current Channel: #${channel.name}=\`${channel.id}\``);
+  }
+
+  // 5. Server Custom Emojis & Stickers
+  const allEmojis = Array.from(guild.emojis?.cache?.values?.() || []);
+  const matchedEmojis = allEmojis
+    .map(e => ({ e, sc: scoreMatch(e.name) }))
+    .filter(x => x.sc > 0 || asksEmoji)
+    .sort((a, b) => b.sc - a.sc || a.e.name.localeCompare(b.e.name))
+    .slice(0, 15);
+  if (matchedEmojis.length > 0) {
+    out.push(`- Server Emojis (${allEmojis.length} total): ${matchedEmojis.map(({ e }) => `:${e.name}:=\`${e.id}\`${e.animated ? '(gif)' : '(png)'}`).join(' | ')}`);
+  } else if (asksEmoji) {
+    out.push(`- Server Emojis: 0 custom emojis in this server cache.`);
+  }
+  const allStickers = Array.from(guild.stickers?.cache?.values?.() || []);
+  const matchedStickers = allStickers.filter(st => asksEmoji || scoreMatch(st.name) > 0).slice(0, 8);
+  if (matchedStickers.length > 0) {
+    out.push(`- Server Stickers: ${matchedStickers.map(st => `"${st.name}"=\`${st.id}\``).join(' | ')}`);
+  }
+
+  // 6. Roles
+  const allRoles = Array.from(guild.roles?.cache?.values?.() || []).filter(r => r.id !== guild.id);
+  const matchedRoles = allRoles
+    .map(r => ({ r, sc: scoreMatch(r.name) }))
+    .filter(x => x.sc > 0 || asksRole)
+    .sort((a, b) => b.sc - a.sc || b.r.position - a.r.position)
+    .slice(0, 12);
+  if (matchedRoles.length > 0) {
+    out.push(`- Server Roles (${allRoles.length} total): ${matchedRoles.map(({ r }) => `@${r.name}=\`${r.id}\`(pos ${r.position}, ${r.hexColor})`).join(' | ')}`);
+  }
+
+  // 7. Members lookup
+  if (asksMember && tokens.length > 0) {
+    const matchedMembers = Array.from(guild.members?.cache?.values?.() || [])
+      .map(m => ({ m, sc: Math.max(scoreMatch(m.displayName), scoreMatch(m.user?.username)) }))
+      .filter(x => x.sc > 0)
+      .sort((a, b) => b.sc - a.sc)
+      .slice(0, 6);
+    if (matchedMembers.length > 0) {
+      out.push(`- Matching Members: ${matchedMembers.map(({ m }) => `${cleanDisplayName(m.displayName)} (@${m.user?.username})=\`${m.id}\``).join(' | ')}`);
+    }
+  }
+
+  return out;
+}
+
+async function collectCommandLookupLines(promptText = '', prefix = '!') {
+  const tokens = tokenizeLookupQuery(promptText);
+  if (tokens.length === 0) return [];
+  try {
+    const { getCommandDirectoryData, searchCommandsInDirectory } = await import('./commandDirectory.js');
+    const dir = await getCommandDirectoryData();
+    const hitMap = new Map();
+    for (const tok of tokens) {
+      for (const hit of searchCommandsInDirectory(dir, tok).slice(0, 4)) {
+        const prev = hitMap.get(hit.cmd.name);
+        if (!prev || hit.score > prev.score) hitMap.set(hit.cmd.name, hit);
+      }
+    }
+    const topHits = Array.from(hitMap.values()).sort((a, b) => b.score - a.score).slice(0, 5);
+    if (topHits.length === 0) return [];
+    return [
+      `[MATCHING BOT COMMANDS (Use exact syntax below when explaining how to set up or use features)]`,
+      ...topHits.map(({ cmd }) => {
+        const syn = (cmd.syntaxLines || [])[0] || `${prefix}${cmd.name}`;
+        const aliasStr = cmd.aliases?.length ? ` (aliases: ${cmd.aliases.slice(0, 4).join(', ')})` : '';
+        return `- ${prefix}${cmd.name}${aliasStr} | Clearance: ${cmd.clearance} | Usage: ${syn} | What it does: ${cmd.description}`;
+      })
+    ];
+  } catch {
+    return [];
+  }
+}
+
+export async function buildAthenaSelfAwarenessBrief({ guild = null, member = null, user = null, channel = null, client = null, prompt = '', history = [], replyText = '' } = {}) {
   const targetUser = user || member?.user || null;
   const version = CHANGELOG_ENTRIES[0]?.version || 'v4.0.75';
   const uptime = formatDurationCompact(process.uptime());
@@ -166,8 +354,21 @@ export async function buildAthenaSelfAwarenessBrief({ guild = null, member = nul
     `- Server Features & Configs: Prefix="${prefix}" | VC Protect=${vcProtectCnt} users | Move Protect=${moveProtectCnt} users | Camera-Only VCs=${camVcsCnt} | JTC=${jtcCfg?.lobbyChannelId ? 'Configured' : 'Unset'} | 24/7 HomeVC=${cfg.homeVcId ? `${chanLabel(guild, cfg.homeVcId)} (currently: ${homeVcConnected})` : 'Unset'} | Stickies=${stickiesCnt} active | AutoNick=${cfg.autonick?.enabled ? `ON ("${cfg.autonick.layout || '{name}'}")` : 'OFF'} | ServerLogs=${cfg.serverLogs?.enabled ? 'ON' : 'OFF'} | Welcome=${welcomeCfg?.enabled ? 'ON' : 'OFF'} | Counting=${countingCfg?.channelId ? 'ON' : 'OFF'} | AI Channels=[${aiChannels.map(id => chanLabel(guild, id)).join(', ') || 'None'}]`
   );
 
+  const recentHistoryText = Array.isArray(history) ? history.slice(-4).map(h => h.content || '').join(' ') : '';
+  const combinedLookupText = [prompt, replyText, recentHistoryText].filter(Boolean).join(' ');
+  const serverLookups = collectGuildLookupLines({ guild, member, channel, combinedText: combinedLookupText });
+  if (serverLookups.length > 0) {
+    lines.push(`[SERVER LOOKUPS & UTILITIES (Use these exact IDs/facts immediately for VC ID, Channel ID, Role ID, Emoji ID, Sticker ID, Member ID requests — NEVER tell the user to enable Developer Mode when the ID is listed here)]`);
+    lines.push(...serverLookups);
+  }
+
+  const cmdLookups = await collectCommandLookupLines(`${prompt} ${recentHistoryText}`, prefix);
+  if (cmdLookups.length > 0) {
+    lines.push(...cmdLookups);
+  }
+
   lines.push(
-    `- Strict Honesty Rule: Only claim capabilities, permissions, role positions, and enabled/disabled features matching the live facts above. Do NOT bring up these server diagnostics during casual small talk — share them only when relevant or actually asked. Chatting does NOT execute commands directly; if the user wants an action done, tell them clearly whether they and I can do it and mention the command using "${prefix}".`
+    `- Behavior Reminder: Answer directly & briefly (1-3 short lines max). Use the exact IDs and exact command names above instead of guessing.`
   );
 
   return lines.join('\n');

@@ -62,6 +62,16 @@ export async function respondConversationalMessage(message, rawPromptText) {
   await channel.sendTyping?.().catch(() => null);
   const history = await getChannelConversationHistory(channel, message.id, message.client?.user?.id);
 
+  let replyText = '';
+  if (message.reference?.messageId && typeof channel.messages?.fetch === 'function') {
+    const refMsg = channel.messages.cache?.get(message.reference.messageId) ||
+      await channel.messages.fetch(message.reference.messageId).catch(() => null);
+    if (refMsg) {
+      const refStickers = refMsg.stickers?.size ? Array.from(refMsg.stickers.values()).map(s => `[Sticker "${s.name}" ID=${s.id}]`).join(' ') : '';
+      replyText = [refMsg.content || '', refStickers].filter(Boolean).join(' ').trim();
+    }
+  }
+
   const aiResult = await generateAIResponse(promptText, {
     guildId: guild?.id || null,
     guild,
@@ -74,6 +84,7 @@ export async function respondConversationalMessage(message, rawPromptText) {
     serverName: guild?.name,
     conversational: true,
     history,
+    replyText,
     forceFresh: true
   });
 

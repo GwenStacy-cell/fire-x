@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '04 December 2026',
+    version: 'v4.0.78',
+    headline: 'Fluent Tanglish Explanations, Direct Brief Replies & Live Utility ID/Command Lookups',
+    summary: 'Expanded Athena conversational intelligence so she detects natural Tanglish reliably (including panrathu/sollu/kudu forms), explains bot setups directly in crisp Tanglish when asked in Tanglish, answers briefly and straightforwardly without long tutorials, and performs everyday server utility lookups like VC IDs, channel IDs, custom emoji IDs, role IDs, member IDs, and snowflake creation dates directly in chat.',
+    whatsNew: [
+      { title: 'Live Server Entity & Utility Lookups (src/utils/athenaSelfState.js & commands/ask.js)', desc: 'Athena now extracts pasted custom emojis (<:name:id> / <a:name:id>), reply-target stickers/messages, voice channels (including the speaker connected VC), text channels, server emojis, roles, members, snowflake creation timestamps, and exact matching commands from commandDirectory.js directly into her live awareness brief.' }
+    ],
+    improvements: [
+      { title: 'Brief, Straightforward Answers & Fluent Tanglish Setup Explanations (src/utils/personaEngine.js & ai.js)', desc: 'Instructed Athena to respond in 1-3 short direct lines using exact command syntax (such as !sethomevc) and exact looked-up IDs immediately instead of giving Developer Mode tutorials or falling back into multi-paragraph English when questioned in Tanglish.' }
+    ],
+    fixes: [
+      { title: 'Fixed missed Tanglish verb forms (panrathu, sollu, kudu, therila, mudila, etc.) in detectConversationLanguageHint() so queries like "Epdi homevc set panrathu ??" stay in fluent Tanglish.' }
+    ]
+  },
+  {
+    date: '04 December 2026',
     version: 'v4.0.77',
     headline: 'Natural Modern AI Chat, Strict English-Letters Single-Language Output & Synced Bound AI Channels',
     summary: 'Fixed Gemini model failover stalling onto broken fallback providers, streamlined Athena conversational tone to speak calmly and naturally like modern Discord bots, enforced single-language replies strictly using English letters with zero native Tamil Unicode leakage, and synchronized existing/legacy AI channel bindings cleanly across DB load, CloudSync restore, !aimode, /aimode, and the Web Dashboard.',
