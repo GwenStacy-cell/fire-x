@@ -1627,15 +1627,22 @@ async function handleMuteAll(guild, moderator) {
     return cv2.warn('Voice Channel Required', 'You must be in a **voice channel** to use this command.');
   }
 
+  const isRoot = moderator.id === guild.ownerId || isBotOwnerSync(moderator.id);
   let mutedCount = 0;
+  let skippedProtected = 0;
   for (const m of vc.members.values()) {
     if (m.id !== moderator.id && canModerate(moderator, m)) {
+      if (!isRoot && db.isVcProtected(guild.id, m.id)) {
+        skippedProtected++;
+        continue;
+      }
       await m.voice.setMute(true, `MuteAll by ${moderator.user.tag}`).catch(() => null);
       mutedCount++;
     }
   }
 
-  const resEmbed = cv2.danger('Voice Mute Completed', `Successfully server-muted **${mutedCount}** member(s) in **${vc.name}**.`);
+  const note = skippedProtected > 0 ? `\nSkipped **${skippedProtected}** \`vcprotect\`-protected member(s).` : '';
+  const resEmbed = cv2.danger('Voice Mute Completed', `Successfully server-muted **${mutedCount}** member(s) in **${vc.name}**.${note}`);
   const modTier = getUserTierName(guild, moderator);
   logToSecurityChannel(guild, cv2.log('MuteAll Voice Channel', `Moderator **${moderator.user.tag}** [${modTier}] muted all **${mutedCount}** members in **${vc.name}**.`, [
     { name: 'Moderator', value: `${moderator.user.tag} [${modTier}]`, inline: true },
@@ -1668,48 +1675,58 @@ async function handleUnmuteAll(guild, moderator) {
 }
 
 export async function handleWarn(guild, moderator, target, reason, force = false) {
+  if (!guild || !target) return null;
+  const safeMod = moderator || guild.members?.me || await guild.members?.fetch?.(guild.client?.user?.id).catch(() => null) || {
+    id: guild.client?.user?.id || '0',
+    user: guild.client?.user || { tag: 'Athena Prime' }
+  };
+  const safeTargetTag = target.user?.tag || target.tag || target.displayName || target.id;
+  const safeModTag = safeMod.user?.tag || safeMod.tag || 'Athena Prime';
+
   // 1. Untouchable Check
-  if (!force && !isBotOwnerSync(moderator.id) && (isBotOwnerSync(target.id) || guild.ownerId === target.id)) {
-    return cv2.danger('Untouchable', `You cannot take action against **${target.user.tag}**.\n\nThey are protected by **Athena Prime's** highest security clearance.`);
+  if (!force && !isBotOwnerSync(safeMod.id) && (isBotOwnerSync(target.id) || guild.ownerId === target.id)) {
+    return cv2.danger('Untouchable', `You cannot take action against **${safeTargetTag}**.\n\nThey are protected by **Athena Prime's** highest security clearance.`);
   }
 
   // 2. Extraowner Immunity (Bypass if moderator is Bot Owner/Server Owner)
   if (!force && isExtraOwner(guild.id, target.id)) {
-    if (!isBotOwnerSync(moderator.id) && guild.ownerId !== moderator.id) {
+    if (!isBotOwnerSync(safeMod.id) && guild.ownerId !== safeMod.id) {
        return cv2.danger('Immunity', ' This user is an Extra Owner and cannot be moderated by regular staff.');
     }
   }
 
-  if (!force && !canModerate(moderator, target)) {
-    return cv2.danger('Permission Denied', `You do not have enough power to warn **${target.user.tag}**.`);
+  if (!force && !canModerate(safeMod, target)) {
+    return cv2.danger('Permission Denied', `You do not have enough power to warn **${safeTargetTag}**.`);
   }
 
-  const warns = db.addWarning(guild.id, target.id, moderator.id, reason);
+  const warns = db.addWarning(guild.id, target.id, safeMod.id, reason);
 
-  // Advanced DM Embed
-  const dmEmbed = new EmbedBuilder()
+  // Advanced DM Embed (skip DMs for bot targets)
+  if (!target.user?.bot) {
+    const dmEmbed = new EmbedBuilder()
       .setColor(0xFF0000)
       .setTitle('Warning Received')
       .setDescription(`You have been issued a warning in **${guild.name}**.\n\n**Reason:** ${reason}\n**Warn Total:** ${warns.length} / 3`);
-    await sendGuildMemberDM(guild.id, target, { embeds: [dmEmbed] });
+    await sendGuildMemberDM(guild.id, target, { embeds: [dmEmbed] }).catch(() => null);
+  }
 
   // Response channel embed
   const resEmbed = { embeds: [
       new EmbedBuilder()
-        .setDescription(`**User Warned |** <a:uptime:1552608831060844575>\n\n**Reason:** ${reason}\n-# ${target.user.username} has been warned. Your Limit is ${warns.length}/3. Exceeding the limits will lead to punishments.`)
-        .setThumbnail(target.user.displayAvatarURL({ extension: 'png', size: 128 }))
+        .setDescription(`**User Warned |** <a:uptime:1552608831060844575>\n\n**Reason:** ${reason}\n-# ${target.user?.username || safeTargetTag} has been warned. Your Limit is ${warns.length}/3. Exceeding the limits will lead to punishments.`)
+        .setThumbnail(target.user?.displayAvatarURL?.({ extension: 'png', size: 128 }) || null)
         .setColor('#2b2d31')
     ] };
 
   // Log to logs channel
-  const modTier = getUserTierName(guild, moderator);
+  const modTier = getUserTierName(guild, safeMod);
   const targetTier = getUserTierName(guild, target);
   logToSecurityChannel(guild, cv2.log(
     'Warning Issued', 
     `Moderator warned user.`,
     [
-      { name: 'Target', value: `${target.user.tag} (${target.id}) [${targetTier}]`, inline: true },
-      { name: 'Moderator', value: `${moderator.user.tag} [${modTier}]`, inline: true },
+      { name: 'Target', value: `${safeTargetTag} (${target.id}) [${targetTier}]`, inline: true },
+      { name: 'Moderator', value: `${safeModTag} [${modTier}]`, inline: true },
       { name: 'Reason', value: reason },
       { name: 'Active Warns', value: `${warns.length}` }
     ],
@@ -1720,14 +1737,14 @@ export async function handleWarn(guild, moderator, target, reason, force = false
   if (warns.length >= 3) {
     // Automatic quarantine!
     const autoReason = `Automated: Warning threshold limit exceeded (${warns.length}/3 Warnings)`;
-    const quarantineRes = await executeQuarantine(guild, target, guild.members.me, autoReason);
+    const quarantineRes = await executeQuarantine(guild, target, safeMod, autoReason);
     
     // Clear warning counts so they don't get double punished next message
     db.clearWarnings(guild.id, target.id);
 
     return cv2.danger(
         'Severe Warning Threshold Reached', 
-        `**${target.user.tag}** accumulated ${warns.length} warnings. Executing **automatic quarantine punishment**.\n\n${quarantineRes.message}`
+        `**${safeTargetTag}** accumulated ${warns.length} warnings. Executing **automatic quarantine punishment**.\n\n${quarantineRes.message}`
       );
   }
 
@@ -2594,12 +2611,18 @@ async function handleUnbanAll(guild, moderator) {
 async function handleVcAction(guild, moderator, targets, action) {
   let successCount = 0;
   let failedCount = 0;
+  let protectedSkipped = 0;
   const isMute = action === 'mute' || action === 'unmute';
   const isEnable = action === 'mute' || action === 'deafen';
+  const isRoot = moderator.id === guild.ownerId || isBotOwnerSync(moderator.id);
 
   for (const [id, member] of targets) {
     if (!member.voice.channel) {
       failedCount++;
+      continue;
+    }
+    if (isEnable && !isRoot && db.isVcProtected(guild.id, member.id)) {
+      protectedSkipped++;
       continue;
     }
     try {
@@ -2615,10 +2638,14 @@ async function handleVcAction(guild, moderator, targets, action) {
   }
 
   const actionName = action.charAt(0).toUpperCase() + action.slice(1);
-  const embedRes = cv2.success(`${actionName} Complete`, `Processed **${targets.size}** member(s).`, [
+  const fields = [
     { name: '<a:uptime:1552608831060844575> Success', value: `\`${successCount}\``, inline: true },
     { name: '<a:04_cross_circle:1565665644806934639> Failed / Not in VC', value: `\`${failedCount}\``, inline: true }
-  ]);
+  ];
+  if (protectedSkipped > 0) {
+    fields.push({ name: 'VcProtect Immune', value: `\`${protectedSkipped}\``, inline: true });
+  }
+  const embedRes = cv2.success(`${actionName} Complete`, `Processed **${targets.size}** member(s).`, fields);
 
   return embedRes;
 }

@@ -319,12 +319,21 @@ export function attachWiretap(client) {
       };
 
       const now = Date.now();
+      const rawExtra = d.options
+        ? {
+            channelId: d.options.channel_id || null,
+            channel: d.options.channel_id ? { id: d.options.channel_id } : null,
+            count: d.options.count != null ? Number(d.options.count) : null
+          }
+        : null;
       const rawEntry = {
         id: d.id,
         action: actionType,
         executorId,
         targetId,
         executor: executorObj,
+        extra: rawExtra,
+        changes: Array.isArray(d.changes) ? d.changes : null,
         createdAt: now,
         reason: d.reason
       };

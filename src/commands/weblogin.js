@@ -19,7 +19,7 @@ import {
   getAccessibleGuilds
 } from '../web/auth.js';
 
-function buildPrivateMagicCard(user, guild, magic, clearance) {
+export function buildPrivateMagicCard(user, guild, magic, clearance) {
   const guildLabel = guild ? `**${cleanDisplayName(guild.name)}**` : 'All Accessible Servers';
   const roleBadge = clearance?.roleLabel || 'AUTHORIZED OPERATOR';
   const expUnix = Math.floor(magic.expiresAt / 1000);

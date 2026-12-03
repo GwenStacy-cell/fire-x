@@ -99,10 +99,16 @@
     theme: 'dark',
     wlFilter: 'all',
     publicCommands: null,
+    cmdMode: 'individual',
     cmdSearch: '',
     cmdCategory: 'all',
+    cmdDomain: 'all',
+    cmdLetter: 'all',
     cmdClearance: 'all',
+    cmdConfigurableOnly: false,
+    cmdSlashOnly: false,
     availableBotCommands: [],
+    pendingScrollTarget: null,
     generalDraft: {
       authRoles: { admin: [], mod: [], staff: [] },
       ignoredChannels: [],
@@ -829,10 +835,13 @@
         'ccTargetCommandsList',
         state.availableBotCommands.map((c) => `<option value="${escHtml(c)}"></option>`).join('')
       );
+      if ($('cmdTriggersCount')) setText('cmdTriggersCount', res.totalTriggers || res.totalCommands || '—');
+      if ($('cmdTriggerInline')) setText('cmdTriggerInline', `${res.totalTriggers || '1,400+'}`);
+      if ($('qfTotalCmdsHint')) setText('qfTotalCmdsHint', `${res.totalCommands || 390}+`);
       const sel = $('cmdCategorySelect');
       if (sel) {
         const cur = sel.value || 'all';
-        sel.innerHTML = `<option value="all">All Categories (${res.modules?.length || 0})</option>${(res.modules || [])
+        sel.innerHTML = `<option value="all">All Suites (${res.modules?.length || 0})</option>${(res.modules || [])
           .map((m) => `<option value="${escHtml(m.id)}">${escHtml(m.shortLabel || m.label)} (${m.commands?.length || 0})</option>`)
           .join('')}`;
         sel.value = cur;
@@ -844,28 +853,246 @@
     }
   }
 
+  function jumpToDashboardTarget(viewName, targetId = null) {
+    if (!state.authenticated) {
+      openAuthModal();
+      showToast('Sign in via !weblogin to open that configuration panel', 'info');
+      return;
+    }
+    state.pendingScrollTarget = targetId || null;
+    setView(viewName);
+    if (targetId) {
+      const triggerFlash = () => {
+        const el = $(targetId);
+        if (!el) return;
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.remove('athena-flash-target');
+        void el.offsetWidth;
+        el.classList.add('athena-flash-target');
+        setTimeout(() => el.classList.remove('athena-flash-target'), 2000);
+      };
+      setTimeout(triggerFlash, 260);
+    }
+  }
+
+  function openCmdDetailModal(cmd) {
+    if (!cmd) return;
+    setText('cmdDetailMeta', `${(cmd.moduleLabel || cmd.category || 'COMMAND').toUpperCase()} • ${(cmd.clearanceLabel || 'PUBLIC').toUpperCase()}`);
+    setText('cmdDetailTitle', `!${cmd.name}`);
+    setText('cmdDetailDesc', cmd.description || 'Execute Athena Prime command.');
+
+    const aliasesHtml = cmd.aliases?.length
+      ? `<div>
+          <div class="font-mono text-[10px] text-outline uppercase mb-1.5">Aliases (${cmd.aliases.length}) — click to copy</div>
+          <div class="flex flex-wrap gap-1.5">${cmd.aliases.map((a) => `<button type="button" data-copy-cmd="!${escHtml(a)}" class="px-2 py-1 rounded bg-surface-container-lowest hover:bg-primary-container hover:text-on-primary border border-outline-variant/25 font-mono text-[11px] text-primary transition-colors">!${escHtml(a)}</button>`).join('')}</div>
+        </div>`
+      : '<div class="font-mono text-[11px] text-outline">No extra aliases registered.</div>';
+
+    const syntaxHtml = cmd.syntaxLines?.length
+      ? `<div>
+          <div class="font-mono text-[10px] text-outline uppercase mb-1.5">Syntax &amp; Usage Examples</div>
+          <div class="space-y-1.5">${cmd.syntaxLines.map((s) => `<div class="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20 font-mono text-[11px] text-on-surface break-words">${escHtml(s)}</div>`).join('')}</div>
+        </div>`
+      : `<div>
+          <div class="font-mono text-[10px] text-outline uppercase mb-1">Usage</div>
+          <div class="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20 font-mono text-[11px] text-primary">${escHtml(cmd.usage || `!${cmd.name}`)}</div>
+        </div>`;
+
+    const optsHtml = cmd.options?.length
+      ? `<div>
+          <div class="font-mono text-[10px] text-outline uppercase mb-1.5">Arguments / Slash Options</div>
+          <div class="space-y-1">${cmd.options.map((o) => `<div class="p-2 rounded bg-surface-container-lowest border border-outline-variant/20 font-mono text-[11px] flex items-start justify-between gap-2"><div><span class="text-primary font-bold">${escHtml(o.name)}</span> <span class="text-outline">(${escHtml(o.typeLabel)})</span>${o.description ? `<div class="text-[10px] text-on-surface-variant">${escHtml(o.description)}</div>` : ''}</div><span class="px-1.5 py-0.5 rounded text-[9px] ${o.required ? 'bg-rose-500/20 text-rose-300' : 'bg-surface-container-high text-outline'}">${o.required ? 'REQ' : 'OPT'}</span></div>`).join('')}</div>
+        </div>`
+      : '';
+
+    const slashBadge = cmd.hasSlash
+      ? `<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-secondary/15 text-secondary border border-secondary/35 font-mono text-[10px] font-bold">Slash Supported: /${escHtml(cmd.name)}</div>`
+      : '';
+
+    setHTML('cmdDetailBody', `${slashBadge}${syntaxHtml}${optsHtml}${aliasesHtml}`);
+    document.querySelectorAll('#cmdDetailBody [data-copy-cmd]').forEach((b) => {
+      b.addEventListener('click', () => copyToClipboard(b.getAttribute('data-copy-cmd'), 'Copied alias'));
+    });
+
+    const copyBtn = $('cmdDetailCopyUsageBtn');
+    if (copyBtn) copyBtn.onclick = () => copyToClipboard(cmd.usage || `!${cmd.name}`, 'Copied syntax');
+
+    const cfgBtn = $('cmdDetailConfigBtn');
+    if (cfgBtn) {
+      if (cmd.configView) {
+        cfgBtn.classList.remove('hidden');
+        cfgBtn.textContent = `Configure ${cmd.configLabel || 'Setting'} →`;
+        cfgBtn.onclick = () => {
+          $('cmdDetailModal')?.classList.add('hidden');
+          jumpToDashboardTarget(cmd.configView, cmd.configTargetId);
+        };
+      } else {
+        cfgBtn.classList.add('hidden');
+      }
+    }
+
+    $('cmdDetailModal')?.classList.remove('hidden');
+  }
+
+  function searchIndividualCommands(query = state.cmdSearch) {
+    const commands = state.publicCommands?.commands || [];
+    const q = String(query || '').trim().toLowerCase().replace(/^[!/]/, '');
+    const cat = state.cmdCategory;
+    const dom = state.cmdDomain;
+    const clr = state.cmdClearance;
+    const letter = state.cmdLetter;
+    const cfgOnly = state.cmdConfigurableOnly;
+    const slashOnly = state.cmdSlashOnly;
+
+    const scored = [];
+    for (const cmd of commands) {
+      if (cat !== 'all' && cmd.moduleId !== cat) continue;
+      if (dom !== 'all' && cmd.domain !== dom) continue;
+      if (clr !== 'all' && cmd.clearanceGroup !== clr && cmd.clearance !== clr) continue;
+      if (cfgOnly && !cmd.configView) continue;
+      if (slashOnly && !cmd.hasSlash) continue;
+      if (letter !== 'all') {
+        const ch = cmd.name.charAt(0).toUpperCase();
+        if (letter === 'A-D' && !/^[A-D]/.test(ch)) continue;
+        if (letter === 'E-H' && !/^[E-H]/.test(ch)) continue;
+        if (letter === 'I-L' && !/^[I-L]/.test(ch)) continue;
+        if (letter === 'M-P' && !/^[M-P]/.test(ch)) continue;
+        if (letter === 'Q-T' && !/^[Q-T]/.test(ch)) continue;
+        if (letter === 'U-Z' && !/^[U-Z0-9]/.test(ch)) continue;
+      }
+
+      let score = 0;
+      let matchedAlias = null;
+      if (!q) {
+        score = 1;
+      } else {
+        const nameL = cmd.name.toLowerCase();
+        const exactAlias = (cmd.aliases || []).find((a) => a.toLowerCase() === q);
+        const prefixAlias = (cmd.aliases || []).find((a) => a.toLowerCase().startsWith(q));
+        const subAlias = (cmd.aliases || []).find((a) => a.toLowerCase().includes(q));
+        if (nameL === q) score = 100;
+        else if (exactAlias) { score = 95; matchedAlias = exactAlias; }
+        else if (nameL.startsWith(q)) score = 80;
+        else if (prefixAlias) { score = 70; matchedAlias = prefixAlias; }
+        else if (nameL.includes(q)) score = 60;
+        else if (subAlias) { score = 50; matchedAlias = subAlias; }
+        else if ((cmd.description || '').toLowerCase().includes(q)) score = 35;
+        else if ((cmd.moduleLabel || '').toLowerCase().includes(q) || (cmd.category || '').toLowerCase().includes(q)) score = 25;
+        else if ((cmd.syntaxLines || []).some((s) => s.toLowerCase().includes(q))) score = 20;
+        else if ((cmd.options || []).some((o) => (o.name || '').toLowerCase().includes(q) || (o.description || '').toLowerCase().includes(q))) score = 15;
+      }
+      if (score > 0) scored.push({ cmd, score, matchedAlias });
+    }
+    scored.sort((a, b) => b.score - a.score || a.cmd.name.localeCompare(b.cmd.name));
+    return scored;
+  }
+
   function renderCommandArmory() {
     const data = state.publicCommands;
     if (!data) {
-      setHTML('cmdArmoryGrid', '<div class="col-span-full text-xs font-mono text-on-surface-variant p-6 text-center">Loading command modules...</div>');
+      setHTML('cmdArmoryGrid', '<div class="col-span-full text-xs font-mono text-on-surface-variant p-6 text-center">Loading command directory...</div>');
       return;
     }
+
     const q = state.cmdSearch.trim().toLowerCase();
+    const tierBadge = {
+      owner: '<span class="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/35 font-mono text-[9px] font-bold uppercase">Owner</span>',
+      admin: '<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/35 font-mono text-[9px] font-bold uppercase">Admin</span>',
+      mod: '<span class="px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/35 font-mono text-[9px] font-bold uppercase">Mod</span>',
+      ai: '<span class="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/35 font-mono text-[9px] font-bold uppercase">AI &amp; VC</span>',
+      community: '<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 font-mono text-[9px] font-bold uppercase">Public</span>',
+    };
+
+    if (state.cmdMode === 'configs') {
+      const cfgs = (data.configCatalog || []).filter((c) => {
+        if (!q) return true;
+        return `${c.label} ${c.category} ${c.description} ${(c.commands || []).join(' ')} ${(c.keywords || []).join(' ')}`.toLowerCase().includes(q);
+      });
+      setText('cmdVisibleCount', cfgs.length);
+      setText('cmdTotalCount', data.totalCommands || '—');
+      if (!cfgs.length) {
+        setHTML('cmdArmoryGrid', '<div class="col-span-full cmd-card cmd-accent-amber rounded-xl p-8 text-center font-mono text-xs text-on-surface-variant">No configuration panels matched that search.</div>');
+        return;
+      }
+      const html = cfgs.map((c, idx) => `
+        <div class="cmd-card ${pickAccent(idx)} rounded-xl p-5 flex flex-col justify-between gap-3">
+          <div class="space-y-2.5">
+            <div class="font-mono text-[10px] text-outline uppercase tracking-widest">${escHtml(c.category)}</div>
+            <h3 class="text-base font-bold text-on-surface">${escHtml(c.label)}</h3>
+            <p class="text-xs text-on-surface-variant leading-relaxed">${escHtml(c.description)}</p>
+            <div class="flex flex-wrap gap-1.5">${(c.commands || []).map((cn) => `<button type="button" data-copy-cmd="!${escHtml(cn)}" class="px-2 py-0.5 rounded bg-surface-container-lowest border border-outline-variant/25 font-mono text-[10px] text-primary hover:bg-primary-container hover:text-on-primary transition-colors">!${escHtml(cn)}</button>`).join('')}</div>
+          </div>
+          <div class="pt-2 border-t border-outline-variant/15 flex items-center justify-end">
+            <button type="button" data-jump-view="${escHtml(c.view)}" data-jump-target="${escHtml(c.targetId || '')}" class="px-3 py-1.5 rounded-lg bg-primary-container text-on-primary font-mono text-[10px] font-bold uppercase hover:bg-primary-fixed transition-colors">Open Config Panel →</button>
+          </div>
+        </div>
+      `).join('');
+      setHTML('cmdArmoryGrid', html);
+      bindArmoryCardActions();
+      return;
+    }
+
+    if (state.cmdMode === 'individual' && Array.isArray(data.commands) && data.commands.length > 0) {
+      const matches = searchIndividualCommands();
+      setText('cmdVisibleCount', matches.length);
+      setText('cmdTotalCount', data.totalCommands || matches.length);
+      if (!matches.length) {
+        setHTML('cmdArmoryGrid', '<div class="col-span-full cmd-card cmd-accent-amber rounded-xl p-8 text-center font-mono text-xs text-on-surface-variant">No commands matched that search or filter. Try clearing filters or searching by alias (e.g. vcshield, qr, slogs).</div>');
+        return;
+      }
+
+      const maxRender = q || state.cmdLetter !== 'all' || state.cmdDomain !== 'all' || state.cmdCategory !== 'all' || state.cmdClearance !== 'all' ? 120 : 90;
+      const shown = matches.slice(0, maxRender);
+      const cardsHtml = shown.map(({ cmd, matchedAlias }, idx) => {
+        const accent = pickAccent(idx);
+        const aliasesPreview = (cmd.aliases || []).slice(0, 4);
+        const extraAliasCount = Math.max(0, (cmd.aliases || []).length - 4);
+        return `
+        <div class="cmd-card ${accent} rounded-xl p-4 flex flex-col justify-between gap-2.5">
+          <div class="space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <button type="button" data-copy-cmd="!${escHtml(cmd.name)}" class="font-mono text-sm font-bold text-primary hover:underline text-left">!${escHtml(cmd.name)}</button>
+                  ${cmd.hasSlash ? `<button type="button" data-copy-cmd="/${escHtml(cmd.name)}" class="px-1.5 py-0.5 rounded bg-secondary/15 text-secondary border border-secondary/30 font-mono text-[9px] font-bold">/slash</button>` : ''}
+                  ${matchedAlias ? `<span class="px-1.5 py-0.5 rounded bg-primary-container/20 text-primary-container font-mono text-[9px] font-bold">Alias: !${escHtml(matchedAlias)}</span>` : ''}
+                </div>
+                <div class="font-mono text-[10px] text-outline uppercase tracking-wider truncate mt-0.5">${escHtml(cmd.moduleLabel || cmd.category)}</div>
+              </div>
+              <div class="shrink-0">${tierBadge[cmd.clearanceGroup] || tierBadge.community}</div>
+            </div>
+            <p class="text-xs text-on-surface-variant leading-relaxed line-clamp-2">${escHtml(cmd.description)}</p>
+            <div class="p-2 rounded-lg bg-surface-container-lowest/90 border border-outline-variant/20 font-mono text-[11px] text-primary break-words flex items-center justify-between gap-2">
+              <span class="truncate">${escHtml(cmd.usage || `!${cmd.name}`)}</span>
+              <button type="button" data-copy-cmd="${escHtml(cmd.usage || `!${cmd.name}`)}" class="text-[10px] text-primary-container hover:underline shrink-0 font-bold">COPY</button>
+            </div>
+            ${aliasesPreview.length ? `<div class="flex flex-wrap gap-1">${aliasesPreview.map((a) => `<button type="button" data-copy-cmd="!${escHtml(a)}" class="px-1.5 py-0.5 rounded bg-surface-container text-[10px] font-mono text-on-surface-variant hover:text-primary border border-outline-variant/20">!${escHtml(a)}</button>`).join('')}${extraAliasCount > 0 ? `<button type="button" data-inspect-cmd="${escHtml(cmd.name)}" class="px-1.5 py-0.5 rounded bg-surface-container-high text-[10px] font-mono text-primary-container">+${extraAliasCount} more</button>` : ''}</div>` : ''}
+          </div>
+          <div class="pt-2 border-t border-outline-variant/15 flex items-center justify-between gap-2 font-mono text-[10px]">
+            <button type="button" data-inspect-cmd="${escHtml(cmd.name)}" class="text-on-surface-variant hover:text-primary font-semibold uppercase">Details &amp; Args</button>
+            ${cmd.configView ? `<button type="button" data-jump-view="${escHtml(cmd.configView)}" data-jump-target="${escHtml(cmd.configTargetId || '')}" class="text-primary-container hover:underline font-bold uppercase">Configure ${escHtml(cmd.configLabel || '')} →</button>` : ''}
+          </div>
+        </div>`;
+      }).join('');
+
+      const overflowNote = matches.length > maxRender
+        ? `<div class="col-span-full p-3 rounded-xl bg-surface-container-low border border-outline-variant/25 text-center font-mono text-xs text-on-surface-variant">Showing top ${maxRender} of ${matches.length} matching commands. Use search, A–Z letter pills, or Domain filters to narrow results.</div>`
+        : '';
+      setHTML('cmdArmoryGrid', cardsHtml + overflowNote);
+      bindArmoryCardActions();
+      return;
+    }
+
+    // Grouped Modules view
     const cat = state.cmdCategory;
     const clr = state.cmdClearance;
-
     const filteredModules = (data.modules || [])
       .map((m, idx) => {
         const tier = inferClearance(m);
-        const notes = (m.notes || [])
-          .map((n) => cleanEmojiText(n))
-          .filter(Boolean);
+        const notes = (m.notes || []).map((n) => cleanEmojiText(n)).filter(Boolean);
         const cmds = (m.commands || [])
           .filter((c) => !String(c || '').trim().startsWith('-#'))
-          .filter((c) => {
-            if (!q) return true;
-            return `${c} ${m.label || ''} ${m.shortLabel || ''} ${notes.join(' ')}`.toLowerCase().includes(q);
-          });
+          .filter((c) => (!q ? true : `${c} ${m.label || ''} ${m.shortLabel || ''} ${notes.join(' ')}`.toLowerCase().includes(q)));
         return { ...m, tier, cmds, notes, idx };
       })
       .filter((m) => {
@@ -877,24 +1104,15 @@
     const visibleTotal = filteredModules.reduce((acc, m) => acc + m.cmds.length, 0);
     setText('cmdVisibleCount', visibleTotal);
     setText('cmdTotalCount', data.totalCommands || visibleTotal);
-
     if (!filteredModules.length) {
       setHTML('cmdArmoryGrid', '<div class="col-span-full cmd-card cmd-accent-amber rounded-xl p-8 text-center font-mono text-xs text-on-surface-variant">No commands matched that search or filter. Try clearing the search box.</div>');
       return;
     }
 
-    const tierBadge = {
-      owner: '<span class="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/35 font-mono text-[9px] font-bold uppercase">Owner</span>',
-      admin: '<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/35 font-mono text-[9px] font-bold uppercase">Admin</span>',
-      mod: '<span class="px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/35 font-mono text-[9px] font-bold uppercase">Mod</span>',
-      ai: '<span class="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/35 font-mono text-[9px] font-bold uppercase">AI &amp; VC</span>',
-      community: '<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 font-mono text-[9px] font-bold uppercase">Public</span>',
-    };
-
     const html = filteredModules
       .map((m) => {
         const accent = pickAccent(m.idx);
-        const mappedView = MODULE_TO_VIEW[(m.id || '').toLowerCase()] || MODULE_TO_VIEW[(m.category || '').toLowerCase()] || '';
+        const mappedView = m.configView || MODULE_TO_VIEW[(m.id || '').toLowerCase()] || MODULE_TO_VIEW[(m.category || '').toLowerCase()] || '';
         const pillsHtml = m.cmds
           .map((c) => {
             const cleaned = cleanEmojiText(c);
@@ -924,26 +1142,31 @@
             ${notesHtml}
           </div>
           <div class="pt-2 border-t border-outline-variant/15 flex items-center justify-between font-mono text-[10px]">
-            <span class="text-on-surface-variant">${m.cmds.length} commands • tap to copy</span>
-            ${mappedView ? `<button type="button" data-open-view="${escHtml(mappedView)}" class="text-primary-container hover:underline font-bold uppercase">Configure →</button>` : ''}
+            <span class="text-on-surface-variant">${m.cmds.length} entries • tap to copy</span>
+            ${mappedView ? `<button type="button" data-jump-view="${escHtml(mappedView)}" class="text-primary-container hover:underline font-bold uppercase">Configure →</button>` : ''}
           </div>
         </div>`;
       })
       .join('');
 
     setHTML('cmdArmoryGrid', html);
-    document.querySelectorAll('[data-copy-cmd]').forEach((b) => {
+    bindArmoryCardActions();
+  }
+
+  function bindArmoryCardActions() {
+    document.querySelectorAll('#cmdArmoryGrid [data-copy-cmd]').forEach((b) => {
       b.addEventListener('click', () => copyToClipboard(b.getAttribute('data-copy-cmd'), 'Copied command'));
     });
-    document.querySelectorAll('[data-open-view]').forEach((b) => {
+    document.querySelectorAll('#cmdArmoryGrid [data-inspect-cmd]').forEach((b) => {
       b.addEventListener('click', () => {
-        const v = b.getAttribute('data-open-view');
-        if (!state.authenticated) {
-          openAuthModal();
-          showToast('Sign in via !weblogin to open that settings panel', 'info');
-          return;
-        }
-        setView(v);
+        const name = b.getAttribute('data-inspect-cmd');
+        const found = (state.publicCommands?.commands || []).find((c) => c.name === name);
+        if (found) openCmdDetailModal(found);
+      });
+    });
+    document.querySelectorAll('#cmdArmoryGrid [data-jump-view]').forEach((b) => {
+      b.addEventListener('click', () => {
+        jumpToDashboardTarget(b.getAttribute('data-jump-view'), b.getAttribute('data-jump-target') || null);
       });
     });
   }
@@ -957,6 +1180,69 @@
       state.cmdCategory = e.target.value || 'all';
       renderCommandArmory();
     });
+    $('cmdDomainSelect')?.addEventListener('change', (e) => {
+      state.cmdDomain = e.target.value || 'all';
+      renderCommandArmory();
+    });
+    $('cmdFilterConfigurable')?.addEventListener('change', (e) => {
+      state.cmdConfigurableOnly = Boolean(e.target.checked);
+      renderCommandArmory();
+    });
+    $('cmdFilterSlashOnly')?.addEventListener('change', (e) => {
+      state.cmdSlashOnly = Boolean(e.target.checked);
+      renderCommandArmory();
+    });
+    $('cmdResetFiltersBtn')?.addEventListener('click', () => {
+      state.cmdSearch = '';
+      state.cmdCategory = 'all';
+      state.cmdDomain = 'all';
+      state.cmdClearance = 'all';
+      state.cmdLetter = 'all';
+      state.cmdConfigurableOnly = false;
+      state.cmdSlashOnly = false;
+      setVal('cmdSearchInput', '');
+      setVal('cmdCategorySelect', 'all');
+      setVal('cmdDomainSelect', 'all');
+      setChecked('cmdFilterConfigurable', false);
+      setChecked('cmdFilterSlashOnly', false);
+      document.querySelectorAll('#cmdClearanceFilters [data-clearance]').forEach((b) => {
+        const on = b.getAttribute('data-clearance') === 'all';
+        b.classList.toggle('bg-primary-container', on);
+        b.classList.toggle('text-on-primary', on);
+        b.classList.toggle('bg-surface-container-high', !on);
+      });
+      document.querySelectorAll('#cmdLetterFilters [data-letter]').forEach((b) => {
+        const on = b.getAttribute('data-letter') === 'all';
+        b.classList.toggle('bg-primary-container', on);
+        b.classList.toggle('text-on-primary', on);
+        b.classList.toggle('bg-surface-container-high', !on);
+      });
+      renderCommandArmory();
+    });
+    document.querySelectorAll('#cmdViewModeBtns [data-cmd-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.cmdMode = btn.getAttribute('data-cmd-mode') || 'individual';
+        document.querySelectorAll('#cmdViewModeBtns [data-cmd-mode]').forEach((b) => {
+          const on = b === btn;
+          b.classList.toggle('bg-primary-container', on);
+          b.classList.toggle('text-on-primary', on);
+          b.classList.toggle('text-on-surface-variant', !on);
+        });
+        renderCommandArmory();
+      });
+    });
+    document.querySelectorAll('#cmdLetterFilters [data-letter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.cmdLetter = btn.getAttribute('data-letter') || 'all';
+        document.querySelectorAll('#cmdLetterFilters [data-letter]').forEach((b) => {
+          const on = b === btn;
+          b.classList.toggle('bg-primary-container', on);
+          b.classList.toggle('text-on-primary', on);
+          b.classList.toggle('bg-surface-container-high', !on);
+        });
+        renderCommandArmory();
+      });
+    });
     document.querySelectorAll('#cmdClearanceFilters [data-clearance]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.cmdClearance = btn.getAttribute('data-clearance') || 'all';
@@ -969,6 +1255,11 @@
         renderCommandArmory();
       });
     });
+
+    $('closeCmdDetailBtn')?.addEventListener('click', () => $('cmdDetailModal')?.classList.add('hidden'));
+    $('cmdDetailModal')?.addEventListener('click', (e) => {
+      if (e.target === $('cmdDetailModal')) $('cmdDetailModal')?.classList.add('hidden');
+    });
   }
 
   // --------------------------------------------------------------------------
@@ -980,14 +1271,14 @@
     'general', 'jtc', 'triggers',
     'tickets', 'welcome', 'serverlogs', 'msgdeletelog', 'autorole', 'verify',
     'counting', 'leveling', 'reactionroles', 'ccmds', 'youtube', 'serverstats',
-    'autoreact', 'media', 'quarantine', 'persona', 'morning', 'docs',
+    'autoreact', 'media', 'quarantine', 'persona', 'morning', 'automations', 'docs',
   ];
 
   const SETTINGS_VIEWS = new Set([
     'general', 'jtc', 'triggers',
     'tickets', 'welcome', 'serverlogs', 'msgdeletelog', 'autorole', 'verify',
     'counting', 'leveling', 'reactionroles', 'ccmds', 'youtube', 'serverstats',
-    'autoreact', 'media', 'quarantine', 'persona', 'morning',
+    'autoreact', 'media', 'quarantine', 'persona', 'morning', 'automations',
   ]);
 
   function setView(viewName, skipUrl = false) {
@@ -1127,6 +1418,7 @@
       ['genInviteChannel', 'genInviteChannelId'],
       ['genRateChannel', 'genRateChannelId'],
       ['genQuoteChannel', 'genQuoteChannelId'],
+      ['genStatsChannel', 'genStatsChannelId'],
       ['genHomeVc', 'genHomeVcId'],
       ['genAuthAdminRole', 'genAuthAdminRoleId'],
       ['genAuthModRole', 'genAuthModRoleId'],
@@ -1140,6 +1432,8 @@
       ['jtcPanelChannel', 'jtcPanelChannelId'],
       ['jtcVoiceRole', 'jtcVoiceRoleId'],
       ['jtcBumpRole', 'jtcBumpRoleId'],
+      ['jtcCamModeVc', 'jtcCamModeVcId'],
+      ['autoStickyChannel', 'autoStickyChannelId'],
       ['tkCategory', 'tkCategoryId'],
       ['tkPanelChannel', 'tkPanelChannelId'],
       ['tkLogChannel', 'tkLogChannelId'],
@@ -1706,6 +2000,7 @@
     const hp = controls.honeypot || {};
     setText('hpStatusPill', hp.armed ? 'ARMED CANARY' : 'STANDBY');
     setVal('hpPunishmentSelect', hp.punishment || 'ban');
+    setVal('defHpTimeoutMin', hp.timeoutMinutes ?? 15);
     setHTML(
       'hpDetailsGrid',
       [
@@ -1722,6 +2017,86 @@
         )
         .join('')
     );
+
+    // Allowed Links, GhostPing & Bypass Roles
+    setChecked('ctlAntiGhostPingToggle', am.antiGhostPing);
+    setChecked('ctlAllowAllLinksToggle', am.allowAllLinks);
+    setChecked('ctlAllowAllInvitesToggle', am.allowInvitesGlobally);
+    populateRoleSelect('ctlLinkBypassRoleSelect', '', '— Add Link Bypass Role —');
+    populateRoleSelect('ctlInviteBypassRoleSelect', '', '— Add Invite Bypass Role —');
+
+    const domains = am.allowedLinks || [];
+    setHTML(
+      'allowedLinksChips',
+      domains.length
+        ? domains
+            .map(
+              (dom) => `
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 font-mono text-xs">
+            <span>${escHtml(dom)}</span>
+            <button type="button" data-dom-rm="${escHtml(dom)}" class="hover:text-error font-bold">×</button>
+          </span>`
+            )
+            .join('')
+        : '<span class="text-xs font-mono text-on-surface-variant">No whitelisted domains (all links blocked when Anti-Link is ON).</span>'
+    );
+    document.querySelectorAll('[data-dom-rm]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        try {
+          await api(`/api/guilds/${state.currentGuildId}/automod`, {
+            method: 'POST',
+            body: { action: 'remove_allowed_link', domain: b.dataset.domRm },
+          });
+          showToast('Allowed domain removed', 'info');
+          await loadGuildState();
+        } catch (e) { showToast(e.message, 'error'); }
+      });
+    });
+
+    const drawBypassChips = (elId, list, fieldName) => {
+      renderChipArray(elId, list || [], roleLabel, 'bg-primary-container/15 text-primary border border-primary-container/30', async (rid) => {
+        try {
+          await api(`/api/guilds/${state.currentGuildId}/automod`, {
+            method: 'POST',
+            body: { action: 'bypass_role', field: fieldName, op: 'remove', roleId: rid },
+          });
+          showToast('Bypass role removed', 'info');
+          await loadGuildState();
+        } catch (e) { showToast(e.message, 'error'); }
+      });
+    };
+    drawBypassChips('ctlLinkBypassChips', am.linkBypassRoles, 'linkBypassRoles');
+    drawBypassChips('ctlInviteBypassChips', am.inviteBypassRoles, 'inviteBypassRoles');
+
+    // Defense Posture (Raid Auto-Shield, Anomaly Guard, Dual-Key, ModMode)
+    const def = controls.defense || {};
+    setChecked('defRaidAutoShield', def.raidAutoShield);
+    setVal('defRaidJoinThreshold', def.raidJoinThreshold ?? 8);
+    setVal('defRaidJoinWindowSec', def.raidJoinWindowSec ?? 5);
+    setChecked('defRaidModeManual', def.raidMode);
+
+    const anom = def.anomalyDetection || {};
+    setChecked('defAnomalyEnabled', anom.enabled !== false);
+    setVal('defAnomalyThreshold', anom.threshold ?? 4);
+    setVal('defAnomalyWindow', anom.windowSeconds ?? 15);
+    setVal('defAnomalyAction', anom.action || 'softlock');
+
+    const dk = def.dualKey || {};
+    setChecked('defDualKeyEnabled', dk.enabled);
+    setVal('defDualKeyCommands', Array.isArray(dk.protectedCommands) ? dk.protectedCommands.join(', ') : 'unbanall, emergency, wipeemojis, lockdown, nuke');
+
+    const mm = def.modMode || {};
+    const mmPill = $('defModModePill');
+    if (mmPill) {
+      if (mm.active && mm.expiresAt) {
+        const remMins = Math.max(1, Math.ceil((mm.expiresAt - Date.now()) / 60000));
+        mmPill.textContent = `MODMODE ACTIVE (${remMins}m LEFT)`;
+        mmPill.className = 'font-mono text-[10px] px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40';
+      } else {
+        mmPill.textContent = 'MODMODE STANDBY';
+        mmPill.className = 'font-mono text-[10px] px-2.5 py-1 rounded-full bg-surface-container-high text-on-surface-variant';
+      }
+    }
 
     const tdRules = controls.tagdrag?.rules || [];
     setHTML(
@@ -1919,6 +2294,7 @@
         case 'quarantine': renderQuarantineSettings(d); break;
         case 'persona': renderPersonaSettings(d); break;
         case 'morning': renderMorningSettings(d); break;
+        case 'automations': renderAutomationsSettings(d); break;
         default: break;
       }
     } catch (e) {
@@ -1954,6 +2330,7 @@
     setVal('genAccentColor', hex);
     setVal('genAccentHex', hex);
     setChecked('genShortcutsEnabled', d.shortcutsEnabled !== false);
+    setChecked('genRrDmsEnabled', d.rrDmsEnabled !== false);
     setVal('genMaxWarnings', d.maxWarnings ?? 3);
     setVal('genAntiNukePunishment', d.antiNukePunishment || 'ban');
     setVal('genAntiNukeThreshold', d.antiNukeThreshold ?? 1);
@@ -1967,6 +2344,7 @@
     populateChannelSelect('genInviteChannel', d.inviteChannelId, [0, 5], '— Disabled —', 'genInviteChannelId');
     populateChannelSelect('genRateChannel', d.rateChannelId, [0, 5], '— Disabled —', 'genRateChannelId');
     populateChannelSelect('genQuoteChannel', d.quoteChannelId, [0, 5], '— Disabled —', 'genQuoteChannelId');
+    populateChannelSelect('genStatsChannel', d.statsChannelId, [0, 5], '— Unrestricted (All Channels) —', 'genStatsChannelId');
     populateChannelSelect('genHomeVc', d.homeVcId, [2, 13], '— Select voice channel —', 'genHomeVcId');
 
     populateRoleSelect('genAuthAdminRole', '', '— Pick Admin role —');
@@ -2062,6 +2440,51 @@
         ? tierEntries.map(([k, v]) => `<div>• <b>${escHtml(k)}</b>: ${escHtml(channelLabel(v?.lobbyChannelId || v))}</div>`).join('')
         : 'No tiered VC hubs active (create via !tier in Discord).'
     );
+
+    // VC Protection Shields (!vcprotect, !moveprotect, !cammode)
+    const memOpts = '<option value="">— Pick Member —</option>' + (d.cachedMembers || []).map((m) => `<option value="${escHtml(m.id)}">${escHtml(m.displayName)} (@${escHtml(m.username)})</option>`).join('');
+    ['jtcVcProtectPick', 'jtcMoveProtectPick'].forEach((id) => { if ($(id)) setHTML(id, memOpts); });
+    populateChannelSelect('jtcCamModeVc', '', [2, 13], '— Pick Voice Channel —', 'jtcCamModeVcId');
+
+    const renderProtectedUsers = (elId, users, actionName, colorCls) => {
+      if (!$(elId)) return;
+      if (!users || !users.length) {
+        setHTML(elId, '<span class="text-[11px] font-mono text-outline">No protected users yet.</span>');
+        return;
+      }
+      setHTML(elId, users.map((u) => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full ${colorCls} font-mono text-[11px]">
+          <span>${escHtml(u.displayName || u.username || u.id)}</span>
+          <button type="button" data-vp-rm="${escHtml(u.id)}" data-vp-act="${escHtml(actionName)}" class="hover:text-error font-bold">×</button>
+        </span>
+      `).join(''));
+      document.querySelectorAll(`#${elId} [data-vp-rm]`).forEach((b) => {
+        b.addEventListener('click', async () => {
+          try {
+            const res = await api(`/api/guilds/${state.currentGuildId}/settings/jtc`, {
+              method: 'POST',
+              body: { action: b.dataset.vpAct, userId: b.dataset.vpRm },
+            });
+            showToast(res.message || 'Removed', 'info');
+            loadSettingsPanel('jtc');
+          } catch (err) { showToast(err.message, 'error'); }
+        });
+      });
+    };
+
+    renderProtectedUsers('jtcVcProtectList', d.vcProtectedUsers, 'removeVcProtect', 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/35');
+    renderProtectedUsers('jtcMoveProtectList', d.moveProtectedUsers, 'removeMoveProtect', 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35');
+
+    renderChipArray('jtcCamModeList', d.camModeVcIds || [], channelLabel, 'bg-violet-500/15 text-violet-300 border border-violet-500/35', async (cid) => {
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/jtc`, {
+          method: 'POST',
+          body: { action: 'removeCamModeVc', channelId: cid },
+        });
+        showToast(res.message || 'Removed Camera VC', 'info');
+        loadSettingsPanel('jtc');
+      } catch (err) { showToast(err.message, 'error'); }
+    });
   }
 
   function redrawJtcBumpRoles() {
@@ -2724,6 +3147,193 @@
     setText('mnLastSent', d.lastSentDate || 'Never');
   }
 
+  function renderAutomationsSettings(d) {
+    populateChannelSelect('autoStickyChannel', '', [0, 5], '— Select channel —', 'autoStickyChannelId');
+    populateChannelSelect('autoModmailChannel', d.modmail?.channelId || '', [0, 5], '— Disabled / None —');
+    populateChannelSelect('autoStockChannel', d.stock?.channelId || '', [0, 5], '— Disabled / None —');
+    populateChannelSelect('autoBdayChannel', d.birthday?.channelId || '', [0, 5], '— Disabled —');
+    populateChannelSelect('autoNewsChannel', d.news?.channelId || '', [0, 5], '— Select News Channel —');
+    populateRoleSelect('autoNewsRole', d.news?.roleId || '', '— No Ping Role —');
+
+    // Stickies list
+    const stickies = d.stickies || [];
+    setHTML(
+      'autoStickiesList',
+      stickies.length
+        ? stickies
+            .map(
+              (s, i) => `
+          <div class="cmd-card ${pickAccent(i)} rounded-lg p-3 flex items-start justify-between gap-2 font-mono text-xs">
+            <div class="min-w-0 space-y-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="font-bold text-primary">#${escHtml(s.channelName || s.channelId)}</span>
+                <span class="px-1.5 py-0.5 rounded bg-surface-container text-[9px] uppercase ${s.mode === 'payload' ? 'text-amber-300 border border-amber-500/30' : 'text-cyan-300 border border-cyan-500/30'}">${s.mode === 'payload' ? 'Pinned UI Card' : 'Text Card'}</span>
+              </div>
+              <div class="text-[11px] text-on-surface-variant break-words">${escHtml(s.mode === 'payload' ? s.previewTitle : (s.content || '').slice(0, 140))}</div>
+              ${s.footerText ? `<div class="text-[10px] text-outline">Footer: ${escHtml(s.footerText)}</div>` : ''}
+            </div>
+            <button type="button" data-sticky-unset="${escHtml(s.channelId)}" class="px-2.5 py-1 rounded bg-error-container text-on-error-container text-[10px] font-bold uppercase hover:bg-error hover:text-on-error shrink-0">Unset</button>
+          </div>`
+            )
+            .join('')
+        : '<div class="text-xs font-mono text-outline p-2">No sticky messages or pinned UIs configured yet.</div>'
+    );
+    document.querySelectorAll('[data-sticky-unset]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        try {
+          const res = await api(`/api/guilds/${state.currentGuildId}/settings/automations`, {
+            method: 'POST',
+            body: { action: 'unsetSticky', channelId: b.dataset.stickyUnset },
+          });
+          showToast(res.message || 'Sticky unset!', 'info');
+          loadSettingsPanel('automations');
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+    });
+
+    // AutoNick
+    const an = d.autonick || {};
+    setChecked('autoNickEnabled', an.enabled);
+    setVal('autoNickPrefix', an.prefix || '');
+    setVal('autoNickSuffix', an.suffix || '');
+    setVal('autoNickLayout', an.layout || '{name}');
+    const updateAutoNickPreview = () => {
+      const tpl = ($('autoNickLayout')?.value || '').trim();
+      const pre = $('autoNickPrefix')?.value || '';
+      const suf = $('autoNickSuffix')?.value || '';
+      const compiled = (tpl || `${pre ? `${pre} ` : ''}{name}${suf ? ` ${suf}` : ''}`.trim() || '{name}').replace(/\{name\}/gi, 'AthenaUser');
+      setText('autoNickPreview', compiled);
+    };
+    updateAutoNickPreview();
+
+    // ModMail, Stock, Birthday
+    setChecked('autoModmailEnabled', d.modmail?.enabled);
+    setChecked('autoStockEnabled', d.stock?.enabled);
+    setText('autoBdayCount', `${d.birthday?.usersCount || 0} birthdays registered`);
+
+    // News feeds
+    const feeds = d.news?.feeds || [];
+    setHTML(
+      'autoNewsFeedsList',
+      feeds.length
+        ? feeds
+            .map(
+              (f) => `
+          <div class="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20 flex items-center justify-between gap-2 font-mono text-xs">
+            <div class="min-w-0">
+              <span class="font-bold text-primary">${escHtml(f.name)}</span>
+              <span class="text-[10px] text-outline ml-2 truncate">${escHtml(f.url)}</span>
+            </div>
+            <button type="button" data-news-rm="${escHtml(f.url)}" class="px-2 py-0.5 rounded bg-error-container text-on-error-container text-[10px] font-bold uppercase shrink-0">Del</button>
+          </div>`
+            )
+            .join('')
+        : '<div class="text-[11px] font-mono text-outline">No RSS/Atom news feeds added yet.</div>'
+    );
+    document.querySelectorAll('[data-news-rm]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        try {
+          await api(`/api/guilds/${state.currentGuildId}/settings/automations`, {
+            method: 'POST',
+            body: { action: 'removeNewsFeed', url: b.dataset.newsRm },
+          });
+          showToast('News feed removed', 'info');
+          loadSettingsPanel('automations');
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+    });
+  }
+
+  function renderQuickFindResults(query = '') {
+    const q = String(query || '').trim().toLowerCase().replace(/^[!/]/, '');
+    const data = state.publicCommands || {};
+    const cfgList = data.configCatalog || [];
+
+    const matchingCfgs = cfgList
+      .filter((c) => {
+        if (!q) return true;
+        return `${c.label} ${c.category} ${c.description} ${(c.commands || []).join(' ')} ${(c.keywords || []).join(' ')}`.toLowerCase().includes(q);
+      })
+      .slice(0, q ? 6 : 5);
+
+    const cmdMatches = searchIndividualCommands(q).slice(0, q ? 10 : 6);
+
+    const sections = [];
+    if (matchingCfgs.length) {
+      sections.push(`<div class="font-mono text-[10px] text-primary-container uppercase tracking-widest px-1">Configuration Panels (${matchingCfgs.length})</div>`);
+      sections.push(
+        matchingCfgs
+          .map(
+            (c) => `
+          <button type="button" data-qf-view="${escHtml(c.view)}" data-qf-target="${escHtml(c.targetId || '')}" class="w-full text-left p-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/25 flex items-center justify-between gap-3 transition-colors">
+            <div class="min-w-0">
+              <div class="font-mono text-xs font-bold text-on-surface truncate">${escHtml(c.label)}</div>
+              <div class="text-[11px] text-on-surface-variant truncate">${escHtml(c.description)}</div>
+            </div>
+            <span class="px-2 py-1 rounded bg-primary-container/20 text-primary-container font-mono text-[10px] font-bold uppercase shrink-0">${escHtml(c.view)} →</span>
+          </button>`
+          )
+          .join('')
+      );
+    }
+
+    if (cmdMatches.length) {
+      sections.push(`<div class="font-mono text-[10px] text-secondary uppercase tracking-widest px-1 pt-1">Commands &amp; Aliases (${cmdMatches.length})</div>`);
+      sections.push(
+        cmdMatches
+          .map(
+            ({ cmd, matchedAlias }) => `
+          <div class="p-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant/20 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap font-mono text-xs">
+                <span class="font-bold text-primary">!${escHtml(cmd.name)}</span>
+                ${matchedAlias ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-primary-container/15 text-primary-container">alias: !${escHtml(matchedAlias)}</span>` : ''}
+                ${cmd.hasSlash ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-secondary/15 text-secondary">/slash</span>' : ''}
+              </div>
+              <div class="text-[11px] text-on-surface-variant truncate">${escHtml(cmd.description)}</div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0 font-mono text-[10px]">
+              <button type="button" data-qf-copy="${escHtml(cmd.usage || `!${cmd.name}`)}" class="px-2 py-1 rounded bg-surface-container-high hover:text-primary">Copy</button>
+              <button type="button" data-qf-inspect="${escHtml(cmd.name)}" class="px-2 py-1 rounded bg-surface-container-high hover:text-primary">Info</button>
+              ${cmd.configView ? `<button type="button" data-qf-view="${escHtml(cmd.configView)}" data-qf-target="${escHtml(cmd.configTargetId || '')}" class="px-2 py-1 rounded bg-primary-container text-on-primary font-bold">Config →</button>` : ''}
+            </div>
+          </div>`
+          )
+          .join('')
+      );
+    }
+
+    if (!sections.length) {
+      setHTML('quickFindResults', '<div class="p-6 text-center font-mono text-xs text-on-surface-variant">No matching commands or config panels found.</div>');
+      return;
+    }
+
+    setHTML('quickFindResults', sections.join(''));
+    document.querySelectorAll('#quickFindResults [data-qf-view]').forEach((b) => {
+      b.addEventListener('click', () => {
+        $('quickFindModal')?.classList.add('hidden');
+        jumpToDashboardTarget(b.dataset.qfView, b.dataset.qfTarget || null);
+      });
+    });
+    document.querySelectorAll('#quickFindResults [data-qf-copy]').forEach((b) => {
+      b.addEventListener('click', () => copyToClipboard(b.dataset.qfCopy, 'Copied command'));
+    });
+    document.querySelectorAll('#quickFindResults [data-qf-inspect]').forEach((b) => {
+      b.addEventListener('click', () => {
+        $('quickFindModal')?.classList.add('hidden');
+        const found = (state.publicCommands?.commands || []).find((c) => c.name === b.dataset.qfInspect);
+        if (found) openCmdDetailModal(found);
+      });
+    });
+  }
+
+  async function openQuickFindModal() {
+    if (!state.publicCommands) await loadPublicCommands(false);
+    $('quickFindModal')?.classList.remove('hidden');
+    renderQuickFindResults($('quickFindInput')?.value || '');
+    setTimeout(() => $('quickFindInput')?.focus(), 40);
+  }
+
   // --------------------------------------------------------------------------
   // BIND ALL EVENTS
   // --------------------------------------------------------------------------
@@ -2960,6 +3570,103 @@
       if (state.currentGuildId) window.open(`/api/guilds/${state.currentGuildId}/snapshots/export`, '_blank');
     });
 
+    // Allowed Links, GhostPing & Bypass Roles
+    const bindAutoModToggle = (elId, keyName) => {
+      $(elId)?.addEventListener('change', async (e) => {
+        try {
+          await api(`/api/guilds/${state.currentGuildId}/automod`, {
+            method: 'POST',
+            body: { toggles: { [keyName]: Boolean(e.target.checked) } },
+          });
+          showToast(`${keyName} updated`, 'success');
+        } catch (err) {
+          e.target.checked = !e.target.checked;
+          showToast(err.message, 'error');
+        }
+      });
+    };
+    bindAutoModToggle('ctlAntiGhostPingToggle', 'antiGhostPing');
+    bindAutoModToggle('ctlAllowAllLinksToggle', 'allowAllLinks');
+    bindAutoModToggle('ctlAllowAllInvitesToggle', 'allowInvitesGlobally');
+
+    $('addAllowedLinkForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const domain = ($('allowedLinkDomainInput')?.value || '').trim();
+      if (!domain) return;
+      try {
+        await api(`/api/guilds/${state.currentGuildId}/automod`, { method: 'POST', body: { action: 'add_allowed_link', domain } });
+        setVal('allowedLinkDomainInput', '');
+        showToast('Allowed domain added!', 'success');
+        await loadGuildState();
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+    const addBypassRoleHandler = async (selectId, fieldName) => {
+      const roleId = cleanId($(selectId)?.value);
+      if (!roleId) return showToast('Select a role first.', 'error');
+      try {
+        await api(`/api/guilds/${state.currentGuildId}/automod`, {
+          method: 'POST',
+          body: { action: 'bypass_role', field: fieldName, op: 'add', roleId },
+        });
+        showToast('Bypass role added!', 'success');
+        await loadGuildState();
+      } catch (err) { showToast(err.message, 'error'); }
+    };
+    $('ctlLinkBypassAddBtn')?.addEventListener('click', () => addBypassRoleHandler('ctlLinkBypassRoleSelect', 'linkBypassRoles'));
+    $('ctlInviteBypassAddBtn')?.addEventListener('click', () => addBypassRoleHandler('ctlInviteBypassRoleSelect', 'inviteBypassRoles'));
+
+    $('defSavePostureBtn')?.addEventListener('click', async () => {
+      try {
+        const dkCmds = ($('defDualKeyCommands')?.value || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+        const body = {
+          raidAutoShield: isChecked('defRaidAutoShield'),
+          raidMode: isChecked('defRaidModeManual'),
+          raidJoinThreshold: Number($('defRaidJoinThreshold')?.value || 8),
+          raidJoinWindowSec: Number($('defRaidJoinWindowSec')?.value || 5),
+          honeypotTimeoutMinutes: Number($('defHpTimeoutMin')?.value || 15),
+          anomalyDetection: {
+            enabled: isChecked('defAnomalyEnabled'),
+            threshold: Number($('defAnomalyThreshold')?.value || 4),
+            windowSeconds: Number($('defAnomalyWindow')?.value || 15),
+            action: $('defAnomalyAction')?.value || 'softlock',
+          },
+        };
+        if (state.guildData?.clearance?.canManageDualKey !== false && state.guildData?.clearance?.roleLabel) {
+          // Include dualKey only if server/bot owner or let backend authorize cleanly if changed
+          body.dualKey = { enabled: isChecked('defDualKeyEnabled'), protectedCommands: dkCmds };
+        }
+        const curDk = state.guildData?.controls?.defense?.dualKey || {};
+        const dkUnchanged = Boolean(curDk.enabled) === isChecked('defDualKeyEnabled') &&
+          JSON.stringify(curDk.protectedCommands || []) === JSON.stringify(dkCmds);
+        if (dkUnchanged) delete body.dualKey;
+
+        const res = await api(`/api/guilds/${state.currentGuildId}/defense-config`, { method: 'POST', body });
+        showToast(res.message || 'Defense posture saved!', 'success');
+        await loadGuildState();
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+
+    $('defModModeStartBtn')?.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/defense-config`, {
+          method: 'POST',
+          body: { modModeAction: 'start', modModeMinutes: Number($('defModModeMins')?.value || 15) },
+        });
+        showToast(res.message || 'ModMode started!', 'success');
+        await loadGuildState();
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+    $('defModModeStopBtn')?.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/defense-config`, {
+          method: 'POST',
+          body: { modModeAction: 'stop' },
+        });
+        showToast(res.message || 'ModMode stopped!', 'info');
+        await loadGuildState();
+      } catch (err) { showToast(err.message, 'error'); }
+    });
+
     // Incidents clear
     $('clearIncidentsBtn')?.addEventListener('click', async () => {
       if (!window.confirm('Clear all forensic incident logs?')) return;
@@ -3002,6 +3709,7 @@
             prefix: $('genPrefix')?.value || '!',
             accentColor: $('genAccentHex')?.value || $('genAccentColor')?.value || '#00f0ff',
             shortcutsEnabled: isChecked('genShortcutsEnabled'),
+            rrDmsEnabled: isChecked('genRrDmsEnabled'),
             maxWarnings: Number($('genMaxWarnings')?.value || 3),
             antiNukePunishment: $('genAntiNukePunishment')?.value || 'ban',
             antiNukeThreshold: Number($('genAntiNukeThreshold')?.value || 1),
@@ -3014,6 +3722,7 @@
             inviteChannelId: hybridVal('genInviteChannel', 'genInviteChannelId') || null,
             rateChannelId: hybridVal('genRateChannel', 'genRateChannelId') || null,
             quoteChannelId: hybridVal('genQuoteChannel', 'genQuoteChannelId') || null,
+            statsChannelId: hybridVal('genStatsChannel', 'genStatsChannelId') || null,
             homeVcId: hybridVal('genHomeVc', 'genHomeVcId') || null,
             authRoles: state.generalDraft.authRoles,
             ignoredChannels: state.generalDraft.ignoredChannels,
@@ -3113,6 +3822,52 @@
           },
         });
         showToast('Voice & Bump settings saved!', 'success');
+      } catch (e) { showToast(e.message, 'error'); }
+    });
+
+    $('jtcVcProtectPick')?.addEventListener('change', (e) => {
+      if (e.target.value) setVal('jtcVcProtectUserId', e.target.value);
+    });
+    $('jtcMoveProtectPick')?.addEventListener('change', (e) => {
+      if (e.target.value) setVal('jtcMoveProtectUserId', e.target.value);
+    });
+    $('jtcVcProtectAddBtn')?.addEventListener('click', async () => {
+      const userId = hybridVal('jtcVcProtectPick', 'jtcVcProtectUserId');
+      if (!userId) return showToast('Select a member or enter a User ID.', 'error');
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/jtc`, {
+          method: 'POST',
+          body: { action: 'addVcProtect', userId },
+        });
+        setVal('jtcVcProtectUserId', '');
+        showToast(res.message || 'Added to VC Shield!', 'success');
+        loadSettingsPanel('jtc');
+      } catch (e) { showToast(e.message, 'error'); }
+    });
+    $('jtcMoveProtectAddBtn')?.addEventListener('click', async () => {
+      const userId = hybridVal('jtcMoveProtectPick', 'jtcMoveProtectUserId');
+      if (!userId) return showToast('Select a member or enter a User ID.', 'error');
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/jtc`, {
+          method: 'POST',
+          body: { action: 'addMoveProtect', userId },
+        });
+        setVal('jtcMoveProtectUserId', '');
+        showToast(res.message || 'Added to Move Protect!', 'success');
+        loadSettingsPanel('jtc');
+      } catch (e) { showToast(e.message, 'error'); }
+    });
+    $('jtcCamModeAddBtn')?.addEventListener('click', async () => {
+      const channelId = hybridVal('jtcCamModeVc', 'jtcCamModeVcId');
+      if (!channelId) return showToast('Select a Voice Channel.', 'error');
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/jtc`, {
+          method: 'POST',
+          body: { action: 'addCamModeVc', channelId },
+        });
+        setVal('jtcCamModeVcId', '');
+        showToast(res.message || 'Camera-Only VC enabled!', 'success');
+        loadSettingsPanel('jtc');
       } catch (e) { showToast(e.message, 'error'); }
     });
 
@@ -3670,6 +4425,132 @@
         await api(`/api/guilds/${state.currentGuildId}/settings/morning`, { method: 'POST', body: { action: 'test' } });
         showToast('Test morning greeting sent!', 'success');
       } catch (e) { showToast(e.message, 'error'); }
+    });
+
+    // SERVER AUTOMATIONS (Sticky, AutoNick, ModMail, Stock, News, Birthdays)
+    $('autoStickySaveBtn')?.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/automations`, {
+          method: 'POST',
+          body: {
+            action: 'setSticky',
+            channelId: hybridVal('autoStickyChannel', 'autoStickyChannelId'),
+            content: $('autoStickyContent')?.value || '',
+            footerText: $('autoStickyFooter')?.value || '',
+          },
+        });
+        setVal('autoStickyContent', '');
+        showToast(res.message || 'Sticky message pinned!', 'success');
+        loadSettingsPanel('automations');
+      } catch (e) { showToast(e.message, 'error'); }
+    });
+
+    const syncAutoNickLivePreview = () => {
+      const tpl = ($('autoNickLayout')?.value || '').trim();
+      const pre = $('autoNickPrefix')?.value || '';
+      const suf = $('autoNickSuffix')?.value || '';
+      const compiled = (tpl || `${pre ? `${pre} ` : ''}{name}${suf ? ` ${suf}` : ''}`.trim() || '{name}').replace(/\{name\}/gi, 'AthenaUser');
+      setText('autoNickPreview', compiled);
+    };
+    ['autoNickPrefix', 'autoNickSuffix', 'autoNickLayout'].forEach((id) => $(id)?.addEventListener('input', syncAutoNickLivePreview));
+    $('autoNickSaveBtn')?.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/automations`, {
+          method: 'POST',
+          body: {
+            action: 'saveAutonick',
+            enabled: isChecked('autoNickEnabled'),
+            prefix: $('autoNickPrefix')?.value || '',
+            suffix: $('autoNickSuffix')?.value || '',
+            layout: $('autoNickLayout')?.value || '{name}',
+          },
+        });
+        showToast(res.message || 'AutoNick saved!', 'success');
+      } catch (e) { showToast(e.message, 'error'); }
+    });
+
+    $('autoModmailSaveBtn')?.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/automations`, {
+          method: 'POST',
+          body: { action: 'saveModmail', enabled: isChecked('autoModmailEnabled'), channelId: $('autoModmailChannel')?.value || null },
+        });
+        showToast(res.message || 'ModMail updated!', 'success');
+      } catch (e) { showToast(e.message, 'error'); }
+    });
+    $('autoStockSaveBtn')?.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/automations`, {
+          method: 'POST',
+          body: { action: 'saveStock', enabled: isChecked('autoStockEnabled'), channelId: $('autoStockChannel')?.value || null },
+        });
+        showToast(res.message || 'Daily Stock channel saved!', 'success');
+      } catch (e) { showToast(e.message, 'error'); }
+    });
+    $('autoBdaySaveBtn')?.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/automations`, {
+          method: 'POST',
+          body: { action: 'saveBirthday', channelId: $('autoBdayChannel')?.value || null },
+        });
+        showToast(res.message || 'Birthday channel saved!', 'success');
+      } catch (e) { showToast(e.message, 'error'); }
+    });
+    $('autoNewsChannelSaveBtn')?.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/automations`, {
+          method: 'POST',
+          body: {
+            action: 'saveNewsChannel',
+            channelId: $('autoNewsChannel')?.value || null,
+            roleId: $('autoNewsRole')?.value || null,
+          },
+        });
+        showToast(res.message || 'News channel saved!', 'success');
+      } catch (e) { showToast(e.message, 'error'); }
+    });
+    $('autoNewsAddBtn')?.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/automations`, {
+          method: 'POST',
+          body: {
+            action: 'addNewsFeed',
+            name: $('autoNewsName')?.value || '',
+            url: $('autoNewsUrl')?.value || '',
+          },
+        });
+        setVal('autoNewsName', '');
+        setVal('autoNewsUrl', '');
+        showToast(res.message || 'News feed added!', 'success');
+        loadSettingsPanel('automations');
+      } catch (e) { showToast(e.message, 'error'); }
+    });
+
+    // GLOBAL QUICK-FIND (Ctrl+K) & SIDEBAR NAV FILTER
+    $('hdrQuickFindBtn')?.addEventListener('click', openQuickFindModal);
+    $('closeQuickFindBtn')?.addEventListener('click', () => $('quickFindModal')?.classList.add('hidden'));
+    $('quickFindModal')?.addEventListener('click', (e) => {
+      if (e.target === $('quickFindModal')) $('quickFindModal')?.classList.add('hidden');
+    });
+    $('quickFindInput')?.addEventListener('input', (e) => renderQuickFindResults(e.target.value || ''));
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openQuickFindModal();
+      } else if (e.key === 'Escape') {
+        $('quickFindModal')?.classList.add('hidden');
+        $('cmdDetailModal')?.classList.add('hidden');
+      }
+    });
+
+    $('sidebarNavFilter')?.addEventListener('input', (e) => {
+      const q = (e.target.value || '').trim().toLowerCase();
+      document.querySelectorAll('#appSidebar .nav-link[data-nav]').forEach((btn) => {
+        const nav = (btn.getAttribute('data-nav') || '').toLowerCase();
+        const label = (btn.textContent || '').toLowerCase();
+        const match = !q || label.includes(q) || nav.includes(q);
+        btn.classList.toggle('hidden', !match);
+      });
     });
 
     bindOwnerVaultEvents();

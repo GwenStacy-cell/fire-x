@@ -212,6 +212,35 @@ function getTagDragHelpOverride(cmdName, prefix) {
         `> ${BULLET_EMOJI} \`${prefix}sticky\`, \`${prefix}stick\`, \`${prefix}unsticky\`, \`${prefix}unsetsticky\`, \`${prefix}removesticky\``
     };
   }
+  if (['vcprotect', 'protectvc', 'antimute', 'antideafen', 'vcshield'].includes(cmdName)) {
+    return {
+      usageText: `${prefix}vcprotect <add|remove|list> <@user|ID> / ${prefix}protectvc / /vcprotect`,
+      descContent: `Voice Mute & Deafen Shield - Protects designated users from being server-muted or server-deafened by admins, moderators, or voice moderation commands.\n\n` +
+        `> -# <a:uptime:1552608831060844575> **__Clearance & Protection Scope:__**\n` +
+        `> ${BULLET_EMOJI} **Command Access:** \`Server Owner & Bot Owner ONLY\`.\n` +
+        `> ${BULLET_EMOJI} **Instant Remediation:** Adding a user clears any active VC server-mute/deafen immediately, and any unauthorized admin/bot mute or deafen is reverted on sight with an automated warning to the offender.\n` +
+        `> ${BULLET_EMOJI} **Owner Override:** Server Owner and Bot Owner retain override control; \`!mute\`, \`!muteall\`, and \`!deafenall\` automatically skip protected members for everyone else.\n\n` +
+        `> -# **__Usage:__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}vcprotect add <@user|ID>\` *(or reply / \`${prefix}vcprotect @user\`)* — Enable mute/deafen protection.\n` +
+        `> ${BULLET_EMOJI} \`${prefix}vcprotect remove <@user|ID>\` — Remove mute/deafen protection.\n` +
+        `> ${BULLET_EMOJI} \`${prefix}vcprotect list\` — View all mute/deafen-protected users.\n` +
+        `> ${BULLET_EMOJI} **Need Move Protection Too?** Use \`${prefix}moveprotect add <@user|ID>\` to also revert unauthorized VC drags/moves.\n\n` +
+        `> -# **__Aliases:__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}vcprotect\`, \`${prefix}protectvc\`, \`${prefix}antimute\`, \`${prefix}antideafen\`, \`${prefix}vcshield\``
+    };
+  }
+  if (['moveprotect', 'antimove', 'vclockdownprotection', 'mp'].includes(cmdName)) {
+    return {
+      usageText: `${prefix}moveprotect <add|remove|list> <@user|ID> / ${prefix}antimove / ${prefix}mp / /moveprotect`,
+      descContent: `Voice Move & Drag Shield - Protects designated users from being dragged or moved between voice channels by admins or \`${prefix}vcdrag\`/\`${prefix}tagdrag\` loops.\n\n` +
+        `> -# <a:uptime:1552608831060844575> **__Clearance & Enforcement:__**\n` +
+        `> ${BULLET_EMOJI} **Command Access:** \`Server Owner & Bot Owner ONLY\`.\n` +
+        `> ${BULLET_EMOJI} **Zero-Delay Drag-Back:** Uses WebSocket \`MemberMove\` audit entries + batched move count tracking to move protected members back to their previous VC and warn the offender.\n` +
+        `> ${BULLET_EMOJI} **Drag Loop Immunity:** Blocks \`${prefix}vcdrag\` and \`${prefix}tagdrag\` targeting protected users.\n\n` +
+        `> -# **__Aliases:__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}moveprotect\`, \`${prefix}antimove\`, \`${prefix}vclockdownprotection\`, \`${prefix}mp\``
+    };
+  }
   return null;
 }
 
@@ -1361,13 +1390,15 @@ export const commands = [
                     `> ${BULLET_EMOJI} \`${prefix}warn <@user> [reason]\` - Issue a warning strike.\n` +
                     `> ${BULLET_EMOJI} \`${prefix}clearwarns <@user>\` - Clear member's disciplinary record.`;
               } else if (targetCmd.name === "dashboard" || targetCmd.name === "hud") {
-                  descContent = `Flagship Athena Prime Tactical Command Center and War-Room HUD with live animated cyber banners and real-time telemetry.\n\n` +
+                  descContent = `Flagship Athena Prime Tactical Command Center, Interactive All-Command Finder & Server Configuration Hub.\n\n` +
                     `> -# **__Features & Defense Integration:__**\n` +
-                    `> ${BULLET_EMOJI} **Three Core Layers:** Merges Bot Telemetry (Heap, Ping, Clusters), Server Operations (Members, Channels, Roles), and DEFCON Security Posture.\n` +
-                    `> ${BULLET_EMOJI} **DEFCON Defense Matrix:** Displays live threat status (DEFCON 1 to 5), active lockdown tier, anti-raid shield, and emergency blackout state.\n` +
-                    `> ${BULLET_EMOJI} **Interactive Controls:** ActionRow buttons allow switching views, refreshing live metrics, opening the DEFCON Intel manual, or triggering one-click recovery.\n\n` +
+                    `> ${BULLET_EMOJI} **Unified Command Center:** Merges Bot Telemetry (Heap, Ping, Clusters), Guild Operations, Config Posture, and DEFCON Security.\n` +
+                    `> ${BULLET_EMOJI} **All-Command & Alias Finder:** Search all 390+ commands & 1,400+ aliases via modal or browse 25 suites right inside Discord or Web Armory.\n` +
+                    `> ${BULLET_EMOJI} **Live Quick Configuration Hub:** Toggle Anti-GhostPing, AutoMod shields, Raid Auto-Shield, Auto VC Status, and AutoNick or edit Prefix/Accent/Warn Caps + open the Web Control Plane in one click.\n\n` +
                     `> -# **__Usage Syntax:__**\n` +
                     `> ${BULLET_EMOJI} \`${prefix}dashboard\` - Open the all-inclusive Unified Command Center.\n` +
+                    `> ${BULLET_EMOJI} \`${prefix}dashboard cmds [query]\` - Jump straight into searchable Command Finder.\n` +
+                    `> ${BULLET_EMOJI} \`${prefix}dashboard config\` - Jump straight into Quick Server Configurator.\n` +
                     `> ${BULLET_EMOJI} \`${prefix}hud [telemetry|server|defcon]\` - Open the mode-based War-Room HUD.\n` +
                     `> ${BULLET_EMOJI} \`${prefix}omni\` / \`${prefix}commandcenter\` - Quick aliases for the command center.`;
               } else if (targetCmd.name === "emergency" || targetCmd.name === "endemergency" || targetCmd.name === "panic") {
@@ -2186,13 +2217,15 @@ export const commands = [
             `> ${BULLET_EMOJI} Reports automatic channel/category recreation and permission rollbacks.\n` +
             `> ${BULLET_EMOJI} Interactive components: Page navigation (Previous / Next), live Refresh, and Clear History.`;
         } else if (targetCmd.name === "dashboard" || targetCmd.name === "hud") {
-          descContent = `Flagship Athena Prime Tactical Command Center and War-Room HUD with live animated cyber banners and real-time telemetry.\n\n` +
+          descContent = `Flagship Athena Prime Tactical Command Center, Interactive All-Command Finder & Server Configuration Hub.\n\n` +
             `> -# **__Features & Defense Integration:__**\n` +
-            `> ${BULLET_EMOJI} **Three Core Layers:** Merges Bot Telemetry (Heap, Ping, Clusters), Server Operations (Members, Channels, Roles), and DEFCON Security Posture.\n` +
-            `> ${BULLET_EMOJI} **DEFCON Defense Matrix:** Displays live threat status (DEFCON 1 to 5), active lockdown tier, anti-raid shield, and emergency blackout state.\n` +
-            `> ${BULLET_EMOJI} **Interactive Controls:** ActionRow buttons allow switching views, refreshing live metrics, opening the DEFCON Intel manual, or triggering one-click recovery.\n\n` +
+            `> ${BULLET_EMOJI} **Unified Command Center:** Merges Bot Telemetry (Heap, Ping, Clusters), Guild Operations, Config Posture, and DEFCON Security.\n` +
+            `> ${BULLET_EMOJI} **All-Command & Alias Finder:** Search all 390+ commands & 1,400+ aliases via modal or browse 25 suites right inside Discord or Web Armory.\n` +
+            `> ${BULLET_EMOJI} **Live Quick Configuration Hub:** Toggle Anti-GhostPing, AutoMod shields, Raid Auto-Shield, Auto VC Status, and AutoNick or edit Prefix/Accent/Warn Caps + open the Web Control Plane in one click.\n\n` +
             `> -# **__Usage Syntax:__**\n` +
             `> ${BULLET_EMOJI} \`${prefix}dashboard\` - Open the all-inclusive Unified Command Center.\n` +
+            `> ${BULLET_EMOJI} \`${prefix}dashboard cmds [query]\` - Jump straight into searchable Command Finder.\n` +
+            `> ${BULLET_EMOJI} \`${prefix}dashboard config\` - Jump straight into Quick Server Configurator.\n` +
             `> ${BULLET_EMOJI} \`${prefix}hud [telemetry|server|defcon]\` - Open the mode-based War-Room HUD.\n` +
             `> ${BULLET_EMOJI} \`${prefix}omni\` / \`${prefix}commandcenter\` - Quick aliases for the command center.`;
         } else if (targetCmd.name === "emergency" || targetCmd.name === "endemergency" || targetCmd.name === "panic") {
@@ -3563,15 +3596,15 @@ export const helpModules = [
     "`!tagdragstop / !tagdragresume <@user|all>` - Manual Extra Owner pause or resume `[Extra Owner]`",
     "`!muteall / !unmuteall / !deafenall / !undeafenall` - Server mute or deafen entire VC `[Extra Owner]`",
     "`!mute / !unmute / !deafen / !undeafen @user` - Server mute or deafen a user `[Extra Owner]`",
-    "`!vcprotect <add|remove|list> @user` - Protect user from being dragged/muted `[Extra Owner]`",
-    "`!moveprotect <add|remove|list> @user` - Protect user from being moved `[Extra Owner]`",
+    "`!vcprotect <add|remove|list> <@user|ID>` - Protect user from server-mutes & server-deafens `[Owner Only]`",
+    "`!moveprotect <add|remove|list> <@user|ID>` - Protect user from unauthorized VC moves/drags `[Owner Only]`",
     "`!vclock / !vcunlock / !theatermode / !botvoice` - Lock VC, Theater Mode, or bot mute/deaf `[Extra Owner]`",
     "`!cammode <on|off|all|status> [#vc]` - Enforce undeafened/unmuted join + 3s camera ON in VC `[Owner Only]`",
     "",
     "-# **Server Tag Auto-VC Drag & Voice Aliases**",
     "-# <a:target_blink:1565667466984554588> **!tagdrag Aliases (14):** `!tdrag`, `!servertagdrag`, `!dragtag`, `!vcdragtag`, `!tagvcdrag`, `!autotagdrag`, `!tagloop`, `!clandrag`, `!dragbytag`, `!vctagdrag`, `!stdrag`, `!tagvc`, `!servertag`, `!stagdrag`",
     "-# <a:target_blink:1565667466984554588> **Stop/Resume Aliases (8):** `!tdragstop`, `!stoptagdrag`, `!pausetagdrag`, `!tagstop`, `!tdragresume`, `!resumetagdrag`, `!unpausetagdrag`, `!tagresume`",
-    "-# <a:target_blink:1565667466984554588> **Other Voice Aliases:** `!normaljtc`, `!jtcstandard`, `!tieredjtc`, `!jtcsuite`, `!jointocreate`, `!tempvc`, `!voicechannel`, `!myvc`, `!vstats`, `!voicestats`, `!vcheatmap`, `!lockvc`, `!vclockdown`, `!vcl`, `!vcunl`, `!vcdeafenall`, `!serverdeafenall`, `!vcundeafenall`, `!serverundeafenall`, `!protectvc`, `!antimove`, `!vclockdownprotection`, `!mp`, `!theater`, `!tm`, `!bv`, `!botmute`, `!botdeafen`, `!camvc`, `!camgate`, `!vccam`, `!forcecam`",
+    "-# <a:target_blink:1565667466984554588> **Other Voice Aliases:** `!normaljtc`, `!jtcstandard`, `!tieredjtc`, `!jtcsuite`, `!jointocreate`, `!tempvc`, `!voicechannel`, `!myvc`, `!vstats`, `!voicestats`, `!vcheatmap`, `!lockvc`, `!vclockdown`, `!vcl`, `!vcunl`, `!vcdeafenall`, `!serverdeafenall`, `!vcundeafenall`, `!serverundeafenall`, `!protectvc`, `!antimute`, `!antideafen`, `!vcshield`, `!antimove`, `!vclockdownprotection`, `!mp`, `!theater`, `!tm`, `!bv`, `!botmute`, `!botdeafen`, `!camvc`, `!camgate`, `!vccam`, `!forcecam`",
     "-# <a:target_blink:1565667466984554588> **0ms Engine & JTC:** Tag drag fires at 0ms on VC join or `userUpdate`, stops on tag change, and obeys Extra Owner stop/resume."
   ] },
   { id: 'soundboard', category: 'VOICE & MEDIA', shortLabel: 'Soundboard', label: 'Soundboard & Lo-Fi Radio', emoji: 'soundboard', commands: [

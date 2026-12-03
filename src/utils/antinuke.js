@@ -603,9 +603,9 @@ export async function unbanVictimsParallel(guild, victimIds = []) {
 // ⚡ RAW HTTP AUDIT LOG FETCH (Direct Undici Socket — sub-15ms)
 // Completely bypasses discord.js REST queue to eliminate rate limit contention.
 // ==========================================
-export async function rawFetchAuditLogs(guildId, token, auditType = null) {
+export async function rawFetchAuditLogs(guildId, token, auditType = null, limit = 5) {
   try {
-    let path = `/api/v10/guilds/${guildId}/audit-logs?limit=2`;
+    let path = `/api/v10/guilds/${guildId}/audit-logs?limit=${Math.min(20, Math.max(1, Number(limit) || 5))}`;
     if (auditType != null) path += `&action_type=${auditType}`;
     const { statusCode, body } = await dispatcher.request({
       origin: 'https://discord.com',
@@ -655,8 +655,16 @@ export function recordAuditEntry(guildId, entry) {
     auditRing.set(guildId, list);
   }
 
-  const extraChannelId = entry.extra?.channel?.id || entry.extra?.channelId || null;
-  const extraCount = entry.extra?.count ?? null;
+  const extraChannelId = entry.extra?.channel?.id || entry.extra?.channelId || entry.options?.channel_id || null;
+  const rawCount = entry.extra?.count ?? entry.options?.count ?? null;
+  const extraCount = rawCount != null && Number.isFinite(Number(rawCount)) ? Number(rawCount) : null;
+  const changes = Array.isArray(entry.changes)
+    ? entry.changes.map(c => ({
+        key: c.key,
+        old: c.old_value !== undefined ? c.old_value : c.old,
+        new: c.new_value !== undefined ? c.new_value : c.new
+      }))
+    : null;
 
   if (entry.id) {
     const existingIdx = list.findIndex(e => e.id === entry.id);
@@ -680,6 +688,7 @@ export function recordAuditEntry(guildId, entry) {
     targetId: entry.targetId,
     extraChannelId,
     extraCount,
+    changes,
     timestamp: now
   });
 
@@ -776,14 +785,36 @@ export function getRecentAuditEntry(guildId, auditType, targetId, extraChannelId
   ) || null;
 }
 
+export function findVoiceAuditEntry(guildId, auditType, { targetId = null, extraChannelId = null, changeMatches = null, excludeExecutorId = null, entryMatches = null, maxAgeMs = 10_000 } = {}) {
+  const list = auditRing.get(guildId);
+  if (!list || list.length === 0) return null;
+  const now = Date.now();
+
+  return list.find(e => {
+    if (e.action !== auditType) return false;
+    if (now - e.timestamp >= maxAgeMs) return false;
+    if (!e.executor) return false;
+    if (excludeExecutorId && e.executorId === excludeExecutorId) return false;
+    if (targetId && e.targetId && e.targetId !== targetId) return false;
+    if (extraChannelId) {
+      if (e.extraChannelId !== extraChannelId) return false;
+    }
+    if (typeof changeMatches === 'function') {
+      if (!Array.isArray(e.changes) || !e.changes.some(changeMatches)) return false;
+    }
+    if (typeof entryMatches === 'function' && !entryMatches(e)) return false;
+    return true;
+  }) || null;
+}
+
 // In-flight shared fetchAuditLogs promises to eliminate redundant REST spam
 const inFlightAuditFetches = new Map(); // `${guildId}:${auditType}` -> Promise
 
-export async function sharedFetchAuditLogs(guildId, token, auditType = null) {
+export async function sharedFetchAuditLogs(guildId, token, auditType = null, limit = 5) {
   const fetchKey = `${guildId}:${auditType ?? 'all'}`;
   let existing = inFlightAuditFetches.get(fetchKey);
   if (!existing) {
-    existing = rawFetchAuditLogs(guildId, token, auditType).finally(() => {
+    existing = rawFetchAuditLogs(guildId, token, auditType, limit).finally(() => {
       inFlightAuditFetches.delete(fetchKey);
     });
     inFlightAuditFetches.set(fetchKey, existing);

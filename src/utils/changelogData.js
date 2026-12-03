@@ -15,6 +15,39 @@ import { sanitizeCV2Payload } from '../cv2.js';
  */
 export const CHANGELOG_ENTRIES = [
   {
+    date: '04 December 2026',
+    version: 'v4.0.75',
+    headline: 'Upgraded Web & Discord Command Center — Global Search, Full Config Hub & All-Command Armory',
+    summary: 'Overhauled both the Web Control Plane and Discord !dashboard to make all 392+ commands and 1,440+ triggers/aliases instantly searchable and configurable, added a Global Ctrl+K Quick-Find palette and sidebar filter, and exposed dedicated Web Dashboard configuration UIs for !vcprotect, !moveprotect, !cammode, !sticky, !autonick, !linksallow, !antighostping, Raid Auto-Shield, Anomaly Guard, Dual-Key, ModMode, ModMail, Stocks, News, and Birthdays.',
+    whatsNew: [
+      { title: 'Shared All-Command & Config Directory (src/utils/commandDirectory.js)', desc: 'Indexed every command and alias from the live bot registry with ranked fuzzy/alias matching, clearance classification, slash option schemas, syntax hints, and direct dashboard configuration links.' },
+      { title: 'Global Ctrl+K Quick-Find, Sidebar Filter & Individual Command Armory (web/index.html & web/js/app.js)', desc: 'Added a Ctrl+K Global Quick-Find modal, live sidebar panel filter, Individual Commands view with A-Z jump pills, Domain/Suite/Clearance/Slash/Configurable filters, alias match badges, and Command Inspector modal with one-click deep linking to config cards.' },
+      { title: 'New Server Automations Hub & Defense/Voice Config Panels (src/web/api.js & web/index.html)', desc: 'Added interactive Web UI panels for Sticky Messages (!sticky including UI cards), Auto-Nickname (!autonick), ModMail, Daily Stock, RSS News Feeds, Birthdays, VC Shield (!vcprotect), Move Protect (!moveprotect), Camera-Only VCs (!cammode), Allowed Link Domains (!linksallow), Anti-GhostPing, Raid Auto-Shield, Anomaly Guard, Dual-Key, and Maintenance ModMode.' }
+    ],
+    improvements: [
+      { title: 'Interactive Discord !dashboard Command Finder & Quick Configurator (src/commands/dashboard.js & interactionCreate.js)', desc: 'Added Find Commands modal/suite browser (!dashboard cmds), live Quick Configuration Hub (!dashboard config) with toggle menu and Core Config modal (prefix/accent/maxwarnings), Voice Shields & Sticky viewer, and 1-click !weblogin magic-link button using custom emojis and clickable user/channel links.' }
+    ],
+    fixes: [
+      { title: 'Replaced raw owner mention in src/commands/dashboard.js with clickable formatUserLink() for strict AGENTS formatting compliance.' }
+    ]
+  },
+  {
+    date: '04 December 2026',
+    version: 'v4.0.74',
+    headline: 'Fixed VcProtect Mute/Deafen, MoveProtect Batch Tracking & Voice Command Failures',
+    summary: 'Fixed critical audit-ring matching bugs that prevented !vcprotect from reverting unauthorized server-mutes/deafens and prevented !moveprotect from catching batched MemberMove events, removed the !lockvc alias collision between vclock and vcprotect, added ID/reply target resolution and instant unmute on protect, and stopped !muteall / !deafenall / !mute / !deafen from bypassing vcprotect.',
+    whatsNew: [],
+    improvements: [
+      { title: 'Exact Change & Batch Audit Matching (fastWiretap.js, antinuke.js & voiceStateUpdate.js)', desc: 'Forwarded raw Gateway d.changes and d.options into the 0ms audit ring buffer, bumped default audit log fetch limit from 2 to 5, added findVoiceAuditEntry() filtering specifically for mute/deaf transitions so unrelated or stale MemberUpdate entries never suppress protection, and tracked batched MemberMove count increments across WS and REST.' },
+      { title: 'Permission-Safe Voice Remediation (voiceStateUpdate.js)', desc: 'Replaced combined member.edit({ mute: false, deaf: false }) calls with separate voice.setMute(false) / voice.setDeaf(false) actions (plus initial-join mute guard), null-safe bot/member fetching before handleWarn(), and clickable formatUserLink logs.' },
+      { title: 'Upgraded !vcprotect, !moveprotect & Voice Command Guards (vcprotect.js, moveprotect.js, vc.js, moderation.js & helpers.js)', desc: 'Added @mention/ID/reply target resolution via resolveGuildTargetUser(), immediate unmute/undeafen when enabling !vcprotect on an already-muted user, explicit unauthorized replies in vc.js, SERVER_OWNER_COMMANDS clearance sync, !vcprotect immunity inside !muteall / !deafenall / !mute / !deafen, and detailed !help vcprotect / !help moveprotect entries.' }
+    ],
+    fixes: [
+      { title: 'Removed duplicate !lockvc alias from vcprotect.js so it no longer collides with vclock, and added !antimute, !antideafen, and !vcshield aliases.' },
+      { title: 'Hardened handleWarn() in moderation.js against null moderator / bot target DM errors when triggered from automated voice protection.' }
+    ]
+  },
+  {
     date: '02 December 2026',
     version: 'v4.0.73',
     headline: 'Universal Sticky UI Panel Cloner (!sticky / !unsticky) & Debounced CV2 Repost Engine',

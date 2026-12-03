@@ -5,7 +5,10 @@ import { ChannelType, PermissionFlagsBits, EmbedBuilder } from 'discord.js';
 import db, { ALL_ANTINUKE_MODULE_KEYS, isRootBotOwnerId } from '../database.js';
 import cv2 from '../cv2.js';
 import { TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI, BULLET_EMOJI } from '../utils/emojis.js';
-import { cleanDisplayName, formatUserLink, logToSecurityChannel } from '../utils/helpers.js';
+import { cleanDisplayName, formatUserLink, logToSecurityChannel, BOT_OWNER_COMMANDS, SERVER_OWNER_COMMANDS } from '../utils/helpers.js';
+import { unsetStickyForChannel } from '../commands/sticky.js';
+import { scheduleStickyRepost, sendStickyToChannel } from '../utils/stickyEngine.js';
+import { getCommandDirectoryData } from '../utils/commandDirectory.js';
 import { getRawTlsLaneStatus } from '../utils/rawTlsBanLane.js';
 import {
   getSecurityTrackingSnapshot,
@@ -313,40 +316,11 @@ export function registerDashboardRoutes(app, client) {
     });
   });
 
-  // Public + Authenticated Bot Command Directory (read-only metadata from helpModules + loader)
+  // Public + Authenticated Bot Command Directory (complete structured directory + modules)
   api.get('/public/commands', async (_req, res) => {
     try {
-      const { helpModules } = await import('../commands/utility.js');
-      const { allCommands } = await import('../commands/loader.js');
-      const modules = (helpModules || [])
-        .filter(m => !['economy'].includes(m.id)) // keep dashboard parity consistent with user settings filter
-        .map(m => {
-          const parsedCmds = [];
-          const parsedNotes = [];
-          for (const rawLine of m.commands || []) {
-            if (typeof rawLine !== 'string') continue;
-            const trimmed = rawLine.trim();
-            if (!trimmed) continue;
-            if (trimmed.startsWith('-#') || /<a?:[a-zA-Z0-9_]+:\d{15,22}>/.test(trimmed)) {
-              const note = sanitizeDiscordWebText(trimmed).replace(/`/g, '').trim();
-              if (note) parsedNotes.push(note);
-              continue;
-            }
-            const cleanCmd = sanitizeDiscordWebText(trimmed).replace(/^`|`$/g, '').replace(/`/g, '');
-            if (cleanCmd) parsedCmds.push(cleanCmd);
-          }
-          return {
-            id: m.id,
-            category: m.category,
-            shortLabel: sanitizeDiscordWebText(m.shortLabel),
-            label: sanitizeDiscordWebText(m.label),
-            emoji: m.emoji,
-            commands: parsedCmds,
-            notes: parsedNotes
-          };
-        });
-      const commandNames = Array.from(new Set((allCommands || []).map(c => c?.name).filter(Boolean))).sort();
-      res.json({ ok: true, modules, totalCommands: commandNames.length, commandNames });
+      const dir = await getCommandDirectoryData();
+      res.json({ ok: true, ...dir });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
     }
@@ -547,7 +521,7 @@ export function registerDashboardRoutes(app, client) {
         ownerId: guild.ownerId,
         shardId,
         // Guild-specific bot avatar (server profile pic if set, else global avatar)
-        botGuildAvatar: botMe?.displayAvatarURL({ size: 64, forceStatic: false }) || client?.user?.displayAvatarURL?.({ size: 64 }) || null,
+        botGuildAvatar: botMe?.displayAvatarURL?.({ size: 64, forceStatic: false }) || client?.user?.displayAvatarURL?.({ size: 64 }) || null,
         hierarchy: {
           botPos,
           maxPos,
@@ -613,8 +587,28 @@ export function registerDashboardRoutes(app, client) {
           wordFilterEnabled: Boolean(cfg.wordFilterEnabled),
           bigFontsEnabled: Boolean(cfg.bigFontsEnabled),
           aiToxicityEnabled: Boolean(cfg.aiToxicityEnabled),
-          blacklistWords: Array.isArray(cfg.blacklistWords) ? cfg.blacklistWords : []
+          antiGhostPing: Boolean(cfg.antiGhostPing),
+          blacklistWords: Array.isArray(cfg.blacklistWords) ? cfg.blacklistWords : [],
+          allowedLinks: Array.isArray(cfg.allowedLinks) ? cfg.allowedLinks : [],
+          linkBypassRoles: Array.isArray(cfg.linkBypassRoles) ? cfg.linkBypassRoles : [],
+          inviteBypassRoles: Array.isArray(cfg.inviteBypassRoles) ? cfg.inviteBypassRoles : [],
+          antiSpamMentionBypassRoles: Array.isArray(cfg.antiSpamMentionBypassRoles) ? cfg.antiSpamMentionBypassRoles : []
         },
+        defense: (() => {
+          const mmActive = db.isModModeActive ? db.isModModeActive(guild.id) : false;
+          const mm = mmActive && db.getModMode ? db.getModMode(guild.id) : null;
+          const ld = db.getLockdownSnapshot ? db.getLockdownSnapshot(guild.id) : null;
+          return {
+            raidMode: Boolean(cfg.raidMode),
+            raidAutoShield: Boolean(cfg.raidAutoShield),
+            raidJoinThreshold: cfg.raidJoinThreshold ?? 8,
+            raidJoinWindowSec: Math.max(1, Math.round((cfg.raidJoinWindowMs || 5000) / 1000)),
+            anomalyDetection: cfg.anomalyDetection || { enabled: true, threshold: 4, windowSeconds: 15, action: 'softlock' },
+            dualKey: cfg.dualKey || { enabled: false, protectedCommands: ['unbanall', 'emergency', 'wipeemojis', 'lockdown', 'nuke'] },
+            modMode: mm ? { active: true, expiresAt: mm.expiresAt, startedBy: mm.startedBy } : { active: false, expiresAt: null, startedBy: null },
+            lockdown: ld ? { active: true, tier: ld.tier, tierLabel: ld.tierLabel || 'Lockdown', channelsCount: ld.channels?.length || 0 } : { active: false }
+          };
+        })(),
         honeypot: {
           armed: honeypotChannel.exists,
           channelId: honeypotChannel.id,
@@ -622,6 +616,7 @@ export function registerDashboardRoutes(app, client) {
           roleId: honeypotRole?.id || cfg.honeypotRoleId || null,
           roleName: honeypotRole?.name || null,
           punishment: (cfg.honeypotPunishment || 'ban').toLowerCase(),
+          timeoutMinutes: cfg.honeypotTimeoutMinutes ?? 15,
           triggersCount: honeypotTriggers
         },
         tagdrag: {
@@ -979,12 +974,12 @@ export function registerDashboardRoutes(app, client) {
   });
 
   // ---------------------------------------------------------------------------
-  // EXTRA CONTROLS: AUTOMOD, BLACKLIST WORDS, HONEYPOT, TAGDRAG, SNAPSHOTS
+  // EXTRA CONTROLS: AUTOMOD, BLACKLIST WORDS, ALLOWED LINKS, HONEYPOT, DEFENSE, TAGDRAG, SNAPSHOTS
   // ---------------------------------------------------------------------------
   api.post('/guilds/:guildId/automod', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
     const guild = req.targetGuild;
     const cfg = db.getGuildConfig(guild.id);
-    const { action, word, toggles } = req.body || {};
+    const { action, word, domain, field, op, roleId, toggles } = req.body || {};
 
     if (action === 'add_word') {
       const clean = String(word || '').trim().toLowerCase();
@@ -1001,17 +996,52 @@ export function registerDashboardRoutes(app, client) {
       return res.json({ ok: true, removed, blacklistWords: db.getGuildConfig(guild.id).blacklistWords });
     }
 
+    if (action === 'add_allowed_link') {
+      const clean = String(domain || '').trim().toLowerCase().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+      if (!clean || clean.length > 120 || !clean.includes('.')) {
+        return res.status(400).json({ ok: false, error: 'Enter a valid domain (e.g. youtube.com or tenor.com).' });
+      }
+      const added = db.addAllowedLink ? db.addAllowedLink(guild.id, clean) : false;
+      return res.json({ ok: true, added, allowedLinks: db.getGuildConfig(guild.id).allowedLinks || [] });
+    }
+
+    if (action === 'remove_allowed_link') {
+      const clean = String(domain || '').trim().toLowerCase();
+      const removed = db.removeAllowedLink ? db.removeAllowedLink(guild.id, clean) : false;
+      return res.json({ ok: true, removed, allowedLinks: db.getGuildConfig(guild.id).allowedLinks || [] });
+    }
+
+    if (action === 'bypass_role') {
+      const allowedFields = new Set(['linkBypassRoles', 'inviteBypassRoles', 'antiSpamMentionBypassRoles']);
+      if (!allowedFields.has(field)) {
+        return res.status(400).json({ ok: false, error: 'Unsupported bypass role field.' });
+      }
+      const rid = cleanId(roleId);
+      if (!/^\d{15,22}$/.test(rid)) {
+        return res.status(400).json({ ok: false, error: 'Valid Discord Role ID is required.' });
+      }
+      const current = Array.isArray(cfg[field]) ? [...cfg[field]] : [];
+      const next = op === 'remove'
+        ? current.filter(id => id !== rid)
+        : (current.includes(rid) ? current : [...current, rid]);
+      db.updateGuildConfig(guild.id, { [field]: next });
+      return res.json({ ok: true, [field]: next });
+    }
+
     if (toggles && typeof toggles === 'object') {
       const updates = {};
       const allowedBoolKeys = [
         'antiLinkEnabled',
+        'allowAllLinks',
         'antiInviteEnabled',
+        'allowInvitesGlobally',
         'antiSpamEnabled',
         'antiSpamMentionEnabled',
         'antiFloodEnabled',
         'wordFilterEnabled',
         'bigFontsEnabled',
-        'aiToxicityEnabled'
+        'aiToxicityEnabled',
+        'antiGhostPing'
       ];
       for (const k of allowedBoolKeys) {
         if (typeof toggles[k] === 'boolean') {
@@ -1037,6 +1067,73 @@ export function registerDashboardRoutes(app, client) {
     }
 
     res.status(400).json({ ok: false, error: 'Unsupported automod payload.' });
+  });
+
+  api.post('/guilds/:guildId/defense-config', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
+    const guild = req.targetGuild;
+    const cfg = db.getGuildConfig(guild.id);
+    const b = req.body || {};
+
+    if (b.modModeAction === 'start' || b.modModeAction === 'stop') {
+      try {
+        const { scheduleModModeExpiry, cancelModModeTimer } = await import('../commands/modmode.js');
+        if (b.modModeAction === 'stop') {
+          cancelModModeTimer?.(guild.id);
+          db.clearModMode?.(guild.id);
+          return res.json({ ok: true, message: 'Maintenance ModMode stopped — full Anti-Nuke monitoring resumed.' });
+        }
+        const mins = Math.max(1, Math.min(1440, Number.parseInt(b.modModeMinutes, 10) || 15));
+        const durationMs = mins * 60_000;
+        const expiresAt = Date.now() + durationMs;
+        db.setModMode?.(guild.id, expiresAt, req.dashUser.id);
+        scheduleModModeExpiry?.(client, guild.id, durationMs);
+        return res.json({ ok: true, message: `Maintenance ModMode armed for ${mins} minute(s).` });
+      } catch (err) {
+        return res.status(500).json({ ok: false, error: err.message });
+      }
+    }
+
+    const updates = {};
+    if (b.raidMode !== undefined) updates.raidMode = Boolean(b.raidMode);
+    if (b.raidAutoShield !== undefined) updates.raidAutoShield = Boolean(b.raidAutoShield);
+    if (b.raidJoinThreshold !== undefined) {
+      updates.raidJoinThreshold = Math.max(3, Math.min(50, Number.parseInt(b.raidJoinThreshold, 10) || 8));
+    }
+    if (b.raidJoinWindowSec !== undefined) {
+      const sec = Math.max(2, Math.min(60, Number.parseInt(b.raidJoinWindowSec, 10) || 5));
+      updates.raidJoinWindowMs = sec * 1000;
+    }
+    if (b.honeypotTimeoutMinutes !== undefined) {
+      updates.honeypotTimeoutMinutes = Math.max(1, Math.min(40320, Number.parseInt(b.honeypotTimeoutMinutes, 10) || 15));
+    }
+    if (b.anomalyDetection && typeof b.anomalyDetection === 'object') {
+      const curA = cfg.anomalyDetection || { enabled: true, threshold: 4, windowSeconds: 15, action: 'softlock' };
+      updates.anomalyDetection = {
+        enabled: b.anomalyDetection.enabled !== undefined ? Boolean(b.anomalyDetection.enabled) : Boolean(curA.enabled),
+        threshold: Math.max(2, Math.min(25, Number.parseInt(b.anomalyDetection.threshold, 10) || curA.threshold || 4)),
+        windowSeconds: Math.max(5, Math.min(120, Number.parseInt(b.anomalyDetection.windowSeconds, 10) || curA.windowSeconds || 15)),
+        action: ['softlock', 'quarantine', 'warn'].includes(b.anomalyDetection.action) ? b.anomalyDetection.action : (curA.action || 'softlock')
+      };
+    }
+    if (b.dualKey && typeof b.dualKey === 'object') {
+      if (req.dashUser.id !== guild.ownerId && !isRootBotOwnerId(req.dashUser.id)) {
+        return res.status(403).json({ ok: false, error: 'Only the Server Owner or Bot Owner can change Dual-Key Two-Man Rule settings.' });
+      }
+      const curD = cfg.dualKey || { enabled: false, protectedCommands: ['unbanall', 'emergency', 'wipeemojis', 'lockdown', 'nuke'] };
+      const cmdsList = Array.isArray(b.dualKey.protectedCommands)
+        ? b.dualKey.protectedCommands.map(x => String(x || '').trim().toLowerCase()).filter(Boolean).slice(0, 15)
+        : curD.protectedCommands;
+      updates.dualKey = {
+        enabled: b.dualKey.enabled !== undefined ? Boolean(b.dualKey.enabled) : Boolean(curD.enabled),
+        protectedCommands: cmdsList
+      };
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ ok: false, error: 'No valid defense settings provided.' });
+    }
+    db.updateGuildConfig(guild.id, updates);
+    return res.json({ ok: true, message: 'Defense posture & guard thresholds saved.' });
   });
 
   api.post('/guilds/:guildId/honeypot', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
@@ -2290,6 +2387,7 @@ export function registerDashboardRoutes(app, client) {
       prefix: cfg.prefix || '!',
       accentColor: cfg.accentColor || '#00f0ff',
       shortcutsEnabled: cfg.shortcutsEnabled !== false,
+      rrDmsEnabled: cfg.rrDmsEnabled !== false,
       maxWarnings: cfg.maxWarnings ?? 3,
       antiNukePunishment: cfg.antiNukePunishment || 'ban',
       antiNukeThreshold: cfg.antiNukeThreshold ?? 1,
@@ -2300,6 +2398,7 @@ export function registerDashboardRoutes(app, client) {
       suggestionChannelId: cfg.suggestionChannelId || '',
       starboardChannelId: cfg.starboardChannelId || '',
       starboardThreshold: cfg.starboardThreshold ?? 3,
+      statsChannelId: cfg.statsChannelId || '',
       securityLogChannelId: cfg.securityLogChannelId || cfg.logChannel || '',
       inviteChannelId: cfg.inviteChannelId || '',
       homeVcId: cfg.homeVcId || '',
@@ -2324,8 +2423,9 @@ export function registerDashboardRoutes(app, client) {
       updates.accentColor = /^#[0-9a-f]{6}$/i.test(c) ? c.toUpperCase() : null;
     }
     if (b.shortcutsEnabled !== undefined) updates.shortcutsEnabled = Boolean(b.shortcutsEnabled);
+    if (b.rrDmsEnabled !== undefined) updates.rrDmsEnabled = Boolean(b.rrDmsEnabled);
     if (b.maxWarnings !== undefined) updates.maxWarnings = Math.max(1, Math.min(25, Number.parseInt(b.maxWarnings, 10) || 3));
-    if (b.antiNukePunishment !== undefined && ['ban', 'kick', 'strip'].includes(b.antiNukePunishment)) {
+    if (b.antiNukePunishment !== undefined && ['ban', 'kick', 'strip', 'quarantine'].includes(b.antiNukePunishment)) {
       updates.antiNukePunishment = b.antiNukePunishment;
     }
     if (b.antiNukeThreshold !== undefined) {
@@ -2338,6 +2438,7 @@ export function registerDashboardRoutes(app, client) {
     if (b.suggestionChannelId !== undefined) updates.suggestionChannelId = cleanId(b.suggestionChannelId) || null;
     if (b.starboardChannelId !== undefined) updates.starboardChannelId = cleanId(b.starboardChannelId) || null;
     if (b.starboardThreshold !== undefined) updates.starboardThreshold = Math.max(1, Math.min(50, Number.parseInt(b.starboardThreshold, 10) || 3));
+    if (b.statsChannelId !== undefined) updates.statsChannelId = cleanId(b.statsChannelId) || null;
     if (b.securityLogChannelId !== undefined) updates.securityLogChannelId = cleanId(b.securityLogChannelId) || null;
     if (b.inviteChannelId !== undefined) updates.inviteChannelId = cleanId(b.inviteChannelId) || null;
 
@@ -2373,14 +2474,33 @@ export function registerDashboardRoutes(app, client) {
   });
 
   // ---------------------------------------------------------------------------
-  // VOICE HUBS & JOIN-TO-CREATE (!jtc, !sethomevc, !unsethomevc, !voicerole, !autovcstatus, !bump)
+  // VOICE HUBS, PROTECTION & JOIN-TO-CREATE (!jtc, !vcprotect, !moveprotect, !cammode, !sethomevc, !voicerole, !autovcstatus, !bump)
   // ---------------------------------------------------------------------------
-  api.get('/guilds/:guildId/settings/jtc', requireAuth(client), requireGuildAccess(client), (req, res) => {
+  api.get('/guilds/:guildId/settings/jtc', requireAuth(client), requireGuildAccess(client), async (req, res) => {
     const guild = req.targetGuild;
     const cfg = db.getGuildConfig(guild.id);
     const jtc = db.getJtcConfig(guild.id) || {};
     const tiered = db.getTieredJtcConfig(guild.id) || null;
     const botVoiceCh = guild.members.me?.voice?.channel || null;
+
+    const vcProtectIds = db.getVcProtectedUsers ? db.getVcProtectedUsers(guild.id) : [];
+    const moveProtectIds = db.getMoveProtectedUsers ? db.getMoveProtectedUsers(guild.id) : [];
+    const camModeVcIds = db.getCamModeVcs ? db.getCamModeVcs(guild.id) : [];
+
+    const [vcProtectedUsers, moveProtectedUsers] = await Promise.all([
+      Promise.all(vcProtectIds.map(uid => resolveUserMeta(client, guild, uid))),
+      Promise.all(moveProtectIds.map(uid => resolveUserMeta(client, guild, uid)))
+    ]);
+
+    const cachedMembers = guild.members.cache
+      .filter(m => !m.user?.bot)
+      .first(120)
+      .map(m => ({
+        id: m.id,
+        displayName: cleanDisplayName(m.displayName || m.user?.username || m.id),
+        username: m.user?.username || m.id
+      }));
+
     res.json({
       ok: true,
       homeVcId: cfg.homeVcId || '',
@@ -2398,7 +2518,11 @@ export function registerDashboardRoutes(app, client) {
       autoVcStatus: Boolean(cfg.autoVcStatus),
       customVcStatuses: Array.isArray(cfg.customVcStatuses) ? cfg.customVcStatuses : [],
       bumpDisabled: Boolean(cfg.bumpDisabled),
-      bumpRoleIds: Array.isArray(cfg.bumpRoleIds) ? cfg.bumpRoleIds : []
+      bumpRoleIds: Array.isArray(cfg.bumpRoleIds) ? cfg.bumpRoleIds : [],
+      vcProtectedUsers,
+      moveProtectedUsers,
+      camModeVcIds,
+      cachedMembers
     });
   });
 
@@ -2450,6 +2574,54 @@ export function registerDashboardRoutes(app, client) {
       } catch (err) {
         return res.status(500).json({ ok: false, error: err.message });
       }
+    }
+
+    if (b.action === 'addVcProtect' || b.action === 'removeVcProtect') {
+      if (req.dashUser.id !== guild.ownerId && !isRootBotOwnerId(req.dashUser.id)) {
+        return res.status(403).json({ ok: false, error: 'VC Shield protection is restricted to the Server Owner or Bot Owner.' });
+      }
+      const uid = cleanId(b.userId);
+      if (!/^\d{15,22}$/.test(uid)) {
+        return res.status(400).json({ ok: false, error: 'Enter a valid Discord User ID.' });
+      }
+      if (b.action === 'addVcProtect') {
+        db.addVcProtectedUser?.(guild.id, uid);
+        const targetMember = guild.members.cache.get(uid) || await guild.members.fetch(uid).catch(() => null);
+        if (targetMember?.voice?.channelId) {
+          if (targetMember.voice.serverMute) await targetMember.voice.setMute(false, 'Added to VC Shield via Web Dashboard').catch(() => null);
+          if (targetMember.voice.serverDeaf) await targetMember.voice.setDeaf(false, 'Added to VC Shield via Web Dashboard').catch(() => null);
+        }
+        return res.json({ ok: true, message: 'User added to VC Mute & Deafen Shield (!vcprotect).' });
+      }
+      db.removeVcProtectedUser?.(guild.id, uid);
+      return res.json({ ok: true, message: 'User removed from VC Shield.' });
+    }
+
+    if (b.action === 'addMoveProtect' || b.action === 'removeMoveProtect') {
+      if (req.dashUser.id !== guild.ownerId && !isRootBotOwnerId(req.dashUser.id)) {
+        return res.status(403).json({ ok: false, error: 'Move Protection is restricted to the Server Owner or Bot Owner.' });
+      }
+      const uid = cleanId(b.userId);
+      if (!/^\d{15,22}$/.test(uid)) {
+        return res.status(400).json({ ok: false, error: 'Enter a valid Discord User ID.' });
+      }
+      if (b.action === 'addMoveProtect') {
+        db.addMoveProtectedUser?.(guild.id, uid);
+        return res.json({ ok: true, message: 'User added to Move/Drag Protection (!moveprotect).' });
+      }
+      db.removeMoveProtectedUser?.(guild.id, uid);
+      return res.json({ ok: true, message: 'User removed from Move Protection.' });
+    }
+
+    if (b.action === 'addCamModeVc' || b.action === 'removeCamModeVc') {
+      const cid = cleanId(b.channelId);
+      if (b.action === 'addCamModeVc') {
+        if (!/^\d{15,22}$/.test(cid)) return res.status(400).json({ ok: false, error: 'Select a valid Voice Channel.' });
+        db.enableCamModeVc?.(guild.id, cid);
+        return res.json({ ok: true, message: 'Camera-Only VC Mode enabled for selected voice channel.' });
+      }
+      db.disableCamModeVc?.(guild.id, cid || null);
+      return res.json({ ok: true, message: cid ? 'Camera-Only Mode removed from voice channel.' : 'All Camera-Only VC rules cleared.' });
     }
 
     if (b.action === 'saveVoiceMisc') {
@@ -2565,6 +2737,165 @@ export function registerDashboardRoutes(app, client) {
       res.status(400).json({ ok: false, error: 'Unknown action.' });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // SERVER AUTOMATIONS HUB (!sticky, !autonick, !modmail, !stock, !news, !birthday)
+  // ---------------------------------------------------------------------------
+  api.get('/guilds/:guildId/settings/automations', requireAuth(client), requireGuildAccess(client), (req, res) => {
+    const guild = req.targetGuild;
+    const cfg = db.getGuildConfig(guild.id);
+    const stickiesRaw = db.getGuildStickyMessages ? db.getGuildStickyMessages(guild.id) : [];
+    const stickies = stickiesRaw.map(({ channelId, data }) => {
+      const ch = guild.channels.cache.get(channelId);
+      const isPayload = data?.mode === 'payload';
+      return {
+        channelId,
+        channelName: ch ? ch.name : `Channel ${channelId.slice(-4)}`,
+        mode: isPayload ? 'payload' : 'text',
+        previewTitle: sanitizeDiscordWebText(data?.previewTitle || (isPayload ? 'Interactive UI Sticky' : 'Text Card Sticky')),
+        content: sanitizeDiscordWebText(data?.content || ''),
+        footerText: sanitizeDiscordWebText(data?.footerText || ''),
+        lastMessageId: data?.lastMessageId || null,
+        setAt: data?.setAt || null
+      };
+    });
+
+    const newsCfg = db.getNewsConfig ? db.getNewsConfig(guild.id) : { channelId: null, roleId: null, feeds: [] };
+    const bdayCfg = db.getBirthdayConfig ? db.getBirthdayConfig(guild.id) : { channelId: null, users: {} };
+
+    res.json({
+      ok: true,
+      stickies,
+      autonick: cfg.autonick || { enabled: false, prefix: '', suffix: '', layout: '{name}' },
+      modmail: {
+        enabled: Boolean(cfg.modmailEnabled && cfg.modmailChannelId),
+        channelId: cfg.modmailChannelId || ''
+      },
+      stock: {
+        enabled: Boolean(cfg.dailyStockEnabled && cfg.stockChannelId),
+        channelId: cfg.stockChannelId || ''
+      },
+      news: {
+        channelId: newsCfg.channelId || '',
+        roleId: newsCfg.roleId || '',
+        feeds: Array.isArray(newsCfg.feeds) ? newsCfg.feeds : []
+      },
+      birthday: {
+        channelId: bdayCfg.channelId || '',
+        usersCount: Object.keys(bdayCfg.users || {}).length
+      }
+    });
+  });
+
+  api.post('/guilds/:guildId/settings/automations', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
+    const guild = req.targetGuild;
+    const b = req.body || {};
+    const action = String(b.action || '').trim();
+
+    try {
+      if (action === 'setSticky') {
+        const channelId = cleanId(b.channelId);
+        const content = String(b.content || '').trim();
+        const footerText = String(b.footerText || '').trim() || null;
+        if (!/^\d{15,22}$/.test(channelId) || !content) {
+          return res.status(400).json({ ok: false, error: 'Select a target channel and enter sticky message text (`Title | Body` supported).' });
+        }
+        const ch = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
+        if (!ch || typeof ch.send !== 'function') {
+          return res.status(400).json({ ok: false, error: 'Selected channel is not sendable.' });
+        }
+        db.setStickyMessage(guild.id, channelId, content.slice(0, 1800), {
+          footerText,
+          setBy: req.dashUser.id
+        });
+        const freshSticky = db.getStickyMessage(guild.id, channelId);
+        await sendStickyToChannel(guild, ch, freshSticky).catch(() => null);
+        scheduleStickyRepost?.(guild, ch, 500);
+        return res.json({ ok: true, message: `Sticky message pinned in #${ch.name}!` });
+      }
+
+      if (action === 'unsetSticky') {
+        const channelId = cleanId(b.channelId);
+        if (!/^\d{15,22}$/.test(channelId)) {
+          return res.status(400).json({ ok: false, error: 'Invalid sticky channel ID.' });
+        }
+        const ch = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
+        if (ch) {
+          await unsetStickyForChannel(guild, ch, req.dashUser);
+        } else {
+          db.removeStickyMessage(guild.id, channelId);
+        }
+        return res.json({ ok: true, message: 'Sticky message unset & cleaned up.' });
+      }
+
+      if (action === 'saveAutonick') {
+        const cfg = db.getGuildConfig(guild.id);
+        const cur = cfg.autonick || { enabled: false, prefix: '', suffix: '', layout: '{name}' };
+        const prefix = String(b.prefix ?? cur.prefix ?? '').slice(0, 16);
+        const suffix = String(b.suffix ?? cur.suffix ?? '').slice(0, 16);
+        const rawLayout = String(b.layout ?? '').trim();
+        const layout = rawLayout
+          ? rawLayout.slice(0, 32)
+          : `${prefix ? `${prefix} ` : ''}{name}${suffix ? ` ${suffix}` : ''}`.trim() || '{name}';
+        db.updateGuildConfig(guild.id, {
+          autonick: {
+            enabled: Boolean(b.enabled),
+            prefix,
+            suffix,
+            layout
+          }
+        });
+        return res.json({ ok: true, message: 'Auto-Nickname formatting settings saved.' });
+      }
+
+      if (action === 'saveModmail') {
+        const channelId = cleanId(b.channelId) || null;
+        const enabled = Boolean(b.enabled && channelId);
+        db.updateGuildConfig(guild.id, { modmailChannelId: channelId, modmailEnabled: enabled });
+        return res.json({ ok: true, message: enabled ? 'ModMail support bridge enabled.' : 'ModMail bridge disabled/saved.' });
+      }
+
+      if (action === 'saveStock') {
+        const channelId = cleanId(b.channelId) || null;
+        const enabled = Boolean(b.enabled && channelId);
+        db.updateGuildConfig(guild.id, { stockChannelId: channelId, dailyStockEnabled: enabled });
+        return res.json({ ok: true, message: enabled ? 'Daily Stock broadcaster enabled.' : 'Daily Stock broadcaster updated.' });
+      }
+
+      if (action === 'saveNewsChannel') {
+        const channelId = cleanId(b.channelId) || null;
+        const roleId = cleanId(b.roleId) || null;
+        db.setNewsSetup?.(guild.id, channelId, roleId);
+        return res.json({ ok: true, message: 'News feed channel & ping role updated.' });
+      }
+
+      if (action === 'addNewsFeed') {
+        const name = String(b.name || '').trim().slice(0, 64);
+        const url = String(b.url || '').trim();
+        if (!name || !/^https?:\/\//i.test(url)) {
+          return res.status(400).json({ ok: false, error: 'Feed name and valid RSS/Atom http(s) URL required.' });
+        }
+        db.addNewsFeed?.(guild.id, name, url);
+        return res.json({ ok: true, message: `Added news feed "${name}".` });
+      }
+
+      if (action === 'removeNewsFeed') {
+        const url = String(b.url || '').trim();
+        db.removeNewsFeed?.(guild.id, url);
+        return res.json({ ok: true, message: 'News feed removed.' });
+      }
+
+      if (action === 'saveBirthday') {
+        const channelId = cleanId(b.channelId) || null;
+        db.setBirthdayChannel?.(guild.id, channelId);
+        return res.json({ ok: true, message: channelId ? 'Birthday announcement channel saved.' : 'Birthday announcement channel cleared.' });
+      }
+
+      return res.status(400).json({ ok: false, error: 'Invalid automation action.' });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err.message });
     }
   });
 

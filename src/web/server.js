@@ -108,6 +108,7 @@ const PAGE_ROUTES = [
   '/quarantine',
   '/persona',
   '/morning',
+  '/automations',
   '/owner',
   '/docs',
   '/login'

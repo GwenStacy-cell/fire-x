@@ -496,6 +496,160 @@ export default {
       return interaction.editReply({ components: [container], flags: MessageFlags.IsComponentsV2 }).catch(() => null);
     }
 
+    if (interaction.isButton() && interaction.customId === 'dash_tab_commands') {
+      await interaction.deferUpdate().catch(() => null);
+      const { buildDashboardCommandsResponse } = await import('../commands/dashboard.js');
+      const result = await buildDashboardCommandsResponse(interaction.guild, interaction.client);
+      return interaction.editReply(result).catch(() => null);
+    }
+
+    if (interaction.isStringSelectMenu() && interaction.customId === 'dash_cmd_suite_select') {
+      await interaction.deferUpdate().catch(() => null);
+      const moduleId = interaction.values?.[0] || '';
+      const { buildDashboardCommandsResponse } = await import('../commands/dashboard.js');
+      const result = await buildDashboardCommandsResponse(interaction.guild, interaction.client, { moduleId });
+      return interaction.editReply(result).catch(() => null);
+    }
+
+    if (interaction.isButton() && interaction.customId === 'dash_cmd_search_modal') {
+      const modal = new ModalBuilder().setCustomId('dash_modal_cmd_search').setTitle('Find Any Command or Alias');
+      modal.addComponents(
+        new ActionRowBuilder().addComponents(
+          new TextInputBuilder()
+            .setCustomId('query')
+            .setLabel('Command name, alias, or keyword')
+            .setPlaceholder('e.g. vcshield, sticky, autonick, slogs, ban, mute')
+            .setStyle(TextInputStyle.Short)
+            .setRequired(true)
+            .setMaxLength(64)
+        )
+      );
+      return interaction.showModal(modal);
+    }
+
+    if (interaction.isModalSubmit() && interaction.customId === 'dash_modal_cmd_search') {
+      await interaction.deferUpdate().catch(() => null);
+      const query = interaction.fields.getTextInputValue('query')?.trim() || '';
+      const { buildDashboardCommandsResponse } = await import('../commands/dashboard.js');
+      const result = await buildDashboardCommandsResponse(interaction.guild, interaction.client, { query });
+      return interaction.editReply(result).catch(() => null);
+    }
+
+    if (interaction.isButton() && interaction.customId === 'dash_tab_config') {
+      await interaction.deferUpdate().catch(() => null);
+      const { buildDashboardConfigResponse } = await import('../commands/dashboard.js');
+      const result = await buildDashboardConfigResponse(interaction.guild, interaction.client, interaction.user);
+      return interaction.editReply(result).catch(() => null);
+    }
+
+    if (interaction.isButton() && interaction.customId === 'dash_cfg_voice_sticky') {
+      await interaction.deferUpdate().catch(() => null);
+      const { buildDashboardVoiceStickyResponse } = await import('../commands/dashboard.js');
+      const result = await buildDashboardVoiceStickyResponse(interaction.guild);
+      if (result) return interaction.editReply(result).catch(() => null);
+      return;
+    }
+
+    if (interaction.isStringSelectMenu() && interaction.customId === 'dash_cfg_toggle_select') {
+      const { canConfigureFromDashboard, buildDashboardConfigResponse } = await import('../commands/dashboard.js');
+      if (!canConfigureFromDashboard(interaction.guild, interaction.user)) {
+        return interaction.reply({
+          ...cv2.danger('Access Denied', `${formatUserLink(interaction.user, interaction.guild)} Only **Server Owner**, **Extra Owners**, or **Bot Owner** can toggle configurations from the dashboard.`),
+          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
+        }).catch(() => null);
+      }
+      await interaction.deferUpdate().catch(() => null);
+      const key = interaction.values?.[0];
+      const cfg = db.getGuildConfig(interaction.guild.id);
+      let label = key;
+      let nextState = false;
+      if (key === 'autonick') {
+        const cur = cfg.autonick || { enabled: false, prefix: '', suffix: '', layout: '{name}' };
+        nextState = !cur.enabled;
+        db.updateGuildConfig(interaction.guild.id, { autonick: { ...cur, enabled: nextState } });
+        label = 'Auto-Nickname Enforcer';
+      } else if (key === 'shortcutsEnabled') {
+        nextState = !(cfg.shortcutsEnabled !== false);
+        db.updateGuildConfig(interaction.guild.id, { shortcutsEnabled: nextState });
+        label = 'Shortcut Commands';
+      } else if (['antiGhostPing', 'antiLinkEnabled', 'antiInviteEnabled', 'antiSpamEnabled', 'antiFloodEnabled', 'wordFilterEnabled', 'aiToxicityEnabled', 'raidAutoShield', 'autoVcStatus'].includes(key)) {
+        nextState = !cfg[key];
+        db.updateGuildConfig(interaction.guild.id, { [key]: nextState });
+      }
+      const feedback = `Updated **${label}** to \`${nextState ? 'ENABLED' : 'DISABLED'}\` (${formatUserLink(interaction.user, interaction.guild)})`;
+      const result = await buildDashboardConfigResponse(interaction.guild, interaction.client, interaction.user, feedback);
+      return interaction.editReply(result).catch(() => null);
+    }
+
+    if (interaction.isButton() && interaction.customId === 'dash_cfg_modal_core') {
+      const { canConfigureFromDashboard } = await import('../commands/dashboard.js');
+      if (!canConfigureFromDashboard(interaction.guild, interaction.user)) {
+        return interaction.reply({
+          ...cv2.danger('Access Denied', `${formatUserLink(interaction.user, interaction.guild)} Only **Server Owner**, **Extra Owners**, or **Bot Owner** can edit core server configuration.`),
+          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
+        }).catch(() => null);
+      }
+      const cfg = db.getGuildConfig(interaction.guild.id);
+      const modal = new ModalBuilder().setCustomId('dash_modal_cfg_core').setTitle('Edit Core Configuration');
+      modal.addComponents(
+        new ActionRowBuilder().addComponents(
+          new TextInputBuilder().setCustomId('prefix').setLabel('Command Prefix (1-5 chars)').setStyle(TextInputStyle.Short).setValue(cfg.prefix || '!').setRequired(true).setMaxLength(5)
+        ),
+        new ActionRowBuilder().addComponents(
+          new TextInputBuilder().setCustomId('accent').setLabel('Accent Hex Color (#RRGGBB)').setStyle(TextInputStyle.Short).setValue(cfg.accentColor || '#00F0FF').setRequired(false).setMaxLength(7)
+        ),
+        new ActionRowBuilder().addComponents(
+          new TextInputBuilder().setCustomId('maxwarns').setLabel('Max Warnings Before Auto-Action (1-25)').setStyle(TextInputStyle.Short).setValue(String(cfg.maxWarnings ?? 3)).setRequired(true).setMaxLength(2)
+        )
+      );
+      return interaction.showModal(modal);
+    }
+
+    if (interaction.isModalSubmit() && interaction.customId === 'dash_modal_cfg_core') {
+      const { canConfigureFromDashboard, buildDashboardConfigResponse } = await import('../commands/dashboard.js');
+      if (!canConfigureFromDashboard(interaction.guild, interaction.user)) {
+        return interaction.reply({
+          ...cv2.danger('Access Denied', 'Insufficient clearance to update core configuration.'),
+          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
+        }).catch(() => null);
+      }
+      await interaction.deferUpdate().catch(() => null);
+      const nextPrefix = interaction.fields.getTextInputValue('prefix')?.trim().slice(0, 5) || '!';
+      const rawAccent = interaction.fields.getTextInputValue('accent')?.trim() || '';
+      const nextAccent = /^#[0-9a-f]{6}$/i.test(rawAccent) ? rawAccent.toUpperCase() : null;
+      const nextWarns = Math.max(1, Math.min(25, Number.parseInt(interaction.fields.getTextInputValue('maxwarns'), 10) || 3));
+      const updates = { prefix: nextPrefix, maxWarnings: nextWarns };
+      if (nextAccent) updates.accentColor = nextAccent;
+      db.updateGuildConfig(interaction.guild.id, updates);
+      const feedback = `Saved Prefix \`${nextPrefix}\`, Accent \`${nextAccent || 'unchanged'}\`, Max Warnings \`${nextWarns}\` (${formatUserLink(interaction.user, interaction.guild)})`;
+      const result = await buildDashboardConfigResponse(interaction.guild, interaction.client, interaction.user, feedback);
+      return interaction.editReply(result).catch(() => null);
+    }
+
+    if (interaction.isButton() && interaction.customId === 'dash_weblogin') {
+      const { getGuildClearance, getAccessibleGuilds, createMagicLoginToken } = await import('../web/auth.js');
+      const { buildPrivateMagicCard } = await import('../commands/weblogin.js');
+      const user = interaction.user;
+      const guild = interaction.guild || null;
+      let clearance = guild ? await getGuildClearance(guild, user.id) : null;
+      if (!clearance && !guild) {
+        const accessible = await getAccessibleGuilds(interaction.client, user.id);
+        if (accessible.length > 0) clearance = { roleLabel: accessible[0].roleLabel };
+      }
+      if (!clearance) {
+        return interaction.reply({
+          ...cv2.danger('Access Denied', `${formatUserLink(user, guild)} Web Dashboard login is strictly limited by Athena Ownership Mode to **Server Owners**, **Extra Owners**, and **Bot Owners**.`),
+          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
+        }).catch(() => null);
+      }
+      const magic = createMagicLoginToken(user.id, guild?.id || null);
+      const payload = buildPrivateMagicCard(user, guild, magic, clearance);
+      return interaction.reply({
+        ...payload,
+        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
+      }).catch(() => null);
+    }
+
     if (interaction.isButton() && interaction.customId === 'play_tactical_dispatch') {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => null);
       const { dispatchTacticalAudioToVc, createTacticalDispatchAttachment, TACTICAL_DISPATCH_SCRIPTS } = await import('../utils/tacticalAudio.js');

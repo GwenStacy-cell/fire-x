@@ -84,8 +84,38 @@ export const SERVER_OWNER_COMMANDS = new Set([
   'extraowner', 'eo', 'reset', 'serverreset', 'setguildavatar', 'setguildbanner',
   'emojis', 'animatedemojis', 'emojilist', 'emojids', 'emojid', 'getemojis', 'allemojis', 'emojirole',
   'dualkey', 'twomanrule', 'nuclearauth', '2manrule',
-  'cammode', 'camvc', 'camgate', 'vccam', 'forcecam'
+  'cammode', 'camvc', 'camgate', 'vccam', 'forcecam',
+  'vcprotect', 'protectvc', 'antimute', 'antideafen', 'vcshield',
+  'moveprotect', 'antimove', 'vclockdownprotection', 'mp'
 ]);
+
+/**
+ * Resolves a target Discord User from a prefix message by @mention, snowflake ID, or reply reference.
+ */
+export async function resolveGuildTargetUser(message, rawToken = null) {
+  if (!message) return null;
+  const mentioned = message.mentions?.users?.first?.();
+  if (mentioned) return mentioned;
+
+  const token = rawToken ? String(rawToken).trim() : '';
+  const idMatch = token.match(/^(?:<@!?(\d{17,20})>|(\d{17,20}))$/);
+  const candidateId = idMatch ? (idMatch[1] || idMatch[2]) : null;
+  if (candidateId) {
+    const cached = message.client?.users?.cache?.get?.(candidateId)
+      || message.guild?.members?.cache?.get?.(candidateId)?.user;
+    if (cached) return cached;
+    const fetchedMember = await message.guild?.members?.fetch?.(candidateId).catch(() => null);
+    if (fetchedMember?.user) return fetchedMember.user;
+    const fetchedUser = await message.client?.users?.fetch?.(candidateId).catch(() => null);
+    if (fetchedUser) return fetchedUser;
+  }
+
+  if (message.reference?.messageId && message.channel?.messages?.fetch) {
+    const refMsg = await message.channel.messages.fetch(message.reference.messageId).catch(() => null);
+    if (refMsg?.author) return refMsg.author;
+  }
+  return null;
+}
 
 export const PUBLIC_COMMANDS = new Set([
   // General Info & Help
@@ -274,9 +304,10 @@ export async function isBotOwner(user, client = null) {
   if (HARDCODED_OWNER_IDS.includes(user.id)) return true;
 
   // Check application owner
+  if (!resolvedClient?.application) return false;
   try {
     if (!resolvedClient.application.owner) {
-      await resolvedClient.application.fetch();
+      await resolvedClient.application.fetch?.();
     }
     const owner = resolvedClient.application.owner;
     if (owner) {
@@ -334,7 +365,7 @@ export async function isAuthorized(user, guild) {
   if (guild && db.isExtraOwner(guild.id, user.id)) return true;
 
   // Fall back to async bot owner check (application owner)
-  const isOwner = await isBotOwner(user);
+  const isOwner = await isBotOwner(user, guild?.client || null);
   if (isOwner) return true;
 
   return false;

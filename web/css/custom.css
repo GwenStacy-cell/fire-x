@@ -1288,6 +1288,15 @@ main section > div.rounded-2xl:first-child {
   animation: hellfireFlicker 3.2s ease-in-out infinite;
 }
 
+@keyframes athenaFlashTarget {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(0, 240, 255, 0); }
+  25%, 70% { box-shadow: 0 0 0 3px rgba(0, 240, 255, 0.85), 0 0 28px rgba(0, 240, 255, 0.35); }
+}
+
+.athena-flash-target {
+  animation: athenaFlashTarget 1.8s ease-in-out 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .athena-aegis-halo,
   .athena-olympus-ring,

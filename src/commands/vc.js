@@ -1,6 +1,7 @@
 import { PermissionFlagsBits } from 'discord.js';
 import cv2 from '../cv2.js';
-import { isAuthorized } from '../utils/helpers.js';
+import db from '../database.js';
+import { isAuthorized, isBotOwnerSync } from '../utils/helpers.js';
 
 export const commands = [
   {
@@ -21,22 +22,23 @@ export const commands = [
       if (!(await isAuthorized(message.author, message.guild))) {
         return message.reply(cv2.error('Unauthorized', 'You do not have permission to use this command.'));
       }
-      
+
       const args = message.content.trim().split(/ +/).slice(1);
       let vc = message.member.voice.channel;
-      
+
       if (args[0]) {
         const parsedId = args[0].replace(/<#|>/g, '');
-        const targetChannel = message.guild.channels.cache.get(parsedId);
+        const targetChannel = message.guild.channels.cache.get(parsedId)
+          || await message.guild.channels.fetch(parsedId).catch(() => null);
         if (targetChannel && targetChannel.isVoiceBased()) {
           vc = targetChannel;
         } else {
           return message.reply(cv2.error('Error', 'Invalid voice channel provided.'));
         }
       }
-      
+
       if (!vc) return message.reply(cv2.error('Error', 'You must be in a voice channel or provide a valid voice channel ID.'));
-      
+
       try {
         await vc.permissionOverwrites.edit(message.guild.roles.everyone, {
           Connect: false,
@@ -44,7 +46,7 @@ export const commands = [
           ReadMessageHistory: false
         });
         await message.reply(cv2.success('VC Locked', `**${vc.name}** has been locked.`));
-      } catch (err) {
+      } catch {
         await message.reply(cv2.error('Error', 'Failed to lock the voice channel. Check my permissions.'));
       }
     },
@@ -52,12 +54,12 @@ export const commands = [
       if (!(await isAuthorized(interaction.user, interaction.guild))) {
         return interaction.reply(cv2.error('Unauthorized', 'You do not have permission.')).catch(() => null);
       }
-      
+
       const targetChannel = interaction.options.getChannel('channel');
       const vc = targetChannel && targetChannel.isVoiceBased() ? targetChannel : interaction.member?.voice?.channel;
-      
+
       if (!vc) return interaction.reply(cv2.error('Error', 'You must be in a voice channel or select one.'));
-      
+
       try {
         await vc.permissionOverwrites.edit(interaction.guild.roles.everyone, {
           Connect: false,
@@ -65,7 +67,7 @@ export const commands = [
           ReadMessageHistory: false
         });
         await interaction.reply(cv2.success('VC Locked', `**${vc.name}** has been locked.`));
-      } catch (err) {
+      } catch {
         await interaction.reply(cv2.error('Error', 'Failed to lock.'));
       }
     }
@@ -85,23 +87,26 @@ export const commands = [
       }
     ],
     async executePrefix(message) {
-      if (!(await isAuthorized(message.author, message.guild))) return;
-      
+      if (!(await isAuthorized(message.author, message.guild))) {
+        return message.reply(cv2.error('Unauthorized', 'You do not have permission to use this command.'));
+      }
+
       const args = message.content.trim().split(/ +/).slice(1);
       let vc = message.member.voice.channel;
-      
+
       if (args[0]) {
         const parsedId = args[0].replace(/<#|>/g, '');
-        const targetChannel = message.guild.channels.cache.get(parsedId);
+        const targetChannel = message.guild.channels.cache.get(parsedId)
+          || await message.guild.channels.fetch(parsedId).catch(() => null);
         if (targetChannel && targetChannel.isVoiceBased()) {
           vc = targetChannel;
         } else {
           return message.reply(cv2.error('Error', 'Invalid voice channel provided.'));
         }
       }
-      
+
       if (!vc) return message.reply(cv2.error('Error', 'You must be in a voice channel or provide a valid voice channel ID.'));
-      
+
       try {
         await vc.permissionOverwrites.edit(message.guild.roles.everyone, {
           Connect: null,
@@ -109,7 +114,7 @@ export const commands = [
           ReadMessageHistory: null
         });
         await message.reply(cv2.success('VC Unlocked', `**${vc.name}** has been unlocked.`));
-      } catch (err) {
+      } catch {
         await message.reply(cv2.error('Error', 'Failed to unlock.'));
       }
     },
@@ -117,12 +122,12 @@ export const commands = [
       if (!(await isAuthorized(interaction.user, interaction.guild))) {
         return interaction.reply(cv2.error('Unauthorized', 'You do not have permission.')).catch(() => null);
       }
-      
+
       const targetChannel = interaction.options.getChannel('channel');
       const vc = targetChannel && targetChannel.isVoiceBased() ? targetChannel : interaction.member?.voice?.channel;
-      
+
       if (!vc) return interaction.reply(cv2.error('Error', 'You must be in a voice channel or select one.'));
-      
+
       try {
         await vc.permissionOverwrites.edit(interaction.guild.roles.everyone, {
           Connect: null,
@@ -130,7 +135,7 @@ export const commands = [
           ReadMessageHistory: null
         });
         await interaction.reply(cv2.success('VC Unlocked', `**${vc.name}** has been unlocked.`));
-      } catch (err) {
+      } catch {
         await interaction.reply(cv2.error('Error', 'Failed to unlock.'));
       }
     }
@@ -142,20 +147,29 @@ export const commands = [
     category: 'moderation',
     permissions: [PermissionFlagsBits.DeafenMembers],
     async executePrefix(message) {
-      if (!(await isAuthorized(message.author, message.guild))) return;
+      if (!(await isAuthorized(message.author, message.guild))) {
+        return message.reply(cv2.error('Unauthorized', 'You do not have permission to use this command.'));
+      }
       const vc = message.member.voice.channel;
       if (!vc) return message.reply(cv2.error('Error', 'You must be in a voice channel.'));
-      
+
+      const isRoot = message.author.id === message.guild.ownerId || isBotOwnerSync(message.author.id);
       let count = 0;
+      let skippedProtected = 0;
       for (const [id, member] of vc.members) {
         if (!member.voice.serverDeaf && !member.user.bot) {
+          if (!isRoot && db.isVcProtected(message.guild.id, id)) {
+            skippedProtected++;
+            continue;
+          }
           try {
             await member.voice.setDeaf(true);
             count++;
-          } catch(e) {}
+          } catch {}
         }
       }
-      await message.reply(cv2.success('Success', `Deafened **${count}** members in **${vc.name}**.`));
+      const note = skippedProtected > 0 ? `\nSkipped **${skippedProtected}** \`vcprotect\`-protected member(s).` : '';
+      await message.reply(cv2.success('Success', `Deafened **${count}** members in **${vc.name}**.${note}`));
     },
     async executeSlash(interaction) {
       if (!(await isAuthorized(interaction.user, interaction.guild))) {
@@ -163,14 +177,20 @@ export const commands = [
       }
       const vc = interaction.member?.voice?.channel;
       if (!vc) return interaction.reply(cv2.error('Error', 'You must be in a voice channel.'));
-      
+
       await interaction.deferReply({ ephemeral: false });
       await interaction.editReply(cv2.info('Deafen All', 'Initiating mass deafen...')).catch(() => null);
 
+      const isRoot = interaction.user.id === interaction.guild.ownerId || isBotOwnerSync(interaction.user.id);
       let count = 0;
+      let skippedProtected = 0;
       const promises = [];
       vc.members.forEach(member => {
         if (!member.voice.serverDeaf && !member.user.bot) {
+          if (!isRoot && db.isVcProtected(interaction.guild.id, member.id)) {
+            skippedProtected++;
+            return;
+          }
           promises.push(
             member.voice.setDeaf(true)
               .then(() => {
@@ -183,9 +203,10 @@ export const commands = [
           );
         }
       });
-      
+
       await Promise.all(promises);
-      await interaction.editReply(cv2.success('Success', `Deafened **${count}** members in **${vc.name}**.`)).catch(() => null);
+      const note = skippedProtected > 0 ? `\nSkipped **${skippedProtected}** \`vcprotect\`-protected member(s).` : '';
+      await interaction.editReply(cv2.success('Success', `Deafened **${count}** members in **${vc.name}**.${note}`)).catch(() => null);
     }
   },
   {
@@ -195,17 +216,19 @@ export const commands = [
     category: 'moderation',
     permissions: [PermissionFlagsBits.DeafenMembers],
     async executePrefix(message) {
-      if (!(await isAuthorized(message.author, message.guild))) return;
+      if (!(await isAuthorized(message.author, message.guild))) {
+        return message.reply(cv2.error('Unauthorized', 'You do not have permission to use this command.'));
+      }
       const vc = message.member.voice.channel;
       if (!vc) return message.reply(cv2.error('Error', 'You must be in a voice channel.'));
-      
+
       let count = 0;
-      for (const [id, member] of vc.members) {
+      for (const [, member] of vc.members) {
         if (member.voice.serverDeaf) {
           try {
             await member.voice.setDeaf(false);
             count++;
-          } catch(e) {}
+          } catch {}
         }
       }
       await message.reply(cv2.success('Success', `Undeafened **${count}** members in **${vc.name}**.`));
@@ -216,7 +239,7 @@ export const commands = [
       }
       const vc = interaction.member?.voice?.channel;
       if (!vc) return interaction.reply(cv2.error('Error', 'You must be in a voice channel.'));
-      
+
       await interaction.deferReply({ ephemeral: false });
       await interaction.editReply(cv2.info('Undeafen All', 'Initiating mass undeafen...')).catch(() => null);
 
@@ -236,7 +259,7 @@ export const commands = [
           );
         }
       });
-      
+
       await Promise.all(promises);
       await interaction.editReply(cv2.success('Success', `Undeafened **${count}** members in **${vc.name}**.`)).catch(() => null);
     }

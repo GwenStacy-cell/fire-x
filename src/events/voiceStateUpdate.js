@@ -12,7 +12,39 @@ import { isBotOwnerSync, getSafeUserAvatar, getSafeGuildIcon, sendGuildMemberDM,
 import { handleWarn } from '../commands/moderation.js';
 import { getQueue } from '../utils/musicManager.js';
 import { activeVoiceSessions } from '../utils/soundboardEngine.js';
-import { isGuildUnderAttack, markRestorationQueued, markPendingSelfCreate, getRecentAuditEntry, sharedFetchAuditLogs } from '../utils/antinuke.js';
+import { isGuildUnderAttack, markRestorationQueued, markPendingSelfCreate, getRecentAuditEntry, findVoiceAuditEntry, sharedFetchAuditLogs } from '../utils/antinuke.js';
+
+function snowflakeTimestampMs(id) {
+  try {
+    return Number(BigInt(id) >> 22n) + 1420070400000;
+  } catch {
+    return Date.now();
+  }
+}
+
+function claimMoveAuditCount(client, entryId, count, eventTimeMs) {
+  if (!entryId) return false;
+  if (!client.auditLogCounts) client.auditLogCounts = new Map();
+  const normalizedCount = count != null && Number.isFinite(Number(count)) ? Number(count) : 1;
+  const seen = client.auditLogCounts.get(entryId);
+  if (seen !== undefined) {
+    if (normalizedCount > seen) {
+      client.auditLogCounts.set(entryId, normalizedCount);
+      return true;
+    }
+    return false;
+  }
+  const ageMs = Math.abs(Date.now() - (eventTimeMs || snowflakeTimestampMs(entryId)));
+  if (ageMs < 15_000) {
+    client.auditLogCounts.set(entryId, normalizedCount);
+    if (client.auditLogCounts.size > 1000) {
+      const oldest = client.auditLogCounts.keys().next().value;
+      if (oldest) client.auditLogCounts.delete(oldest);
+    }
+    return true;
+  }
+  return false;
+}
 
 const theaterStrikes = new Map();
 
@@ -245,43 +277,92 @@ export default {
     // VC PROTECTION INTERCEPTOR (Mute & Deafen)
     // ==========================================
     if (newState.channelId && db.isVcProtected(guild.id, userId)) {
-      const becameMuted = !oldState.serverMute && newState.serverMute;
-      const becameDeafened = !oldState.serverDeaf && newState.serverDeaf;
+      const becameMuted = Boolean(newState.serverMute && (!oldState.serverMute || !oldState.channelId));
+      const becameDeafened = Boolean(newState.serverDeaf && (!oldState.serverDeaf || !oldState.channelId));
 
       if (becameMuted || becameDeafened) {
-        console.log(`[VcProtect] Protected user ${userId} was muted/deafened. Reverting...`);
         (async () => {
-          let ring = getRecentAuditEntry(guild.id, AuditLogEvent.MemberUpdate, userId);
-          if (!ring) await new Promise(r => setTimeout(r, 350));
-          ring = ring || getRecentAuditEntry(guild.id, AuditLogEvent.MemberUpdate, userId);
-          let executor = ring?.executor || null;
+          if (!client.consumedVcProtectAuditIds) client.consumedVcProtectAuditIds = new Map();
+          const wantMute = becameMuted;
+          const wantDeaf = becameDeafened;
+          const changeMatches = (c) => {
+            const val = c.new_value !== undefined ? c.new_value : c.new;
+            return (wantMute && c.key === 'mute' && val === true) || (wantDeaf && c.key === 'deaf' && val === true);
+          };
 
-          if (!executor) {
-            const rawLogs = await sharedFetchAuditLogs(guild.id, client.token, AuditLogEvent.MemberUpdate).catch(() => null);
-            const entries = rawLogs?.audit_log_entries || [];
-            const match = entries.find(e =>
-              e.target_id === userId &&
-              (Date.now() - (Number(BigInt(e.id) >> 22n) + 1420070400000) < 15000) &&
-              e.changes?.some(c => (c.key === 'mute' && c.new_value === true) || (c.key === 'deaf' && c.new_value === true))
-            );
-            if (match?.user_id) {
-              const u = rawLogs?.users?.find(usr => usr.id === match.user_id);
-              executor = u ? { id: u.id, tag: u.username } : { id: match.user_id };
+          let executor = null;
+          const claimKeySuffix = `${wantMute ? 'm' : ''}${wantDeaf ? 'd' : ''}`;
+          const retryDelays = [0, 120, 220];
+          for (let attempt = 0; attempt < retryDelays.length && !executor; attempt++) {
+            if (retryDelays[attempt] > 0) await new Promise(r => setTimeout(r, retryDelays[attempt]));
+
+            const ring = findVoiceAuditEntry(guild.id, AuditLogEvent.MemberUpdate, {
+              targetId: userId,
+              excludeExecutorId: client.user?.id,
+              changeMatches,
+              entryMatches: (e) => !client.consumedVcProtectAuditIds.has(`${e.id}:${claimKeySuffix}`),
+              maxAgeMs: 12_000
+            });
+            if (ring?.executor) {
+              client.consumedVcProtectAuditIds.set(`${ring.id}:${claimKeySuffix}`, Date.now());
+              executor = ring.executor;
+              break;
+            }
+
+            if (attempt === retryDelays.length - 1 && client.token) {
+              const rawLogs = await sharedFetchAuditLogs(guild.id, client.token, AuditLogEvent.MemberUpdate, 5).catch(() => null);
+              const entries = rawLogs?.audit_log_entries || [];
+              const match = entries.find(e => {
+                if (e.target_id !== userId || e.user_id === client.user?.id) return false;
+                if (Date.now() - snowflakeTimestampMs(e.id) >= 15_000) return false;
+                if (client.consumedVcProtectAuditIds.has(`${e.id}:${claimKeySuffix}`)) return false;
+                return Array.isArray(e.changes) && e.changes.some(changeMatches);
+              });
+              if (match?.user_id) {
+                client.consumedVcProtectAuditIds.set(`${match.id}:${claimKeySuffix}`, Date.now());
+                const u = rawLogs?.users?.find(usr => usr.id === match.user_id);
+                executor = u ? { id: u.id, tag: u.username } : { id: match.user_id };
+                break;
+              }
             }
           }
 
-          if (executor && executor.id !== client.user.id && executor.id !== userId) {
-            if (isBotOwnerSync(executor.id) || executor.id === guild.ownerId) return; // bypass
-            await newState.member.edit({ mute: false, deaf: false }).catch(() => null);
-            
-            const execMember = await guild.members.fetch(executor.id).catch(() => null);
-            if (execMember) {
-              await handleWarn(guild, guild.members.me, execMember, `Automated: Illegally muting/deafening protected user <@${userId}>`, true);
+          // Prune old audit claim keys cleanly
+          if (client.consumedVcProtectAuditIds.size > 500) {
+            const cutoff = Date.now() - 60_000;
+            for (const [k, ts] of client.consumedVcProtectAuditIds.entries()) {
+              if (ts < cutoff) client.consumedVcProtectAuditIds.delete(k);
             }
-          } else if (!executor) {
-            await newState.member.edit({ mute: false, deaf: false }).catch(() => null);
           }
-        })().catch(() => null);
+
+          // Allow explicit Server Owner or Bot Owner override when verified on this mute/deafen audit entry
+          if (executor && (isBotOwnerSync(executor.id) || executor.id === guild.ownerId)) {
+            return;
+          }
+
+          const targetMember = newState.member || guild.members.cache.get(userId) || await guild.members.fetch(userId).catch(() => null);
+          if (targetMember?.voice) {
+            if (newState.serverMute) {
+              await targetMember.voice.setMute(false, 'Athena VcProtect: Protected user cannot be server-muted').catch(err => {
+                console.error(`[VcProtect] Failed to unmute protected user ${userId} in ${guild.id}:`, err?.message || err);
+              });
+            }
+            if (newState.serverDeaf) {
+              await targetMember.voice.setDeaf(false, 'Athena VcProtect: Protected user cannot be server-deafened').catch(err => {
+                console.error(`[VcProtect] Failed to undeafen protected user ${userId} in ${guild.id}:`, err?.message || err);
+              });
+            }
+          }
+
+          if (executor && executor.id !== client.user?.id && executor.id !== userId) {
+            const botMe = guild.members.me || await guild.members.fetch(client.user.id).catch(() => null);
+            const execMember = guild.members.cache.get(executor.id) || await guild.members.fetch(executor.id).catch(() => null);
+            if (execMember && botMe) {
+              const targetLabel = formatUserLink(targetMember || userId, guild);
+              await handleWarn(guild, botMe, execMember, `Automated: Illegally muting/deafening protected user ${targetLabel}`, true).catch(() => null);
+            }
+          }
+        })().catch(err => console.error('[VcProtect] Enforcement error:', err?.message || err));
       }
     }
     // ==========================================
@@ -306,69 +387,74 @@ export default {
           newChannelId &&
           !isNewJtcAutoMove &&
           !db.isJtcLobbyChannel(guild.id, oldChannelId) &&
-          guild.channels.cache.has(oldChannelId)
+          db.isMoveProtected(guild.id, userId)
         ) {
-          if (db.isMoveProtected(guild.id, userId)) {
-            (async () => {
-              let ring = getRecentAuditEntry(guild.id, AuditLogEvent.MemberMove, userId, newChannelId);
-              if (!ring) await new Promise(r => setTimeout(r, 350));
-              ring = ring || getRecentAuditEntry(guild.id, AuditLogEvent.MemberMove, userId, newChannelId);
+          (async () => {
+            let executor = null;
+            const retryDelays = [0, 140, 320];
+            for (let attempt = 0; attempt < retryDelays.length && !executor; attempt++) {
+              if (retryDelays[attempt] > 0) await new Promise(r => setTimeout(r, retryDelays[attempt]));
 
-              let executor = ring?.executor || null;
-              if (ring && ring.id) {
-                if (!client.auditLogCounts) client.auditLogCounts = new Map();
-                const ringCount = ring.extraCount ?? 1;
-                const seenRingCount = client.auditLogCounts.get(ring.id);
-                if (seenRingCount !== undefined && ringCount <= seenRingCount) {
-                  executor = null;
-                } else {
-                  client.auditLogCounts.set(ring.id, ringCount);
-                }
+              const ring = findVoiceAuditEntry(guild.id, AuditLogEvent.MemberMove, {
+                extraChannelId: newChannelId,
+                excludeExecutorId: client.user?.id,
+                maxAgeMs: 12_000
+              });
+              if (ring?.executor && claimMoveAuditCount(client, ring.id, ring.extraCount ?? 1, ring.timestamp)) {
+                executor = ring.executor;
+                break;
               }
 
-              if (!executor) {
-                const auditLogs = await guild.fetchAuditLogs({ limit: 5, type: AuditLogEvent.MemberMove }).catch(err => {
-                  console.error('[MoveProtection] Error fetching audit logs:', err);
-                  return null;
+              if (attempt >= 1) {
+                const rawLogs = client.token
+                  ? await sharedFetchAuditLogs(guild.id, client.token, AuditLogEvent.MemberMove, 5).catch(() => null)
+                  : null;
+                const rawEntries = rawLogs?.audit_log_entries || [];
+                const rawMatch = rawEntries.find(e => {
+                  if (!e.user_id || e.user_id === client.user?.id || e.user_id === userId) return false;
+                  if (e.options?.channel_id !== newChannelId) return false;
+                  return claimMoveAuditCount(client, e.id, e.options?.count ?? 1, snowflakeTimestampMs(e.id));
                 });
+                if (rawMatch?.user_id) {
+                  const u = rawLogs?.users?.find(usr => usr.id === rawMatch.user_id);
+                  executor = u ? { id: u.id, tag: u.username } : { id: rawMatch.user_id };
+                  break;
+                }
 
-                if (auditLogs) {
-                  if (!client.auditLogCounts) client.auditLogCounts = new Map();
-
-                  const moveLog = auditLogs.entries.find(e => {
-                    if (e.extra && e.extra.channel && e.extra.channel.id === newChannelId) {
-                      const count = e.extra.count || 1;
-                      const lastCount = client.auditLogCounts.get(e.id);
-                      const isRecent = Math.abs(Date.now() - e.createdTimestamp) < 2500;
-                      const isNewMove = lastCount !== undefined ? count > lastCount : isRecent;
-
-                      if (isNewMove) {
-                        client.auditLogCounts.set(e.id, count);
-                        if (e.executor?.id === client.user?.id || e.executor?.id === userId) {
-                          return false;
-                        }
-                        return true;
-                      }
-                    }
-                    return false;
+                if (!executor && typeof guild.fetchAuditLogs === 'function') {
+                  const auditLogs = await guild.fetchAuditLogs({ limit: 5, type: AuditLogEvent.MemberMove }).catch(() => null);
+                  const moveLog = auditLogs?.entries?.find(e => {
+                    if (e.extra?.channel?.id !== newChannelId) return false;
+                    if (!e.executor?.id || e.executor.id === client.user?.id || e.executor.id === userId) return false;
+                    return claimMoveAuditCount(client, e.id, e.extra?.count ?? 1, e.createdTimestamp);
                   });
-                  if (moveLog) executor = moveLog.executor;
+                  if (moveLog?.executor) {
+                    executor = moveLog.executor;
+                    break;
+                  }
                 }
               }
+            }
 
-              if (executor && executor.id !== client.user.id && executor.id !== userId) {
-                if (isBotOwnerSync(executor.id) || executor.id === guild.ownerId) {
-                  return;
-                }
-                if (!guild.channels.cache.has(oldChannelId)) return;
-                await newState.member.voice.setChannel(oldChannelId, 'Athena MoveProtection: Reverted unauthorized VC move').catch(err => console.error('[MoveProtection] Restitution failed:', err));
-                const execMember = await guild.members.fetch(executor.id).catch(() => null);
-                if (execMember) {
-                  await handleWarn(guild, guild.members.me, execMember, `Automated: Illegally moving protected user <@${userId}>`, true);
-                }
+            if (executor && executor.id !== client.user?.id && executor.id !== userId) {
+              if (isBotOwnerSync(executor.id) || executor.id === guild.ownerId) {
+                return;
               }
-            })().catch(() => null);
-          }
+              const oldCh = guild.channels.cache.get(oldChannelId) || await guild.channels.fetch(oldChannelId).catch(() => null);
+              const targetMember = newState.member || guild.members.cache.get(userId) || await guild.members.fetch(userId).catch(() => null);
+              if (oldCh && targetMember?.voice?.channelId) {
+                await targetMember.voice.setChannel(oldChannelId, 'Athena MoveProtection: Reverted unauthorized VC move').catch(err => {
+                  console.error('[MoveProtection] Restitution failed:', err?.message || err);
+                });
+              }
+              const botMe = guild.members.me || await guild.members.fetch(client.user.id).catch(() => null);
+              const execMember = guild.members.cache.get(executor.id) || await guild.members.fetch(executor.id).catch(() => null);
+              if (execMember && botMe) {
+                const targetLabel = formatUserLink(targetMember || userId, guild);
+                await handleWarn(guild, botMe, execMember, `Automated: Illegally moving protected user ${targetLabel}`, true).catch(() => null);
+              }
+            }
+          })().catch(err => console.error('[MoveProtection] Enforcement error:', err?.message || err));
         }
         // User left or switched channels
         if (oldChannelId) {

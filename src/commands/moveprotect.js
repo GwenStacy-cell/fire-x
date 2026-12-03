@@ -1,8 +1,12 @@
 import { PermissionFlagsBits } from 'discord.js';
 import db from '../database.js';
 import cv2 from '../cv2.js';
-import { isBotOwnerSync } from '../utils/helpers.js';
+import { BULLET_EMOJI } from '../utils/emojis.js';
+import { formatUserLink, isBotOwnerSync, resolveGuildTargetUser } from '../utils/helpers.js';
 import { isUserInDragSession } from './vcdrag.js';
+
+const REMOVE_SUBS = new Set(['remove', 'rem', 'rm', 'del', 'delete', 'unset', 'off', 'disable']);
+const LIST_SUBS = new Set(['list', 'ls', 'view', 'status']);
 
 export const commands = [
   {
@@ -15,7 +19,7 @@ export const commands = [
       {
         name: 'add',
         description: 'Add a user to the move protection list.',
-        type: 1, // SUB_COMMAND
+        type: 1,
         options: [
           { name: 'user', description: 'The user to protect', type: 6, required: true }
         ]
@@ -23,7 +27,7 @@ export const commands = [
       {
         name: 'remove',
         description: 'Remove a user from the move protection list.',
-        type: 1, // SUB_COMMAND
+        type: 1,
         options: [
           { name: 'user', description: 'The user to unprotect', type: 6, required: true }
         ]
@@ -31,99 +35,117 @@ export const commands = [
       {
         name: 'list',
         description: 'List all move-protected users.',
-        type: 1 // SUB_COMMAND
+        type: 1
       }
     ],
     async executeSlash(interaction) {
-      // Security Check: Only Server Owner and Bot Owner
       if (interaction.user.id !== interaction.guild.ownerId && !isBotOwnerSync(interaction.user.id)) {
-        return interaction.reply(cv2.danger('Access Denied', 'Only the **Server Owner** and **Bot Owner** can use the move protection command.'));
+        return interaction.reply(cv2.danger('Access Denied', `${BULLET_EMOJI} Only the **Server Owner** and **Bot Owner** can use the move protection command.`));
       }
 
       const subCommand = interaction.options.getSubcommand();
 
       if (subCommand === 'add') {
         const target = interaction.options.getUser('user');
-        if (target.bot) return interaction.reply(cv2.warn('Invalid Target', 'You cannot move-protect bots.'));
+        if (target.bot) return interaction.reply(cv2.warn('Invalid Target', `${BULLET_EMOJI} You cannot move-protect bots.`));
+        const userLink = formatUserLink(target, interaction.guild);
 
         if (isUserInDragSession(interaction.guild.id, target.id)) {
-          return interaction.reply(cv2.danger('Action Blocked', `Cannot protect **${target.tag}** because they are currently in an active VC drag session. Stop the drag session first.`));
+          return interaction.reply(cv2.danger('Action Blocked', `${BULLET_EMOJI} Cannot protect ${userLink} while they are in an active VC drag session. Stop the drag session first.`));
         }
 
         const added = db.addMoveProtectedUser(interaction.guild.id, target.id);
         if (added) {
-          return interaction.reply(cv2.success('Move Protection Enabled', `**${target.tag}** is now protected. If an admin attempts to move them, they will be instantly dragged back and the admin will be warned/punished.`));
-        } else {
-          return interaction.reply(cv2.warn('Already Protected', `**${target.tag}** is already on the move protection list.`));
+          return interaction.reply(cv2.success('Move Protection Enabled', `${BULLET_EMOJI} ${userLink} is now protected. Unauthorized VC moves will be dragged back immediately and the admin will be warned.`));
         }
+        return interaction.reply(cv2.warn('Already Protected', `${BULLET_EMOJI} ${userLink} is already on the move protection list.`));
       }
 
       if (subCommand === 'remove') {
         const target = interaction.options.getUser('user');
-        
         const removed = db.removeMoveProtectedUser(interaction.guild.id, target.id);
+        const userLink = formatUserLink(target, interaction.guild);
         if (removed) {
-          return interaction.reply(cv2.success('Move Protection Disabled', `**${target.tag}** has been removed from the move protection list.`));
-        } else {
-          return interaction.reply(cv2.warn('Not Protected', `**${target.tag}** is not on the move protection list.`));
+          return interaction.reply(cv2.success('Move Protection Disabled', `${BULLET_EMOJI} ${userLink} has been removed from the move protection list.`));
         }
+        return interaction.reply(cv2.warn('Not Protected', `${BULLET_EMOJI} ${userLink} is not on the move protection list.`));
       }
 
       if (subCommand === 'list') {
         const protectedIds = db.getMoveProtectedUsers(interaction.guild.id);
         if (!protectedIds || protectedIds.length === 0) {
-          return interaction.reply(cv2.info('Move Protection List', 'No users are currently protected.'));
+          return interaction.reply(cv2.info('Move Protection List', `${BULLET_EMOJI} No users are currently protected.`));
         }
 
-        const userList = protectedIds.map(id => `<@${id}>`).join('\n');
-        return interaction.reply(cv2.info('Move Protected Users', userList));
+        const userList = protectedIds.map(id => `${BULLET_EMOJI} ${formatUserLink(id, interaction.guild)} (\`${id}\`)`).join('\n');
+        return interaction.reply(cv2.info(`Move Protected Users (${protectedIds.length})`, userList));
       }
     },
     async executePrefix(message, args) {
       if (message.author.id !== message.guild.ownerId && !isBotOwnerSync(message.author.id)) {
-        return message.reply(cv2.danger('Access Denied', 'Only the **Server Owner** and **Bot Owner** can use the move protection command.'));
+        return message.reply(cv2.danger('Access Denied', `${BULLET_EMOJI} Only the **Server Owner** and **Bot Owner** can use the move protection command.`));
       }
 
-      const subCommand = args[0]?.toLowerCase();
+      const rawFirst = args[0]?.toLowerCase();
 
-      if (subCommand === 'add') {
-        const target = message.mentions.users.first();
-        if (!target) return message.reply(cv2.warn('Command Error', 'Please mention a user to protect.'));
-        if (target.bot) return message.reply(cv2.warn('Invalid Target', 'You cannot move-protect bots.'));
+      if (!rawFirst || LIST_SUBS.has(rawFirst)) {
+        const protectedIds = db.getMoveProtectedUsers(message.guild.id);
+        if (!protectedIds || protectedIds.length === 0) {
+          return message.reply(cv2.info(
+            'Move Protection List',
+            `${BULLET_EMOJI} No users are currently protected.\n${BULLET_EMOJI} Usage: \`!moveprotect add <@user|ID>\` · \`!moveprotect remove <@user|ID>\``
+          ));
+        }
+        const userList = protectedIds.map(id => `${BULLET_EMOJI} ${formatUserLink(id, message.guild)} (\`${id}\`)`).join('\n');
+        return message.reply(cv2.info(`Move Protected Users (${protectedIds.length})`, userList));
+      }
+
+      const isExplicitAdd = rawFirst === 'add';
+      const isExplicitRemove = REMOVE_SUBS.has(rawFirst);
+
+      const shorthandTarget = (!isExplicitAdd && !isExplicitRemove)
+        ? await resolveGuildTargetUser(message, args[0])
+        : null;
+
+      if (isExplicitAdd || shorthandTarget) {
+        const target = shorthandTarget || await resolveGuildTargetUser(message, args[1]);
+        if (!target) {
+          return message.reply(cv2.warn('Missing Target User', `${BULLET_EMOJI} Mention a user, pass their ID, or reply to them: \`!moveprotect add <@user|ID>\``));
+        }
+        if (target.bot) {
+          return message.reply(cv2.warn('Invalid Target', `${BULLET_EMOJI} You cannot move-protect bots.`));
+        }
+        const userLink = formatUserLink(target, message.guild);
 
         if (isUserInDragSession(message.guild.id, target.id)) {
-          return message.reply(cv2.danger('Action Blocked', `Cannot protect **${target.tag}** because they are currently in an active VC drag session. Stop the drag session first.`));
+          return message.reply(cv2.danger('Action Blocked', `${BULLET_EMOJI} Cannot protect ${userLink} while they are in an active VC drag session. Stop the drag session first.`));
         }
 
         const added = db.addMoveProtectedUser(message.guild.id, target.id);
         if (added) {
-          return message.reply(cv2.success('Move Protection Enabled', `**${target.tag}** is now protected.`));
-        } else {
-          return message.reply(cv2.warn('Already Protected', `**${target.tag}** is already on the move protection list.`));
+          return message.reply(cv2.success('Move Protection Enabled', `${BULLET_EMOJI} ${userLink} is now protected against unauthorized VC moves.`));
         }
+        return message.reply(cv2.warn('Already Protected', `${BULLET_EMOJI} ${userLink} is already on the move protection list.`));
       }
 
-      if (subCommand === 'remove') {
-        const target = message.mentions.users.first();
-        if (!target) return message.reply(cv2.warn('Command Error', 'Please mention a user to unprotect.'));
-        
+      if (isExplicitRemove) {
+        const target = await resolveGuildTargetUser(message, args[1]);
+        if (!target) {
+          return message.reply(cv2.warn('Missing Target User', `${BULLET_EMOJI} Mention a user, pass their ID, or reply to them: \`!moveprotect remove <@user|ID>\``));
+        }
+
         const removed = db.removeMoveProtectedUser(message.guild.id, target.id);
+        const userLink = formatUserLink(target, message.guild);
         if (removed) {
-          return message.reply(cv2.success('Move Protection Disabled', `**${target.tag}** has been removed from the move protection list.`));
-        } else {
-          return message.reply(cv2.warn('Not Protected', `**${target.tag}** is not on the move protection list.`));
+          return message.reply(cv2.success('Move Protection Disabled', `${BULLET_EMOJI} ${userLink} has been removed from the move protection list.`));
         }
+        return message.reply(cv2.warn('Not Protected', `${BULLET_EMOJI} ${userLink} is not on the move protection list.`));
       }
 
-      if (subCommand === 'list' || !subCommand) {
-        const protectedIds = db.getMoveProtectedUsers(message.guild.id);
-        if (!protectedIds || protectedIds.length === 0) {
-          return message.reply(cv2.info('Move Protection List', 'No users are currently protected.'));
-        }
-
-        const userList = protectedIds.map(id => `<@${id}>`).join('\n');
-        return message.reply(cv2.info('Move Protected Users', userList));
-      }
+      return message.reply(cv2.warn(
+        'Invalid Subcommand',
+        `${BULLET_EMOJI} Usage:\n${BULLET_EMOJI} \`!moveprotect add <@user|ID>\`\n${BULLET_EMOJI} \`!moveprotect remove <@user|ID>\`\n${BULLET_EMOJI} \`!moveprotect list\``
+      ));
     }
   }
 ];
