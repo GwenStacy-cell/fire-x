@@ -21,6 +21,7 @@ import {
   generateAIResponse,
   formatAIToGreyMarkdown,
   extractDiscordMessageSummary,
+  extractImageAttachments,
   getChannelConversationHistory,
   recordChannelConversationTurn,
   clearChannelConversationHistory,
@@ -52,7 +53,8 @@ export function canManageAiMode(guild, member, user) {
 }
 
 export async function respondConversationalMessage(message, rawPromptText) {
-  const promptText = String(rawPromptText || '').trim();
+  const attachedImages = extractImageAttachments(message);
+  const promptText = String(rawPromptText || '').trim() || (attachedImages.length > 0 ? 'Look at this attached image and help me with it.' : '');
   if (!message?.channel || !promptText) return false;
 
   const channel = message.channel;
@@ -70,6 +72,8 @@ export async function respondConversationalMessage(message, rawPromptText) {
   ]);
 
   const replyText = refMsg ? extractDiscordMessageSummary(refMsg) : '';
+  const refImages = attachedImages.length === 0 && refMsg ? extractImageAttachments(refMsg) : [];
+  const allImages = attachedImages.length > 0 ? attachedImages : refImages;
 
   const aiResult = await generateAIResponse(promptText, {
     guildId: guild?.id || null,
@@ -84,6 +88,7 @@ export async function respondConversationalMessage(message, rawPromptText) {
     conversational: true,
     history,
     replyText,
+    images: allImages,
     tools: guild ? AI_ACTION_DECLARATIONS : undefined,
     onToolCall: guild
       ? (toolName, toolArgs) => executeAiToolCall(toolName, toolArgs, {

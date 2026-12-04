@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '04 December 2026',
+    version: 'v4.0.88',
+    headline: 'Multimodal Image Vision in AI Channels + Type-Aware & Named Slash Option Routing',
+    summary: 'Enabled Athena to inspect uploaded images/screenshots and replied embeds natively via ChatGPT Vision & Gemini Vision (including image-only uploads in AI channels), and upgraded mockInteraction with key=value parsing and type-aware option slot routing for multi-parameter slash commands.',
+    whatsNew: [
+      { title: 'Multimodal AI Vision Pipeline (src/events/messageCreate.js, ask.js & ai.js)', desc: 'Added extractImageAttachments() and fetchInlineImages() so images/screenshots on messages or replied cards are sent as image_url (OpenAI/OpenRouter) and inlineData (Gemini), including image-only posts in bound AI channels.' },
+      { title: 'Type-Aware & Named Slash Option Mapping (src/utils/mockInteraction.js)', desc: 'Added key=value / key:value named resolution and Discord option-type + channel_types smart slot assignment so multi-option slash commands work accurately even when middle optional parameters are omitted.' }
+    ],
+    improvements: [
+      { title: 'Text-Fallback Vision Safety (src/utils/ai.js)', desc: 'Keeps text-only edge fallbacks safely isolated from multimodal array payloads.' }
+    ],
+    fixes: [
+      { title: 'Fixed image-only uploads inside bound AI channels being skipped and optional middle slash parameters misaligning in ticket/channel/config commands.' }
+    ]
+  },
+  {
+    date: '04 December 2026',
     version: 'v4.0.87',
     headline: 'Universal 400-Command Conversational Parity (Slash + Prefix Bridge Hardening)',
     summary: 'Hardened mockInteraction and the universal command bridge across all 400 prefix, hybrid, and slash-only commands with accurate subcommand-scoped option resolution, getBoolean/getNumber/getMember/getAttachment/getSubcommandGroup support, mixed multi-word channel/role/member resolution in argsText, channel.send capture, and rich subcommand/argument hints.',

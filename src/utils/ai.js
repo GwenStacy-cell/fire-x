@@ -46,7 +46,7 @@ export function toOpenAITools(declarations = []) {
 }
 
 const isUnbackedActionClaim = (txt = '') =>
-  /\b(?:moving (?:you |right now|to )|i(?:'ve| have)? moved|moved (?:you|the|athena)|opening|i(?:'ve| have)? opened|opened (?:the|your)|launched|launching|i(?:'ve| have)? launched|started|running .* command|executed|i(?:'ve| have)? (?:set|configured|updated|added|removed|deleted|created|banned|kicked|warned|purged|locked|unlocked|muted|unmuted|deafened|synced|quarantined|timed out|changed|re-?armed|disabled|enabled)|set (?:the )?home ?vc|bound .* home ?vc|re-?armed|armed all|shield.*(?:disabled|enabled|turned off|turned on)|updated (?:the )?(?:db|database|config|prefix)|deleted (?:the )?channel|created (?:the )?(?:role|channel)|muted everyone|quarantined|timed out|synced all|panniyaachu|maathiten|set panniten|poren|move panren)\b/i.test(String(txt || ''));
+  /\b(?:moving (?:you |right now|to )|i(?:'ve| have)? moved|moved (?:you|the|athena|to)\b|opening|i(?:'ve| have)? opened|opened (?:the|your)|launched|launching|i(?:'ve| have)? launched|started|running .* command|executed|i(?:'ve| have)? (?:set|configured|updated|added|removed|deleted|created|banned|kicked|warned|purged|locked|unlocked|muted|unmuted|deafened|synced|quarantined|timed out|changed|re-?armed|disabled|enabled)|set (?:the )?home ?vc|bound .* home ?vc|re-?armed|armed all|shield.*(?:disabled|enabled|turned off|turned on)|updated (?:the )?(?:db|database|config|prefix)|deleted (?:the )?channel|created (?:the )?(?:role|channel)|muted everyone|quarantined|timed out|synced all|panniyaachu|maathiten|set panniten|poren|move panren)\b/i.test(String(txt || ''));
 
 async function runOpenAICompatibleLoop({
   apiUrl,
@@ -182,6 +182,75 @@ export function recordChannelConversationTurn(channelId, role, authorName, conte
     timestamp: now
   });
   aiChannelMemory.set(channelId, prev.slice(-MAX_CHANNEL_HISTORY));
+}
+
+export function extractImageAttachments(msg) {
+  if (!msg) return [];
+  const images = [];
+  const seen = new Set();
+  const pushImg = (url, contentType = '', name = 'image.png') => {
+    const clean = String(url || '').trim();
+    if (!clean || !/^https?:\/\//i.test(clean) || seen.has(clean)) return;
+    seen.add(clean);
+    images.push({ url: clean, contentType: String(contentType || ''), name: String(name || 'image.png') });
+  };
+
+  if (msg.attachments) {
+    const list = typeof msg.attachments.values === 'function'
+      ? Array.from(msg.attachments.values())
+      : (Array.isArray(msg.attachments) ? msg.attachments : []);
+    for (const att of list) {
+      if (!att) continue;
+      if (att.size && att.size > 8 * 1024 * 1024) continue;
+      const ctype = String(att.contentType || '');
+      const uStr = String(att.url || att.proxyURL || '');
+      const nStr = String(att.name || '');
+      if (ctype.startsWith('image/') || /\.(png|jpe?g|webp|gif)(?:[?#]|$)/i.test(uStr) || /\.(png|jpe?g|webp|gif)$/i.test(nStr)) {
+        pushImg(uStr, ctype, nStr || 'attachment.png');
+      }
+      if (images.length >= 3) break;
+    }
+  }
+
+  if (images.length === 0 && Array.isArray(msg.embeds) && msg.embeds.length > 0) {
+    for (const emb of msg.embeds) {
+      const embImg = emb?.image?.url || emb?.thumbnail?.url;
+      if (embImg) {
+        pushImg(embImg, 'image/png', 'embed.png');
+        if (images.length >= 2) break;
+      }
+    }
+  }
+
+  return images.slice(0, 3);
+}
+
+async function fetchInlineImages(imageItems = []) {
+  if (!Array.isArray(imageItems) || imageItems.length === 0) return [];
+  const tasks = imageItems.slice(0, 3).map(async (item) => {
+    const url = typeof item === 'string' ? item : item?.url;
+    if (!url || !/^https?:\/\//i.test(url)) return null;
+    try {
+      const controller = new AbortController();
+      const tid = setTimeout(() => controller.abort(), 4500);
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(tid);
+      if (!res.ok) return null;
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length === 0 || buf.length > 6 * 1024 * 1024) return null;
+      let mime = String(res.headers.get('content-type') || item?.contentType || '').split(';')[0].trim().toLowerCase();
+      if (!mime.startsWith('image/')) {
+        if (/\.jpe?g(?:[?#]|$)/i.test(url)) mime = 'image/jpeg';
+        else if (/\.webp(?:[?#]|$)/i.test(url)) mime = 'image/webp';
+        else if (/\.gif(?:[?#]|$)/i.test(url)) mime = 'image/gif';
+        else mime = 'image/png';
+      }
+      return { url, mimeType: mime, data: buf.toString('base64') };
+    } catch {
+      return null;
+    }
+  });
+  return (await Promise.all(tasks)).filter(Boolean);
 }
 
 export function extractDiscordMessageSummary(msg) {
@@ -677,6 +746,25 @@ export async function generateAIResponse(prompt, context = {}) {
     { role: 'user', content: currentUserTurnText }
   ];
 
+  // Fetch attached / replied images only when images are present (0ms overhead for text-only chat)
+  const rawImages = Array.isArray(context.images) ? context.images.slice(0, 3) : [];
+  const inlineImages = rawImages.length > 0 ? await fetchInlineImages(rawImages) : [];
+  const openAiVisionMessages = inlineImages.length > 0
+    ? [
+        ...openAiMessages.slice(0, -1),
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: currentUserTurnText },
+            ...inlineImages.map(img => ({
+              type: 'image_url',
+              image_url: { url: `data:${img.mimeType};base64,${img.data}` }
+            }))
+          ]
+        }
+      ]
+    : openAiMessages;
+
   // Build alternating Gemini contents array cleanly
   const geminiContents = [];
   for (const h of historyList) {
@@ -688,10 +776,17 @@ export async function generateAIResponse(prompt, context = {}) {
       geminiContents.push({ role: gRole, parts: [{ text: gText }] });
     }
   }
+  const currentGeminiParts = [{ text: currentUserTurnText }];
+  for (const img of inlineImages) {
+    currentGeminiParts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
+  }
   if (geminiContents.length > 0 && geminiContents[geminiContents.length - 1].role === 'user') {
     geminiContents[geminiContents.length - 1].parts[0].text += `\n${currentUserTurnText}`;
+    for (const img of inlineImages) {
+      geminiContents[geminiContents.length - 1].parts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
+    }
   } else {
-    geminiContents.push({ role: 'user', parts: [{ text: currentUserTurnText }] });
+    geminiContents.push({ role: 'user', parts: currentGeminiParts });
   }
 
   // Tier 1: ChatGPT / OpenAI Primary Engine (active whenever OPENAI_API_KEY is configured)
@@ -730,7 +825,7 @@ export async function generateAIResponse(prompt, context = {}) {
             apiUrl: chatUrl,
             apiKey: openaiKey,
             modelId: oModel,
-            messages: openAiMessages,
+            messages: openAiVisionMessages,
             tools: context.tools,
             onToolCall: context.onToolCall,
             temperature: isConversational ? 0.55 : 0.65,
@@ -788,7 +883,7 @@ export async function generateAIResponse(prompt, context = {}) {
         apiUrl: 'https://openrouter.ai/api/v1/chat/completions',
         apiKey: openRouterKey,
         modelId: orModel,
-        messages: openAiMessages,
+        messages: openAiVisionMessages,
         tools: context.tools,
         onToolCall: context.onToolCall,
         temperature: isConversational ? 0.55 : 0.65,

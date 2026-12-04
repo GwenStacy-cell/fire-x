@@ -1823,9 +1823,18 @@ export default {
       const { hasActiveRrSetup } = await import('../commands/rr.js');
       const isRrWizardActive = hasActiveRrSetup(message.channel.id, message.author.id);
 
-      if (!hasExplicitServerPrefix && !botOwnerEzalActive && !isRrWizardActive && rawMsgTrimmed.length > 0) {
+      const hasAttachedImage = Boolean(
+        message.attachments?.size &&
+        Array.from(message.attachments.values()).some(a =>
+          String(a?.contentType || '').startsWith('image/') ||
+          /\.(png|jpe?g|webp|gif)(?:[?#]|$)/i.test(String(a?.url || a?.name || ''))
+        )
+      );
+
+      if (!hasExplicitServerPrefix && !botOwnerEzalActive && !isRrWizardActive && (rawMsgTrimmed.length > 0 || hasAttachedImage)) {
         const mentionStripRe = new RegExp(`^<@!?${message.client.user.id}>\\s*`);
-        const strippedPrompt = rawMsgTrimmed.replace(mentionStripRe, '').trim() || 'Hey Athena!';
+        const strippedPrompt = rawMsgTrimmed.replace(mentionStripRe, '').trim() ||
+          (hasAttachedImage ? 'Look at this attached image and help me with it.' : 'Hey Athena!');
         import('../commands/ask.js')
           .then(({ respondConversationalMessage }) => respondConversationalMessage(message, strippedPrompt))
           .catch((err) => console.error('[AI Bound Channel Error]', err?.message || err));
