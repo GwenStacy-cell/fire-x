@@ -11,6 +11,7 @@ const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 // Short-lived per-model backoff caches so 404/503 models don't stall live chat on every turn
 const geminiModelCooldowns = new Map(); // modelId -> expiresAtMs
 const openaiModelCooldowns = new Map(); // modelId -> expiresAtMs
+let warnedMissingOpenAi = false;
 
 function convertSchemaNodeToOpenAI(node) {
   if (!node || typeof node !== 'object') return node;
@@ -189,17 +190,23 @@ export function clearChannelConversationHistory(channelId) {
 
 /**
  * Formats natural conversational responses without forcing ugly "-#" tiny grey wrappers,
- * while strictly keeping AGENTS compliance (no native unicode emojis, no raw <@id>/<#id>,
- * and strictly English letters / Latin script only — zero Tamil or non-Latin Unicode leakage).
+ * while strictly keeping AGENTS compliance (no native unicode emojis, no raw <@id>/<#id>).
+ * Preserves native Tamil Unicode cleanly when allowTamilScript=true, and strips stray
+ * non-Latin Unicode in English/Tanglish modes so half-script glitches never leak.
  */
-export function formatConversationalReply(rawText, guild = null) {
+export function formatConversationalReply(rawText, guild = null, options = {}) {
   if (!rawText) return '';
+  const allowTamilScript = Boolean(options?.allowTamilScript);
   let text = sanitizeNativeEmojis(rawText);
   // Strip accidental thinking-trace / speaker prefix labels if any model leaked them
   text = text.replace(/^(?:Drafting Response|Thinking Process|Athena|\[Athena\]):\s*/i, '');
-  // Hard guard: remove any native Tamil Unicode or other non-Latin script characters completely
-  text = text.replace(/[\u0900-\u0DFF\u0600-\u06FF\u4E00-\u9FFF]+/g, '');
-  // Clean up spacing artifacts left if non-Latin characters were stripped
+  if (allowTamilScript) {
+    // Allow Tamil block (\u0B80-\u0BFF); strip unrelated non-Latin scripts
+    text = text.replace(/[\u0900-\u0B7F\u0C00-\u0DFF\u0600-\u06FF\u4E00-\u9FFF]+/g, '');
+  } else {
+    // Enforce Latin/English letters only for English & Tanglish
+    text = text.replace(/[\u0900-\u0DFF\u0600-\u06FF\u4E00-\u9FFF]+/g, '');
+  }
   text = text
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/ +([,.!?;:])/g, '$1');
@@ -569,7 +576,7 @@ export async function generateAIResponse(prompt, context = {}) {
 
   const formatOutput = (raw) => {
     if (context.raw) return raw.trim();
-    if (isConversational) return formatConversationalReply(raw, context.guild || null);
+    if (isConversational) return formatConversationalReply(raw, context.guild || null, { allowTamilScript: languageHint === 'tamil' });
     return formatAIToGreyMarkdown(raw.trim());
   };
   const speakerLabel = context.speakerName || context.userTag || 'User';
@@ -666,8 +673,49 @@ export async function generateAIResponse(prompt, context = {}) {
     }
   }
 
-  // Tier 2: Google Gemini Fallback (when OPENAI_API_KEY is unset or unavailable)
+  // Tier 1.5: OpenRouter ChatGPT Engine (if OPENROUTER_API_KEY configured)
+  const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (openRouterKey) {
+    try {
+      const orModel = process.env.OPENROUTER_MODEL?.trim() || 'openai/gpt-4o-mini';
+      const res = await runOpenAICompatibleLoop({
+        apiUrl: 'https://openrouter.ai/api/v1/chat/completions',
+        apiKey: openRouterKey,
+        modelId: orModel,
+        messages: openAiMessages,
+        tools: context.tools,
+        onToolCall: context.onToolCall,
+        temperature: isConversational ? 0.55 : 0.65,
+        maxTokens: isConversational ? 1000 : 2500,
+        timeoutMs: 18000
+      });
+      if (res.ok && res.text) {
+        const cleanedText = formatOutput(res.text);
+        if (cleanedText) {
+          const displayModel = `ChatGPT OpenRouter (${orModel})`;
+          if (!bypassCache && (!res.executedActions || res.executedActions.length === 0)) {
+            responseCache.set(cacheKey, { text: cleanedText, model: displayModel, timestamp: Date.now() });
+          }
+          return {
+            success: true,
+            text: cleanedText,
+            model: displayModel,
+            imageUrl: liveImageUrl,
+            executedActions: res.executedActions || [],
+            alreadyReplied: Boolean(res.alreadyReplied),
+            latencyMs: Date.now() - startTime
+          };
+        }
+      }
+    } catch { /* cascade */ }
+  }
+
+  // Tier 2: Google Gemini Fallback (only when OPENAI_API_KEY is unset or unavailable)
   const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.GEMINI_KEY;
+  if (!openaiKey && !openRouterKey && !warnedMissingOpenAi) {
+    warnedMissingOpenAi = true;
+    console.warn('[AI Engine] OPENAI_API_KEY is not set in environment — using Gemini fallback until OPENAI_API_KEY is configured for ChatGPT.');
+  }
   if (geminiKey) {
     const userModel = process.env.GEMINI_MODEL?.trim();
     const candidateModels = [
@@ -711,7 +759,7 @@ export async function generateAIResponse(prompt, context = {}) {
             contents: turnContents,
             ...(hasTools ? { tools: [{ functionDeclarations: context.tools }] } : {}),
             generationConfig: {
-              temperature: isConversational ? 0.65 : 0.7,
+              temperature: isConversational ? 0.45 : 0.65,
               topP: 0.9,
               maxOutputTokens: isConversational ? 1000 : 3072,
               ...(supportsThinkingBudget ? { thinkingConfig: { thinkingBudget: isConversational ? 0 : 256 } } : {})

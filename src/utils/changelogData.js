@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '04 December 2026',
+    version: 'v4.0.82',
+    headline: 'Trilingual ChatGPT Support (English, Fluent Tamil Script & Pure Tanglish) + OpenRouter ChatGPT Route',
+    summary: 'Re-enabled clean natural spoken Tamil script (தமிழ்) alongside English-letter Tanglish and English without half-script word glitches, added OpenRouter GPT-4o-mini routing alongside direct OpenAI ChatGPT Tier-1, surfaced live AI Engine status inside !aimode panel, and tuned fallback precision.',
+    whatsNew: [
+      { title: 'Clean Trilingual Formatting & Language Detection (src/utils/athenaSelfState.js, personaEngine.js & ai.js)', desc: 'Detects native Tamil script and explicit Tamil language requests to respond in fluent spoken Tamil while keeping Tanglish and English strictly in English letters without hybrid word glitches.' }
+    ],
+    improvements: [
+      { title: 'OpenAI / OpenRouter ChatGPT Diagnostics (src/utils/ai.js & commands/ask.js)', desc: 'Added OpenRouter ChatGPT routing (OPENROUTER_API_KEY), a once-per-boot environment status warning when OPENAI_API_KEY is absent, lower conversational fallback temperature (0.45), and live active AI engine readout inside !aimode / /aimode panel.' }
+    ],
+    fixes: [
+      { title: 'Fixed formatConversationalReply() stripping valid Tamil Unicode when the user explicitly converses in Tamil.' }
+    ]
+  },
+  {
+    date: '04 December 2026',
     version: 'v4.0.81',
     headline: 'ChatGPT / OpenAI Primary AI Pipeline, Live 32-Shield Toggles & Precision Improvements from Channel Review',
     summary: 'Promoted OpenAI ChatGPT (gpt-4o-mini / gpt-4.1-mini / gpt-4o) to Tier-1 primary AI with full native tool-calling round-trips and automatic Gemini/Groq failover, added direct natural-language toggles for all 32 Anti-Nuke shields (e.g. antiBan) and punishment/threshold settings, fixed false quarantine setup error guesses on owner immunity, tightened Tanglish detection, and removed repetitive "boss" filler phrasing.',

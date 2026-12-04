@@ -10,30 +10,35 @@ export function detectConversationLanguageHint(text = '', history = []) {
   const s = String(text || '').trim();
   if (!s) return 'english';
 
-  if (/\b(?:speak|talk|reply|chat)\s+(?:in\s+)?tanglish\b|\btanglish\s+la\b|\bthanglish\s+la\b|\btamil\s+la\s+pesu\b/i.test(s)) {
+  if (/\b(?:speak|talk|reply|chat)\s+(?:in\s+)?tanglish\b|\btanglish\s+la\b|\bthanglish\s+la\b/i.test(s)) {
     return 'tanglish';
+  }
+  if (/\b(?:speak|talk|reply|chat)\s+(?:in\s+)?tamil(?:\s+script)?\b|\btamil\s+la\s+(?:pesu|sollu|reply|podu)\b|தமிழ்|தமிழில்/i.test(s)) {
+    return 'tamil';
   }
   if (/\b(?:speak|talk|reply|chat)\s+(?:in\s+)?english\b|\benglish\s+la\b/i.test(s)) {
     return 'english';
   }
 
+  // Native Tamil script input -> respond in natural fluent Tamil
+  if (TAMIL_SCRIPT_RE.test(s)) {
+    return 'tamil';
+  }
+
   const tanglishMatches = s.match(TANGLISH_KEYWORDS_RE) || [];
   const englishMatches = s.match(ENGLISH_DOMINANT_RE) || [];
-
-  if (TAMIL_SCRIPT_RE.test(s) && englishMatches.length === 0) {
-    return 'tanglish';
-  }
 
   if (tanglishMatches.length >= 2 && tanglishMatches.length >= englishMatches.length) return 'tanglish';
   if (tanglishMatches.length === 1 && englishMatches.length <= 2) return 'tanglish';
   if (tanglishMatches.length > 0 && englishMatches.length <= 1) return 'tanglish';
 
-  // Keep Tanglish sticky only on very brief ambiguous follow-ups
+  // Keep Tanglish or Tamil sticky on brief ambiguous follow-ups
   const wordCount = s.split(/\s+/).filter(Boolean).length;
   if (tanglishMatches.length === 0 && englishMatches.length <= 1 && wordCount <= 3 && Array.isArray(history) && history.length > 0) {
     const lastUser = [...history].reverse().find(h => h.role === 'user' && h.content);
-    if (lastUser && (String(lastUser.content).match(TANGLISH_KEYWORDS_RE) || []).length >= 2) {
-      return 'tanglish';
+    if (lastUser) {
+      if (TAMIL_SCRIPT_RE.test(lastUser.content)) return 'tamil';
+      if ((String(lastUser.content).match(TANGLISH_KEYWORDS_RE) || []).length >= 2) return 'tanglish';
     }
   }
 

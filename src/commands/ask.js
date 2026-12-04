@@ -203,13 +203,18 @@ export async function buildAiModePanel(guild, noticeText = '') {
   const noticeBlock = noticeText ? `> ${TICK_EMOJI} ${noticeText}\n\n` : '';
   const channelSummary = resolvedLinks.length > 0 ? resolvedLinks.join(', ') : '`None Bound (Select a channel below or bind this channel)`';
 
+  const activeEngineLabel = process.env.OPENAI_API_KEY?.trim()
+    ? `ChatGPT (${process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini'})`
+    : 'Gemini Fallback (Add OPENAI_API_KEY in .env for ChatGPT)';
+
   const bodyText =
     noticeBlock +
     `### **Conversational Athena AI Status**\n` +
     `> -# ${UPTIME_EMOJI} **AI Mode State:** ${isEnabled ? '`ACTIVE & CONVERSATIONAL`' : '`DISABLED (Standby)`'}\n` +
+    `> -# ${BULLET_EMOJI} **AI Engine:** \`${activeEngineLabel}\`\n` +
     `> -# ${BULLET_EMOJI} **Bound AI Channels:** ${channelSummary}\n` +
     `> -# ${BULLET_EMOJI} **@Mention & Reply Chat:** ${mentionEnabled ? '`ENABLED (Replies when mentioned/replied anywhere)`' : '`BOUND CHANNELS ONLY`'}\n` +
-    `> -# ${BULLET_EMOJI} **Personality Profile:** \`${personaName}\` \u2022 **Languages:** \`English, Tamil (\u0BA4\u0BAE\u0BBF\u0BB4\u0BCD), Tanglish\`\n` +
+    `> -# ${BULLET_EMOJI} **Personality Profile:** \`${personaName}\` \u2022 **Languages:** \`English, Tamil (\u0BA4\u0BAE\u0BBF\u0BB4\u0BCD), Tanglish\`` + `\n` +
     `> -# ${BULLET_EMOJI} **Live Self-Awareness:** \`Knows role position, permissions, security shields & server state\`\n\n` +
     `### **Quick Commands & Binding**\n` +
     `> -# ${BULLET_EMOJI} \`${prefix}aimode on [#channel]\` / \`${prefix}aimode off\` \u2014 Enable or disable AI Mode\n` +
