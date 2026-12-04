@@ -263,23 +263,28 @@ async function collectCommandLookupLines(promptText = '', prefix = '!') {
   const SYNONYMS = {
     logs: 'serverlogs',
     log: 'serverlogs',
+    serverlog: 'serverlogs',
     panel: 'vcpanel',
     voicepanel: 'vcpanel',
     protect: 'vcprotect',
     backup: 'backup',
     cloud: 'cloudbackup',
+    snapshot: 'snapshot',
     song: 'play',
     music: 'play',
     coins: 'givecoins',
+    eco: 'balance',
+    balance: 'balance',
     prefix: 'setprefix',
     nuke: 'nuke',
     enuke: 'enuke',
     reaction: 'rrsetup',
     roles: 'role',
-    welcome: 'welcome',
     autorole: 'autorole',
+    welcome: 'welcome',
+    leave: 'leave',
     nickname: 'autonick',
-    nick: 'autonick',
+    nick: 'setnick',
     stats: 'stats',
     security: 'security',
     antinuke: 'antinuke',
@@ -288,9 +293,50 @@ async function collectCommandLookupLines(promptText = '', prefix = '!') {
     arm: 'security',
     rr: 'rrsetup',
     quarantine: 'quarantine',
-    timeout: 'timeout'
+    timeout: 'timeout',
+    mute: 'mute',
+    kick: 'kick',
+    ban: 'ban',
+    warn: 'warn',
+    warnings: 'warnings',
+    purge: 'purge',
+    clear: 'purge',
+    lock: 'lock',
+    unlock: 'unlock',
+    slowmode: 'slowmode',
+    honeypot: 'honeypot',
+    canary: 'honeypot',
+    thread: 'createthread',
+    leaderboard: 'leaderboard',
+    lb: 'leaderboard',
+    rank: 'rank',
+    xp: 'rank',
+    sticky: 'sticky',
+    trigger: 'trigger',
+    autoreply: 'autoreply',
+    starboard: 'starboard',
+    ticket: 'ticket',
+    verify: 'verify',
+    cammode: 'cammode',
+    jtc: 'jtc',
+    birthday: 'birthday',
+    bday: 'birthday',
+    poll: 'poll',
+    giveaway: 'giveaway',
+    afk: 'afk',
+    snipe: 'snipe',
+    avatar: 'avatar',
+    av: 'avatar',
+    userinfo: 'userinfo',
+    ui: 'userinfo',
+    serverinfo: 'serverinfo',
+    si: 'serverinfo',
+    cinema: 'cinema',
+    morning: 'morning',
+    tagdrag: 'tagdrag',
+    news: 'news'
   };
-  const tokens = Array.from(new Set(rawTokens.flatMap(t => SYNONYMS[t] ? [t, SYNONYMS[t]] : [t]))).slice(0, 14);
+  const tokens = Array.from(new Set(rawTokens.flatMap(t => SYNONYMS[t] ? [t, SYNONYMS[t]] : [t]))).slice(0, 16);
   try {
     const { getCommandDirectoryData, searchCommandsInDirectory } = await import('./commandDirectory.js');
     const dir = await getCommandDirectoryData();
@@ -301,14 +347,18 @@ async function collectCommandLookupLines(promptText = '', prefix = '!') {
         if (!prev || hit.score > prev.score) hitMap.set(hit.cmd.name, hit);
       }
     }
-    const topHits = Array.from(hitMap.values()).sort((a, b) => b.score - a.score).slice(0, 8);
+    const topHits = Array.from(hitMap.values()).sort((a, b) => b.score - a.score).slice(0, 10);
     if (topHits.length === 0) return [];
     return [
       `[MATCHING BOT COMMANDS (Pass exact commandName + argsText to run_athena_command or dedicated tool)]`,
       ...topHits.map(({ cmd }) => {
-        const syn = (cmd.syntaxLines || [])[0] || `${prefix}${cmd.name}`;
+        const synList = (cmd.syntaxLines || []).slice(0, 3);
+        const usageText = synList.length ? synList.join(' ; ') : (cmd.usage || `${prefix}${cmd.name}`);
+        const optSubs = Array.isArray(cmd.options) && cmd.options.length > 0
+          ? ` | Subcommands/Args: ${cmd.options.map(o => `${o.name}${o.subcommands?.length ? '(' + o.subcommands.map(s => s.name).join('|') + ')' : ''}`).join(', ')}`
+          : '';
         const aliasStr = cmd.aliases?.length ? ` (aliases: ${cmd.aliases.slice(0, 4).join(', ')})` : '';
-        return `- ${prefix}${cmd.name}${aliasStr} | Clearance: ${cmd.clearance} | Usage: ${syn} | What it does: ${cmd.description}`;
+        return `- ${prefix}${cmd.name}${aliasStr} | Clearance: ${cmd.clearance} | Usage: ${usageText}${optSubs} | What it does: ${cmd.description}`;
       })
     ];
   } catch {

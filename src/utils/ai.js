@@ -46,7 +46,7 @@ export function toOpenAITools(declarations = []) {
 }
 
 const isUnbackedActionClaim = (txt = '') =>
-  /\b(?:moving (?:right now|to )|i(?:'ve| have)? moved|moved you|set (?:the )?home ?vc|bound .* home ?vc|re-?armed|armed all|shield.*(?:disabled|enabled|turned off|turned on)|updated (?:the )?(?:db|database|config|prefix)|deleted (?:the )?channel|created (?:the )?(?:role|channel)|muted everyone|quarantined|timed out|synced all|panniyaachu|maathiten|set panniten|poren|move panren)\b/i.test(String(txt || ''));
+  /\b(?:moving (?:you |right now|to )|i(?:'ve| have)? moved|moved (?:you|the|athena)|opening|i(?:'ve| have)? opened|opened (?:the|your)|launched|launching|i(?:'ve| have)? launched|started|running .* command|executed|i(?:'ve| have)? (?:set|configured|updated|added|removed|deleted|created|banned|kicked|warned|purged|locked|unlocked|muted|unmuted|deafened|synced|quarantined|timed out|changed|re-?armed|disabled|enabled)|set (?:the )?home ?vc|bound .* home ?vc|re-?armed|armed all|shield.*(?:disabled|enabled|turned off|turned on)|updated (?:the )?(?:db|database|config|prefix)|deleted (?:the )?channel|created (?:the )?(?:role|channel)|muted everyone|quarantined|timed out|synced all|panniyaachu|maathiten|set panniten|poren|move panren)\b/i.test(String(txt || ''));
 
 async function runOpenAICompatibleLoop({
   apiUrl,
@@ -80,7 +80,7 @@ async function runOpenAICompatibleLoop({
         body: JSON.stringify({
           model: modelId,
           messages: turnMessages,
-          ...(openAiTools ? { tools: openAiTools, tool_choice: 'auto' } : {}),
+          ...(openAiTools ? { tools: openAiTools, tool_choice: (enforcedToolRetry && executedActions.length === 0) ? 'required' : 'auto' } : {}),
           ...(isReasoningOrGpt5 ? { max_completion_tokens: maxTokens } : { temperature, max_tokens: maxTokens })
         }),
         signal: controller.signal
@@ -846,7 +846,8 @@ export async function generateAIResponse(prompt, context = {}) {
     const activeCandidates = candidateModels.filter(id => (geminiModelCooldowns.get(id) || 0) <= nowMs);
     const orderedModels = activeCandidates.length > 0 ? activeCandidates : candidateModels;
 
-    for (const modelId of orderedModels) {
+    for (let mIdx = 0; mIdx < orderedModels.length; mIdx++) {
+      const modelId = orderedModels[mIdx];
       try {
         const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${geminiKey}`;
         const supportsThinkingBudget = !modelId.includes('lite') && (modelId.includes('gemini-3') || modelId.includes('2.5'));
@@ -859,12 +860,14 @@ export async function generateAIResponse(prompt, context = {}) {
 
         let enforcedGeminiRetry = false;
         for (let toolRound = 0; toolRound < (hasTools ? 4 : 1); toolRound++) {
+          const forceRequiredTool = Boolean(hasTools && enforcedGeminiRetry && executedActions.length === 0);
           const payload = {
             system_instruction: {
               parts: [{ text: systemInstructions }]
             },
             contents: turnContents,
             ...(hasTools ? { tools: [{ functionDeclarations: context.tools }] } : {}),
+            ...(forceRequiredTool ? { toolConfig: { functionCallingConfig: { mode: 'ANY' } } } : {}),
             generationConfig: {
               temperature: isConversational ? 0.45 : 0.65,
               topP: 0.9,
@@ -880,7 +883,7 @@ export async function generateAIResponse(prompt, context = {}) {
           };
 
           const controller = new AbortController();
-          const reqTimeout = hasTools ? 12000 : 8500;
+          const reqTimeout = mIdx === 0 ? (hasTools ? 9500 : 8000) : 6000;
           const timeoutId = setTimeout(() => controller.abort(), reqTimeout);
 
           let res = await fetch(geminiUrl, {
@@ -1028,6 +1031,16 @@ export async function generateAIResponse(prompt, context = {}) {
     } catch { /* cascade */ }
   }
 
+  const edgeMessages = Array.isArray(context.tools) && context.tools.length > 0
+    ? [
+        ...openAiMessages,
+        {
+          role: 'system',
+          content: 'IMPORTANT: Live action/command tools are unavailable on this text fallback. NEVER claim you moved, set, updated, or executed anything right now — tell the user briefly to try again in a few seconds.'
+        }
+      ]
+    : openAiMessages;
+
   // Tier 4: Resilient Neural Edge Provider (Pollinations.ai via multi-turn POST JSON — fast timeout)
   const models = ['openai-fast'];
   for (const model of models) {
@@ -1039,7 +1052,7 @@ export async function generateAIResponse(prompt, context = {}) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          messages: openAiMessages,
+          messages: edgeMessages,
           model,
           seed: Math.floor(Math.random() * 10000)
         }),

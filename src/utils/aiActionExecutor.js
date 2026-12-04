@@ -1387,20 +1387,37 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
   if (!clr.allowed) return denyClearance(clr.requiredClearance, clr.reason);
 
   const rawArgStr = String(args.argsText || '').trim();
-  const argTokens = rawArgStr ? rawArgStr.split(/\s+/) : [];
+  // Preserve quoted arguments and split unquoted whitespace cleanly
+  const argTokens = [];
+  const tokenRe = /"([^"]+)"|'([^']+)'|(\S+)/g;
+  for (const m of rawArgStr.matchAll(tokenRe)) {
+    argTokens.push(m[1] ?? m[2] ?? m[3]);
+  }
 
-  // Populate synthetic Discord mention collections so prefix commands work identically to raw typed commands
+  // Populate synthetic Discord mention collections so prefix & slash commands work identically to raw Discord invocation
   const usersColl = new Collection(message.mentions?.users || []);
   const membersColl = new Collection(message.mentions?.members || []);
   const channelsColl = new Collection(message.mentions?.channels || []);
   const rolesColl = new Collection(message.mentions?.roles || []);
 
-  const normalizedTokens = [];
+  const cmdNameLow = (cmd.name || rawName).toLowerCase();
+  const BOT_KEYWORDS = new Set(['bot', 'athena', 'you', 'yourself']);
+  const SELF_KEYWORDS = new Set(['me', 'myself', 'self']);
+
+  const firstPassTokens = [];
   for (const tok of argTokens) {
-    if (['me', 'myself', 'self'].includes(tok.toLowerCase()) && message.member) {
+    const lowTok = tok.toLowerCase();
+    if (SELF_KEYWORDS.has(lowTok) && message.member) {
       usersColl.set(user.id, user);
       membersColl.set(user.id, message.member);
-      normalizedTokens.push(`<@${user.id}>`);
+      firstPassTokens.push(`<@${user.id}>`);
+      continue;
+    }
+    if (BOT_KEYWORDS.has(lowTok) && guild.members?.me) {
+      const botMem = guild.members.me;
+      if (botMem.user) usersColl.set(botMem.id, botMem.user);
+      membersColl.set(botMem.id, botMem);
+      firstPassTokens.push(`<@${botMem.id}>`);
       continue;
     }
     const idMatch = tok.match(/^<(@!?|#|@&)?(\d{17,20})>$/) || tok.match(/^(\d{17,20})$/);
@@ -1417,14 +1434,14 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
           if (mem.user) usersColl.set(mem.id, mem.user);
         }
       }
-      normalizedTokens.push(tok);
+      firstPassTokens.push(tok);
       continue;
     }
     if (tok.startsWith('#') && tok.length > 1) {
       const ch = await resolveChannelEntity(guild, tok.slice(1));
       if (ch) {
         channelsColl.set(ch.id, ch);
-        normalizedTokens.push(`<#${ch.id}>`);
+        firstPassTokens.push(`<#${ch.id}>`);
         continue;
       }
     }
@@ -1433,34 +1450,96 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
       if (mem) {
         membersColl.set(mem.id, mem);
         if (mem.user) usersColl.set(mem.id, mem.user);
-        normalizedTokens.push(`<@${mem.id}>`);
+        firstPassTokens.push(`<@${mem.id}>`);
         continue;
       }
       const rl = resolveRoleEntity(guild, tok.slice(1));
       if (rl && rl.id !== guild.id) {
         rolesColl.set(rl.id, rl);
-        normalizedTokens.push(`<@&${rl.id}>`);
+        firstPassTokens.push(`<@&${rl.id}>`);
         continue;
       }
     }
-    normalizedTokens.push(tok);
+    firstPassTokens.push(tok);
   }
 
-  // Fallback whole-phrase entity resolution (supports stylized multi-word VC/channel/role names like "Leaf Village Firewall")
-  if (rawArgStr && channelsColl.size === 0 && rolesColl.size === 0 && !normalizedTokens.some(t => /^\d{17,20}$|^<[#@]&?!?\d+>$/.test(t))) {
-    const cmdNameLow = (cmd.name || rawName).toLowerCase();
-    if (/vc|channel|log|welcome|leave|sticky|ticket|verify|counting|rate|honeypot/i.test(cmdNameLow)) {
-      const ch = await resolveChannelEntity(guild, rawArgStr);
-      if (ch) {
-        channelsColl.set(ch.id, ch);
-        normalizedTokens.splice(0, normalizedTokens.length, ch.id);
+  // Contiguous multi-word phrase resolver for mixed commands (e.g. "setup Leaf Village Firewall", "add Verified Gamer", "give Lord Prince 500")
+  const SUBCMD_STOPWORDS = new Set([
+    'setup', 'add', 'remove', 'del', 'delete', 'set', 'unset', 'list', 'enable', 'disable',
+    'on', 'off', 'panel', 'status', 'bind', 'test', 'refresh', 'config', 'allow', 'deny',
+    'reset', 'clear', 'create', 'edit', 'info', 'toggle', 'punishment', 'disarm', 'arm',
+    'channel', 'role', 'user', 'true', 'false'
+  ]);
+  const prefersChannel = /vc|channel|log|welcome|leave|sticky|ticket|verify|counting|rate|honeypot|starboard|suggest|stats|cammode|jtc|birthday|thread|news/i.test(cmdNameLow);
+  const prefersRole = /role|autorole|rankreward|modrole|adminrole|staffrole/i.test(cmdNameLow);
+
+  const normalizedTokens = [];
+  for (let i = 0; i < firstPassTokens.length; i++) {
+    const tok = firstPassTokens[i];
+    if (/^\d{17,20}$|^<[#@]&?!?\d+>$/.test(tok) || SUBCMD_STOPWORDS.has(tok.toLowerCase()) || /^\d+$/.test(tok)) {
+      normalizedTokens.push(tok);
+      continue;
+    }
+
+    let replacedSpan = false;
+    const maxWin = Math.min(4, firstPassTokens.length - i);
+    for (let w = maxWin; w >= 1; w--) {
+      const slice = firstPassTokens.slice(i, i + w);
+      if (slice.some(t => /^\d{17,20}$|^<[#@]&?!?\d+>$/.test(t) || SUBCMD_STOPWORDS.has(t.toLowerCase()))) {
+        continue;
       }
-    } else if (/role|autorole/i.test(cmdNameLow)) {
-      const rl = resolveRoleEntity(guild, rawArgStr);
-      if (rl && rl.id !== guild.id) {
-        rolesColl.set(rl.id, rl);
-        normalizedTokens.splice(0, normalizedTokens.length, `<@&${rl.id}>`);
+      if (w === 1 && /^\d+$/.test(slice[0])) continue;
+      const phrase = slice.join(' ');
+      if (phrase.length < 2) continue;
+
+      if (prefersChannel) {
+        const ch = await resolveChannelEntity(guild, phrase);
+        if (ch && scoreNormalizedMatch(ch.name, phrase) >= 60) {
+          channelsColl.set(ch.id, ch);
+          normalizedTokens.push(cmd.executeSlash && !cmd.executePrefix ? `<#${ch.id}>` : (/vc/i.test(cmdNameLow) ? ch.id : `<#${ch.id}>`));
+          i += w - 1;
+          replacedSpan = true;
+          break;
+        }
       }
+      if (prefersRole) {
+        const rl = resolveRoleEntity(guild, phrase);
+        if (rl && rl.id !== guild.id && scoreNormalizedMatch(rl.name, phrase) >= 60) {
+          rolesColl.set(rl.id, rl);
+          normalizedTokens.push(`<@&${rl.id}>`);
+          i += w - 1;
+          replacedSpan = true;
+          break;
+        }
+      }
+      const rlAny = !prefersChannel ? resolveRoleEntity(guild, phrase) : null;
+      if (rlAny && rlAny.id !== guild.id && scoreNormalizedMatch(rlAny.name, phrase) >= 60) {
+        rolesColl.set(rlAny.id, rlAny);
+        normalizedTokens.push(`<@&${rlAny.id}>`);
+        i += w - 1;
+        replacedSpan = true;
+        break;
+      }
+      const chAny = !prefersRole ? await resolveChannelEntity(guild, phrase) : null;
+      if (chAny && scoreNormalizedMatch(chAny.name, phrase) >= 60) {
+        channelsColl.set(chAny.id, chAny);
+        normalizedTokens.push(`<#${chAny.id}>`);
+        i += w - 1;
+        replacedSpan = true;
+        break;
+      }
+      const memAny = await resolveMemberEntity(guild, phrase, message);
+      if (memAny && Math.max(scoreNormalizedMatch(memAny.displayName, phrase), scoreNormalizedMatch(memAny.user?.username, phrase)) >= 60) {
+        membersColl.set(memAny.id, memAny);
+        if (memAny.user) usersColl.set(memAny.id, memAny.user);
+        normalizedTokens.push(`<@${memAny.id}>`);
+        i += w - 1;
+        replacedSpan = true;
+        break;
+      }
+    }
+    if (!replacedSpan) {
+      normalizedTokens.push(tok);
     }
   }
 
@@ -1480,6 +1559,8 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
     return '';
   };
 
+  const realChannelSend = typeof message.channel?.send === 'function' ? message.channel.send.bind(message.channel) : null;
+
   const handleCapturedReply = async (payload, isEdit = false) => {
     const txt = extractSummary(payload);
     if (txt) captured.push(txt);
@@ -1493,10 +1574,20 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
         return Array.isArray(c?.components) && c.components.length > 0;
       }));
 
-    if (!isEdit && hasInteractiveUi && typeof message.channel?.send === 'function') {
-      const sent = await message.channel.send(payload).catch(() => null);
+    if (!isEdit && hasInteractiveUi && realChannelSend) {
+      const sent = await realChannelSend(payload).catch(() => null);
       if (sent) {
         dispatchedRichUi = true;
+        if (typeof sent.edit !== 'function') {
+          sent.edit = async (nextP) => {
+            const nextTxt = extractSummary(nextP);
+            if (nextTxt) captured.push(nextTxt);
+            return sent;
+          };
+        }
+        if (typeof sent.delete !== 'function') {
+          sent.delete = async () => null;
+        }
         return sent;
       }
     }
@@ -1511,11 +1602,21 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
     };
   };
 
+  const syntheticChannel = message.channel
+    ? new Proxy(message.channel, {
+        get(target, prop) {
+          if (prop === 'send') return async (p) => handleCapturedReply(p, false);
+          const val = Reflect.get(target, prop, target);
+          return typeof val === 'function' ? val.bind(target) : val;
+        }
+      })
+    : message.channel;
+
   const syntheticMsg = {
     ...message,
     guild,
     guildId: guild.id,
-    channel: message.channel,
+    channel: syntheticChannel,
     channelId: message.channel?.id,
     member: message.member,
     author: user,
@@ -1543,20 +1644,25 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
     } else if (cmd.executeSlash) {
       const { createMockInteraction } = await import('./mockInteraction.js');
       const mockInt = createMockInteraction(syntheticMsg, normalizedTokens, cmd);
-      mockInt.reply = async (p) => handleCapturedReply(p, false);
-      mockInt.editReply = async (p) => handleCapturedReply(p, true);
-      mockInt.followUp = async (p) => handleCapturedReply(p, false);
-      mockInt.deferReply = async () => null;
-      mockInt.deleteReply = async () => null;
-      mockInt.options.getMember = (name) => {
-        const u = mockInt.options.getUser?.(name);
-        return u ? (guild.members?.cache?.get(u.id) || null) : (membersColl.first() || null);
+      mockInt.reply = async (p) => {
+        mockInt.replied = true;
+        mockInt._replyMsg = await handleCapturedReply(p, false);
+        return mockInt._replyMsg;
       };
+      mockInt.editReply = async (p) => {
+        if (mockInt._replyMsg && typeof mockInt._replyMsg.edit === 'function') {
+          return await mockInt._replyMsg.edit(p).catch(() => handleCapturedReply(p, true));
+        }
+        return mockInt.reply(p);
+      };
+      mockInt.followUp = async (p) => handleCapturedReply(p, false);
+      mockInt.deferReply = async () => { mockInt.deferred = true; return null; };
+      mockInt.deleteReply = async () => null;
       await cmd.executeSlash(mockInt);
     }
     db.saveCritical?.();
     const summaryText = captured.join(' | ').slice(0, 450) || `Executed !${cmd.name}`;
-    const looksFailed = /(?:\bPermission Denied\b|\bAccess Denied\b|\bSetup Error\b|\bMissing Permission\b|\bCommand Error\b|\bCould not find\b|\bConnection Failed\b|<a:04_cross_circle:|<a:exclamation_outline1:)/i.test(summaryText);
+    const looksFailed = /(?:\bPermission Denied\b|\bAccess Denied\b|\bSetup Error\b|\bMissing Permission\b|\bCommand Error\b|\bCould not find\b|\bConnection Failed\b|\bUsage:\s|<a:04_cross_circle:|<a:exclamation_outline1:)/i.test(summaryText);
     return {
       ok: !looksFailed,
       command: cmd.name,

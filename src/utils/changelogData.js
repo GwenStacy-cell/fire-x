@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '04 December 2026',
+    version: 'v4.0.87',
+    headline: 'Universal 400-Command Conversational Parity (Slash + Prefix Bridge Hardening)',
+    summary: 'Hardened mockInteraction and the universal command bridge across all 400 prefix, hybrid, and slash-only commands with accurate subcommand-scoped option resolution, getBoolean/getNumber/getMember/getAttachment/getSubcommandGroup support, mixed multi-word channel/role/member resolution in argsText, channel.send capture, and rich subcommand/argument hints.',
+    whatsNew: [
+      { title: 'Full Slash-Only & Subcommand Option Parity (src/utils/mockInteraction.js)', desc: 'Fixed subcommand leaf option indexing and added getBoolean, getNumber, getMember, getAttachment, getMentionable, getSubcommandGroup, fetchReply, deleteReply, and Unicode-normalized channel/role/user lookup.' },
+      { title: 'Multi-Word Mixed Entity Bridge (src/utils/aiActionExecutor.js)', desc: 'Resolves stylized Unicode and multi-word channel, VC, role, and member phrases anywhere inside mixed command arguments while capturing both reply and channel.send outputs.' }
+    ],
+    improvements: [
+      { title: 'Expanded Directory Lookup & Subcommand Hints (src/utils/athenaSelfState.js)', desc: 'Expanded natural-language command synonyms and injected up to 3 usage lines plus exact subcommands/argument names per matched command.' }
+    ],
+    fixes: [
+      { title: 'Fixed slash-only and subcommand commands (honeypot, autorole-config, serverlogs, createthread, leaderboard, cinema) failing option lookups or losing replies when run through Athena AI.' }
+    ]
+  },
+  {
+    date: '04 December 2026',
     version: 'v4.0.86',
     headline: 'Fix Bot VC Relocation Snap-Back When Switching From Bound HomeVC',
     summary: 'Synchronizes DB homeVcId before relocating Athena via voice_control (e.g. "Go to Leaf Village Firewall") and re-reads the latest homeVcId inside voiceStateUpdate restore timers so Athena stays in the new VC permanently instead of getting snapped back 1.5s later.',
