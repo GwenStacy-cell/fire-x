@@ -721,7 +721,7 @@ async function execVoiceControl(args, { message, guild, member, user }) {
     return { ok: true, action, vc: vc.name };
   }
 
-  // Bot self-move / join VC request (e.g. "move athena/you to VC")
+  // Bot self-move / join VC request (e.g. "move athena/you to VC", "go to <VC>")
   const botId = guild.members?.me?.id || message.client?.user?.id;
   const qBotCheck = String(args.targetUserIdOrName || '').trim().toLowerCase();
   if (
@@ -729,13 +729,23 @@ async function execVoiceControl(args, { message, guild, member, user }) {
     (['bot', 'you', 'yourself', 'athena', 'un', 'unna'].includes(qBotCheck) || (botId && qBotCheck.includes(botId)))
   ) {
     if (!destVc) return { ok: false, error: 'Destination voice channel not found.' };
+    const cfg = db.getGuildConfig(guild.id) || {};
+    let homeVcUpdated = false;
+    if (cfg.homeVcId && cfg.homeVcId !== destVc.id) {
+      const homeClr = checkCommandClearance('sethomevc', user.id, guild);
+      if (!homeClr.allowed) return denyClearance(homeClr.requiredClearance, homeClr.reason);
+      // Update Home VC in DB BEFORE moving so voiceStateUpdate never snaps the bot back to the previous Home VC
+      db.updateGuildConfig(guild.id, { homeVcId: destVc.id });
+      db.saveCritical?.();
+      homeVcUpdated = true;
+    }
     const { connectToHomeVc } = await import('./voice.js');
     const connRes = await connectToHomeVc(guild, destVc.id, true).catch(err => ({ success: false, reason: err?.message }));
     const joined = guild.members?.me?.voice?.channelId === destVc.id || Boolean(connRes?.success);
     if (!joined) {
       return { ok: false, error: `Could not join ${destVc.name}: ${connRes?.reason || 'missing Connect permission or voice timeout'}.` };
     }
-    return { ok: true, action: 'move_bot', to: destVc.name, id: destVc.id };
+    return { ok: true, action: 'move_bot', to: destVc.name, id: destVc.id, homeVcUpdated };
   }
 
   // Single user VC control

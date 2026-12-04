@@ -910,8 +910,8 @@ export async function generateAIResponse(prompt, context = {}) {
             } else if (res.status === 429) {
               const errJson = await res.json().catch(() => null);
               const errMsg = String(errJson?.error?.message || '');
-              const isZeroQuota = /billing|exceeded your current quota/i.test(errMsg);
-              geminiModelCooldowns.set(modelId, Date.now() + (isZeroQuota ? 30 * 60 * 1000 : 90 * 1000));
+              const isZeroQuota = /limit:\s*0|quota_limit_value[^0-9]*0\b/i.test(errMsg);
+              geminiModelCooldowns.set(modelId, Date.now() + (isZeroQuota ? 30 * 60 * 1000 : 15 * 1000));
             } else if (res.status >= 500) {
               geminiModelCooldowns.set(modelId, Date.now() + 90 * 1000);
             }
@@ -1061,6 +1061,7 @@ export async function generateAIResponse(prompt, context = {}) {
             text: cleanedText,
             model: `Athena Neural (${model})`,
             imageUrl: liveImageUrl,
+            executedActions: [],
             latencyMs
           };
         }
@@ -1102,6 +1103,7 @@ export async function generateAIResponse(prompt, context = {}) {
           text: cleanedText,
           model: 'Athena Neural Edge',
           imageUrl: liveImageUrl,
+          executedActions: [],
           latencyMs
         };
       }

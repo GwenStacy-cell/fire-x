@@ -188,7 +188,7 @@ export async function connectToHomeVc(guild, channelId, force = false) {
     }
   }
 
-  // Establish voice connection via native @discordjs/voice
+  // Establish voice connection via native @discordjs/voice cleanly without stacking listeners
   try {
     connection = joinVoiceChannel({
       channelId: channel.id,
@@ -197,43 +197,48 @@ export async function connectToHomeVc(guild, channelId, force = false) {
       selfDeaf: false,
       selfMute: false
     });
+    connection._athenaTargetChannelId = channel.id;
 
-    connection.on('error', (err) => {
-      console.error(`[Athena Prime] Voice connection error in ${guild.name}:`, err);
-    });
+    if (!connection._athenaListenersBound) {
+      connection._athenaListenersBound = true;
 
-    // Handle disconnects WITHOUT destroying the Home VC session
-    connection.on(VoiceConnectionStatus.Disconnected, async () => {
-      const cfg = db.getGuildConfig(guild.id);
-      // If Home VC was unset, allow destruction
-      if (!cfg?.homeVcId || cfg.homeVcId !== channel.id) {
-        stopSilenceKeepAlive(guild.id);
-        try { connection.destroy(); } catch (_) {}
-        return;
-      }
+      connection.on('error', (err) => {
+        console.error(`[Athena Prime] Voice connection error in ${guild.name}:`, err);
+      });
 
-      // It IS Home VC: NEVER call connection.destroy()! Keep connection persistent
-      try {
-        await Promise.race([
-          entersState(connection, VoiceConnectionStatus.Signalling, 5_000),
-          entersState(connection, VoiceConnectionStatus.Connecting, 5_000),
-        ]);
-      } catch (e) {
-        // Did not automatically transition within 5s; rejoin cleanly without destroying
-        try {
-          connection.rejoin({
-            channelId: channel.id,
-            selfDeaf: false,
-            selfMute: false
-          });
-        } catch (_) {
-          setTimeout(() => {
-            const freshGuild = guild.client.guilds.cache.get(guild.id);
-            if (freshGuild) connectToHomeVc(freshGuild, channel.id, true).catch(() => null);
-          }, 1000);
+      // Handle disconnects using the latest target channel ID without destroying active Home VC moves
+      connection.on(VoiceConnectionStatus.Disconnected, async () => {
+        const cfg = db.getGuildConfig(guild.id);
+        const activeTargetId = connection._athenaTargetChannelId;
+        if (!cfg?.homeVcId || cfg.homeVcId !== activeTargetId) {
+          stopSilenceKeepAlive(guild.id);
+          try { connection.destroy(); } catch (_) {}
+          return;
         }
-      }
-    });
+
+        // It IS active Home VC: NEVER call connection.destroy()! Keep connection persistent
+        try {
+          await Promise.race([
+            entersState(connection, VoiceConnectionStatus.Signalling, 5_000),
+            entersState(connection, VoiceConnectionStatus.Connecting, 5_000),
+          ]);
+        } catch (e) {
+          try {
+            connection.rejoin({
+              channelId: activeTargetId,
+              selfDeaf: false,
+              selfMute: false
+            });
+          } catch (_) {
+            setTimeout(() => {
+              const freshGuild = guild.client.guilds.cache.get(guild.id);
+              const latestTarget = db.getGuildConfig(guild.id)?.homeVcId || activeTargetId;
+              if (freshGuild && latestTarget) connectToHomeVc(freshGuild, latestTarget, true).catch(() => null);
+            }, 1000);
+          }
+        }
+      });
+    }
 
     // Wait for the connection to reach Ready status
     await entersState(connection, VoiceConnectionStatus.Ready, 20_000);

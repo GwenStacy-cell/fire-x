@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '04 December 2026',
+    version: 'v4.0.86',
+    headline: 'Fix Bot VC Relocation Snap-Back When Switching From Bound HomeVC',
+    summary: 'Synchronizes DB homeVcId before relocating Athena via voice_control (e.g. "Go to Leaf Village Firewall") and re-reads the latest homeVcId inside voiceStateUpdate restore timers so Athena stays in the new VC permanently instead of getting snapped back 1.5s later.',
+    whatsNew: [
+      { title: 'Atomic HomeVC Relocation Sync (src/utils/aiActionExecutor.js & events/voiceStateUpdate.js)', desc: 'When an authorized owner moves Athena to another VC while a 24/7 HomeVC is active, homeVcId is atomically persisted in DB prior to moving and voiceStateUpdate reads the fresh DB target on timeout.' }
+    ],
+    improvements: [
+      { title: 'Clean HomeVC Move Telemetry', desc: 'Reports homeVcUpdated alongside the target VC name when moving Athena between bound voice channels.' }
+    ],
+    fixes: [
+      { title: 'Fixed Athena reporting "Moved into Leaf Village Firewall!" and immediately getting pulled back into General VC 001 by the 1.5s HomeVC watchdog.' }
+    ]
+  },
+  {
+    date: '04 December 2026',
     version: 'v4.0.85',
     headline: 'Stylized Unicode Channel/VC Matching, Real !cmd/DB Enforcement & Advanced ChatGPT Flagships',
     summary: 'Fixed AI failing to resolve stylized Unicode fonts (e.g. Lεαғ Vıʟʟαɢε Fıяεшαʟʟ), added bot-self VC relocation & immediate db.saveCritical() persistence on AI actions/commands, added multi-word argument resolution and failure checking inside run_athena_command, added an anti-hallucination enforcement retry when actions are claimed without tool calls, and prioritized flagship ChatGPT models (gpt-5.4 / gpt-4.1 / gpt-4o).',

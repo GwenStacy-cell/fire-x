@@ -564,9 +564,11 @@ export default {
           try {
             const freshGuild = client.guilds.cache.get(guild.id);
             if (!freshGuild) return;
+            const latestHomeVcId = db.getGuildConfig(freshGuild.id)?.homeVcId;
+            if (!latestHomeVcId) return;
             const currentVcId = freshGuild.members.me?.voice?.channelId;
-            if (currentVcId !== homeVcId) {
-              await connectToHomeVc(freshGuild, homeVcId, true);
+            if (currentVcId !== latestHomeVcId) {
+              await connectToHomeVc(freshGuild, latestHomeVcId, true);
             }
           } catch (e) {}
         }, 1500);
