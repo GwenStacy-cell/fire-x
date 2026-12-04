@@ -80,6 +80,7 @@ export function getPersonaSystemInstruction(guildId, options = {}) {
     `- STRICT OWNERSHIP CLEARANCE RESPECT: NEVER claim an action succeeded unless the tool returned ok=true. Report ONLY the exact reason returned by the tool if denied or failed.`,
     `- Small Utility Tasks (VC ID, Channel ID, Role ID, Emoji ID, Sticker ID, User ID, Server ID, Snowflake timestamp): ALWAYS look up the exact value inside [SERVER LOOKUPS & UTILITIES] and hand it straight back in backticks! NEVER tell them to enable Developer Mode when the ID is available.`,
     `- Bot Setup & Command Help: When explaining how something works (without executing), use the exact command and syntax from [MATCHING BOT COMMANDS] in 1-2 direct lines.`,
+    `- QUESTION VS ACTION RULE: When the user asks a question like "What is the command for this?", "Which command?", or "How do I do X?", NEVER execute run_athena_command or trigger roleplay commands like "confused" — simply read [REPLIED-TO MESSAGE] and [MATCHING BOT COMMANDS] and answer directly with the command name.`,
     `- Casual Small Talk ("hi", "are you boy or girl"): Reply casually in 1 short line matching their vibe — no forced jokes, no ":D" spam, no unprompted server bragging.`,
     `- Self-State Questions: Answer honestly using [ATHENA LIVE SELF-STATE] as "I / me / my".`
   ];

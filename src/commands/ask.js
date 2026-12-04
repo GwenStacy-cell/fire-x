@@ -20,6 +20,7 @@ import cv2, { sanitizeCV2Payload } from '../cv2.js';
 import {
   generateAIResponse,
   formatAIToGreyMarkdown,
+  extractDiscordMessageSummary,
   getChannelConversationHistory,
   recordChannelConversationTurn,
   clearChannelConversationHistory,
@@ -60,18 +61,15 @@ export async function respondConversationalMessage(message, rawPromptText) {
   const member = message.member || null;
   const speakerName = cleanDisplayName(member?.displayName || user?.globalName || user?.username || 'User');
 
-  await channel.sendTyping?.().catch(() => null);
-  const history = await getChannelConversationHistory(channel, message.id, message.client?.user?.id);
+  channel.sendTyping?.().catch(() => null);
+  const [history, refMsg] = await Promise.all([
+    getChannelConversationHistory(channel, message.id, message.client?.user?.id),
+    message.reference?.messageId && typeof channel.messages?.fetch === 'function'
+      ? Promise.resolve(channel.messages.cache?.get(message.reference.messageId) || channel.messages.fetch(message.reference.messageId).catch(() => null))
+      : Promise.resolve(null)
+  ]);
 
-  let replyText = '';
-  if (message.reference?.messageId && typeof channel.messages?.fetch === 'function') {
-    const refMsg = channel.messages.cache?.get(message.reference.messageId) ||
-      await channel.messages.fetch(message.reference.messageId).catch(() => null);
-    if (refMsg) {
-      const refStickers = refMsg.stickers?.size ? Array.from(refMsg.stickers.values()).map(s => `[Sticker "${s.name}" ID=${s.id}]`).join(' ') : '';
-      replyText = [refMsg.content || '', refStickers].filter(Boolean).join(' ').trim();
-    }
-  }
+  const replyText = refMsg ? extractDiscordMessageSummary(refMsg) : '';
 
   const aiResult = await generateAIResponse(promptText, {
     guildId: guild?.id || null,
@@ -106,14 +104,23 @@ export async function respondConversationalMessage(message, rawPromptText) {
     return true;
   }
 
-  if (!aiResult?.success || !aiResult.text) {
-    return false;
+  let finalReplyText = aiResult?.success && aiResult.text ? String(aiResult.text).trim() : '';
+  if (!finalReplyText && Array.isArray(aiResult?.executedActions) && aiResult.executedActions.length > 0) {
+    const lastOk = aiResult.executedActions.findLast?.(a => a?.result?.ok) || aiResult.executedActions.find(a => a?.result?.ok);
+    if (lastOk?.result?.summary) {
+      finalReplyText = lastOk.result.summary;
+    } else if (lastOk) {
+      finalReplyText = `Done, executed \`${lastOk.name}\`.`;
+    }
+  }
+  if (!finalReplyText) {
+    finalReplyText = 'Sorry, AI response timed out right now — try sending that again.';
   }
 
   recordChannelConversationTurn(channel.id, 'user', speakerName, promptText);
-  recordChannelConversationTurn(channel.id, 'assistant', 'Athena', aiResult.text);
+  recordChannelConversationTurn(channel.id, 'assistant', 'Athena', finalReplyText);
 
-  const chunks = splitConversationalChunks(aiResult.text, 1950);
+  const chunks = splitConversationalChunks(finalReplyText, 1950);
   const allowedMentions = { parse: [], repliedUser: false };
 
   for (let i = 0; i < chunks.length; i++) {

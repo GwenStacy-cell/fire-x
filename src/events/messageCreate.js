@@ -989,12 +989,14 @@ export default {
     // ==========================================
     // 0.5. ROLEPLAY / REACTION SYSTEM (MENTION TRIGGER)
     // ==========================================
+    const isBoundAiChannelEarly = Boolean(dbConfig.aiModeEnabled && db.isAiChannel?.(message.guild.id, message.channel.id));
     const botMentionSpaceRegex = new RegExp(`^<@!?${message.client.user.id}>\\s+`);
-    if (botMentionSpaceRegex.test(message.content)) {
-      const args = message.content.replace(botMentionSpaceRegex, '').trim().split(/ +/);
+    if (!isBoundAiChannelEarly && botMentionSpaceRegex.test(message.content)) {
+      const strippedAfterMention = message.content.replace(botMentionSpaceRegex, '').trim();
+      const args = strippedAfterMention.split(/ +/);
       const actionRaw = args[0]?.toLowerCase();
       
-      if (actionRaw) {
+      if (actionRaw && args.length <= 3 && !strippedAfterMention.endsWith('?')) {
         const { ACTION_MAP, buildRoleplayPayload } = await import('../utils/roleplayEngine.js');
         const actionObj = ACTION_MAP.get(actionRaw);
         
@@ -1826,7 +1828,7 @@ export default {
         const strippedPrompt = rawMsgTrimmed.replace(mentionStripRe, '').trim() || 'Hey Athena!';
         import('../commands/ask.js')
           .then(({ respondConversationalMessage }) => respondConversationalMessage(message, strippedPrompt))
-          .catch(() => null);
+          .catch((err) => console.error('[AI Bound Channel Error]', err?.message || err));
         return;
       }
     }

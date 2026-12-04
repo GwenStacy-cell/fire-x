@@ -171,6 +171,58 @@ export function recordChannelConversationTurn(channelId, role, authorName, conte
   aiChannelMemory.set(channelId, prev.slice(-MAX_CHANNEL_HISTORY));
 }
 
+export function extractDiscordMessageSummary(msg) {
+  if (!msg) return '';
+  const pieces = [];
+  const rawText = String(msg.content || '').trim();
+  if (rawText) pieces.push(rawText);
+
+  if (Array.isArray(msg.embeds) && msg.embeds.length > 0) {
+    for (const emb of msg.embeds.slice(0, 2)) {
+      const eParts = [emb?.title, emb?.description].filter(Boolean);
+      if (Array.isArray(emb?.fields) && emb.fields.length > 0) {
+        eParts.push(emb.fields.slice(0, 4).map(f => `${f.name}: ${f.value}`).join(' | '));
+      }
+      if (emb?.footer?.text) eParts.push(emb.footer.text);
+      if (eParts.length) pieces.push(`[Embed: ${eParts.join(' — ').replace(/\s+/g, ' ').slice(0, 450)}]`);
+    }
+  }
+
+  const walkComponents = (nodes, out) => {
+    if (!Array.isArray(nodes)) return;
+    for (const c of nodes) {
+      if (!c) continue;
+      if (typeof c.content === 'string' && c.content.trim()) {
+        out.push(c.content.trim());
+      }
+      if (typeof c.label === 'string' && c.label.trim()) {
+        out.push(`[Button: ${c.label.trim()}]`);
+      }
+      if (typeof c.placeholder === 'string' && c.placeholder.trim()) {
+        out.push(`[Menu: ${c.placeholder.trim()}]`);
+      }
+      if (Array.isArray(c.components)) {
+        walkComponents(c.components, out);
+      }
+    }
+  };
+  if (Array.isArray(msg.components) && msg.components.length > 0) {
+    const cv2Texts = [];
+    walkComponents(msg.components, cv2Texts);
+    const cardSummary = cv2Texts.join(' | ').replace(/\s+/g, ' ').trim();
+    if (cardSummary) pieces.push(`[Card: ${cardSummary.slice(0, 500)}]`);
+  }
+
+  if (msg.stickers?.size) {
+    pieces.push(Array.from(msg.stickers.values()).map(s => `[Sticker "${s.name}" ID=${s.id}]`).join(' '));
+  }
+  if (msg.attachments?.size) {
+    pieces.push(Array.from(msg.attachments.values()).slice(0, 3).map(a => `[File: ${a.name || 'attachment'}]`).join(' '));
+  }
+
+  return pieces.join(' ').trim().slice(0, 1200);
+}
+
 export async function getChannelConversationHistory(channel, currentMessageId = null, clientUserId = null) {
   if (!channel?.id) return [];
   const now = Date.now();
@@ -181,16 +233,18 @@ export async function getChannelConversationHistory(channel, currentMessageId = 
     try {
       const fetched = await channel.messages.fetch({ limit: 10 });
       const ordered = Array.from(fetched.values())
-        .filter(m => m.id !== currentMessageId && (m.content || '').trim().length > 0)
-        .sort((a, b) => a.createdTimestamp - b.createdTimestamp)
+        .filter(m => m.id !== currentMessageId)
+        .map(m => ({ m, text: extractDiscordMessageSummary(m) }))
+        .filter(x => x.text.length > 0)
+        .sort((a, b) => a.m.createdTimestamp - b.m.createdTimestamp)
         .slice(-8);
-      mem = ordered.map(m => {
+      mem = ordered.map(({ m, text }) => {
         const isSelf = clientUserId && m.author?.id === clientUserId;
         const name = m.member?.displayName || m.author?.globalName || m.author?.username || 'User';
         return {
           role: isSelf ? 'assistant' : 'user',
           authorName: isSelf ? 'Athena' : name,
-          content: String(m.content || '').trim().slice(0, 1000),
+          content: text.slice(0, 1000),
           timestamp: m.createdTimestamp || now
         };
       });
@@ -596,7 +650,10 @@ export async function generateAIResponse(prompt, context = {}) {
     return formatAIToGreyMarkdown(raw.trim());
   };
   const speakerLabel = context.speakerName || context.userTag || 'User';
-  const currentUserTurnText = isConversational && speakerLabel ? `[${speakerLabel}]: ${activePrompt}` : activePrompt;
+  const replyPrefix = context.replyText ? `[Replying to: "${String(context.replyText).slice(0, 400)}"] ` : '';
+  const currentUserTurnText = isConversational && speakerLabel
+    ? `[${speakerLabel}]: ${replyPrefix}${activePrompt}`
+    : `${replyPrefix}${activePrompt}`;
 
   const openAiMessages = [
     { role: 'system', content: systemInstructions },
@@ -754,18 +811,18 @@ export async function generateAIResponse(prompt, context = {}) {
     const userModel = process.env.GEMINI_MODEL?.trim();
     const candidateModels = [
       ...(userModel ? [userModel] : []),
-      'gemini-3.5-flash-lite',
-      'gemini-3-flash-preview',
-      'gemini-3.1-flash-lite',
+      'gemini-3.6-flash',
+      'gemini-3.5-flash',
       'gemini-flash-lite-latest',
+      'gemini-3.5-flash-lite',
       'gemini-flash-latest'
     ].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i);
 
     const modelDisplayNames = {
+      'gemini-3.6-flash': 'Gemini 3.6 Flash',
+      'gemini-3.5-flash': 'Gemini 3.5 Flash',
       'gemini-3.8-flash': 'Gemini 3.8 Flash',
       'gemini-3.5-flash-lite': 'Gemini 3.5 Flash Lite',
-      'gemini-3-flash-preview': 'Gemini 3 Flash',
-      'gemini-3.1-flash-lite': 'Gemini 3.1 Flash Lite',
       'gemini-flash-lite-latest': 'Gemini Flash Lite',
       'gemini-flash-latest': 'Gemini Flash'
     };
@@ -777,7 +834,7 @@ export async function generateAIResponse(prompt, context = {}) {
     for (const modelId of orderedModels) {
       try {
         const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${geminiKey}`;
-        const supportsThinkingBudget = modelId.includes('gemini-3-') || modelId.includes('gemini-3.1-') || modelId.includes('2.5');
+        const supportsThinkingBudget = !modelId.includes('lite') && (modelId.includes('gemini-3') || modelId.includes('2.5'));
         const hasTools = Array.isArray(context.tools) && context.tools.length > 0 && typeof context.onToolCall === 'function';
         const turnContents = geminiContents.map(c => ({ role: c.role, parts: c.parts.map(p => ({ ...p })) }));
         const executedActions = [];
@@ -807,7 +864,8 @@ export async function generateAIResponse(prompt, context = {}) {
           };
 
           const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), hasTools ? 16000 : 12000);
+          const reqTimeout = hasTools ? 12000 : 8500;
+          const timeoutId = setTimeout(() => controller.abort(), reqTimeout);
 
           let res = await fetch(geminiUrl, {
             method: 'POST',
@@ -820,7 +878,7 @@ export async function generateAIResponse(prompt, context = {}) {
           if (res.status === 400 && payload.generationConfig.thinkingConfig) {
             delete payload.generationConfig.thinkingConfig;
             const retryController = new AbortController();
-            const retryTimeoutId = setTimeout(() => retryController.abort(), hasTools ? 16000 : 12000);
+            const retryTimeoutId = setTimeout(() => retryController.abort(), reqTimeout);
             res = await fetch(geminiUrl, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -833,7 +891,12 @@ export async function generateAIResponse(prompt, context = {}) {
           if (!res.ok) {
             if (res.status === 404) {
               geminiModelCooldowns.set(modelId, Date.now() + 6 * 60 * 60 * 1000);
-            } else if (res.status === 503 || res.status === 429) {
+            } else if (res.status === 429) {
+              const errJson = await res.json().catch(() => null);
+              const errMsg = String(errJson?.error?.message || '');
+              const isZeroQuota = /billing|exceeded your current quota/i.test(errMsg);
+              geminiModelCooldowns.set(modelId, Date.now() + (isZeroQuota ? 30 * 60 * 1000 : 90 * 1000));
+            } else if (res.status >= 500) {
               geminiModelCooldowns.set(modelId, Date.now() + 90 * 1000);
             }
             abortedByError = true;
@@ -940,12 +1003,12 @@ export async function generateAIResponse(prompt, context = {}) {
     } catch { /* cascade */ }
   }
 
-  // Tier 4: Resilient Neural Edge Provider (Pollinations.ai via multi-turn POST JSON)
-  const models = ['openai-fast', 'openai'];
+  // Tier 4: Resilient Neural Edge Provider (Pollinations.ai via multi-turn POST JSON — fast timeout)
+  const models = ['openai-fast'];
   for (const model of models) {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 16000);
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
 
       const res = await fetch('https://text.pollinations.ai/', {
         method: 'POST',
@@ -982,10 +1045,10 @@ export async function generateAIResponse(prompt, context = {}) {
     }
   }
 
-  // Tier 5: Cloudflare Workers AI Edge Provider (with conversation transcript)
+  // Tier 5: Cloudflare Workers AI Edge Provider (fast timeout)
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 12000);
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
     const transcript = historyList.map(h => `${h.role === 'assistant' ? 'Athena' : (h.authorName || 'User')}: ${h.content}`).join('\n');
 
     const workerRes = await fetch('https://devtoolbox-api.devtoolbox-api.workers.dev/ai/generate', {

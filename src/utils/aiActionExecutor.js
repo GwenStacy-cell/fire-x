@@ -28,6 +28,7 @@ const pendingEnukeChallenges = new Map(); // `${channelId}:${userId}` -> challen
 const BLOCKED_PASS_THROUGH_COMMANDS = new Set([
   'enuke', 'emergencynuke', 'fck', 'eval', 'exec', 'ezal'
 ]);
+const NON_AUTOMATABLE_AI_CATEGORIES = new Set(['roleplay', 'fun', 'games', 'nsfw', 'anime', 'social']);
 
 const PERMISSION_ALIAS_MAP = {
   administrator: 'Administrator',
@@ -215,7 +216,7 @@ export const AI_ACTION_DECLARATIONS = [
   },
   {
     name: 'run_athena_command',
-    description: 'Universal executor for ANY of Athena 392+ prefix/slash commands not covered above (e.g. vcpanel, dashboard, help, security, antinuke, cammode, vcprotect, moveprotect, extraowner, firewall, raidmode, anomaly, dualkey, modmode, honeypot, welcome, leave, autorole, autonick, ticket, ticketpanel, modmail, verify, sticky, trigger, autoreact, quote, stats, serverinfo, userinfo, avatar, warnings, clearwarns, unbanall, purge, afk, poll, giveaway, starboard, serverlogs, prefix, accent, backup, cloudbackup, noprefix, botblacklist, givecoins, aimode, play, skip, stop, tts, weather, stock, etc.) while strictly enforcing Athena ownership clearance.',
+    description: 'Universal executor for actionable Athena utility/admin/security/config commands NOT covered above (e.g. vcpanel, dashboard, security, antinuke, cammode, vcprotect, moveprotect, extraowner, firewall, raidmode, welcome, autorole, ticketpanel, verify, sticky, purge, play, skip, stop, weather, etc.). NEVER call when the user is asking "what is the command for this" / "which command" / "how to do X", and NEVER invoke roleplay/emote commands like confused/hug/pat unless explicitly requested by command name.',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -1278,6 +1279,24 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
   if (!cmd) return { ok: false, error: `Unknown Athena command: ${rawName}` };
   if (BLOCKED_PASS_THROUGH_COMMANDS.has(cmd.name)) {
     return { ok: false, denied: true, error: `Command "${cmd.name}" must run through dedicated confirmation flow.` };
+  }
+
+  const userMsgRaw = String(message.content || '').trim();
+  const cmdCategory = String(cmd.category || '').toLowerCase();
+  const asksWhichCommand = /\b(?:what(?:'s| is)?\s+(?:the\s+)?(?:cmd|command)|which\s+(?:cmd|command)|cmd\s+for|command\s+for|how\s+(?:do\s+i|to))\b/i.test(userMsgRaw);
+  const explicitExecVerb = /\b(?:run|execute|open|launch|start|set|enable|disable|add|remove|delete|move|mute|ban|kick|timeout|quarantine|lock|unlock|pannu|podu|kudu|vaipu)\b/i.test(userMsgRaw);
+
+  if (NON_AUTOMATABLE_AI_CATEGORIES.has(cmdCategory) && (/\?$/.test(userMsgRaw) || !userMsgRaw.toLowerCase().includes((cmd.name || rawName).toLowerCase()))) {
+    return {
+      ok: false,
+      error: `Do not execute roleplay/fun command "${cmd.name}" unless explicitly asked by name — answer the user directly.`
+    };
+  }
+  if (asksWhichCommand && !explicitExecVerb) {
+    return {
+      ok: false,
+      error: `User is asking WHICH command to use — reply in plain text with the exact command syntax instead of executing "${cmd.name}".`
+    };
   }
 
   const clr = checkCommandClearance(cmd.name || rawName, user.id, guild);

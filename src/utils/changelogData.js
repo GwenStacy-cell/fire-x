@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '04 December 2026',
+    version: 'v4.0.84',
+    headline: '10x Faster Gemini 3.6/3.5 Flash Routing, Zero Dropped Replies & Full Reply Context',
+    summary: 'Switched default Gemini pipeline from rate-limited/slow models to live-benchmarked Gemini 3.6 Flash / 3.5 Flash (~1.1-1.9s vs 16s), extracted replied embed/CV2 text cleanly so Athena answers "what command is this?" on the first try, eliminated silent drops, and blocked roleplay misfires on questions.',
+    whatsNew: [
+      { title: 'Embed & CV2 Reply Context Extraction (src/utils/ai.js & commands/ask.js)', desc: 'Added shared extractDiscordMessageSummary() helper used by both channel memory bootstrap and reply references so Athena sees the title, fields, buttons, and footer of replied embeds and CV2 containers.' }
+    ],
+    improvements: [
+      { title: 'Sub-2s Gemini Model Routing & Non-Blocking Typing (src/utils/ai.js & ask.js)', desc: 'Prioritized live-benchmarked gemini-3.6-flash and gemini-3.5-flash with proper non-lite thinkingBudget=0 gating, longer cooldowns on zero-quota 429 models, 5s edge fallback caps, and non-blocking parallel typing/history fetch.' },
+      { title: 'Zero Silent Drops & Strict Question-vs-Action Guard (src/commands/ask.js & aiActionExecutor.js)', desc: 'Blocked roleplay/fun commands and wizard executions when users ask questions like "What is the command for this?", prevented mention roleplay hijack inside bound AI channels, and ensured every AI channel turn receives a clear reply.' }
+    ],
+    fixes: [
+      { title: 'Fixed Athena running !confused when asked "What the command for this ?" on a card/panel and dropping first-turn replies on timeouts.' }
+    ]
+  },
+  {
+    date: '04 December 2026',
     version: 'v4.0.83',
     headline: 'Professional CV2 !enuke Challenge Cards, Everyday Casual Spoken Tamil & Smart OpenAI Quota Failover',
     summary: 'Upgraded bound AI-channel !enuke confirmation, passcode verification, abort, shield, and completion flows into sleek borderless Athena Components V2 telemetry cards, refined Tamil persona to warm everyday casual spoken Tamil instead of stiff textbook phrasing, and added smart account-level OpenAI billing/auth failover.',

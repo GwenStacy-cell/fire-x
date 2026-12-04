@@ -392,6 +392,9 @@ export async function buildAthenaSelfAwarenessBrief({ guild = null, member = nul
 
   const recentHistoryText = Array.isArray(history) ? history.slice(-4).map(h => h.content || '').join(' ') : '';
   const combinedLookupText = [prompt, replyText, recentHistoryText].filter(Boolean).join(' ');
+  if (replyText) {
+    lines.push(`- Replied-To Message Context: "${String(replyText).slice(0, 500)}"`);
+  }
   if (/\b(security|antinuke|shield|shields|ss|arm|disarm|antiban|anti-ban|anti\s+ban|antikick|antibot|webhook|vanity|module|modules|32)\b/i.test(combinedLookupText)) {
     const shieldStates = ALL_ANTINUKE_MODULE_KEYS.map(k => `${k}=${isSecured && modsMap[k] !== false ? 'ON' : 'OFF'}`);
     lines.push(`- Exact 32 Anti-Nuke Shields (Use server_config_action enable_shield/disable_shield with shieldName): ${shieldStates.join(', ')}`);
@@ -402,7 +405,7 @@ export async function buildAthenaSelfAwarenessBrief({ guild = null, member = nul
     lines.push(...serverLookups);
   }
 
-  const cmdLookups = await collectCommandLookupLines(`${prompt} ${recentHistoryText}`, prefix);
+  const cmdLookups = await collectCommandLookupLines(combinedLookupText, prefix);
   if (cmdLookups.length > 0) {
     lines.push(...cmdLookups);
   }
