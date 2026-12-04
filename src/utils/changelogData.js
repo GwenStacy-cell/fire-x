@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '04 December 2026',
+    version: 'v4.0.85',
+    headline: 'Stylized Unicode Channel/VC Matching, Real !cmd/DB Enforcement & Advanced ChatGPT Flagships',
+    summary: 'Fixed AI failing to resolve stylized Unicode fonts (e.g. Lεαғ Vıʟʟαɢε Fıяεшαʟʟ), added bot-self VC relocation & immediate db.saveCritical() persistence on AI actions/commands, added multi-word argument resolution and failure checking inside run_athena_command, added an anti-hallucination enforcement retry when actions are claimed without tool calls, and prioritized flagship ChatGPT models (gpt-5.4 / gpt-4.1 / gpt-4o).',
+    whatsNew: [
+      { title: 'Stylized Unicode Font Entity Normalizer (src/utils/athenaSelfState.js & aiActionExecutor.js)', desc: 'Added normalizeSearchText() with NFKD + homoglyph folding so plain ASCII queries match stylized Discord channel, VC, role, and member names seamlessly.' },
+      { title: 'Unbacked Action Enforcement Retry (src/utils/ai.js)', desc: 'Automatically catches and retries any AI response claiming a Discord/DB change was performed without calling a function tool.' }
+    ],
+    improvements: [
+      { title: 'Universal !cmd / DB Bridge & Bot VC Move (src/utils/aiActionExecutor.js)', desc: 'Added bot-self connectToHomeVc support in voice_control, immediate db.saveCritical() persistence across all config/command executions, multi-word channel/role phrase resolution in argsText, and error card detection in run_athena_command.' },
+      { title: 'Flagship ChatGPT Priority (.env & src/utils/ai.js)', desc: 'Upgraded default OPENAI_MODEL to gpt-4.1 with gpt-5.4/gpt-4.1/gpt-4o/gpt-4o-mini priority cascade and GPT-5 max_completion_tokens support.' }
+    ],
+    fixes: [
+      { title: 'Fixed Athena claiming "Moving to Leaf Village Firewall right away, boss" without updating homeVcId or joining VC, and removed repetitive machan/boss filler.' }
+    ]
+  },
+  {
+    date: '04 December 2026',
     version: 'v4.0.84',
     headline: '10x Faster Gemini 3.6/3.5 Flash Routing, Zero Dropped Replies & Full Reply Context',
     summary: 'Switched default Gemini pipeline from rate-limited/slow models to live-benchmarked Gemini 3.6 Flash / 3.5 Flash (~1.1-1.9s vs 16s), extracted replied embed/CV2 text cleanly so Athena answers "what command is this?" on the first try, eliminated silent drops, and blocked roleplay misfires on questions.',

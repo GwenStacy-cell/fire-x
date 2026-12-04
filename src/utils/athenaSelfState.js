@@ -71,13 +71,53 @@ function decodeSnowflakeIso(id) {
   }
 }
 
+const FANCY_CHAR_MAP = {
+  '\u03B1': 'a', '\u0430': 'a', '\u1D00': 'a', '\u0251': 'a', '\u0252': 'a',
+  '\u0432': 'b', '\u0299': 'b', '\u1D03': 'b',
+  '\u0441': 'c', '\u1D04': 'c', '\u03F2': 'c',
+  '\u1D05': 'd', '\u0501': 'd', '\u0256': 'd',
+  '\u03B5': 'e', '\u0435': 'e', '\u1D07': 'e', '\u025B': 'e', '\u0454': 'e',
+  '\u0493': 'f', '\u0492': 'f', '\uA730': 'f', '\u0192': 'f',
+  '\u0262': 'g', '\u0260': 'g', '\u01E5': 'g',
+  '\u029C': 'h', '\u043D': 'h', '\u045B': 'h',
+  '\u0131': 'i', '\u03B9': 'i', '\u0456': 'i', '\u026A': 'i',
+  '\u0458': 'j', '\u1D0A': 'j',
+  '\u043A': 'k', '\u1D0B': 'k', '\u03BA': 'k',
+  '\u029F': 'l', '\u1D0C': 'l', '\u0285': 'l',
+  '\u1D0D': 'm', '\u043C': 'm',
+  '\u043F': 'n', '\u0274': 'n', '\u1D0E': 'n', '\u0578': 'n',
+  '\u03BF': 'o', '\u043E': 'o', '\u1D0F': 'o', '\u03C3': 'o',
+  '\u0440': 'p', '\u03C1': 'p', '\u1D18': 'p',
+  '\u01EB': 'q', '\u0463': 'q', '\u02A0': 'q',
+  '\u044F': 'r', '\u0280': 'r', '\u1D19': 'r', '\u0433': 'r',
+  '\u01A8': 's', '\u0455': 's', '\u02E2': 's',
+  '\u0442': 't', '\u1D1B': 't', '\u03C4': 't',
+  '\u03C5': 'u', '\u1D1C': 'u', '\u057D': 'u',
+  '\u1D20': 'v', '\u03BD': 'v',
+  '\u0448': 'w', '\u0449': 'w', '\u1D21': 'w', '\u051D': 'w',
+  '\u0445': 'x', '\u03C7': 'x',
+  '\u0443': 'y', '\u028F': 'y', '\u03B3': 'y',
+  '\u1D22': 'z'
+};
+
+export function normalizeSearchText(str = '') {
+  const decomposed = String(str || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  let mapped = '';
+  for (const ch of decomposed) {
+    mapped += FANCY_CHAR_MAP[ch] || ch;
+  }
+  return mapped.replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
 function tokenizeLookupQuery(text = '') {
   const stop = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'what', 'how', 'can', 'you', 'please', 'find', 'tell', 'give', 'show', 'epdi', 'enna', 'panrathu', 'pandrathu', 'sollu', 'kudu', 'id', 'its']);
+  const cleaned = String(text || '').replace(/<a?:[a-z0-9_]+:\d+>|<[@#]&?!?\d+>/gi, ' ');
   return Array.from(new Set(
-    String(text || '')
-      .toLowerCase()
-      .replace(/<a?:[a-z0-9_]+:\d+>|<[@#]&?!?\d+>/gi, ' ')
-      .split(/[^a-z0-9_]+/)
+    normalizeSearchText(cleaned)
+      .split(/\s+/)
       .filter(t => t.length >= 2 && !stop.has(t))
   )).slice(0, 12);
 }
@@ -85,15 +125,16 @@ function tokenizeLookupQuery(text = '') {
 function collectGuildLookupLines({ guild, member, channel, combinedText }) {
   if (!guild) return [];
   const out = [];
-  const qLower = String(combinedText || '').toLowerCase();
+  const qLower = normalizeSearchText(combinedText);
   const tokens = tokenizeLookupQuery(combinedText);
   const asksVc = /\b(vc|vcid|voice|homevc|stage|channel)\b/i.test(qLower);
   const asksChannel = /\b(channel|ch|category|cat|forum|text)\b/i.test(qLower);
-  const asksEmoji = /\b(emoji|emojis|emote|emotes|sticker|stickers|gif)\b|<a?:[a-z0-9_]+:\d+>/i.test(qLower);
-  const asksRole = /\b(role|roles|rank|color|hex)\b|<@&\d+>/i.test(qLower);
-  const asksMember = /\b(user|member|userid|who|avatar|dp|id)\b|<@!?\d+>/i.test(qLower);
+  const asksEmoji = /\b(emoji|emojis|emote|emotes|sticker|stickers|gif)\b/i.test(qLower) || /<a?:[a-z0-9_]+:\d+>/i.test(combinedText);
+  const asksRole = /\b(role|roles|rank|color|hex)\b/i.test(qLower) || /<@&\d+>/i.test(combinedText);
+  const asksMember = /\b(user|member|userid|who|avatar|dp|id)\b/i.test(qLower) || /<@!?\d+>/i.test(combinedText);
   const scoreMatch = (name = '') => {
-    const n = String(name).toLowerCase();
+    const n = normalizeSearchText(name);
+    if (!n) return 0;
     let sc = 0;
     for (const t of tokens) {
       if (n === t) sc += 10;

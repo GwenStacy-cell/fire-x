@@ -45,6 +45,9 @@ export function toOpenAITools(declarations = []) {
   }));
 }
 
+const isUnbackedActionClaim = (txt = '') =>
+  /\b(?:moving (?:right now|to )|i(?:'ve| have)? moved|moved you|set (?:the )?home ?vc|bound .* home ?vc|re-?armed|armed all|shield.*(?:disabled|enabled|turned off|turned on)|updated (?:the )?(?:db|database|config|prefix)|deleted (?:the )?channel|created (?:the )?(?:role|channel)|muted everyone|quarantined|timed out|synced all|panniyaachu|maathiten|set panniten|poren|move panren)\b/i.test(String(txt || ''));
+
 async function runOpenAICompatibleLoop({
   apiUrl,
   apiKey,
@@ -60,6 +63,8 @@ async function runOpenAICompatibleLoop({
   const turnMessages = messages.map(m => ({ ...m }));
   const executedActions = [];
   let alreadyReplied = false;
+  let enforcedToolRetry = false;
+  const isReasoningOrGpt5 = /^(?:gpt-5|o1|o3|o4)/i.test(modelId);
 
   for (let round = 0; round < (openAiTools ? 4 : 1); round++) {
     const controller = new AbortController();
@@ -76,8 +81,7 @@ async function runOpenAICompatibleLoop({
           model: modelId,
           messages: turnMessages,
           ...(openAiTools ? { tools: openAiTools, tool_choice: 'auto' } : {}),
-          temperature,
-          max_tokens: maxTokens
+          ...(isReasoningOrGpt5 ? { max_completion_tokens: maxTokens } : { temperature, max_tokens: maxTokens })
         }),
         signal: controller.signal
       });
@@ -141,6 +145,15 @@ async function runOpenAICompatibleLoop({
     }
 
     const text = typeof msg.content === 'string' ? msg.content.trim() : '';
+    if (openAiTools && !enforcedToolRetry && executedActions.length === 0 && isUnbackedActionClaim(text) && round < 2) {
+      enforcedToolRetry = true;
+      turnMessages.push({ role: 'assistant', content: text });
+      turnMessages.push({
+        role: 'user',
+        content: `[SYSTEM ENFORCEMENT]: You claimed you executed an action ("${text.slice(0, 140)}") WITHOUT calling any tool! Nothing changed in Discord or the database. Invoke the matching tool RIGHT NOW to execute it, or state honestly if unavailable.`
+      });
+      continue;
+    }
     return {
       ok: Boolean(text || alreadyReplied),
       text: text || (alreadyReplied ? 'Done.' : ''),
@@ -694,15 +707,17 @@ export async function generateAIResponse(prompt, context = {}) {
       const userOpenAiModel = process.env.OPENAI_MODEL?.trim();
       const openAiCandidates = [
         ...(userOpenAiModel ? [userOpenAiModel] : []),
-        'gpt-4o-mini',
-        'gpt-4.1-mini',
-        'gpt-4o'
+        'gpt-5.4',
+        'gpt-4.1',
+        'gpt-4o',
+        'gpt-4o-mini'
       ].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i);
 
       const openAiDisplayNames = {
-        'gpt-4o-mini': 'ChatGPT (gpt-4o-mini)',
-        'gpt-4.1-mini': 'ChatGPT (gpt-4.1-mini)',
-        'gpt-4o': 'ChatGPT (gpt-4o)'
+        'gpt-5.4': 'ChatGPT (gpt-5.4)',
+        'gpt-4.1': 'ChatGPT (gpt-4.1)',
+        'gpt-4o': 'ChatGPT (gpt-4o)',
+        'gpt-4o-mini': 'ChatGPT (gpt-4o-mini)'
       };
 
       const nowMs = Date.now();
@@ -842,6 +857,7 @@ export async function generateAIResponse(prompt, context = {}) {
         let finalText = '';
         let abortedByError = false;
 
+        let enforcedGeminiRetry = false;
         for (let toolRound = 0; toolRound < (hasTools ? 4 : 1); toolRound++) {
           const payload = {
             system_instruction: {
@@ -939,6 +955,15 @@ export async function generateAIResponse(prompt, context = {}) {
           }
 
           finalText = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
+          if (hasTools && !enforcedGeminiRetry && executedActions.length === 0 && isUnbackedActionClaim(finalText) && toolRound < 2) {
+            enforcedGeminiRetry = true;
+            turnContents.push({ role: 'model', parts: [{ text: finalText }] });
+            turnContents.push({
+              role: 'user',
+              parts: [{ text: `[SYSTEM ENFORCEMENT]: You claimed you performed an action ("${finalText.slice(0, 140)}") WITHOUT calling any tool! Nothing changed in Discord or the database. Call the appropriate function tool RIGHT NOW (server_config_action, voice_control, run_athena_command, etc.) to execute it first, or explain honestly if denied.` }]
+            });
+            continue;
+          }
           break;
         }
 

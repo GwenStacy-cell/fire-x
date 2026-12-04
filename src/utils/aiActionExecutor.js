@@ -19,7 +19,7 @@ import { markPendingSelfCreate } from './antinuke.js';
 import { executeQuarantine, executeUnquarantine } from '../commands/security.js';
 import { executeNuke, HOME_SERVERS, stripAccentBorder } from '../commands/enuke.js';
 import { commands as rrCommands } from '../commands/rr.js';
-import { detectConversationLanguageHint } from './athenaSelfState.js';
+import { detectConversationLanguageHint, normalizeSearchText } from './athenaSelfState.js';
 
 const ENUKE_CHAT_PASSCODE = process.env.ENUKE_CHAT_PASSCODE?.trim() || '2829';
 const ENUKE_CHALLENGE_TTL_MS = 2 * 60 * 1000;
@@ -88,7 +88,7 @@ const PERMISSION_ALIAS_MAP = {
 export const AI_ACTION_DECLARATIONS = [
   {
     name: 'voice_control',
-    description: 'Control Discord voice channels and connected members: mute/unmute/deafen/undeafen single user or all members in a VC, move one user or mass-move all users between VCs, kick from VC, or lock/unlock/hide/unhide a VC.',
+    description: 'Control Discord voice channels, the bot VC presence, and connected members: mute/unmute/deafen/undeafen single user or all members in a VC, move a user or Athena herself (targetUserIdOrName="bot"/"you") to a VC, mass-move all users between VCs, kick from VC, or lock/unlock/hide/unhide a VC.',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -255,6 +255,20 @@ function cleanSnowflake(raw = '') {
   return m ? m[0] : null;
 }
 
+function scoreNormalizedMatch(candidateName = '', query = '') {
+  const normCand = normalizeSearchText(candidateName);
+  const normQuery = normalizeSearchText(query);
+  if (!normCand || !normQuery) return 0;
+  if (normCand === normQuery) return 100;
+  if (normCand.includes(normQuery)) return 60;
+  const qTokens = normQuery.split(/\s+/).filter(t => t.length >= 2);
+  if (qTokens.length === 0) return 0;
+  const hits = qTokens.filter(t => normCand.includes(t)).length;
+  if (hits === qTokens.length) return 45;
+  if (hits >= Math.max(2, Math.ceil(qTokens.length * 0.6))) return hits * 10;
+  return 0;
+}
+
 async function resolveMemberEntity(guild, query = '', message = null) {
   if (!guild) return null;
   const q = String(query || '').trim();
@@ -274,16 +288,22 @@ async function resolveMemberEntity(guild, query = '', message = null) {
   }
   if (!q) return null;
 
-  const lower = q.toLowerCase().replace(/^@/, '');
+  const cleanQ = q.replace(/^@/, '');
   const list = Array.from(guild.members?.cache?.values?.() || []);
-  return list.find(m =>
-    m.user?.username?.toLowerCase() === lower ||
-    m.displayName?.toLowerCase() === lower ||
-    m.user?.globalName?.toLowerCase() === lower
-  ) || list.find(m =>
-    m.displayName?.toLowerCase().includes(lower) ||
-    m.user?.username?.toLowerCase().includes(lower)
-  ) || null;
+  let best = null;
+  let bestScore = 0;
+  for (const m of list) {
+    const s = Math.max(
+      scoreNormalizedMatch(m.displayName, cleanQ),
+      scoreNormalizedMatch(m.user?.username, cleanQ),
+      scoreNormalizedMatch(m.user?.globalName, cleanQ)
+    );
+    if (s > bestScore) {
+      bestScore = s;
+      best = m;
+    }
+  }
+  return best;
 }
 
 async function resolveChannelEntity(guild, query = '', filterFn = null) {
@@ -299,10 +319,17 @@ async function resolveChannelEntity(guild, query = '', filterFn = null) {
   }
   if (!q) return null;
 
-  const lower = q.toLowerCase().replace(/^#/, '');
-  return pool.find(c => c.name?.toLowerCase() === lower)
-    || pool.find(c => c.name?.toLowerCase().includes(lower))
-    || null;
+  const cleanQ = q.replace(/^#/, '');
+  let best = null;
+  let bestScore = 0;
+  for (const c of pool) {
+    const s = scoreNormalizedMatch(c.name, cleanQ);
+    if (s > bestScore) {
+      bestScore = s;
+      best = c;
+    }
+  }
+  return best;
 }
 
 function resolveVoiceChannelEntity(guild, query = '') {
@@ -320,11 +347,18 @@ function resolveRoleEntity(guild, query = '') {
   const id = cleanSnowflake(q);
   if (id) return guild.roles?.cache?.get(id) || null;
   if (!q) return null;
-  const lower = q.toLowerCase().replace(/^@/, '');
+  const cleanQ = q.replace(/^@/, '');
   const roles = Array.from(guild.roles?.cache?.values?.() || []);
-  return roles.find(r => r.name?.toLowerCase() === lower)
-    || roles.find(r => r.name?.toLowerCase().includes(lower))
-    || null;
+  let best = null;
+  let bestScore = 0;
+  for (const r of roles) {
+    const s = scoreNormalizedMatch(r.name, cleanQ);
+    if (s > bestScore) {
+      bestScore = s;
+      best = r;
+    }
+  }
+  return best;
 }
 
 function parsePermissionFlagsList(raw = '') {
@@ -685,6 +719,23 @@ async function execVoiceControl(args, { message, guild, member, user }) {
     if (action === 'vc_unhide') permUpdate.ViewChannel = true;
     await vc.permissionOverwrites.edit(everyone, permUpdate, { reason: `AI ${action} by ${user.tag}` });
     return { ok: true, action, vc: vc.name };
+  }
+
+  // Bot self-move / join VC request (e.g. "move athena/you to VC")
+  const botId = guild.members?.me?.id || message.client?.user?.id;
+  const qBotCheck = String(args.targetUserIdOrName || '').trim().toLowerCase();
+  if (
+    action === 'move_user' &&
+    (['bot', 'you', 'yourself', 'athena', 'un', 'unna'].includes(qBotCheck) || (botId && qBotCheck.includes(botId)))
+  ) {
+    if (!destVc) return { ok: false, error: 'Destination voice channel not found.' };
+    const { connectToHomeVc } = await import('./voice.js');
+    const connRes = await connectToHomeVc(guild, destVc.id, true).catch(err => ({ success: false, reason: err?.message }));
+    const joined = guild.members?.me?.voice?.channelId === destVc.id || Boolean(connRes?.success);
+    if (!joined) {
+      return { ok: false, error: `Could not join ${destVc.name}: ${connRes?.reason || 'missing Connect permission or voice timeout'}.` };
+    }
+    return { ok: true, action: 'move_bot', to: destVc.name, id: destVc.id };
   }
 
   // Single user VC control
@@ -1188,6 +1239,7 @@ async function execServerConfig(args, { message, guild, member, user }) {
       nextMods[resolved] = enabled;
     }
     db.updateGuildConfig(guild.id, { antinukeModules: nextMods });
+    db.saveCritical?.();
     const activeCount = ALL_ANTINUKE_MODULE_KEYS.filter(k => nextMods[k] !== false).length;
     return {
       ok: true,
@@ -1204,44 +1256,65 @@ async function execServerConfig(args, { message, guild, member, user }) {
       return { ok: false, error: 'Valid punishments: ban, kick, strip, quarantine.' };
     }
     db.updateGuildConfig(guild.id, { antiNukePunishment: p });
+    db.saveCritical?.();
     return { ok: true, action, punishment: p };
   }
 
   if (action === 'set_antinuke_threshold') {
     const n = Math.max(1, Math.min(20, Number.parseInt(args.value, 10) || 1));
     db.updateGuildConfig(guild.id, { antiNukeThreshold: n });
+    db.saveCritical?.();
     return { ok: true, action, threshold: n };
   }
 
   if (action === 'set_homevc') {
     const vc = args.targetChannelOrVcIdOrName ? await resolveVoiceChannelEntity(guild, args.targetChannelOrVcIdOrName) : member?.voice?.channel;
-    if (!vc) return { ok: false, error: 'Specify a voice channel or join one first.' };
+    if (!vc) return { ok: false, error: 'Specify a valid voice channel name or ID, or join one first.' };
+    const me = guild.members?.me;
+    const vcPerms = me && typeof vc.permissionsFor === 'function' ? vc.permissionsFor(me) : null;
+    if (vcPerms && (!vcPerms.has(PermissionFlagsBits.ViewChannel) || !vcPerms.has(PermissionFlagsBits.Connect))) {
+      return { ok: false, error: `Missing ViewChannel or Connect permission in ${vc.name} (${vc.id}).` };
+    }
     db.updateGuildConfig(guild.id, { homeVcId: vc.id });
+    db.saveCritical?.();
     const { connectToHomeVc } = await import('./voice.js');
-    await connectToHomeVc(guild, vc.id, true).catch(() => null);
-    return { ok: true, action, homeVc: vc.name, id: vc.id };
+    const connRes = await connectToHomeVc(guild, vc.id, true).catch(err => ({ success: false, reason: err?.message }));
+    const joinedVc = guild.members?.me?.voice?.channelId === vc.id || Boolean(connRes?.success);
+    return {
+      ok: true,
+      action,
+      homeVc: vc.name,
+      id: vc.id,
+      dbSaved: true,
+      joinedVc,
+      ...(connRes?.success === false ? { connectionNote: connRes.reason || 'Saved in DB, waiting to join VC.' } : {})
+    };
   }
 
   if (action === 'unset_homevc') {
     db.updateGuildConfig(guild.id, { homeVcId: null });
+    db.saveCritical?.();
     const { disconnectHomeVc } = await import('./voice.js');
     disconnectHomeVc(guild.id);
-    return { ok: true, action };
+    return { ok: true, action, dbSaved: true };
   }
 
   if (action === 'antilink_on' || action === 'antilink_off') {
     const on = action.endsWith('_on');
     db.updateGuildConfig(guild.id, { antiLinkEnabled: on, allowAllLinks: !on });
+    db.saveCritical?.();
     return { ok: true, action, enabled: on };
   }
   if (action === 'antiinvite_on' || action === 'antiinvite_off') {
     const on = action.endsWith('_on');
     db.updateGuildConfig(guild.id, { antiInviteEnabled: on, allowInvitesGlobally: !on });
+    db.saveCritical?.();
     return { ok: true, action, enabled: on };
   }
   if (action === 'antispam_on' || action === 'antispam_off') {
     const on = action.endsWith('_on');
     db.updateGuildConfig(guild.id, { antiSpamEnabled: on });
+    db.saveCritical?.();
     return { ok: true, action, enabled: on };
   }
 
@@ -1254,6 +1327,7 @@ async function execServerConfig(args, { message, guild, member, user }) {
     if (action === 'moveprotect_remove') { db.removeMoveProtectedUser(guild.id, target.id); }
     if (action === 'extraowner_add') { db.addExtraOwner(guild.id, target.id); }
     if (action === 'extraowner_remove') { db.removeExtraOwner(guild.id, target.id); }
+    db.saveCritical?.();
     return { ok: true, action, target: cleanDisplayName(target.displayName), targetId: target.id };
   }
 
@@ -1362,6 +1436,24 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
     normalizedTokens.push(tok);
   }
 
+  // Fallback whole-phrase entity resolution (supports stylized multi-word VC/channel/role names like "Leaf Village Firewall")
+  if (rawArgStr && channelsColl.size === 0 && rolesColl.size === 0 && !normalizedTokens.some(t => /^\d{17,20}$|^<[#@]&?!?\d+>$/.test(t))) {
+    const cmdNameLow = (cmd.name || rawName).toLowerCase();
+    if (/vc|channel|log|welcome|leave|sticky|ticket|verify|counting|rate|honeypot/i.test(cmdNameLow)) {
+      const ch = await resolveChannelEntity(guild, rawArgStr);
+      if (ch) {
+        channelsColl.set(ch.id, ch);
+        normalizedTokens.splice(0, normalizedTokens.length, ch.id);
+      }
+    } else if (/role|autorole/i.test(cmdNameLow)) {
+      const rl = resolveRoleEntity(guild, rawArgStr);
+      if (rl && rl.id !== guild.id) {
+        rolesColl.set(rl.id, rl);
+        normalizedTokens.splice(0, normalizedTokens.length, `<@&${rl.id}>`);
+      }
+    }
+  }
+
   const captured = [];
   let dispatchedRichUi = false;
   const extractSummary = (payload) => {
@@ -1424,11 +1516,14 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
       roles: rolesColl,
       users: usersColl,
       members: membersColl,
+      repliedUser: null,
       has: (target) => {
         const tid = target?.id || String(target || '');
         return usersColl.has(tid) || membersColl.has(tid) || channelsColl.has(tid) || rolesColl.has(tid);
       }
     },
+    react: async () => null,
+    delete: async () => null,
     reply: async (p) => handleCapturedReply(p, false)
   };
 
@@ -1449,11 +1544,15 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
       };
       await cmd.executeSlash(mockInt);
     }
+    db.saveCritical?.();
+    const summaryText = captured.join(' | ').slice(0, 450) || `Executed !${cmd.name}`;
+    const looksFailed = /(?:\bPermission Denied\b|\bAccess Denied\b|\bSetup Error\b|\bMissing Permission\b|\bCommand Error\b|\bCould not find\b|\bConnection Failed\b|<a:04_cross_circle:|<a:exclamation_outline1:)/i.test(summaryText);
     return {
-      ok: true,
+      ok: !looksFailed,
       command: cmd.name,
       alreadyReplied: dispatchedRichUi,
-      summary: captured.join(' | ').slice(0, 400) || `Executed !${cmd.name}`
+      ...(looksFailed ? { error: summaryText } : {}),
+      summary: summaryText
     };
   } catch (err) {
     return { ok: false, error: err?.message || `Failed to run !${cmd.name}` };
