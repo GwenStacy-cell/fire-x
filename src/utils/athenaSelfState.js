@@ -212,22 +212,47 @@ function collectGuildLookupLines({ guild, member, channel, combinedText }) {
 }
 
 async function collectCommandLookupLines(promptText = '', prefix = '!') {
-  const tokens = tokenizeLookupQuery(promptText);
-  if (tokens.length === 0) return [];
+  const rawTokens = tokenizeLookupQuery(promptText);
+  if (rawTokens.length === 0) return [];
+  const SYNONYMS = {
+    logs: 'serverlogs',
+    log: 'serverlogs',
+    panel: 'vcpanel',
+    voicepanel: 'vcpanel',
+    protect: 'vcprotect',
+    backup: 'backup',
+    cloud: 'cloudbackup',
+    song: 'play',
+    music: 'play',
+    coins: 'givecoins',
+    prefix: 'setprefix',
+    nuke: 'nuke',
+    enuke: 'enuke',
+    reaction: 'rrsetup',
+    roles: 'role',
+    welcome: 'welcome',
+    autorole: 'autorole',
+    nickname: 'autonick',
+    nick: 'autonick',
+    stats: 'stats',
+    security: 'security',
+    antinuke: 'antinuke'
+  };
+  const tokens = Array.from(new Set(rawTokens.flatMap(t => SYNONYMS[t] ? [t, SYNONYMS[t]] : [t]))).slice(0, 14);
   try {
     const { getCommandDirectoryData, searchCommandsInDirectory } = await import('./commandDirectory.js');
     const dir = await getCommandDirectoryData();
     const hitMap = new Map();
     for (const tok of tokens) {
-      for (const hit of searchCommandsInDirectory(dir, tok).slice(0, 4)) {
+      for (const hit of searchCommandsInDirectory(dir, tok).slice(0, 5)) {
         const prev = hitMap.get(hit.cmd.name);
         if (!prev || hit.score > prev.score) hitMap.set(hit.cmd.name, hit);
       }
     }
-    const topHits = Array.from(hitMap.values()).sort((a, b) => b.score - a.score).slice(0, 5);
+    const topHits = Array.from(hitMap.values()).sort((a, b) => b.score - a.score).slice(0, 8);
     if (topHits.length === 0) return [];
     return [
-      `[MATCHING BOT COMMANDS (Use exact syntax below when explaining how to set up or use features)]`,
+      `[MATCHING BOT COMMANDS (Pass exact commandName + argsText to run_athena_command or dedicated tool)]`,
       ...topHits.map(({ cmd }) => {
         const syn = (cmd.syntaxLines || [])[0] || `${prefix}${cmd.name}`;
         const aliasStr = cmd.aliases?.length ? ` (aliases: ${cmd.aliases.slice(0, 4).join(', ')})` : '';

@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '04 December 2026',
+    version: 'v4.0.80',
+    headline: 'Bot Owner / Self-Move Clearance Fix & Universal 392+ Command AI Dispatcher',
+    summary: 'Fixed a clearance logic flaw where Bot Owners and Extra/Server Owners asking Athena to move themselves to a VC (e.g. "Move me to <vcId>") were rejected by ownership protection, added async guild.channels.fetch() ID fallback across all AI resolvers, and upgraded run_athena_command so any registered Athena command can be invoked naturally via AI with automatic synthetic mention resolution, interactive CV2/Embed forwarding, and strict 4-tier ownership enforcement.',
+    whatsNew: [
+      { title: 'Universal Command Mention & UI Bridge (src/utils/aiActionExecutor.js & athenaSelfState.js)', desc: 'Populates synthetic Discord mentions (users, members, channels, roles, and "me") when dispatching any registered command via run_athena_command, expands command lookup synonyms and top-8 hits, supports slash deferReply/getMember shims, and forwards rich interactive CV2 cards and embeds straight to Discord.' }
+    ],
+    improvements: [
+      { title: 'Tier-1 Bot Owner & Self-Control Resolution (src/utils/aiActionExecutor.js & personaEngine.js)', desc: 'Resolves "me / myself / self / enna / enaku" directly to the speaker, ensures Bot Owner (Tier 1 Root) bypasses lower ownership voice protections, permits self-targeted VC moves/unmutes/undeafens cleanly, and allows authorized owners to invoke DB/config/utility commands via AI while keeping !enuke strictly behind confirmation + passcode 2829 and eval CLI-only.' }
+    ],
+    fixes: [
+      { title: 'Fixed voice_control rejecting "Move me to <vcId>" for Bot Owner and other owners due to self-ID colliding with target ownership checks.' }
+    ]
+  },
+  {
+    date: '04 December 2026',
     version: 'v4.0.79',
     headline: 'Conversational Server Execution Engine in AI Bound Channels, Strict 4-Tier Clearance & Enuke Passcode Gate',
     summary: 'Empowered Athena inside AI-bound channels to understand full channel context naturally and directly execute VC controls (move user, move all, mute/unmute/deafen all, VC lock/hide), moderation (timeout, quarantine, warn, kick, ban, purge), server-wide channel & category modifications (sync all channels to categories, edit permissions across all channels, create/delete channels & categories, roles, !rrsetup menus) while strictly enforcing Athena 4-Tier Ownership Clearance and a mandatory Bot-Owner-only confirmation + passcode gate for !enuke.',

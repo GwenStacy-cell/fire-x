@@ -1,4 +1,4 @@
-import { ChannelType, EmbedBuilder, PermissionFlagsBits } from 'discord.js';
+import { ChannelType, Collection, EmbedBuilder, MessageFlags, PermissionFlagsBits } from 'discord.js';
 import db from '../database.js';
 import {
   canModerate,
@@ -23,10 +23,7 @@ const ENUKE_CHALLENGE_TTL_MS = 2 * 60 * 1000;
 const pendingEnukeChallenges = new Map(); // `${channelId}:${userId}` -> challenge
 
 const BLOCKED_PASS_THROUGH_COMMANDS = new Set([
-  'enuke', 'emergencynuke', 'fck', 'eval', 'exec', 'ezal',
-  'db', 'database', 'botdb', 'dbbackup', 'dbrestore', 'dbexport',
-  'cloudbackup', 'cloudsync', 'dblist', 'remoteadmin', 'globalcontrols',
-  'aimode', 'athenaai', 'askai', 'aichannel'
+  'enuke', 'emergencynuke', 'fck', 'eval', 'exec', 'ezal'
 ]);
 
 const PERMISSION_ALIAS_MAP = {
@@ -211,12 +208,12 @@ export const AI_ACTION_DECLARATIONS = [
   },
   {
     name: 'run_athena_command',
-    description: 'Execute any other registered Athena prefix command (such as clearwarns, warnings, purge, slowmode, unbanall, lock, unlock, hide, unhide, autonick, setprefix, poll, ping, serverinfo, etc.) while strictly enforcing Athena ownership clearance.',
+    description: 'Universal executor for ANY of Athena 392+ prefix/slash commands not covered above (e.g. vcpanel, dashboard, help, security, antinuke, cammode, vcprotect, moveprotect, extraowner, firewall, raidmode, anomaly, dualkey, modmode, honeypot, welcome, leave, autorole, autonick, ticket, ticketpanel, modmail, verify, sticky, trigger, autoreact, quote, stats, serverinfo, userinfo, avatar, warnings, clearwarns, unbanall, purge, afk, poll, giveaway, starboard, serverlogs, prefix, accent, backup, cloudbackup, noprefix, botblacklist, givecoins, aimode, play, skip, stop, tts, weather, stock, etc.) while strictly enforcing Athena ownership clearance.',
     parameters: {
       type: 'OBJECT',
       properties: {
-        commandName: { type: 'STRING', description: 'Exact command name without prefix (e.g. purge, slowmode, warnings).' },
-        argsText: { type: 'STRING', description: 'Space-separated arguments to pass after the command.' }
+        commandName: { type: 'STRING', description: 'Exact command name without prefix (e.g. vcpanel, security, welcome, sticky, purge, play).' },
+        argsText: { type: 'STRING', description: 'Space-separated arguments/IDs/@mentions to pass after the command.' }
       },
       required: ['commandName']
     }
@@ -253,8 +250,15 @@ function cleanSnowflake(raw = '') {
 async function resolveMemberEntity(guild, query = '', message = null) {
   if (!guild) return null;
   const q = String(query || '').trim();
-  const mentioned = message?.mentions?.members?.first?.();
-  if (!q && mentioned) return mentioned;
+  const lowerSelf = q.toLowerCase();
+  if (!q || ['me', 'myself', 'self', 'enaku', 'enna', 'ennai', 'naan', 'na'].includes(lowerSelf)) {
+    const mentioned = !q ? message?.mentions?.members?.first?.() : null;
+    if (mentioned) return mentioned;
+    if (message?.member) return message.member;
+    if (message?.author?.id) {
+      return guild.members?.cache?.get(message.author.id) || await guild.members?.fetch?.(message.author.id).catch(() => null);
+    }
+  }
 
   const id = cleanSnowflake(q);
   if (id) {
@@ -274,7 +278,7 @@ async function resolveMemberEntity(guild, query = '', message = null) {
   ) || null;
 }
 
-function resolveChannelEntity(guild, query = '', filterFn = null) {
+async function resolveChannelEntity(guild, query = '', filterFn = null) {
   if (!guild) return null;
   const q = String(query || '').trim();
   const id = cleanSnowflake(q);
@@ -282,7 +286,7 @@ function resolveChannelEntity(guild, query = '', filterFn = null) {
   const pool = filterFn ? channels.filter(filterFn) : channels;
 
   if (id) {
-    const byId = pool.find(c => c.id === id) || guild.channels?.cache?.get(id);
+    const byId = pool.find(c => c.id === id) || guild.channels?.cache?.get(id) || await guild.channels?.fetch?.(id).catch(() => null);
     if (byId && (!filterFn || filterFn(byId))) return byId;
   }
   if (!q) return null;
@@ -349,10 +353,18 @@ function isTargetImmuneToActor(guild, actorMember, targetMember) {
   return null;
 }
 
-function isProtectedFromExtraVoiceControl(guild, actorId, targetId) {
+function isProtectedFromExtraVoiceControl(guild, actorId, targetId, action = '') {
+  // Moving or unmuting/undeafening yourself is always allowed for any authorized user
+  if (actorId === targetId && ['move_user', 'unmute_user', 'undeafen_user'].includes(action)) {
+    return false;
+  }
+  // Bot Owner (Tier 1 Root) bypasses ALL ownership protection barriers
+  if (isBotOwnerSync(actorId)) return false;
+  // Protected higher/equal ownership tiers cannot be controlled by lower tiers
   if (isBotOwnerSync(targetId)) return true;
-  if (guild.ownerId === targetId && !isBotOwnerSync(actorId)) return true;
-  if (!isBotOwnerSync(actorId) && guild.ownerId !== actorId && isExtraOwner(guild.id, targetId)) return true;
+  if (guild.ownerId === actorId) return false;
+  if (guild.ownerId === targetId) return true;
+  if (isExtraOwner(guild.id, targetId)) return true;
   return false;
 }
 
@@ -547,9 +559,9 @@ async function execVoiceControl(args, { message, guild, member, user }) {
 
   const isRoot = isBotOwnerSync(user.id) || guild.ownerId === user.id;
   const srcVc = args.sourceVcIdOrName
-    ? resolveVoiceChannelEntity(guild, args.sourceVcIdOrName)
-    : (member?.voice?.channel || resolveVoiceChannelEntity(guild, ''));
-  const destVc = args.destVcIdOrName ? resolveVoiceChannelEntity(guild, args.destVcIdOrName) : null;
+    ? await resolveVoiceChannelEntity(guild, args.sourceVcIdOrName)
+    : (member?.voice?.channel || await resolveVoiceChannelEntity(guild, ''));
+  const destVc = args.destVcIdOrName ? await resolveVoiceChannelEntity(guild, args.destVcIdOrName) : null;
 
   if (action === 'move_all') {
     if (!srcVc) return { ok: false, error: 'Source voice channel not found. Join a VC or specify the source VC.' };
@@ -560,7 +572,11 @@ async function execVoiceControl(args, { message, guild, member, user }) {
     let skipped = 0;
     let failed = 0;
     for (const m of srcVc.members.values()) {
-      if (!isRoot && (db.isMoveProtected(guild.id, m.id) || isProtectedFromExtraVoiceControl(guild, user.id, m.id))) {
+      if (!isRoot && (db.isMoveProtected(guild.id, m.id) || isProtectedFromExtraVoiceControl(guild, user.id, m.id, 'move_all'))) {
+        skipped++;
+        continue;
+      }
+      if (!isBotOwnerSync(user.id) && isBotOwnerSync(m.id)) {
         skipped++;
         continue;
       }
@@ -615,8 +631,11 @@ async function execVoiceControl(args, { message, guild, member, user }) {
   if (!target) return { ok: false, error: 'Could not find that member in the server.' };
   if (!target.voice?.channel) return { ok: false, error: `${cleanDisplayName(target.displayName)} is not currently connected to any voice channel.` };
 
-  if (['mute_user', 'deafen_user', 'move_user', 'vc_kick'].includes(action)) {
-    if (isProtectedFromExtraVoiceControl(guild, user.id, target.id)) {
+  const isSelfAction = target.id === user.id;
+  const isSelfBenignVc = isSelfAction && ['move_user', 'unmute_user', 'undeafen_user'].includes(action);
+
+  if (!isSelfBenignVc && ['mute_user', 'deafen_user', 'move_user', 'vc_kick'].includes(action)) {
+    if (isProtectedFromExtraVoiceControl(guild, user.id, target.id, action)) {
       return denyClearance('Higher Ownership', `${cleanDisplayName(target.displayName)} holds higher or equal ownership protection.`);
     }
     if (member && !isRoot && !canModerate(member, target)) {
@@ -624,10 +643,10 @@ async function execVoiceControl(args, { message, guild, member, user }) {
     }
   }
 
-  if ((action === 'mute_user' || action === 'deafen_user' || action === 'vc_kick') && !isRoot && db.isVcProtected(guild.id, target.id)) {
+  if (!isSelfBenignVc && (action === 'mute_user' || action === 'deafen_user' || action === 'vc_kick') && !isRoot && db.isVcProtected(guild.id, target.id)) {
     return { ok: false, denied: true, error: `${cleanDisplayName(target.displayName)} is protected by VC Protect (Server Owner / Bot Owner required to bypass).` };
   }
-  if ((action === 'move_user' || action === 'vc_kick') && !isRoot && db.isMoveProtected(guild.id, target.id)) {
+  if (!isSelfBenignVc && (action === 'move_user' || action === 'vc_kick') && !isRoot && db.isMoveProtected(guild.id, target.id)) {
     return { ok: false, denied: true, error: `${cleanDisplayName(target.displayName)} is protected by Move Protect (Server Owner / Bot Owner required to bypass).` };
   }
 
@@ -751,7 +770,7 @@ async function execChannelManage(args, { message, guild, channel, user }) {
   if (!clr.allowed) return denyClearance(clr.requiredClearance, clr.reason);
 
   if (action === 'sync_all_categories') {
-    const filterCat = args.destCategoryIdOrName ? resolveCategoryEntity(guild, args.destCategoryIdOrName) : null;
+    const filterCat = args.destCategoryIdOrName ? await resolveCategoryEntity(guild, args.destCategoryIdOrName) : null;
     const candidates = Array.from(guild.channels.cache.values()).filter(c => {
       if (!c?.parent) return false;
       if (filterCat && c.parentId !== filterCat.id) return false;
@@ -777,7 +796,7 @@ async function execChannelManage(args, { message, guild, channel, user }) {
   }
 
   if (action === 'sync_channel') {
-    const ch = args.targetChannelIdOrName ? resolveChannelEntity(guild, args.targetChannelIdOrName) : channel;
+    const ch = args.targetChannelIdOrName ? await resolveChannelEntity(guild, args.targetChannelIdOrName) : channel;
     if (!ch) return { ok: false, error: 'Channel not found.' };
     if (!ch.parent) return { ok: false, error: `#${ch.name} is not inside a category.` };
     await ch.lockPermissions();
@@ -798,13 +817,13 @@ async function execChannelManage(args, { message, guild, channel, user }) {
     const permPatch = Object.fromEntries(permNames.map(p => [p, state]));
 
     if (action === 'set_channel_permissions') {
-      const ch = args.targetChannelIdOrName ? resolveChannelEntity(guild, args.targetChannelIdOrName) : channel;
+      const ch = args.targetChannelIdOrName ? await resolveChannelEntity(guild, args.targetChannelIdOrName) : channel;
       if (!ch) return { ok: false, error: 'Channel not found.' };
       await ch.permissionOverwrites.edit(targetObj, permPatch, { reason: `AI Perm Update by ${user.tag}` });
       return { ok: true, action, channel: `#${ch.name}`, target: targetObj.name || cleanDisplayName(targetObj.displayName), permissions: permNames, state: args.permissionState || 'deny' };
     }
 
-    const filterCat = args.destCategoryIdOrName ? resolveCategoryEntity(guild, args.destCategoryIdOrName) : null;
+    const filterCat = args.destCategoryIdOrName ? await resolveCategoryEntity(guild, args.destCategoryIdOrName) : null;
     const typeFilter = args.channelTypeFilter || 'all';
     const targets = Array.from(guild.channels.cache.values()).filter(c => {
       if (!c?.permissionOverwrites) return false;
@@ -841,7 +860,7 @@ async function execChannelManage(args, { message, guild, channel, user }) {
     if (!rawName) return { ok: false, error: 'Provide a name for the new channel.' };
     const type = action === 'create_category' ? ChannelType.GuildCategory : action === 'create_voice_channel' ? ChannelType.GuildVoice : ChannelType.GuildText;
     const cleanName = type === ChannelType.GuildText ? rawName.toLowerCase().replace(/[^a-z0-9-_]/g, '-').slice(0, 95) : rawName.slice(0, 95);
-    const parent = args.destCategoryIdOrName ? resolveCategoryEntity(guild, args.destCategoryIdOrName) : null;
+    const parent = args.destCategoryIdOrName ? await resolveCategoryEntity(guild, args.destCategoryIdOrName) : null;
     markPendingSelfCreate(guild.id, 'channel', cleanName);
     const created = await guild.channels.create({
       name: cleanName,
@@ -853,7 +872,7 @@ async function execChannelManage(args, { message, guild, channel, user }) {
   }
 
   if (action === 'delete_channel') {
-    const targetCh = resolveChannelEntity(guild, args.targetChannelIdOrName);
+    const targetCh = await resolveChannelEntity(guild, args.targetChannelIdOrName);
     if (!targetCh) return { ok: false, error: 'Channel to delete not found.' };
     const name = targetCh.name;
     const id = targetCh.id;
@@ -862,7 +881,7 @@ async function execChannelManage(args, { message, guild, channel, user }) {
   }
 
   if (action === 'delete_category') {
-    const cat = resolveCategoryEntity(guild, args.targetChannelIdOrName || args.destCategoryIdOrName);
+    const cat = await resolveCategoryEntity(guild, args.targetChannelIdOrName || args.destCategoryIdOrName);
     if (!cat) return { ok: false, error: 'Category not found.' };
     const name = cat.name;
     const children = guild.channels.cache.filter(c => c.parentId === cat.id);
@@ -873,7 +892,7 @@ async function execChannelManage(args, { message, guild, channel, user }) {
     return { ok: true, action, deletedCategory: name, preservedChildren: children.size };
   }
 
-  const ch = args.targetChannelIdOrName ? resolveChannelEntity(guild, args.targetChannelIdOrName) : channel;
+  const ch = args.targetChannelIdOrName ? await resolveChannelEntity(guild, args.targetChannelIdOrName) : channel;
   if (!ch) return { ok: false, error: 'Target channel not found.' };
 
   if (action === 'rename_channel') {
@@ -891,7 +910,7 @@ async function execChannelManage(args, { message, guild, channel, user }) {
   }
 
   if (action === 'move_channel_to_category') {
-    const cat = resolveCategoryEntity(guild, args.destCategoryIdOrName);
+    const cat = await resolveCategoryEntity(guild, args.destCategoryIdOrName);
     if (!cat) return { ok: false, error: 'Destination category not found.' };
     await ch.setParent(cat.id, { reason: `AI Move to category by ${user.tag}` });
     return { ok: true, action, channel: `#${ch.name}`, category: cat.name };
@@ -984,7 +1003,7 @@ async function execReactionRoleSetup(args, { message, guild, channel, user }) {
     return { ok: false, error: 'Provide at least one emoji-to-role mapping.' };
   }
 
-  const targetChannel = args.channelIdOrName ? resolveChannelEntity(guild, args.channelIdOrName) : channel;
+  const targetChannel = args.channelIdOrName ? await resolveChannelEntity(guild, args.channelIdOrName) : channel;
   if (!targetChannel?.send) return { ok: false, error: 'Target text channel not found.' };
 
   const mappings = [];
@@ -1055,7 +1074,7 @@ async function execServerConfig(args, { message, guild, member, user }) {
   if (!clr.allowed) return denyClearance(clr.requiredClearance, clr.reason);
 
   if (action === 'set_homevc') {
-    const vc = args.targetChannelOrVcIdOrName ? resolveVoiceChannelEntity(guild, args.targetChannelOrVcIdOrName) : member?.voice?.channel;
+    const vc = args.targetChannelOrVcIdOrName ? await resolveVoiceChannelEntity(guild, args.targetChannelOrVcIdOrName) : member?.voice?.channel;
     if (!vc) return { ok: false, error: 'Specify a voice channel or join one first.' };
     db.updateGuildConfig(guild.id, { homeVcId: vc.id });
     const { connectToHomeVc } = await import('./voice.js');
@@ -1112,32 +1131,124 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
   const rawName = String(args.commandName || '').toLowerCase().trim().replace(/^[!/]/, '');
   if (!rawName) return { ok: false, error: 'Command name required.' };
   if (BLOCKED_PASS_THROUGH_COMMANDS.has(rawName)) {
-    return { ok: false, denied: true, error: `Command "${rawName}" cannot run via generic passthrough (use dedicated verification flow).` };
+    return { ok: false, denied: true, error: `Command "${rawName}" must run through dedicated confirmation flow (use request_enuke for enuke).` };
   }
 
   const { default: commandMap } = await import('../commands/loader.js');
   const cmd = commandMap.get(rawName);
   if (!cmd) return { ok: false, error: `Unknown Athena command: ${rawName}` };
   if (BLOCKED_PASS_THROUGH_COMMANDS.has(cmd.name)) {
-    return { ok: false, denied: true, error: `Command "${cmd.name}" cannot run via generic passthrough.` };
+    return { ok: false, denied: true, error: `Command "${cmd.name}" must run through dedicated confirmation flow.` };
   }
 
   const clr = checkCommandClearance(cmd.name || rawName, user.id, guild);
   if (!clr.allowed) return denyClearance(clr.requiredClearance, clr.reason);
 
-  const argTokens = String(args.argsText || '').trim() ? String(args.argsText).trim().split(/\s+/) : [];
-  const captured = [];
-  const capturePayload = (payload) => {
-    if (typeof payload === 'string') captured.push(payload);
-    else if (payload?.content) captured.push(payload.content);
-    else if (Array.isArray(payload?.components)) {
-      const txt = JSON.stringify(payload.components).match(/"content":"([^"]+)"/g) || [];
-      if (txt.length) captured.push(txt.map(s => s.slice(11, -1)).join(' | '));
-    } else if (Array.isArray(payload?.embeds) && payload.embeds[0]) {
-      const e = payload.embeds[0].data || payload.embeds[0];
-      captured.push([e.title, e.description].filter(Boolean).join(': '));
+  const rawArgStr = String(args.argsText || '').trim();
+  const argTokens = rawArgStr ? rawArgStr.split(/\s+/) : [];
+
+  // Populate synthetic Discord mention collections so prefix commands work identically to raw typed commands
+  const usersColl = new Collection(message.mentions?.users || []);
+  const membersColl = new Collection(message.mentions?.members || []);
+  const channelsColl = new Collection(message.mentions?.channels || []);
+  const rolesColl = new Collection(message.mentions?.roles || []);
+
+  const normalizedTokens = [];
+  for (const tok of argTokens) {
+    if (['me', 'myself', 'self'].includes(tok.toLowerCase()) && message.member) {
+      usersColl.set(user.id, user);
+      membersColl.set(user.id, message.member);
+      normalizedTokens.push(`<@${user.id}>`);
+      continue;
     }
-    return { id: `ai_exec_${Date.now()}`, edit: async () => null, delete: async () => null };
+    const idMatch = tok.match(/^<(@!?|#|@&)?(\d{17,20})>$/) || tok.match(/^(\d{17,20})$/);
+    if (idMatch) {
+      const id = idMatch[idMatch.length - 1];
+      const ch = guild.channels?.cache?.get(id);
+      const rl = guild.roles?.cache?.get(id);
+      if (ch) channelsColl.set(ch.id, ch);
+      else if (rl) rolesColl.set(rl.id, rl);
+      else {
+        const mem = guild.members?.cache?.get(id) || await guild.members?.fetch?.(id).catch(() => null);
+        if (mem) {
+          membersColl.set(mem.id, mem);
+          if (mem.user) usersColl.set(mem.id, mem.user);
+        }
+      }
+      normalizedTokens.push(tok);
+      continue;
+    }
+    if (tok.startsWith('#') && tok.length > 1) {
+      const ch = await resolveChannelEntity(guild, tok.slice(1));
+      if (ch) {
+        channelsColl.set(ch.id, ch);
+        normalizedTokens.push(`<#${ch.id}>`);
+        continue;
+      }
+    }
+    if (tok.startsWith('@') && tok.length > 1) {
+      const mem = await resolveMemberEntity(guild, tok.slice(1), message);
+      if (mem) {
+        membersColl.set(mem.id, mem);
+        if (mem.user) usersColl.set(mem.id, mem.user);
+        normalizedTokens.push(`<@${mem.id}>`);
+        continue;
+      }
+      const rl = resolveRoleEntity(guild, tok.slice(1));
+      if (rl && rl.id !== guild.id) {
+        rolesColl.set(rl.id, rl);
+        normalizedTokens.push(`<@&${rl.id}>`);
+        continue;
+      }
+    }
+    normalizedTokens.push(tok);
+  }
+
+  const captured = [];
+  let dispatchedRichUi = false;
+  const extractSummary = (payload) => {
+    if (typeof payload === 'string') return payload;
+    if (payload?.content) return payload.content;
+    if (Array.isArray(payload?.components)) {
+      const txt = JSON.stringify(payload.components).match(/"content":"([^"]+)"/g) || [];
+      if (txt.length) return txt.map(s => s.slice(11, -1)).join(' | ');
+    }
+    if (Array.isArray(payload?.embeds) && payload.embeds[0]) {
+      const e = payload.embeds[0].data || payload.embeds[0];
+      return [e.title, e.description].filter(Boolean).join(': ');
+    }
+    return '';
+  };
+
+  const handleCapturedReply = async (payload, isEdit = false) => {
+    const txt = extractSummary(payload);
+    if (txt) captured.push(txt);
+
+    const hasInteractiveUi =
+      Boolean(payload?.files?.length) ||
+      Boolean(payload?.embeds?.length) ||
+      (Array.isArray(payload?.components) && payload.components.some(c => {
+        const t = c?.type ?? c?.data?.type;
+        if (t === 1 || t === 17) return true;
+        return Array.isArray(c?.components) && c.components.length > 0;
+      }));
+
+    if (!isEdit && hasInteractiveUi && typeof message.channel?.send === 'function') {
+      const sent = await message.channel.send(payload).catch(() => null);
+      if (sent) {
+        dispatchedRichUi = true;
+        return sent;
+      }
+    }
+    return {
+      id: `ai_exec_${Date.now()}`,
+      edit: async (nextP) => {
+        const nextTxt = extractSummary(nextP);
+        if (nextTxt) captured.push(nextTxt);
+        return null;
+      },
+      delete: async () => null
+    };
   };
 
   const syntheticMsg = {
@@ -1149,29 +1260,43 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
     member: message.member,
     author: user,
     client: message.client,
-    content: `!${cmd.name}${argTokens.length ? ' ' + argTokens.join(' ') : ''}`,
+    content: `!${cmd.name}${normalizedTokens.length ? ' ' + normalizedTokens.join(' ') : ''}`,
     mentions: {
-      channels: message.mentions?.channels,
-      roles: message.mentions?.roles,
-      users: message.mentions?.users,
-      members: message.mentions?.members,
-      has: (...a) => message.mentions?.has?.(...a)
+      channels: channelsColl,
+      roles: rolesColl,
+      users: usersColl,
+      members: membersColl,
+      has: (target) => {
+        const tid = target?.id || String(target || '');
+        return usersColl.has(tid) || membersColl.has(tid) || channelsColl.has(tid) || rolesColl.has(tid);
+      }
     },
-    reply: async (p) => capturePayload(p)
+    reply: async (p) => handleCapturedReply(p, false)
   };
 
   try {
     if (cmd.executePrefix) {
-      await cmd.executePrefix(syntheticMsg, argTokens);
+      await cmd.executePrefix(syntheticMsg, normalizedTokens);
     } else if (cmd.executeSlash) {
       const { createMockInteraction } = await import('./mockInteraction.js');
-      const mockInt = createMockInteraction(syntheticMsg, argTokens, cmd);
-      mockInt.reply = async (p) => capturePayload(p);
-      mockInt.editReply = async (p) => capturePayload(p);
-      mockInt.followUp = async (p) => capturePayload(p);
+      const mockInt = createMockInteraction(syntheticMsg, normalizedTokens, cmd);
+      mockInt.reply = async (p) => handleCapturedReply(p, false);
+      mockInt.editReply = async (p) => handleCapturedReply(p, true);
+      mockInt.followUp = async (p) => handleCapturedReply(p, false);
+      mockInt.deferReply = async () => null;
+      mockInt.deleteReply = async () => null;
+      mockInt.options.getMember = (name) => {
+        const u = mockInt.options.getUser?.(name);
+        return u ? (guild.members?.cache?.get(u.id) || null) : (membersColl.first() || null);
+      };
       await cmd.executeSlash(mockInt);
     }
-    return { ok: true, command: cmd.name, summary: captured.join(' | ').slice(0, 400) || `Executed !${cmd.name}` };
+    return {
+      ok: true,
+      command: cmd.name,
+      alreadyReplied: dispatchedRichUi,
+      summary: captured.join(' | ').slice(0, 400) || `Executed !${cmd.name}`
+    };
   } catch (err) {
     return { ok: false, error: err?.message || `Failed to run !${cmd.name}` };
   }
