@@ -8,8 +8,131 @@ import { buildAthenaSelfAwarenessBrief, detectConversationLanguageHint } from '.
  */
 const responseCache = new Map();
 const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
-// Short-lived per-model backoff cache so 404/503 models don't stall live chat on every turn
+// Short-lived per-model backoff caches so 404/503 models don't stall live chat on every turn
 const geminiModelCooldowns = new Map(); // modelId -> expiresAtMs
+const openaiModelCooldowns = new Map(); // modelId -> expiresAtMs
+
+function convertSchemaNodeToOpenAI(node) {
+  if (!node || typeof node !== 'object') return node;
+  const out = {};
+  for (const [k, v] of Object.entries(node)) {
+    if (k === 'type' && typeof v === 'string') {
+      out.type = v.toLowerCase();
+    } else if (k === 'properties' && v && typeof v === 'object') {
+      out.properties = {};
+      for (const [pk, pv] of Object.entries(v)) {
+        out.properties[pk] = convertSchemaNodeToOpenAI(pv);
+      }
+    } else if (k === 'items' && v && typeof v === 'object') {
+      out.items = convertSchemaNodeToOpenAI(v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+export function toOpenAITools(declarations = []) {
+  return (declarations || []).map(d => ({
+    type: 'function',
+    function: {
+      name: d.name,
+      description: d.description || '',
+      parameters: convertSchemaNodeToOpenAI(d.parameters || { type: 'object', properties: {} })
+    }
+  }));
+}
+
+async function runOpenAICompatibleLoop({
+  apiUrl,
+  apiKey,
+  modelId,
+  messages,
+  tools = null,
+  onToolCall = null,
+  temperature = 0.55,
+  maxTokens = 1200,
+  timeoutMs = 16000
+}) {
+  const openAiTools = Array.isArray(tools) && tools.length > 0 && typeof onToolCall === 'function' ? toOpenAITools(tools) : null;
+  const turnMessages = messages.map(m => ({ ...m }));
+  const executedActions = [];
+  let alreadyReplied = false;
+
+  for (let round = 0; round < (openAiTools ? 4 : 1); round++) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    let res;
+    try {
+      res = await fetch(apiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+          model: modelId,
+          messages: turnMessages,
+          ...(openAiTools ? { tools: openAiTools, tool_choice: 'auto' } : {}),
+          temperature,
+          max_tokens: maxTokens
+        }),
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    if (!res.ok) {
+      return { ok: false, status: res.status };
+    }
+
+    const data = await res.json();
+    const msg = data?.choices?.[0]?.message;
+    if (!msg) return { ok: false, status: 500 };
+
+    const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+    if (openAiTools && toolCalls.length > 0 && round < 3) {
+      turnMessages.push({
+        role: 'assistant',
+        content: msg.content || null,
+        tool_calls: toolCalls
+      });
+      for (const tc of toolCalls) {
+        const fnName = tc.function?.name;
+        let parsedArgs = {};
+        try {
+          parsedArgs = tc.function?.arguments ? JSON.parse(tc.function.arguments) : {};
+        } catch {
+          parsedArgs = {};
+        }
+        let actionResult = { ok: false, error: 'Action handler failed.' };
+        try {
+          actionResult = await onToolCall(fnName, parsedArgs);
+        } catch (err) {
+          actionResult = { ok: false, error: err?.message || 'Action execution threw an error.' };
+        }
+        if (actionResult?.alreadyReplied) alreadyReplied = true;
+        executedActions.push({ name: fnName, args: parsedArgs, result: actionResult });
+        turnMessages.push({
+          role: 'tool',
+          tool_call_id: tc.id || `call_${round}_${fnName}`,
+          content: JSON.stringify(actionResult)
+        });
+      }
+      continue;
+    }
+
+    const text = typeof msg.content === 'string' ? msg.content.trim() : '';
+    return {
+      ok: Boolean(text),
+      text,
+      executedActions,
+      alreadyReplied
+    };
+  }
+  return { ok: false, status: 500 };
+}
 
 /**
  * Rolling conversational memory per channel so Athena remembers chat context like a real friend
@@ -478,7 +601,72 @@ export async function generateAIResponse(prompt, context = {}) {
     geminiContents.push({ role: 'user', parts: [{ text: currentUserTurnText }] });
   }
 
-  // Tier 1: Google Gemini Pipeline (verified active models first + instant cooldown failover)
+  // Tier 1: ChatGPT / OpenAI Primary Engine (active whenever OPENAI_API_KEY is configured)
+  const openaiKey = process.env.OPENAI_API_KEY?.trim();
+  if (openaiKey) {
+    const baseUrl = (process.env.OPENAI_BASE_URL?.trim() || 'https://api.openai.com/v1').replace(/\/+$/, '');
+    const chatUrl = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
+    const userOpenAiModel = process.env.OPENAI_MODEL?.trim();
+    const openAiCandidates = [
+      ...(userOpenAiModel ? [userOpenAiModel] : []),
+      'gpt-4o-mini',
+      'gpt-4.1-mini',
+      'gpt-4o'
+    ].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i);
+
+    const openAiDisplayNames = {
+      'gpt-4o-mini': 'ChatGPT (gpt-4o-mini)',
+      'gpt-4.1-mini': 'ChatGPT (gpt-4.1-mini)',
+      'gpt-4o': 'ChatGPT (gpt-4o)'
+    };
+
+    const nowMs = Date.now();
+    const activeOpenAi = openAiCandidates.filter(id => (openaiModelCooldowns.get(id) || 0) <= nowMs);
+    const orderedOpenAi = activeOpenAi.length > 0 ? activeOpenAi : openAiCandidates;
+
+    for (const oModel of orderedOpenAi) {
+      try {
+        const res = await runOpenAICompatibleLoop({
+          apiUrl: chatUrl,
+          apiKey: openaiKey,
+          modelId: oModel,
+          messages: openAiMessages,
+          tools: context.tools,
+          onToolCall: context.onToolCall,
+          temperature: isConversational ? 0.55 : 0.65,
+          maxTokens: isConversational ? 1000 : 2500,
+          timeoutMs: Array.isArray(context.tools) && context.tools.length ? 18000 : 14000
+        });
+        if (res.ok && res.text) {
+          openaiModelCooldowns.delete(oModel);
+          const cleanedText = formatOutput(res.text);
+          if (cleanedText) {
+            const displayModel = openAiDisplayNames[oModel] || `ChatGPT (${oModel})`;
+            if (!bypassCache && (!res.executedActions || res.executedActions.length === 0)) {
+              responseCache.set(cacheKey, { text: cleanedText, model: displayModel, timestamp: Date.now() });
+            }
+            return {
+              success: true,
+              text: cleanedText,
+              model: displayModel,
+              imageUrl: liveImageUrl,
+              executedActions: res.executedActions || [],
+              alreadyReplied: Boolean(res.alreadyReplied),
+              latencyMs: Date.now() - startTime
+            };
+          }
+        } else if (res.status === 404) {
+          openaiModelCooldowns.set(oModel, Date.now() + 6 * 60 * 60 * 1000);
+        } else if (res.status === 429 || res.status >= 500) {
+          openaiModelCooldowns.set(oModel, Date.now() + 90 * 1000);
+        }
+      } catch {
+        openaiModelCooldowns.set(oModel, Date.now() + 30 * 1000);
+      }
+    }
+  }
+
+  // Tier 2: Google Gemini Fallback (when OPENAI_API_KEY is unset or unavailable)
   const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.GEMINI_KEY;
   if (geminiKey) {
     const userModel = process.env.GEMINI_MODEL?.trim();
@@ -630,61 +818,36 @@ export async function generateAIResponse(prompt, context = {}) {
     }
   }
 
-  // Tier 2: Groq API (if GROQ_API_KEY configured — great multilingual/Llama-3.3 speed)
+  // Tier 3: Groq API (if GROQ_API_KEY configured — great multilingual/Llama-3.3 speed)
   const groqKey = process.env.GROQ_API_KEY?.trim();
   if (groqKey) {
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 18000);
-      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKey}` },
-        body: JSON.stringify({
-          model: process.env.GROQ_MODEL?.trim() || 'llama-3.3-70b-versatile',
-          messages: openAiMessages,
-          temperature: isConversational ? 0.85 : 0.7,
-          max_tokens: isConversational ? 1600 : 2500
-        }),
-        signal: controller.signal
+      const res = await runOpenAICompatibleLoop({
+        apiUrl: 'https://api.groq.com/openai/v1/chat/completions',
+        apiKey: groqKey,
+        modelId: process.env.GROQ_MODEL?.trim() || 'llama-3.3-70b-versatile',
+        messages: openAiMessages,
+        tools: context.tools,
+        onToolCall: context.onToolCall,
+        temperature: isConversational ? 0.55 : 0.65,
+        maxTokens: isConversational ? 1200 : 2500,
+        timeoutMs: 18000
       });
-      clearTimeout(timeoutId);
-      if (res.ok) {
-        const data = await res.json();
-        const text = data?.choices?.[0]?.message?.content;
-        if (text && text.trim()) {
-          const cleanedText = formatOutput(text.trim());
-          if (!bypassCache) responseCache.set(cacheKey, { text: cleanedText, model: 'Groq Llama 3.3', timestamp: Date.now() });
-          return { success: true, text: cleanedText, model: 'Groq Llama 3.3', imageUrl: liveImageUrl, latencyMs: Date.now() - startTime };
-        }
-      }
-    } catch { /* cascade */ }
-  }
-
-  // Tier 3: OpenAI API (if OPENAI_API_KEY configured)
-  const openaiKey = process.env.OPENAI_API_KEY?.trim();
-  if (openaiKey) {
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 18000);
-      const res = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${openaiKey}` },
-        body: JSON.stringify({
-          model: process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini',
-          messages: openAiMessages,
-          temperature: isConversational ? 0.85 : 0.7,
-          max_tokens: isConversational ? 1600 : 2500
-        }),
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
-      if (res.ok) {
-        const data = await res.json();
-        const text = data?.choices?.[0]?.message?.content;
-        if (text && text.trim()) {
-          const cleanedText = formatOutput(text.trim());
-          if (!bypassCache) responseCache.set(cacheKey, { text: cleanedText, model: 'OpenAI', timestamp: Date.now() });
-          return { success: true, text: cleanedText, model: 'OpenAI', imageUrl: liveImageUrl, latencyMs: Date.now() - startTime };
+      if (res.ok && res.text) {
+        const cleanedText = formatOutput(res.text);
+        if (cleanedText) {
+          if (!bypassCache && (!res.executedActions || res.executedActions.length === 0)) {
+            responseCache.set(cacheKey, { text: cleanedText, model: 'Groq Llama 3.3', timestamp: Date.now() });
+          }
+          return {
+            success: true,
+            text: cleanedText,
+            model: 'Groq Llama 3.3',
+            imageUrl: liveImageUrl,
+            executedActions: res.executedActions || [],
+            alreadyReplied: Boolean(res.alreadyReplied),
+            latencyMs: Date.now() - startTime
+          };
         }
       }
     } catch { /* cascade */ }

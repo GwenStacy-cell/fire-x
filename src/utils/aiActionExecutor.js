@@ -1,5 +1,5 @@
 import { ChannelType, Collection, EmbedBuilder, MessageFlags, PermissionFlagsBits } from 'discord.js';
-import db from '../database.js';
+import db, { ALL_ANTINUKE_MODULE_KEYS } from '../database.js';
 import {
   canModerate,
   checkCommandClearance,
@@ -168,7 +168,7 @@ export const AI_ACTION_DECLARATIONS = [
   },
   {
     name: 'reaction_role_setup',
-    description: 'Set up a Reaction Role menu via !rrsetup either by creating & posting a menu immediately with mappingsJson OR by launching the interactive !rrsetup wizard in the current channel.',
+    description: 'Set up a Reaction Role menu via !rrsetup. Use create_menu when emoji & role details are already known. ONLY use launch_wizard if the user explicitly asks to launch the interactive multi-step wizard right now (not when they merely ask whether we can do rrsetup).',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -185,13 +185,15 @@ export const AI_ACTION_DECLARATIONS = [
   },
   {
     name: 'server_config_action',
-    description: 'Configure Athena server features/protections (HomeVC, lockdown, automod toggles) or Server-Owner-only controls (vcprotect, moveprotect, extraowner). Strictly enforces Athena ownership tiers.',
+    description: 'Configure Athena server features, individual Anti-Nuke security shields (enable_shield / disable_shield for any of the 32 shields such as antiBan, antiKick, antiBotAdd, antiChannelDelete, antiRoleDelete, antiWebhooks, antiVanitySteal, or all), punishment/threshold, HomeVC, lockdown, automod toggles, or Server-Owner-only controls (vcprotect, moveprotect, extraowner). Strictly enforces Athena ownership tiers.',
     parameters: {
       type: 'OBJECT',
       properties: {
         action: {
           type: 'STRING',
           enum: [
+            'enable_shield', 'disable_shield',
+            'set_antinuke_punishment', 'set_antinuke_threshold',
             'set_homevc', 'unset_homevc', 'lockdown', 'unlockdown',
             'antilink_on', 'antilink_off', 'antiinvite_on', 'antiinvite_off',
             'antispam_on', 'antispam_off',
@@ -200,6 +202,8 @@ export const AI_ACTION_DECLARATIONS = [
             'extraowner_add', 'extraowner_remove'
           ]
         },
+        shieldName: { type: 'STRING', description: 'Anti-Nuke shield key or fuzzy name (e.g. antiBan, anti-ban, antiKick, antiBotAdd, antiWebhooks, all).' },
+        value: { type: 'STRING', description: 'Optional configuration value (e.g. ban/kick/strip/quarantine for punishment, or number 1-20 for threshold).' },
         targetChannelOrVcIdOrName: { type: 'STRING', description: 'Channel or VC ID or name.' },
         targetUserIdOrName: { type: 'STRING', description: 'Target member ID or name.' }
       },
@@ -629,7 +633,14 @@ async function execVoiceControl(args, { message, guild, member, user }) {
   // Single user VC control
   const target = await resolveMemberEntity(guild, args.targetUserIdOrName, message);
   if (!target) return { ok: false, error: 'Could not find that member in the server.' };
-  if (!target.voice?.channel) return { ok: false, error: `${cleanDisplayName(target.displayName)} is not currently connected to any voice channel.` };
+  if (!target.voice?.channel) {
+    return {
+      ok: false,
+      error: target.id === user.id
+        ? 'You are not connected to any voice channel right now — join a VC first so I can control or move you.'
+        : `${cleanDisplayName(target.displayName)} is not currently connected to any voice channel.`
+    };
+  }
 
   const isSelfAction = target.id === user.id;
   const isSelfBenignVc = isSelfAction && ['move_user', 'unmute_user', 'undeafen_user'].includes(action);
@@ -702,9 +713,23 @@ async function execModerateMember(args, { message, guild, channel, member, user,
     if (!target) return { ok: false, error: 'Target member not found.' };
     const reason = String(args.reason || 'AI Moderation Action').trim();
     if (action === 'quarantine') {
+      if (isBotOwnerSync(target.id)) {
+        return denyClearance('Root Immunity', `${cleanDisplayName(target.displayName)} is the Bot Owner and has permanent immunity to quarantine.`);
+      }
+      if (guild.ownerId === target.id) {
+        return denyClearance('Server Owner Immunity', `${cleanDisplayName(target.displayName)} is the Server Owner and cannot be quarantined.`);
+      }
+      if (!isBotOwnerSync(user.id) && guild.ownerId !== user.id && isExtraOwner(guild.id, target.id)) {
+        return denyClearance('Extra Owner Immunity', `${cleanDisplayName(target.displayName)} is an Extra Owner and is immune to quarantine.`);
+      }
       const ms = parseDuration(args.duration || '5m') || 5 * 60 * 1000;
       const res = await executeQuarantine(guild, target, member, reason, ms, client);
-      if (!res?.success) return { ok: false, error: res?.message || 'Quarantine blocked due to immunity or missing setup.' };
+      if (!res?.success) {
+        const embedDesc = res?.embed?.components?.[0]?.components?.find?.(c => typeof c.content === 'string')?.content
+          || res?.embed?.embeds?.[0]?.description
+          || '';
+        return { ok: false, error: res?.message || embedDesc.replace(/<[^>]+>/g, '').trim() || 'Quarantine failed.' };
+      }
       return { ok: true, action, target: cleanDisplayName(target.displayName), duration: args.duration || '5m', reason };
     } else {
       const res = await executeUnquarantine(guild, target, member, reason);
@@ -988,9 +1013,14 @@ async function execReactionRoleSetup(args, { message, guild, channel, user }) {
   if (mode === 'launch_wizard' || !args.mappingsJson) {
     const rrCmd = rrCommands.find(c => c.name === 'rrsetup');
     if (!rrCmd?.executePrefix) return { ok: false, error: '!rrsetup command unavailable.' };
-    // Launch interactive builder asynchronously so AI response returns cleanly
     rrCmd.executePrefix(message, []).catch(() => null);
-    return { ok: true, action: 'launch_wizard', alreadyInteractive: true };
+    return {
+      ok: true,
+      action: 'launch_wizard',
+      channel: `#${channel.name}`,
+      alreadyReplied: true,
+      instructionForModel: `Started interactive !rrsetup wizard in #${channel.name}. Do NOT mention any other channel name.`
+    };
   }
 
   let parsed = [];
@@ -1061,17 +1091,70 @@ async function execReactionRoleSetup(args, { message, guild, channel, user }) {
   };
 }
 
+function resolveAntiNukeShieldKey(raw = '') {
+  const compact = String(raw || '').toLowerCase().replace(/[^a-z]/g, '');
+  if (!compact) return null;
+  if (compact === 'all') return 'ALL';
+  const exact = ALL_ANTINUKE_MODULE_KEYS.find(k => k.toLowerCase() === compact || k.toLowerCase() === `anti${compact}`);
+  if (exact) return exact;
+  return ALL_ANTINUKE_MODULE_KEYS.find(k => k.toLowerCase().includes(compact)) || null;
+}
+
 async function execServerConfig(args, { message, guild, member, user }) {
   const action = String(args.action || '').trim();
   const cmdMapName = action.startsWith('vcprotect_') ? 'vcprotect'
     : action.startsWith('moveprotect_') ? 'moveprotect'
     : action.startsWith('extraowner_') ? 'extraowner'
     : action.includes('homevc') ? 'sethomevc'
+    : (action.includes('shield') || action.includes('antinuke')) ? 'security'
     : action.includes('lockdown') ? action
     : 'automod';
 
   const clr = checkCommandClearance(cmdMapName, user.id, guild);
   if (!clr.allowed) return denyClearance(clr.requiredClearance, clr.reason);
+
+  if (action === 'enable_shield' || action === 'disable_shield') {
+    const enabled = action === 'enable_shield';
+    const rawShield = args.shieldName || args.value || '';
+    const resolved = resolveAntiNukeShieldKey(rawShield);
+    if (!resolved) {
+      return {
+        ok: false,
+        error: `Unknown Anti-Nuke shield "${rawShield}". Valid shields include: ${ALL_ANTINUKE_MODULE_KEYS.slice(0, 12).join(', ')}, etc.`
+      };
+    }
+    const cfg = db.getGuildConfig(guild.id) || {};
+    const nextMods = { ...(cfg.antinukeModules || {}) };
+    if (resolved === 'ALL') {
+      for (const k of ALL_ANTINUKE_MODULE_KEYS) nextMods[k] = enabled;
+    } else {
+      nextMods[resolved] = enabled;
+    }
+    db.updateGuildConfig(guild.id, { antinukeModules: nextMods });
+    const activeCount = ALL_ANTINUKE_MODULE_KEYS.filter(k => nextMods[k] !== false).length;
+    return {
+      ok: true,
+      action,
+      shield: resolved,
+      enabled,
+      activeShieldsCount: `${activeCount}/${ALL_ANTINUKE_MODULE_KEYS.length}`
+    };
+  }
+
+  if (action === 'set_antinuke_punishment') {
+    const p = String(args.value || '').toLowerCase().trim();
+    if (!['ban', 'kick', 'strip', 'quarantine'].includes(p)) {
+      return { ok: false, error: 'Valid punishments: ban, kick, strip, quarantine.' };
+    }
+    db.updateGuildConfig(guild.id, { antiNukePunishment: p });
+    return { ok: true, action, punishment: p };
+  }
+
+  if (action === 'set_antinuke_threshold') {
+    const n = Math.max(1, Math.min(20, Number.parseInt(args.value, 10) || 1));
+    db.updateGuildConfig(guild.id, { antiNukeThreshold: n });
+    return { ok: true, action, threshold: n };
+  }
 
   if (action === 'set_homevc') {
     const vc = args.targetChannelOrVcIdOrName ? await resolveVoiceChannelEntity(guild, args.targetChannelOrVcIdOrName) : member?.voice?.channel;

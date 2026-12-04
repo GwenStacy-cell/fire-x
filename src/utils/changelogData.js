@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '04 December 2026',
+    version: 'v4.0.81',
+    headline: 'ChatGPT / OpenAI Primary AI Pipeline, Live 32-Shield Toggles & Precision Improvements from Channel Review',
+    summary: 'Promoted OpenAI ChatGPT (gpt-4o-mini / gpt-4.1-mini / gpt-4o) to Tier-1 primary AI with full native tool-calling round-trips and automatic Gemini/Groq failover, added direct natural-language toggles for all 32 Anti-Nuke shields (e.g. antiBan) and punishment/threshold settings, fixed false quarantine setup error guesses on owner immunity, tightened Tanglish detection, and removed repetitive "boss" filler phrasing.',
+    whatsNew: [
+      { title: 'ChatGPT-First Multi-Turn Function Calling (src/utils/ai.js)', desc: 'Added schema converter toOpenAITools() and shared runOpenAICompatibleLoop() supporting multi-turn OpenAI tool_calls -> role:tool responses ahead of Gemini fallback whenever OPENAI_API_KEY is configured.' },
+      { title: 'Direct 32-Shield Anti-Nuke & Security Control (src/utils/aiActionExecutor.js & athenaSelfState.js)', desc: 'Exposed live 32-module shield state inside AI context and added enable_shield / disable_shield / set_antinuke_punishment / set_antinuke_threshold actions so Extra Owners+ can toggle shields like antiBan straight from AI chat without leaving Discord.' }
+    ],
+    improvements: [
+      { title: 'Channel Conversation Review Precision Fixes (src/utils/personaEngine.js, aiActionExecutor.js & athenaSelfState.js)', desc: 'Fixed quarantine owner-immunity error reporting so Athena never misreports setup missing, stopped premature !rrsetup wizard auto-triggers on yes/no questions, expanded Tanglish trigger words (ena, lam, venam, summa, olunga, visayam), and eliminated repetitive "boss" filler and empty small-talk cliches.' }
+    ],
+    fixes: [
+      { title: 'Fixed missing .message fallback handling when executeQuarantine returns an embed-only immunity denial.' }
+    ]
+  },
+  {
+    date: '04 December 2026',
     version: 'v4.0.80',
     headline: 'Bot Owner / Self-Move Clearance Fix & Universal 392+ Command AI Dispatcher',
     summary: 'Fixed a clearance logic flaw where Bot Owners and Extra/Server Owners asking Athena to move themselves to a VC (e.g. "Move me to <vcId>") were rejected by ownership protection, added async guild.channels.fetch() ID fallback across all AI resolvers, and upgraded run_athena_command so any registered Athena command can be invoked naturally via AI with automatic synthetic mention resolution, interactive CV2/Embed forwarding, and strict 4-tier ownership enforcement.',

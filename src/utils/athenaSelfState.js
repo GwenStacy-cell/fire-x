@@ -3,7 +3,7 @@ import { CHANGELOG_ENTRIES } from './changelogData.js';
 import { cleanDisplayName, isBotOwnerSync, isExtraOwner } from './helpers.js';
 
 const TAMIL_SCRIPT_RE = /[\u0B80-\u0BFF]/;
-const TANGLISH_KEYWORDS_RE = /\b(epdi|eppadi|machi|machan|thala|nanba|nanban|thambi|saptiya|sapdiya|ennada|ennanga|iruka|irukku|irukka|iruken|irukinga|irukkeenga|irukum|irukkuma|irukom|irukan|panra|panringa|pannu|panni|panna|pannunga|panrathu|panradhu|pandrathu|pandradhu|pannalam|panlam|pannalama|pannanu|pannanum|pannuven|pannen|sollu|sollunga|solra|soldra|theriyuma|theriyum|theriyadhu|theriyala|therila|mudiyuma|mudiyum|mudiyadhu|mudiyala|mudila|puriyuma|puriyala|purila|vaanga|ponga|unakku|unaku|enakku|enaku|ennakku|unna|enna|ennala|unnaala|unaala|konjam|romba|nalla|semma|paaru|paru|parunga|kitta|pathi|patti|seri|aama|illai|illa|illaya|ilaya|inga|anga|yenda|yenna|evlo|eppavum|indha|andha|avanga|ivanga|neenga|naanga|naan|venum|vendam|venuma|kedaikum|kedaikuma|poiduchi|vanthuchu|vandhuchu|vanthu|vandhu|aachu|achu|aagala|agala|kekura|kekkura|ketta|kudu|kudunga|thaa|thariya|tharuviya|kaatu|kaattu|eduthu|edu|edukka|veiko|vaiko|veikrathu|vaikrathu|podu|poda|yaaru|yaru|enga|eppo|ethuku|edhuku|etho|avlo|ivlo|apdi|appadi|ipdi|ippadi|apram|apparam|athu|adhu|ithu|idhu|thaan|than|mattum|kooda|kuda|namma|oda|thanglish|tanglish)\b/gi;
+const TANGLISH_KEYWORDS_RE = /\b(epdi|eppadi|machi|machan|thala|nanba|nanban|thambi|saptiya|sapdiya|saptacha|sapdala|ennada|ennanga|iruka|irukku|irukka|iruken|irukinga|irukkeenga|irukum|irukkuma|irukom|irukan|panra|panringa|pannu|panni|panna|pannunga|pannitten|panrathu|panradhu|pandrathu|pandradhu|pannalam|panlam|panalam|pannalama|pannalaama|pannanu|pannanum|pannuven|pannen|sollu|solla|sollunga|solra|soldra|theriyuma|theriyum|theriyadhu|theriyala|therila|mudiyuma|mudiyum|mudiyadhu|mudiyala|mudila|puriyuma|puriyala|purila|vaanga|ponga|unakku|unaku|enakku|enaku|ennakku|unna|ena|enna|ennala|unnaala|unaala|konjam|romba|nalla|semma|olunga|paaru|paru|parunga|kitta|pathi|patti|seri|aama|illai|illa|illaya|ilaya|inga|anga|yenda|yenna|evlo|eppavum|indha|andha|avanga|ivanga|neenga|naanga|naan|venum|vendam|venam|summa|lam|kedaikum|kedaikuma|poiduchi|vanthuchu|vandhuchu|vanthu|vandhu|aachu|achu|aayiduchu|aagala|agala|kekura|kekkura|ketta|kudu|kudunga|thaa|thariya|tharuviya|kaatu|kaattu|eduthu|edu|edukka|veiko|vaiko|veikrathu|vaikrathu|podu|poda|yaaru|yaru|enga|eppo|ethuku|edhuku|etho|avlo|ivlo|apdi|appadi|ipdi|ippadi|apram|apparam|iniku|inniki|varam|visayam|vishayam|athu|adhu|ithu|idhu|thaan|than|mattum|kooda|kuda|namma|oda|thanglish|tanglish)\b/gi;
 const ENGLISH_DOMINANT_RE = /\b(hi|hello|hey|yo|sup|what|where|when|why|how|who|whom|which|are|is|am|were|was|can|could|would|should|will|do|does|did|have|has|had|boy|girl|gender|name|server|channel|role|security|antinuke|status|position|thanks|thank|please|explain|tell|find|give|show|help|about|you|your|me|my|this|that|the|for|with|its|it's)\b/gi;
 
 export function detectConversationLanguageHint(text = '', history = []) {
@@ -236,7 +236,13 @@ async function collectCommandLookupLines(promptText = '', prefix = '!') {
     nick: 'autonick',
     stats: 'stats',
     security: 'security',
-    antinuke: 'antinuke'
+    antinuke: 'antinuke',
+    ss: 'security',
+    disarm: 'security',
+    arm: 'security',
+    rr: 'rrsetup',
+    quarantine: 'quarantine',
+    timeout: 'timeout'
   };
   const tokens = Array.from(new Set(rawTokens.flatMap(t => SYNONYMS[t] ? [t, SYNONYMS[t]] : [t]))).slice(0, 14);
   try {
@@ -381,6 +387,10 @@ export async function buildAthenaSelfAwarenessBrief({ guild = null, member = nul
 
   const recentHistoryText = Array.isArray(history) ? history.slice(-4).map(h => h.content || '').join(' ') : '';
   const combinedLookupText = [prompt, replyText, recentHistoryText].filter(Boolean).join(' ');
+  if (/\b(security|antinuke|shield|shields|ss|arm|disarm|antiban|anti-ban|anti\s+ban|antikick|antibot|webhook|vanity|module|modules|32)\b/i.test(combinedLookupText)) {
+    const shieldStates = ALL_ANTINUKE_MODULE_KEYS.map(k => `${k}=${isSecured && modsMap[k] !== false ? 'ON' : 'OFF'}`);
+    lines.push(`- Exact 32 Anti-Nuke Shields (Use server_config_action enable_shield/disable_shield with shieldName): ${shieldStates.join(', ')}`);
+  }
   const serverLookups = collectGuildLookupLines({ guild, member, channel, combinedText: combinedLookupText });
   if (serverLookups.length > 0) {
     lines.push(`[SERVER LOOKUPS & UTILITIES (Use these exact IDs/facts immediately for VC ID, Channel ID, Role ID, Emoji ID, Sticker ID, Member ID requests — NEVER tell the user to enable Developer Mode when the ID is listed here)]`);
