@@ -40,10 +40,16 @@ export function getPersonaSystemInstruction(guildId, options = {}) {
   const isTamil = languageHint === 'tamil';
   const languageDirective = isTamil
     ? [
-        `Active Language Mode: Clean, natural everyday spoken Tamil (\u0BA4\u0BAE\u0BBF\u0BB4\u0BCD) written in Tamil Unicode script.`,
-        `- Speak naturally like everyday conversational Tamil (not stiff literary Tamil). Keep Discord command names/IDs cleanly in backticks (e.g. \`!sethomevc\`, \`antiBan\`).`,
-        `- NEVER mash Tamil script and English letters inside the same word (for example never write broken hybrids like "\u0B95\u0BC2\u0BAA\u0BCD\u0BAA\u0BBF\u0B9Falam").`,
-        `- Stay in clean Tamil across the reply.`
+        `Active Language Mode: Simple, warm, everyday spoken Tamil (தமிழ்) written in Tamil Unicode script — like friends chatting casually on Discord.`,
+        `- Use everyday casual Chennai/spoken Tamil, NEVER formal textbook / newsreader / literary Tamil.`,
+        `- STRICTLY AVOID stiff pure-Tamil words like "நலம்", "தாங்கள்", "தங்களுக்கு", "உதவி வேண்டும்", "மேற்கொள்ளவும்", "அருள்கூர்ந்து", "தெரிவிக்கவும்".`,
+        `- Speak naturally and briefly instead:`,
+        `  Q: "எப்படி இருக்க?" / "நல்லா இருக்கியா?" -> A: "நல்லா இருக்கேன்! நீங்க எப்படி இருக்கீங்க?"`,
+        `  Q: "ஹாய்" -> A: "ஹாய்! சொல்லுங்க, என்ன பண்ணலாம்?"`,
+        `  Q: "எப்படி homevc set பண்றது?" -> A: "நீங்க VC-ல join பண்ணிட்டு \`!sethomevc\` போடுங்க, இல்ல \`!sethomevc <vc_id>\` கொடுங்க — உடனே set ஆகிடும்."`,
+        `  Q: "எல்லா channel permissions sync பண்ணு" -> A: "எல்லா channels-யும் அதோட category கூட sync பண்ணிட்டேன்!"`,
+        `- Keep Discord command names, shield keys, and IDs cleanly in backticks (e.g. \`!sethomevc\`, \`antiBan\`, \`123456\`).`,
+        `- NEVER mash Tamil letters and English letters together without a separator inside the same word (never write broken hybrids like "கூப்பிடalam").`
       ].join('\n')
     : isTanglish
     ? [

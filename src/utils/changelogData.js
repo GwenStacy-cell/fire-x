@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '04 December 2026',
+    version: 'v4.0.83',
+    headline: 'Professional CV2 !enuke Challenge Cards, Everyday Casual Spoken Tamil & Smart OpenAI Quota Failover',
+    summary: 'Upgraded bound AI-channel !enuke confirmation, passcode verification, abort, shield, and completion flows into sleek borderless Athena Components V2 telemetry cards, refined Tamil persona to warm everyday casual spoken Tamil instead of stiff textbook phrasing, and added smart account-level OpenAI billing/auth failover.',
+    whatsNew: [
+      { title: 'Athena CV2 Enuke Authorization & Telemetry Cards (src/utils/aiActionExecutor.js & ask.js)', desc: 'Replaced plain-text !enuke prompts inside AI-bound channels with sleek borderless Components V2 telemetry containers displaying Target Server, Execution Mode, Channel Scope, Remaining Attempts, and final execution telemetry with custom animated glyphs and clickable user links.' }
+    ],
+    improvements: [
+      { title: 'Everyday Casual Spoken Tamil (src/utils/personaEngine.js)', desc: 'Rewrote Tamil conversational directives to produce natural, warm, everyday spoken Tamil while explicitly forbidding stiff textbook/literary Tamil phrasing.' },
+      { title: 'Smart OpenAI Account Failover (src/utils/ai.js)', desc: 'Added account-wide billing/auth cooldown caching on 401/insufficient_quota OpenAI responses so Athena falls back instantaneously without 3-model retry stalls until OpenAI credits are topped up.' }
+    ],
+    fixes: [
+      { title: 'Fixed request_enuke tool calls inside ChatGPT/Gemini loops double-texting or dropping CV2 confirmation cards via alreadyReplied short-circuiting.' }
+    ]
+  },
+  {
+    date: '04 December 2026',
     version: 'v4.0.82',
     headline: 'Trilingual ChatGPT Support (English, Fluent Tamil Script & Pure Tanglish) + OpenRouter ChatGPT Route',
     summary: 'Re-enabled clean natural spoken Tamil script (தமிழ்) alongside English-letter Tanglish and English without half-script word glitches, added OpenRouter GPT-4o-mini routing alongside direct OpenAI ChatGPT Tier-1, surfaced live AI Engine status inside !aimode panel, and tuned fallback precision.',

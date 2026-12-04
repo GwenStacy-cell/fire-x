@@ -100,16 +100,18 @@ export async function respondConversationalMessage(message, rawPromptText) {
     forceFresh: true
   });
 
+  if (aiResult?.alreadyReplied) {
+    recordChannelConversationTurn(channel.id, 'user', speakerName, promptText);
+    recordChannelConversationTurn(channel.id, 'assistant', 'Athena', aiResult.text || 'Action card sent.');
+    return true;
+  }
+
   if (!aiResult?.success || !aiResult.text) {
     return false;
   }
 
   recordChannelConversationTurn(channel.id, 'user', speakerName, promptText);
   recordChannelConversationTurn(channel.id, 'assistant', 'Athena', aiResult.text);
-
-  if (aiResult.alreadyReplied) {
-    return true;
-  }
 
   const chunks = splitConversationalChunks(aiResult.text, 1950);
   const allowedMentions = { parse: [], repliedUser: false };

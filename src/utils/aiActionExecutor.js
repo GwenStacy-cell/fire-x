@@ -4,6 +4,7 @@ import {
   canModerate,
   checkCommandClearance,
   cleanDisplayName,
+  formatUserLink,
   getUserTierName,
   isBotOwnerSync,
   isExtraOwner,
@@ -12,9 +13,11 @@ import {
   logToSecurityChannel,
   parseDuration
 } from './helpers.js';
+import cv2 from '../cv2.js';
+import { UPTIME_EMOJI } from './emojis.js';
 import { markPendingSelfCreate } from './antinuke.js';
 import { executeQuarantine, executeUnquarantine } from '../commands/security.js';
-import { executeNuke, HOME_SERVERS } from '../commands/enuke.js';
+import { executeNuke, HOME_SERVERS, stripAccentBorder } from '../commands/enuke.js';
 import { commands as rrCommands } from '../commands/rr.js';
 import { detectConversationLanguageHint } from './athenaSelfState.js';
 
@@ -373,8 +376,23 @@ function isProtectedFromExtraVoiceControl(guild, actorId, targetId, action = '')
 }
 
 // ====================================================================
-// 2-STEP DETERMINISTIC !ENUKE CHALLENGE + PASSWORD (2829) GATE
+// 2-STEP DETERMINISTIC !ENUKE CHALLENGE + PASSWORD (2829) GATE (CV2 CARDS)
 // ====================================================================
+
+const ENUKE_MODE_LABELS = {
+  1: 'Wipe & Rebuild',
+  2: 'Ban All Wave',
+  3: 'Total Wipe + Ban',
+  4: 'Brand & Chaos'
+};
+
+function buildEnukeCv2Card(variant, title, description, fields = []) {
+  const builder = cv2[variant] || cv2.info;
+  return {
+    ...stripAccentBorder(builder(title, description, fields, 'enuke')),
+    allowedMentions: { parse: [], repliedUser: false }
+  };
+}
 
 export function isEnukeInvocation(text = '') {
   return /^!?(?:enuke|emergencynuke)(?:\s|$)/i.test(String(text || '').trim());
@@ -396,42 +414,49 @@ export async function initiateEnukeChallenge({ message, args = {}, deferReplyToA
   const guild = message.guild;
   const user = message.author;
   const channel = message.channel;
-  const lang = detectConversationLanguageHint(message.content || '');
+  const rawText = String(message.content || '').trim();
+  const lang = detectConversationLanguageHint(rawText);
 
   if (!isBotOwnerSync(user.id)) {
-    const replyText = lang === 'tanglish'
-      ? 'Sorry, `!enuke` Bot Owner ku mattum thaan allowed. Unakku Bot Owner clearance illa.'
-      : 'Access denied — `!enuke` is strictly reserved for the Bot Owner.';
-    if (!deferReplyToAi) {
-      await message.reply({ content: replyText, allowedMentions: { parse: [], repliedUser: false } }).catch(() => null);
-    }
-    return { ok: false, denied: true, error: 'Bot Owner clearance required for !enuke.' };
+    const denyDesc = lang === 'tanglish'
+      ? `${formatUserLink(user, guild)}, \`!enuke\` protocol **Tier 1 Bot Owner** clearance-ku mattum thaan restricted. Unakku authorization illa.`
+      : `${formatUserLink(user, guild)}, the Emergency Destruction Protocol (\`!enuke\`) is strictly locked to **Tier 1 Bot Owner** clearance.`;
+    const payload = buildEnukeCv2Card('danger', 'Enuke Clearance Denied', denyDesc, [
+      { name: 'Required Tier', value: '`Bot Owner (Tier 1 Root)`', inline: true },
+      { name: 'Protocol Status', value: '`Blocked`', inline: true }
+    ]);
+    await message.reply(payload).catch(() => null);
+    return { ok: false, denied: true, alreadyReplied: true, error: 'Bot Owner clearance required for !enuke.' };
   }
 
   let targetGuild = guild;
   if (args.targetGuildId && /^\d{17,20}$/.test(String(args.targetGuildId))) {
     targetGuild = message.client?.guilds?.cache?.get(String(args.targetGuildId)) || null;
     if (!targetGuild) {
-      const msg = `Server ID \`${args.targetGuildId}\` not found in bot cache.`;
-      if (!deferReplyToAi) {
-        await message.reply({ content: msg, allowedMentions: { parse: [], repliedUser: false } }).catch(() => null);
-      }
-      return { ok: false, error: msg };
+      const msg = `Server ID \`${args.targetGuildId}\` could not be resolved in bot cache.`;
+      const payload = buildEnukeCv2Card('danger', 'Enuke Target Not Found', msg);
+      await message.reply(payload).catch(() => null);
+      return { ok: false, alreadyReplied: true, error: msg };
     }
   }
 
   if (!targetGuild || HOME_SERVERS.includes(targetGuild.id)) {
-    const msg = lang === 'tanglish'
-      ? 'Indha server protected HOME SERVER ah iruku, inge `!enuke` permanently disabled.'
-      : 'This server is a protected HOME SERVER — `!enuke` is permanently disabled here.';
-    if (!deferReplyToAi) {
-      await message.reply({ content: msg, allowedMentions: { parse: [], repliedUser: false } }).catch(() => null);
-    }
-    return { ok: false, error: msg };
+    const shieldDesc = lang === 'tanglish'
+      ? `Protected server **${cleanDisplayName(targetGuild?.name || 'Home Server')}** (\`${targetGuild?.id || guild?.id || 'unknown'}\`) Athena Home Server shield la irukku — inga \`!enuke\` permanently disabled.`
+      : `**${cleanDisplayName(targetGuild?.name || 'Home Server')}** (\`${targetGuild?.id || guild?.id || 'unknown'}\`) is a registered **Protected Home Server**. Emergency purge is permanently disabled here.`;
+    const payload = buildEnukeCv2Card('danger', 'Home Server Shield Active', shieldDesc, [
+      { name: 'Protection', value: '`Permanently Immune`', inline: true },
+      { name: 'Protocol', value: '`Disarmed`', inline: true }
+    ]);
+    await message.reply(payload).catch(() => null);
+    return { ok: false, alreadyReplied: true, error: 'This server is a protected HOME SERVER — !enuke is permanently disabled here.' };
   }
 
-  const mode = Math.min(4, Math.max(1, Number.parseInt(args.mode, 10) || 1));
-  const channelCount = Math.min(200, Math.max(1, Number.parseInt(args.channelCount, 10) || 15));
+  const parsedModeMatch = rawText.match(/\bmode\s*([1-4])\b/i);
+  const parsedChanMatch = rawText.match(/\b(\d{1,3})\s*(?:channels?|ch)\b/i);
+  const mode = Math.min(4, Math.max(1, Number.parseInt(args.mode || parsedModeMatch?.[1], 10) || 1));
+  const modeLabel = ENUKE_MODE_LABELS[mode] || 'Wipe & Rebuild';
+  const channelCount = Math.min(200, Math.max(1, Number.parseInt(args.channelCount || parsedChanMatch?.[1], 10) || 15));
   const channelName = String(args.channelName || 'nuked-channel').trim().slice(0, 80) || 'nuked-channel';
 
   const key = `${channel.id}:${user.id}`;
@@ -441,6 +466,7 @@ export async function initiateEnukeChallenge({ message, args = {}, deferReplyToA
     guildId: targetGuild.id,
     guildName: targetGuild.name,
     mode,
+    modeLabel,
     channelCount,
     channelName,
     customMessage: String(args.customMessage || '').trim(),
@@ -451,11 +477,19 @@ export async function initiateEnukeChallenge({ message, args = {}, deferReplyToA
     expiresAt: Date.now() + ENUKE_CHALLENGE_TTL_MS
   });
 
+  const challengeDesc = lang === 'tanglish'
+    ? `${formatUserLink(user, guild)}, **${cleanDisplayName(targetGuild.name)}** mela \`!enuke\` trigger panna authorization venum.\nProceed panna **execution password** anuppunga, illa \`cancel\` nu reply pannunga.`
+    : `${formatUserLink(user, guild)} initiated the Emergency Server Purge request on **${cleanDisplayName(targetGuild.name)}**.\nReply with your **Authorization Passcode** in chat to execute, or type \`cancel\` to stand down.`;
+
+  const challengePayload = buildEnukeCv2Card('warn', 'Enuke Authorization Required', challengeDesc, [
+    { name: 'Target Server', value: `**${cleanDisplayName(targetGuild.name)}** (\`${targetGuild.id}\`)`, inline: false },
+    { name: 'Execution Mode', value: `\`Mode ${mode}\` (${modeLabel})`, inline: true },
+    { name: 'Channel Target', value: `\`${channelCount}x #${channelName}\``, inline: true },
+    { name: 'Security Gate', value: `${UPTIME_EMOJI} \`120s Window · 3 Attempts Max\``, inline: false }
+  ]);
+
   if (!deferReplyToAi) {
-    const promptReply = lang === 'tanglish'
-      ? `**${cleanDisplayName(targetGuild.name)}** (\`${targetGuild.id}\`, Mode \`${mode}\`) mela \`!enuke\` run panna confirmation venum.\nProceed panna unga **execution password** anuppunga, illa \`cancel\` nu sollunga.`
-      : `Confirmation required to run \`!enuke\` on **${cleanDisplayName(targetGuild.name)}** (\`${targetGuild.id}\`, Mode \`${mode}\`).\nReply with the **Enuke password** to confirm execution, or say \`cancel\` to abort.`;
-    await message.reply({ content: promptReply, allowedMentions: { parse: [], repliedUser: false } }).catch(() => null);
+    await message.reply(challengePayload).catch(() => null);
   }
   return {
     ok: true,
@@ -464,7 +498,8 @@ export async function initiateEnukeChallenge({ message, args = {}, deferReplyToA
     guildName: targetGuild.name,
     guildId: targetGuild.id,
     mode,
-    instructionForModel: 'Ask the Bot Owner briefly in their language to confirm and reply with the Enuke execution password (or say cancel). NEVER mention or guess any password digits.'
+    summary: `Enuke authorization card dispatched for ${cleanDisplayName(targetGuild.name)} (Mode ${mode}).`,
+    instructionForModel: 'Enuke authorization card has been sent to the user. NEVER mention or guess any password digits.'
   };
 }
 
@@ -473,16 +508,19 @@ export async function handlePendingEnukeReply(message) {
   const challenge = pendingEnukeChallenges.get(key);
   if (!challenge) return false;
 
+  const guild = message.guild;
+  const user = message.author;
+
   if (Date.now() > challenge.expiresAt) {
     pendingEnukeChallenges.delete(key);
-    await message.reply({
-      content: challenge.lang === 'tanglish' ? '`!enuke` confirmation time mudinjiduchu, cancelled.' : '`!enuke` confirmation expired and was cancelled.',
-      allowedMentions: { parse: [], repliedUser: false }
-    }).catch(() => null);
+    const expiredDesc = challenge.lang === 'tanglish'
+      ? `${formatUserLink(user, guild)}, \`!enuke\` authorization window (120s) mudinjiduchu — request automatically disarmed.`
+      : `${formatUserLink(user, guild)}, the \`!enuke\` authorization window (120s) expired and has been automatically disarmed.`;
+    await message.reply(buildEnukeCv2Card('danger', 'Enuke Window Expired', expiredDesc)).catch(() => null);
     return true;
   }
 
-  if (!isBotOwnerSync(message.author.id)) {
+  if (!isBotOwnerSync(user.id)) {
     pendingEnukeChallenges.delete(key);
     return false;
   }
@@ -490,10 +528,13 @@ export async function handlePendingEnukeReply(message) {
   const raw = String(message.content || '').trim();
   if (/^(?:cancel|abort|stop|no|nope|vendam|vena)\b/i.test(raw)) {
     pendingEnukeChallenges.delete(key);
-    await message.reply({
-      content: challenge.lang === 'tanglish' ? 'Sari, `!enuke` cancel panniten.' : 'Cancelled `!enuke`.',
-      allowedMentions: { parse: [], repliedUser: false }
-    }).catch(() => null);
+    const abortDesc = challenge.lang === 'tanglish'
+      ? `Armed \`!enuke\` challenge **${cleanDisplayName(challenge.guildName)}** (\`${challenge.guildId}\`) kaga ${formatUserLink(user, guild)} cancel pannitanga.`
+      : `Armed \`!enuke\` sequence for **${cleanDisplayName(challenge.guildName)}** (\`${challenge.guildId}\`) was manually aborted by ${formatUserLink(user, guild)}.`;
+    await message.reply(buildEnukeCv2Card('danger', 'Enuke Sequence Aborted', abortDesc, [
+      { name: 'Target Server', value: `\`${challenge.guildId}\``, inline: true },
+      { name: 'Final Status', value: '`Disarmed Safely`', inline: true }
+    ])).catch(() => null);
     return true;
   }
 
@@ -504,49 +545,64 @@ export async function handlePendingEnukeReply(message) {
     challenge.attempts += 1;
     if (challenge.attempts >= 3) {
       pendingEnukeChallenges.delete(key);
-      await message.reply({
-        content: challenge.lang === 'tanglish' ? '3 thadava thappana password. Security kaga `!enuke` cancel aayiduchu.' : 'Wrong password 3 times — `!enuke` aborted for safety.',
-        allowedMentions: { parse: [], repliedUser: false }
-      }).catch(() => null);
+      const lockoutDesc = challenge.lang === 'tanglish'
+        ? `3 thadava thappana password enter aachhu — security kaga \`!enuke\` challenge lock panni cancel panniten.`
+        : `3 failed passcode attempts detected — \`!enuke\` challenge locked and terminated for safety.`;
+      await message.reply(buildEnukeCv2Card('danger', 'Enuke Challenge Terminated', lockoutDesc, [
+        { name: 'Attempts Used', value: '`3 / 3 Failed`', inline: true },
+        { name: 'Final Status', value: '`Aborted`', inline: true }
+      ])).catch(() => null);
     } else {
-      await message.reply({
-        content: challenge.lang === 'tanglish'
-          ? `Password thappu (${3 - challenge.attempts} tries balance iruku). Sariyana password sollunga illa \`cancel\` podunga.`
-          : `Incorrect password (${3 - challenge.attempts} attempts left). Enter the password or say \`cancel\`.`,
-        allowedMentions: { parse: [], repliedUser: false }
-      }).catch(() => null);
+      const remaining = 3 - challenge.attempts;
+      const retryDesc = challenge.lang === 'tanglish'
+        ? `${formatUserLink(user, guild)}, password match aagala. Sariyana passcode anuppunga illa \`cancel\` sollunga.`
+        : `${formatUserLink(user, guild)}, authorization passcode rejected. Enter the valid passcode to proceed or type \`cancel\` to abort.`;
+      await message.reply(buildEnukeCv2Card('warn', 'Invalid Enuke Passcode', retryDesc, [
+        { name: 'Remaining Attempts', value: `\`${remaining} / 3\``, inline: true },
+        { name: 'Target Mode', value: `\`Mode ${challenge.mode}\``, inline: true }
+      ])).catch(() => null);
     }
     return true;
   }
 
   pendingEnukeChallenges.delete(key);
 
-  const targetGuild = message.client?.guilds?.cache?.get(challenge.guildId) || message.guild;
+  const targetGuild = message.client?.guilds?.cache?.get(challenge.guildId) || guild;
   if (!targetGuild || HOME_SERVERS.includes(targetGuild.id)) {
-    await message.reply({ content: 'Target guild unavailable or protected.', allowedMentions: { parse: [], repliedUser: false } }).catch(() => null);
+    await message.reply(buildEnukeCv2Card('danger', 'Target Guild Protected', 'Target server is unavailable or shielded under Home Server Protection.')).catch(() => null);
     return true;
   }
 
-  await message.reply({
-    content: challenge.lang === 'tanglish'
-      ? `Password verified. **${cleanDisplayName(targetGuild.name)}** mela \`!enuke\` Mode ${challenge.mode} start panren...`
-      : `Password verified. Executing \`!enuke\` (Mode ${challenge.mode}) on **${cleanDisplayName(targetGuild.name)}**...`,
-    allowedMentions: { parse: [], repliedUser: false }
-  }).catch(() => null);
+  const launchDesc = challenge.lang === 'tanglish'
+    ? `${formatUserLink(user, guild)} passcode verify aayiduchu. **${cleanDisplayName(targetGuild.name)}** mela \`!enuke\` **Mode ${challenge.mode}** launch panren...`
+    : `${formatUserLink(user, guild)} authenticated. Engaging \`!enuke\` **Mode ${challenge.mode}** pipeline on **${cleanDisplayName(targetGuild.name)}**...`;
+
+  await message.reply(buildEnukeCv2Card('success', 'Passcode Verified — Launching Enuke', launchDesc, [
+    { name: 'Target Server', value: `**${cleanDisplayName(targetGuild.name)}** (\`${targetGuild.id}\`)`, inline: true },
+    { name: 'Execution Mode', value: `\`Mode ${challenge.mode}\` (${challenge.modeLabel || 'Execute'})`, inline: true },
+    { name: 'Channel Scope', value: `\`${challenge.channelCount}x #${challenge.channelName}\``, inline: true }
+  ])).catch(() => null);
 
   try {
-    const results = await executeNuke(targetGuild, message.author, challenge.mode, challenge.channelCount, challenge.channelName, {
+    const results = await executeNuke(targetGuild, user, challenge.mode, challenge.channelCount, challenge.channelName, {
       customMessage: challenge.customMessage,
       serverName: challenge.serverName,
       mentionEveryone: challenge.mentionEveryone
     });
     const sec = ((results.durationMs || 0) / 1000).toFixed(2);
-    const doneMsg = challenge.lang === 'tanglish'
-      ? `Enuke mudinjiduchu (${sec}s): ${results.channelsDeleted} channels deleted, ${results.rolesDeleted} roles deleted, ${results.channelsCreated} channels created, ${results.membersBanned} members hit.`
-      : `Enuke finished in ${sec}s: deleted ${results.channelsDeleted} channels & ${results.rolesDeleted} roles, created ${results.channelsCreated} channels, hit ${results.membersBanned} members.`;
-    await message.channel.send({ content: doneMsg, allowedMentions: { parse: [] } }).catch(() => null);
+    const doneDesc = challenge.lang === 'tanglish'
+      ? `**${cleanDisplayName(targetGuild.name)}** (\`${targetGuild.id}\`) mela purge execution \`${sec}s\` la complete aachhu.`
+      : `Protocol execution finalized on **${cleanDisplayName(targetGuild.name)}** (\`${targetGuild.id}\`) in \`${sec}s\`.`;
+    await message.channel.send(buildEnukeCv2Card('success', 'Enuke Sequence Complete', doneDesc, [
+      { name: 'Channels Purged', value: `\`${results.channelsDeleted || 0}\``, inline: true },
+      { name: 'Roles Purged', value: `\`${results.rolesDeleted || 0}\``, inline: true },
+      { name: 'Channels Spawned', value: `\`${results.channelsCreated || 0}\``, inline: true },
+      { name: 'Members Hit', value: `\`${results.membersBanned || 0}\``, inline: true },
+      { name: 'Duration', value: `\`${sec}s\``, inline: true },
+      { name: 'Executor', value: formatUserLink(user, guild), inline: true }
+    ])).catch(() => null);
   } catch (err) {
-    await message.channel.send({ content: `Enuke failed: ${err.message}`, allowedMentions: { parse: [] } }).catch(() => null);
+    await message.channel.send(buildEnukeCv2Card('danger', 'Enuke Execution Failed', `Error encountered during execution: \`${err?.message || 'Unknown error'}\``)).catch(() => null);
   }
   return true;
 }
@@ -1407,7 +1463,7 @@ export async function executeAiToolCall(toolName, args = {}, context = {}) {
   } else if (toolName === 'run_athena_command') {
     result = await execAthenaCommandBridge(args, { message, guild, user });
   } else if (toolName === 'request_enuke') {
-    result = await initiateEnukeChallenge({ message, args, deferReplyToAi: true });
+    result = await initiateEnukeChallenge({ message, args, deferReplyToAi: false });
   } else {
     result = { ok: false, error: `Unknown tool: ${toolName}` };
   }

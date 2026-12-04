@@ -11,6 +11,7 @@ const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 // Short-lived per-model backoff caches so 404/503 models don't stall live chat on every turn
 const geminiModelCooldowns = new Map(); // modelId -> expiresAtMs
 const openaiModelCooldowns = new Map(); // modelId -> expiresAtMs
+const openaiAccountBlocks = new Map(); // `${chatUrl}|${apiKey}` -> expiresAtMs (billing/auth failures)
 let warnedMissingOpenAi = false;
 
 function convertSchemaNodeToOpenAI(node) {
@@ -85,7 +86,14 @@ async function runOpenAICompatibleLoop({
     }
 
     if (!res.ok) {
-      return { ok: false, status: res.status };
+      let errorCode = '';
+      let errorMessage = '';
+      try {
+        const errData = await res.json();
+        errorCode = String(errData?.error?.code || errData?.error?.type || '').trim();
+        errorMessage = String(errData?.error?.message || '').trim();
+      } catch {}
+      return { ok: false, status: res.status, errorCode, errorMessage };
     }
 
     const data = await res.json();
@@ -115,6 +123,14 @@ async function runOpenAICompatibleLoop({
         }
         if (actionResult?.alreadyReplied) alreadyReplied = true;
         executedActions.push({ name: fnName, args: parsedArgs, result: actionResult });
+        if (actionResult?.alreadyReplied && fnName === 'request_enuke') {
+          return {
+            ok: true,
+            text: actionResult.summary || 'Enuke authorization card dispatched.',
+            executedActions,
+            alreadyReplied: true
+          };
+        }
         turnMessages.push({
           role: 'tool',
           tool_call_id: tc.id || `call_${round}_${fnName}`,
@@ -126,8 +142,8 @@ async function runOpenAICompatibleLoop({
 
     const text = typeof msg.content === 'string' ? msg.content.trim() : '';
     return {
-      ok: Boolean(text),
-      text,
+      ok: Boolean(text || alreadyReplied),
+      text: text || (alreadyReplied ? 'Done.' : ''),
       executedActions,
       alreadyReplied
     };
@@ -613,62 +629,80 @@ export async function generateAIResponse(prompt, context = {}) {
   if (openaiKey) {
     const baseUrl = (process.env.OPENAI_BASE_URL?.trim() || 'https://api.openai.com/v1').replace(/\/+$/, '');
     const chatUrl = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
-    const userOpenAiModel = process.env.OPENAI_MODEL?.trim();
-    const openAiCandidates = [
-      ...(userOpenAiModel ? [userOpenAiModel] : []),
-      'gpt-4o-mini',
-      'gpt-4.1-mini',
-      'gpt-4o'
-    ].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i);
+    const accountKey = `${chatUrl}|${openaiKey}`;
+    const blockedUntil = openaiAccountBlocks.get(accountKey) || 0;
+    if (blockedUntil > Date.now()) {
+      // Account billing/auth cooldown active for this key; skip directly to fallback engines without stalling
+    } else {
+      const userOpenAiModel = process.env.OPENAI_MODEL?.trim();
+      const openAiCandidates = [
+        ...(userOpenAiModel ? [userOpenAiModel] : []),
+        'gpt-4o-mini',
+        'gpt-4.1-mini',
+        'gpt-4o'
+      ].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i);
 
-    const openAiDisplayNames = {
-      'gpt-4o-mini': 'ChatGPT (gpt-4o-mini)',
-      'gpt-4.1-mini': 'ChatGPT (gpt-4.1-mini)',
-      'gpt-4o': 'ChatGPT (gpt-4o)'
-    };
+      const openAiDisplayNames = {
+        'gpt-4o-mini': 'ChatGPT (gpt-4o-mini)',
+        'gpt-4.1-mini': 'ChatGPT (gpt-4.1-mini)',
+        'gpt-4o': 'ChatGPT (gpt-4o)'
+      };
 
-    const nowMs = Date.now();
-    const activeOpenAi = openAiCandidates.filter(id => (openaiModelCooldowns.get(id) || 0) <= nowMs);
-    const orderedOpenAi = activeOpenAi.length > 0 ? activeOpenAi : openAiCandidates;
+      const nowMs = Date.now();
+      const activeOpenAi = openAiCandidates.filter(id => (openaiModelCooldowns.get(id) || 0) <= nowMs);
+      const orderedOpenAi = activeOpenAi.length > 0 ? activeOpenAi : openAiCandidates;
 
-    for (const oModel of orderedOpenAi) {
-      try {
-        const res = await runOpenAICompatibleLoop({
-          apiUrl: chatUrl,
-          apiKey: openaiKey,
-          modelId: oModel,
-          messages: openAiMessages,
-          tools: context.tools,
-          onToolCall: context.onToolCall,
-          temperature: isConversational ? 0.55 : 0.65,
-          maxTokens: isConversational ? 1000 : 2500,
-          timeoutMs: Array.isArray(context.tools) && context.tools.length ? 18000 : 14000
-        });
-        if (res.ok && res.text) {
-          openaiModelCooldowns.delete(oModel);
-          const cleanedText = formatOutput(res.text);
-          if (cleanedText) {
-            const displayModel = openAiDisplayNames[oModel] || `ChatGPT (${oModel})`;
-            if (!bypassCache && (!res.executedActions || res.executedActions.length === 0)) {
-              responseCache.set(cacheKey, { text: cleanedText, model: displayModel, timestamp: Date.now() });
+      for (const oModel of orderedOpenAi) {
+        try {
+          const res = await runOpenAICompatibleLoop({
+            apiUrl: chatUrl,
+            apiKey: openaiKey,
+            modelId: oModel,
+            messages: openAiMessages,
+            tools: context.tools,
+            onToolCall: context.onToolCall,
+            temperature: isConversational ? 0.55 : 0.65,
+            maxTokens: isConversational ? 1000 : 2500,
+            timeoutMs: Array.isArray(context.tools) && context.tools.length ? 18000 : 14000
+          });
+          if (res.ok && (res.text || res.alreadyReplied)) {
+            openaiModelCooldowns.delete(oModel);
+            openaiAccountBlocks.delete(accountKey);
+            const cleanedText = res.alreadyReplied && !res.text ? 'Done.' : formatOutput(res.text);
+            if (cleanedText || res.alreadyReplied) {
+              const displayModel = openAiDisplayNames[oModel] || `ChatGPT (${oModel})`;
+              if (!bypassCache && (!res.executedActions || res.executedActions.length === 0)) {
+                responseCache.set(cacheKey, { text: cleanedText, model: displayModel, timestamp: Date.now() });
+              }
+              return {
+                success: true,
+                text: cleanedText || 'Done.',
+                model: displayModel,
+                imageUrl: liveImageUrl,
+                executedActions: res.executedActions || [],
+                alreadyReplied: Boolean(res.alreadyReplied),
+                latencyMs: Date.now() - startTime
+              };
             }
-            return {
-              success: true,
-              text: cleanedText,
-              model: displayModel,
-              imageUrl: liveImageUrl,
-              executedActions: res.executedActions || [],
-              alreadyReplied: Boolean(res.alreadyReplied),
-              latencyMs: Date.now() - startTime
-            };
+          } else {
+            const errBlob = `${res.errorCode || ''} ${res.errorMessage || ''}`;
+            const isAccountWideQuotaOrAuth =
+              res.status === 401 ||
+              (res.status === 429 && /insufficient_quota|no credits|billing/i.test(errBlob));
+            if (isAccountWideQuotaOrAuth) {
+              openaiAccountBlocks.set(accountKey, Date.now() + 5 * 60 * 1000);
+              console.warn(`[Athena AI] OpenAI Tier-1 paused 5m (${res.status}: ${res.errorMessage || res.errorCode || 'billing/auth'}) — using instant fallback.`);
+              break;
+            }
+            if (res.status === 404) {
+              openaiModelCooldowns.set(oModel, Date.now() + 6 * 60 * 60 * 1000);
+            } else if (res.status === 429 || res.status >= 500) {
+              openaiModelCooldowns.set(oModel, Date.now() + 90 * 1000);
+            }
           }
-        } else if (res.status === 404) {
-          openaiModelCooldowns.set(oModel, Date.now() + 6 * 60 * 60 * 1000);
-        } else if (res.status === 429 || res.status >= 500) {
-          openaiModelCooldowns.set(oModel, Date.now() + 90 * 1000);
+        } catch {
+          openaiModelCooldowns.set(oModel, Date.now() + 30 * 1000);
         }
-      } catch {
-        openaiModelCooldowns.set(oModel, Date.now() + 30 * 1000);
       }
     }
   }
@@ -824,6 +858,10 @@ export async function generateAIResponse(prompt, context = {}) {
               }
               if (actionResult?.alreadyReplied) alreadyReplied = true;
               executedActions.push({ name: fc.name, args: fc.args || {}, result: actionResult });
+              if (actionResult?.alreadyReplied && fc.name === 'request_enuke') {
+                finalText = actionResult.summary || 'Enuke authorization card dispatched.';
+                break;
+              }
               fnResponses.push({
                 functionResponse: {
                   name: fc.name,
@@ -832,6 +870,7 @@ export async function generateAIResponse(prompt, context = {}) {
                 }
               });
             }
+            if (alreadyReplied && finalText) break;
             turnContents.push({ role: 'user', parts: fnResponses });
             continue;
           }
@@ -840,18 +879,18 @@ export async function generateAIResponse(prompt, context = {}) {
           break;
         }
 
-        if (!abortedByError && finalText && finalText.trim()) {
+        if (!abortedByError && ((finalText && finalText.trim()) || alreadyReplied)) {
           geminiModelCooldowns.delete(modelId);
           const latencyMs = Date.now() - startTime;
-          const cleanedText = formatOutput(finalText.trim());
-          if (cleanedText) {
+          const cleanedText = alreadyReplied && !finalText?.trim() ? 'Done.' : formatOutput(finalText.trim());
+          if (cleanedText || alreadyReplied) {
             const displayModel = modelDisplayNames[modelId] || modelId;
             if (!bypassCache && executedActions.length === 0) {
               responseCache.set(cacheKey, { text: cleanedText, model: displayModel, timestamp: Date.now() });
             }
             return {
               success: true,
-              text: cleanedText,
+              text: cleanedText || 'Done.',
               model: displayModel,
               imageUrl: liveImageUrl,
               executedActions,
