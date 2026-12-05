@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '06 December 2026',
+    version: 'v4.0.94',
+    headline: 'Top ChatGPT Flagship Upgrade (gpt-6.2-sol), Accurate VC Restore & Tanglish Reply Fixes',
+    summary: 'Upgraded OpenAI model selection to prioritize latest ChatGPT flagship models (gpt-6.2-sol -> gpt-6.2-astra -> gpt-5.6-sol -> gpt-5.5 -> gpt-5.4) with GPT-6 max_completion_tokens compatibility, added real-time per-member previous VC transition tracking with selective restore_previous_vcs & live inspect_vcs inspection, fixed empty-VC ok=true hallucinations, added Unicode/fuzzy matching (e.g. Flixo -> Flixø), and eliminated synthetic raw ID leaks and fake action/score/GIF-cliché responses.',
+    whatsNew: [
+      { title: 'Rolling Voice Channel History & Selective Restore (src/utils/voiceHistory.js, voiceStateUpdate.js & aiActionExecutor.js)', desc: 'Tracks each member\'s recent VC transitions automatically on voiceStateUpdate and !massmove/move_all, adding voice_control(inspect_vcs) and voice_control(restore_previous_vcs) to restore members back to their true original VCs or filter specifically by origin VC ("whoever were in General VC 3 move them back").' },
+      { title: 'Top ChatGPT Flagship Cascade & Transparency (src/utils/ai.js & src/commands/ask.js)', desc: 'Upgrades OpenAI tier from legacy gpt-4.1 defaults to gpt-6.2-sol -> gpt-6.2-astra -> gpt-6.1-sol -> gpt-5.6-sol -> gpt-5.5 -> gpt-5.4, supports GPT-6 temperature auto-fallback, improves Gemini fallback thinkingBudget for tool calls, and surfaces OpenAI billing/quota status cleanly in !aimode.' }
+    ],
+    improvements: [
+      { title: 'Unicode & Fuzzy Entity Matching + Live VC Lookups (src/utils/athenaSelfState.js & aiActionExecutor.js)', desc: 'Added non-NFKD Latin lookalike mappings (ø -> o, ł -> l, etc.), numeric zero-stripping (vc 3 == 003, gvc 1 == General VC 001), bounded Levenshtein typo tolerance, connected-VC bot boost, and live occupied VC member listings in context.' },
+      { title: 'Anti-Hallucination & Conversational Hygiene (src/utils/personaEngine.js, ai.js & ask.js)', desc: 'Added unbacked claim checks against false moves/orders, removed leaked parenthetical snowflake IDs & @/ artifacts in casual replies, forwarded shared embed/GIF titles cleanly, and enabled natural Tanglish love-score !ship execution.' }
+    ],
+    fixes: [
+      { title: 'Prevented voice_control(move_all) from returning ok=true when 0 members are inside the source voice channel.' }
+    ]
+  },
+  {
+    date: '06 December 2026',
     version: 'v4.0.93',
     headline: 'togif Klipy/Tenor/Giphy API & Unfurled Embed Media Resolver',
     summary: 'Fixed !togif and /togif failing with HTTP 403 on Cloudflare-protected share URLs such as klipy.com/gifs/... by resolving Klipy URLs through the official KLIPY v1 API (HD MP4/GIF static CDN), supporting Tenor/Giphy/Imgur gifv/Pinterest links uniformly, falling back to Discord unfurled message embeds and yt-dlp when webpages return HTML or 403, and inferring true file extensions from MIME types.',

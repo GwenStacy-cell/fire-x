@@ -13,6 +13,7 @@ import { handleWarn } from '../commands/moderation.js';
 import { getQueue } from '../utils/musicManager.js';
 import { activeVoiceSessions } from '../utils/soundboardEngine.js';
 import { isGuildUnderAttack, markRestorationQueued, markPendingSelfCreate, getRecentAuditEntry, findVoiceAuditEntry, sharedFetchAuditLogs } from '../utils/antinuke.js';
+import { recordVoiceTransition } from '../utils/voiceHistory.js';
 
 function snowflakeTimestampMs(id) {
   try {
@@ -77,6 +78,7 @@ export default {
     // ==========================================
     const sessionKey = `${guild.id}-${userId}`;
     if (oldState.channelId && oldState.channelId !== newState.channelId) {
+      recordVoiceTransition(guild.id, userId, oldState.channel, newState.channel);
       const joinTime = client.vcSessions.get(sessionKey);
       if (joinTime) {
         const elapsedMinutes = Math.max(1, Math.round((Date.now() - joinTime) / 60000));

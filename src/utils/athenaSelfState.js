@@ -1,6 +1,7 @@
 import db, { ALL_ANTINUKE_MODULE_KEYS } from '../database.js';
 import { CHANGELOG_ENTRIES } from './changelogData.js';
 import { cleanDisplayName, isBotOwnerSync, isExtraOwner } from './helpers.js';
+import { getGuildRecentVoiceMovesSummary } from './voiceHistory.js';
 
 const TAMIL_SCRIPT_RE = /[\u0B80-\u0BFF]/;
 const TANGLISH_KEYWORDS_RE = /\b(epdi|eppadi|machi|machan|thala|nanba|nanban|thambi|saptiya|sapdiya|saptacha|sapdala|ennada|ennanga|iruka|irukku|irukka|iruken|irukinga|irukkeenga|irukum|irukkuma|irukom|irukan|panra|panringa|pannu|panni|panna|pannunga|pannitten|panrathu|panradhu|pandrathu|pandradhu|pannalam|panlam|panalam|pannalama|pannalaama|pannanu|pannanum|pannuven|pannen|sollu|solla|sollunga|solra|soldra|theriyuma|theriyum|theriyadhu|theriyala|therila|mudiyuma|mudiyum|mudiyadhu|mudiyala|mudila|puriyuma|puriyala|purila|vaanga|ponga|unakku|unaku|enakku|enaku|ennakku|unna|ena|enna|ennala|unnaala|unaala|konjam|romba|nalla|semma|olunga|paaru|paru|parunga|kitta|pathi|patti|seri|aama|illai|illa|illaya|ilaya|inga|anga|yenda|yenna|evlo|eppavum|indha|andha|avanga|ivanga|neenga|naanga|naan|venum|vendam|venam|summa|lam|kedaikum|kedaikuma|poiduchi|vanthuchu|vandhuchu|vanthu|vandhu|aachu|achu|aayiduchu|aagala|agala|kekura|kekkura|ketta|kudu|kudunga|thaa|thariya|tharuviya|kaatu|kaattu|eduthu|edu|edukka|veiko|vaiko|veikrathu|vaikrathu|podu|poda|yaaru|yaru|enga|eppo|ethuku|edhuku|etho|avlo|ivlo|apdi|appadi|ipdi|ippadi|apram|apparam|iniku|inniki|varam|visayam|vishayam|athu|adhu|ithu|idhu|thaan|than|mattum|kooda|kuda|namma|oda|thanglish|tanglish)\b/gi;
@@ -97,7 +98,13 @@ const FANCY_CHAR_MAP = {
   '\u0448': 'w', '\u0449': 'w', '\u1D21': 'w', '\u051D': 'w',
   '\u0445': 'x', '\u03C7': 'x',
   '\u0443': 'y', '\u028F': 'y', '\u03B3': 'y',
-  '\u1D22': 'z'
+  '\u1D22': 'z',
+  // Non-NFKD-decomposable Latin/Cyrillic lookalikes & stylized display letters (e.g. Flixø -> flixo)
+  '\u00F8': 'o', '\u0142': 'l', '\u0111': 'd', '\u00F0': 'd',
+  '\u00E6': 'ae', '\u0153': 'oe', '\u00DF': 'ss', '\u011F': 'g',
+  '\u015F': 's', '\u0138': 'k', '\u0265': 'h', '\u019B': 'l',
+  '\u0451': 'e', '\u0438': 'i', '\u0439': 'i', '\u0457': 'i',
+  '\u0454': 'e', '\u044E': 'yu', '\u044F': 'ya'
 };
 
 export function normalizeSearchText(str = '') {
@@ -112,14 +119,112 @@ export function normalizeSearchText(str = '') {
   return mapped.replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+function canonicalizeSearchTokens(normStr = '') {
+  const raw = String(normStr || '').split(/\s+/).filter(Boolean);
+  const expanded = [];
+  for (const tok of raw) {
+    if (tok === 'gvc') {
+      expanded.push('general', 'vc');
+      continue;
+    }
+    const gvcNum = tok.match(/^gvc0*(\d+)$/);
+    if (gvcNum) {
+      expanded.push('general', 'vc', String(Number(gvcNum[1])));
+      continue;
+    }
+    const splitAlphaNum = tok.match(/^([a-z]+)0*(\d+)$/);
+    if (splitAlphaNum) {
+      expanded.push(splitAlphaNum[1], String(Number(splitAlphaNum[2])));
+      continue;
+    }
+    if (/^\d+$/.test(tok)) {
+      expanded.push(String(Number(tok)));
+      continue;
+    }
+    expanded.push(tok);
+  }
+  return expanded;
+}
+
+function levenshteinBounded(a = '', b = '', maxDist = 2) {
+  if (Math.abs(a.length - b.length) > maxDist) return maxDist + 1;
+  const dp = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    let rowMin = dp[0];
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = dp[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+      prev = tmp;
+      if (dp[j] < rowMin) rowMin = dp[j];
+    }
+    if (rowMin > maxDist) return maxDist + 1;
+  }
+  return dp[b.length];
+}
+
+export function fuzzyScoreName(candidateName = '', query = '') {
+  const normCand = normalizeSearchText(candidateName);
+  const normQuery = normalizeSearchText(query);
+  if (!normCand || !normQuery) return 0;
+  if (normCand === normQuery) return 100;
+
+  const candTokens = canonicalizeSearchTokens(normCand);
+  const queryTokens = canonicalizeSearchTokens(normQuery);
+  const candCanon = candTokens.join(' ');
+  const queryCanon = queryTokens.join(' ');
+  if (candCanon === queryCanon) return 96;
+
+  if (candCanon.includes(queryCanon) || normCand.includes(normQuery)) return 75;
+  if (queryCanon.length >= 4 && candCanon.length >= 3 && queryCanon.includes(candCanon)) return 62;
+  if (candCanon.startsWith(queryCanon) || (candCanon.length >= 3 && queryCanon.startsWith(candCanon))) return 65;
+
+  const meaningfulQ = queryTokens.filter(t => t.length >= 2 || /^\d+$/.test(t));
+  if (meaningfulQ.length > 0) {
+    const queryNums = meaningfulQ.filter(t => /^\d+$/.test(t));
+    const candNums = candTokens.filter(t => /^\d+$/.test(t));
+    const hasConflictingNum = queryNums.length > 0 && candNums.length > 0 && queryNums.some(n => !candNums.includes(n));
+
+    const GENERIC_FILLERS = new Set(['vc', 'voice', 'channel', 'ch', 'room', 'bot']);
+    const strippedCore = meaningfulQ.filter(t => !GENERIC_FILLERS.has(t));
+    const coreQ = strippedCore.length > 0 ? strippedCore : meaningfulQ;
+
+    const exactHits = meaningfulQ.filter(t => candTokens.includes(t)).length;
+    if (exactHits === meaningfulQ.length) return 75;
+
+    const coreExactHits = coreQ.filter(t => candTokens.includes(t)).length;
+    if (coreExactHits === coreQ.length && !hasConflictingNum) {
+      return Math.min(82, 64 + coreExactHits * 3);
+    }
+
+    const corePartialHits = coreQ.filter(t =>
+      candTokens.some(ct => ct === t || (t.length >= 3 && (ct.includes(t) || levenshteinBounded(ct, t, 1) <= 1)))
+    ).length;
+    if (corePartialHits === coreQ.length && !hasConflictingNum) return 58;
+    if (!hasConflictingNum && corePartialHits >= Math.max(2, Math.ceil(coreQ.length * 0.6))) {
+      return Math.min(55, 24 + corePartialHits * 10);
+    }
+  }
+
+  const compactCand = candCanon.replace(/\s+/g, '');
+  const compactQuery = queryCanon.replace(/\s+/g, '');
+  if (compactCand.length >= 3 && compactQuery.length >= 3) {
+    const maxDist = Math.min(compactCand.length, compactQuery.length) >= 6 ? 2 : 1;
+    const dist = levenshteinBounded(compactCand, compactQuery, maxDist);
+    if (dist <= maxDist) return 54 - dist * 6;
+  }
+  return 0;
+}
+
 function tokenizeLookupQuery(text = '') {
-  const stop = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'what', 'how', 'can', 'you', 'please', 'find', 'tell', 'give', 'show', 'epdi', 'enna', 'panrathu', 'pandrathu', 'sollu', 'kudu', 'id', 'its']);
+  const stop = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'what', 'how', 'can', 'you', 'please', 'find', 'tell', 'give', 'show', 'epdi', 'enna', 'panrathu', 'pandrathu', 'sollu', 'kudu', 'id', 'its', 'la', 'va', 'ku', 'kum', 'ah', 'da', 'di']);
   const cleaned = String(text || '').replace(/<a?:[a-z0-9_]+:\d+>|<[@#]&?!?\d+>/gi, ' ');
+  const tokens = canonicalizeSearchTokens(normalizeSearchText(cleaned));
   return Array.from(new Set(
-    normalizeSearchText(cleaned)
-      .split(/\s+/)
-      .filter(t => t.length >= 2 && !stop.has(t))
-  )).slice(0, 12);
+    tokens.filter(t => (t.length >= 2 || /^\d+$/.test(t)) && !stop.has(t))
+  )).slice(0, 14);
 }
 
 function collectGuildLookupLines({ guild, member, channel, combinedText }) {
@@ -127,21 +232,16 @@ function collectGuildLookupLines({ guild, member, channel, combinedText }) {
   const out = [];
   const qLower = normalizeSearchText(combinedText);
   const tokens = tokenizeLookupQuery(combinedText);
-  const asksVc = /\b(vc|vcid|voice|homevc|stage|channel)\b/i.test(qLower);
+  const asksVc = /\b(vc|vcid|voice|homevc|stage|channel|move|pull|back|previous|original|staff|gvc|music|drag|mute|unmute|deafen|kick)\b/i.test(qLower);
   const asksChannel = /\b(channel|ch|category|cat|forum|text)\b/i.test(qLower);
   const asksEmoji = /\b(emoji|emojis|emote|emotes|sticker|stickers|gif)\b/i.test(qLower) || /<a?:[a-z0-9_]+:\d+>/i.test(combinedText);
   const asksRole = /\b(role|roles|rank|color|hex)\b/i.test(qLower) || /<@&\d+>/i.test(combinedText);
-  const asksMember = /\b(user|member|userid|who|avatar|dp|id)\b/i.test(qLower) || /<@!?\d+>/i.test(combinedText);
-  const scoreMatch = (name = '') => {
-    const n = normalizeSearchText(name);
-    if (!n) return 0;
-    let sc = 0;
-    for (const t of tokens) {
-      if (n === t) sc += 10;
-      else if (n.includes(t)) sc += 3;
-    }
-    return sc;
-  };
+  const asksMember = /\b(user|member|userid|who|avatar|dp|id|move|pull|mute|unmute|kick|ban|quarantine|warn|timeout|ship|score|love|bot|music|va|ah|panu|pannu|sollu)\b/i.test(qLower) || /<@!?\d+>/i.test(combinedText);
+  const queryString = tokens.join(' ');
+  const scoreMatch = (name = '') => Math.max(
+    fuzzyScoreName(name, queryString),
+    ...tokens.filter(t => !/^\d+$/.test(t)).map(t => fuzzyScoreName(name, t))
+  );
 
   // 1. Pasted custom emojis anywhere in current message, reply target, or recent history
   const pastedEmojis = Array.from(String(combinedText || '').matchAll(/<(a?):([a-zA-Z0-9_]+):(\d{15,22})>/g));
@@ -181,7 +281,7 @@ function collectGuildLookupLines({ guild, member, channel, combinedText }) {
     }
   }
 
-  // 3. Speaker connected VC + guild Voice/Stage channels (always include matches; include up to 18)
+  // 3. Speaker connected VC + guild Voice/Stage channels (always put occupied/matching VCs first + exact live members)
   if (member?.voice?.channel) {
     const svc = member.voice.channel;
     out.push(`- Speaker Current VC: "${svc.name}" ID=\`${svc.id}\` (${svc.members?.size || 0} connected)`);
@@ -189,15 +289,25 @@ function collectGuildLookupLines({ guild, member, channel, combinedText }) {
   const allChannels = Array.from(guild.channels?.cache?.values?.() || []);
   const voiceChannels = allChannels
     .filter(c => c && (c.isVoiceBased?.() || c.type === 2 || c.type === 13))
-    .map(c => ({ c, sc: scoreMatch(c.name) }))
-    .sort((a, b) => b.sc - a.sc || (a.c.rawPosition ?? 0) - (b.c.rawPosition ?? 0));
+    .map(c => ({ c, sc: scoreMatch(c.name), count: c.members?.size || 0 }))
+    .sort((a, b) => (b.count > 0 ? 1 : 0) - (a.count > 0 ? 1 : 0) || b.sc - a.sc || b.count - a.count || (a.c.rawPosition ?? 0) - (b.c.rawPosition ?? 0));
 
   if (voiceChannels.length > 0 && (asksVc || voiceChannels.some(v => v.sc > 0) || tokens.length === 0)) {
-    const listedVcs = voiceChannels.slice(0, 18).map(({ c }) => {
-      const mList = Array.from(c.members?.values?.() || []).slice(0, 4).map(m => cleanDisplayName(m.displayName || m.user?.username)).join(', ');
-      return `"${c.name}"=\`${c.id}\`${mList ? ` [in: ${mList}]` : ''}`;
+    const listedVcs = voiceChannels.slice(0, 20).map(({ c, count }) => {
+      const mList = Array.from(c.members?.values?.() || [])
+        .slice(0, 8)
+        .map(m => `${cleanDisplayName(m.displayName || m.user?.username)}${m.user?.bot ? '[BOT]' : ''}(\`${m.id}\`)`)
+        .join(', ');
+      return `"${c.name}"=\`${c.id}\` [${count > 0 ? `${count} in: ${mList}` : 'empty'}]`;
     });
-    out.push(`- Server Voice Channels (${voiceChannels.length} total): ${listedVcs.join(' | ')}`);
+    out.push(`- Live Server Voice Channels (${voiceChannels.length} total): ${listedVcs.join(' | ')}`);
+  }
+
+  if (asksVc) {
+    const recentMoves = getGuildRecentVoiceMovesSummary(guild, 8);
+    if (recentMoves.length > 0) {
+      out.push(`- Recent VC Move History (use restore_previous_vcs to return members): ${recentMoves.join(' ; ')}`);
+    }
   }
 
   // 4. Matching or visible Text / Category / Forum channels
@@ -242,15 +352,23 @@ function collectGuildLookupLines({ guild, member, channel, combinedText }) {
     out.push(`- Server Roles (${allRoles.length} total): ${matchedRoles.map(({ r }) => `@${r.name}=\`${r.id}\`(pos ${r.position}, ${r.hexColor})`).join(' | ')}`);
   }
 
-  // 7. Members lookup
+  // 7. Members lookup (fuzzy Unicode normalized, voice-connected boosted)
   if (asksMember && tokens.length > 0) {
     const matchedMembers = Array.from(guild.members?.cache?.values?.() || [])
-      .map(m => ({ m, sc: Math.max(scoreMatch(m.displayName), scoreMatch(m.user?.username)) }))
-      .filter(x => x.sc > 0)
+      .map(m => {
+        const base = Math.max(
+          scoreMatch(m.displayName),
+          scoreMatch(m.user?.username),
+          scoreMatch(m.user?.globalName)
+        );
+        const sc = base > 0 ? base + (m.voice?.channelId ? 15 : 0) : 0;
+        return { m, sc };
+      })
+      .filter(x => x.sc >= 45)
       .sort((a, b) => b.sc - a.sc)
-      .slice(0, 6);
+      .slice(0, 8);
     if (matchedMembers.length > 0) {
-      out.push(`- Matching Members: ${matchedMembers.map(({ m }) => `${cleanDisplayName(m.displayName)} (@${m.user?.username})=\`${m.id}\``).join(' | ')}`);
+      out.push(`- Matching Members: ${matchedMembers.map(({ m }) => `${cleanDisplayName(m.displayName)}${m.user?.bot ? ' [BOT]' : ''} (@${m.user?.username}, vc: ${m.voice?.channel?.name || 'none'})=\`${m.id}\``).join(' | ')}`);
     }
   }
 

@@ -19,6 +19,7 @@ import db from '../database.js';
 import cv2, { sanitizeCV2Payload } from '../cv2.js';
 import {
   generateAIResponse,
+  getAiRuntimeStatus,
   formatAIToGreyMarkdown,
   extractDiscordMessageSummary,
   extractImageAttachments,
@@ -54,8 +55,16 @@ export function canManageAiMode(guild, member, user) {
 
 export async function respondConversationalMessage(message, rawPromptText) {
   const attachedImages = extractImageAttachments(message);
-  const promptText = String(rawPromptText || '').trim() || (attachedImages.length > 0 ? 'Look at this attached image and help me with it.' : '');
+  let promptText = String(rawPromptText || '').trim() || (attachedImages.length > 0 ? 'Look at this attached image and help me with it.' : '');
   if (!message?.channel || !promptText) return false;
+
+  // Include embed title/metadata context if user sent a Klipy/Tenor/GIF link or meme embed
+  if (Array.isArray(message.embeds) && message.embeds.length > 0) {
+    const embTitle = message.embeds.map(e => e?.title || e?.description).filter(Boolean).join(' — ').trim();
+    if (embTitle && !promptText.includes(embTitle)) {
+      promptText = `${promptText} [Shared GIF/Embed Title: "${embTitle.slice(0, 140)}"]`;
+    }
+  }
 
   const channel = message.channel;
   const guild = message.guild || null;
@@ -217,9 +226,12 @@ export async function buildAiModePanel(guild, noticeText = '') {
   const noticeBlock = noticeText ? `> ${TICK_EMOJI} ${noticeText}\n\n` : '';
   const channelSummary = resolvedLinks.length > 0 ? resolvedLinks.join(', ') : '`None Bound (Select a channel below or bind this channel)`';
 
-  const activeEngineLabel = process.env.OPENAI_API_KEY?.trim()
-    ? `ChatGPT (${process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini'})`
-    : 'Gemini Fallback (Add OPENAI_API_KEY in .env for ChatGPT)';
+  const rtStatus = getAiRuntimeStatus();
+  const activeEngineLabel = rtStatus.openaiConfigured
+    ? (rtStatus.openaiBillingBlocked
+        ? `Gemini 3.6 Flash Fallback (OpenAI credits exhausted: renew billing for ChatGPT ${rtStatus.openaiModel})`
+        : `ChatGPT (${rtStatus.openaiModel})`)
+    : 'Gemini 3.6 Flash (Add OPENAI_API_KEY in .env for ChatGPT)';
 
   const bodyText =
     noticeBlock +

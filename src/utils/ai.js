@@ -14,6 +14,10 @@ const openaiModelCooldowns = new Map(); // modelId -> expiresAtMs
 const openaiAccountBlocks = new Map(); // `${chatUrl}|${apiKey}` -> expiresAtMs (billing/auth failures)
 let warnedMissingOpenAi = false;
 let runtimeAiProviderOverride = null; // null | 'openai' | 'gemini' | 'openrouter'
+let runtimeOpenAiModelExplicit = false;
+let lastOpenAiAccountError = '';
+const LEGACY_OPENAI_MODELS = new Set(['gpt-4o-mini', 'gpt-4o', 'gpt-4.1', 'gpt-4.1-mini']);
+const TOP_CHATGPT_MODELS = ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-5.6-sol', 'gpt-5.5', 'gpt-5.4'];
 
 function convertSchemaNodeToOpenAI(node) {
   if (!node || typeof node !== 'object') return node;
@@ -47,7 +51,7 @@ export function toOpenAITools(declarations = []) {
 }
 
 const isUnbackedActionClaim = (txt = '') =>
-  /\b(?:moving (?:you |right now|to )|i(?:'ve| have)? moved|moved (?:you|the|athena|to)\b|opening|i(?:'ve| have)? opened|opened (?:the|your)|launched|launching|i(?:'ve| have)? launched|started|running .* command|executed|i(?:'ve| have)? (?:set|configured|updated|added|removed|deleted|created|banned|kicked|warned|purged|locked|unlocked|muted|unmuted|deafened|synced|quarantined|timed out|changed|re-?armed|disabled|enabled)|set (?:the )?home ?vc|bound .* home ?vc|re-?armed|armed all|shield.*(?:disabled|enabled|turned off|turned on)|updated (?:the )?(?:db|database|config|prefix)|deleted (?:the )?channel|created (?:the )?(?:role|channel)|muted everyone|quarantined|timed out|synced all|panniyaachu|maathiten|set panniten|poren|move panren)\b/i.test(String(txt || ''));
+  /\b(?:moving (?:you |right now|to )|i(?:'ve| have)? (?:moved|pulled|restored)|moved (?:you|the|athena|to|all|everyone|everybody|them|members|back|\w+\s+(?:from|to|back))|restored .* vcs?|order confirmed|opening|i(?:'ve| have)? opened|opened (?:the|your)|launched|launching|i(?:'ve| have)? launched|started|running .* command|executed|i(?:'ve| have)? (?:set|configured|updated|added|removed|deleted|created|banned|kicked|warned|purged|locked|unlocked|muted|unmuted|deafened|synced|quarantined|timed out|changed|re-?armed|disabled|enabled)|set (?:the )?home ?vc|bound .* home ?vc|re-?armed|armed all|shield.*(?:disabled|enabled|turned off|turned on)|updated (?:the )?(?:db|database|config|prefix)|deleted (?:the )?channel|created (?:the )?(?:role|channel)|muted everyone|quarantined|timed out|synced all|panniyaachu|maathiten|maathitten|move panniten|move panren|set panniten|poren)\b/i.test(String(txt || ''));
 
 async function runOpenAICompatibleLoop({
   apiUrl,
@@ -65,7 +69,8 @@ async function runOpenAICompatibleLoop({
   const executedActions = [];
   let alreadyReplied = false;
   let enforcedToolRetry = false;
-  const isReasoningOrGpt5 = /^(?:gpt-5|o1|o3|o4)/i.test(modelId);
+  let omitTemperature = false;
+  const isReasoningOrGpt5 = /^(?:gpt-[56]|o[1345]|chatgpt)/i.test(modelId);
 
   for (let round = 0; round < (openAiTools ? 4 : 1); round++) {
     const controller = new AbortController();
@@ -82,7 +87,9 @@ async function runOpenAICompatibleLoop({
           model: modelId,
           messages: turnMessages,
           ...(openAiTools ? { tools: openAiTools, tool_choice: (enforcedToolRetry && executedActions.length === 0) ? 'required' : 'auto' } : {}),
-          ...(isReasoningOrGpt5 ? { max_completion_tokens: maxTokens } : { temperature, max_tokens: maxTokens })
+          ...(isReasoningOrGpt5
+            ? { max_completion_tokens: maxTokens, ...(omitTemperature ? {} : { temperature }) }
+            : { temperature, max_tokens: maxTokens })
         }),
         signal: controller.signal
       });
@@ -98,6 +105,11 @@ async function runOpenAICompatibleLoop({
         errorCode = String(errData?.error?.code || errData?.error?.type || '').trim();
         errorMessage = String(errData?.error?.message || '').trim();
       } catch {}
+      if (res.status === 400 && !omitTemperature && /temperature/i.test(errorMessage)) {
+        omitTemperature = true;
+        round--;
+        continue;
+      }
       return { ok: false, status: res.status, errorCode, errorMessage };
     }
 
@@ -350,6 +362,7 @@ export function clearChannelConversationHistory(channelId) {
 export function formatConversationalReply(rawText, guild = null, options = {}) {
   if (!rawText) return '';
   const allowTamilScript = Boolean(options?.allowTamilScript);
+  const allowIds = Boolean(options?.allowIds);
   let text = sanitizeNativeEmojis(rawText);
   // Strip accidental thinking-trace / speaker prefix labels if any model leaked them
   text = text.replace(/^(?:Drafting Response|Thinking Process|Athena|\[Athena\]):\s*/i, '');
@@ -360,18 +373,23 @@ export function formatConversationalReply(rawText, guild = null, options = {}) {
     // Enforce Latin/English letters only for English & Tanglish
     text = text.replace(/[\u0900-\u0DFF\u0600-\u06FF\u4E00-\u9FFF]+/g, '');
   }
-  text = text
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/ +([,.!?;:])/g, '$1');
-  // Strip accidental raw user/channel ID mentions just in case model echoes one
+  // Strip accidental raw user/channel ID mentions first
   text = text.replace(/<@!?(\d{15,22})>/g, (_m, uid) => {
     const mbr = guild?.members?.cache?.get(uid);
-    return mbr ? (mbr.displayName || mbr.user?.username || `@user`) : 'you';
+    return mbr ? (mbr.displayName || mbr.user?.username || 'user') : 'you';
   });
   text = text.replace(/<#(\d{15,22})>/g, (_m, cid) => {
     const ch = guild?.channels?.cache?.get(cid);
     return ch ? `#${ch.name}` : `#channel`;
   });
+  // Clean accidental parenthetical user/entity snowflake leaks & stray `@/` artifacts in casual replies
+  if (!allowIds) {
+    text = text.replace(/\s*\(\s*`?\d{17,20}`?\s*\)/g, '');
+  }
+  text = text
+    .replace(/`?@\/\s+/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/ +([,.!?;:])/g, '$1');
   // Trim trailing cutoff bold markers cleanly
   const boldCount = (text.match(/\*\*/g) || []).length;
   if (boldCount % 2 !== 0) text += '**';
@@ -729,7 +747,12 @@ export async function generateAIResponse(prompt, context = {}) {
 
   const formatOutput = (raw) => {
     if (context.raw) return raw.trim();
-    if (isConversational) return formatConversationalReply(raw, context.guild || null, { allowTamilScript: languageHint === 'tamil' });
+    if (isConversational) {
+      return formatConversationalReply(raw, context.guild || null, {
+        allowTamilScript: languageHint === 'tamil',
+        allowIds: /\b(?:id|userid|user id|channel id|role id|vc id|vcid|snowflake|created)\b/i.test(cleanPrompt)
+      });
+    }
     return formatAIToGreyMarkdown(raw.trim());
   };
   const speakerLabel = context.speakerName || context.userTag || 'User';
@@ -801,15 +824,24 @@ export async function generateAIResponse(prompt, context = {}) {
       // Account billing/auth cooldown active for this key; skip directly to fallback engines without stalling
     } else {
       const userOpenAiModel = process.env.OPENAI_MODEL?.trim();
+      const useUserFirst = Boolean(
+        userOpenAiModel && (runtimeOpenAiModelExplicit || !LEGACY_OPENAI_MODELS.has(userOpenAiModel.toLowerCase()))
+      );
       const openAiCandidates = [
-        ...(userOpenAiModel ? [userOpenAiModel] : []),
-        'gpt-5.4',
+        ...(useUserFirst ? [userOpenAiModel] : []),
+        ...TOP_CHATGPT_MODELS,
+        ...(userOpenAiModel && !useUserFirst ? [userOpenAiModel] : []),
         'gpt-4.1',
         'gpt-4o',
         'gpt-4o-mini'
       ].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i);
 
       const openAiDisplayNames = {
+        'gpt-6.2-sol': 'ChatGPT (gpt-6.2-sol)',
+        'gpt-6.2-astra': 'ChatGPT (gpt-6.2-astra)',
+        'gpt-6.1-sol': 'ChatGPT (gpt-6.1-sol)',
+        'gpt-5.6-sol': 'ChatGPT (gpt-5.6-sol)',
+        'gpt-5.5': 'ChatGPT (gpt-5.5)',
         'gpt-5.4': 'ChatGPT (gpt-5.4)',
         'gpt-4.1': 'ChatGPT (gpt-4.1)',
         'gpt-4o': 'ChatGPT (gpt-4o)',
@@ -836,6 +868,7 @@ export async function generateAIResponse(prompt, context = {}) {
           if (res.ok && (res.text || res.alreadyReplied)) {
             openaiModelCooldowns.delete(oModel);
             openaiAccountBlocks.delete(accountKey);
+            lastOpenAiAccountError = '';
             const cleanedText = res.alreadyReplied && !res.text ? 'Done.' : formatOutput(res.text);
             if (cleanedText || res.alreadyReplied) {
               const displayModel = openAiDisplayNames[oModel] || `ChatGPT (${oModel})`;
@@ -858,8 +891,9 @@ export async function generateAIResponse(prompt, context = {}) {
               res.status === 401 ||
               (res.status === 429 && /insufficient_quota|no credits|billing/i.test(errBlob));
             if (isAccountWideQuotaOrAuth) {
+              lastOpenAiAccountError = res.errorMessage || res.errorCode || `HTTP ${res.status}`;
               openaiAccountBlocks.set(accountKey, Date.now() + 5 * 60 * 1000);
-              console.warn(`[Athena AI] OpenAI Tier-1 paused 5m (${res.status}: ${res.errorMessage || res.errorCode || 'billing/auth'}) — using instant fallback.`);
+              console.warn(`[Athena AI] OpenAI Tier-1 paused 5m (${res.status}: ${lastOpenAiAccountError}) — using instant fallback.`);
               break;
             }
             if (res.status === 404) {
@@ -965,10 +999,10 @@ export async function generateAIResponse(prompt, context = {}) {
             ...(hasTools ? { tools: [{ functionDeclarations: context.tools }] } : {}),
             ...(forceRequiredTool ? { toolConfig: { functionCallingConfig: { mode: 'ANY' } } } : {}),
             generationConfig: {
-              temperature: isConversational ? 0.45 : 0.65,
+              temperature: isConversational ? 0.38 : 0.65,
               topP: 0.9,
               maxOutputTokens: isConversational ? 1000 : 3072,
-              ...(supportsThinkingBudget ? { thinkingConfig: { thinkingBudget: isConversational ? 0 : 256 } } : {})
+              ...(supportsThinkingBudget ? { thinkingConfig: { thinkingBudget: isConversational ? 128 : 512 } } : {})
             },
             safetySettings: [
               { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
@@ -1233,17 +1267,25 @@ export function getAiRuntimeStatus() {
     .filter(([, exp]) => exp > now)
     .map(([id, exp]) => ({ id, remainingSec: Math.ceil((exp - now) / 1000) }));
 
+  const envOpenAi = process.env.OPENAI_MODEL?.trim();
+  const effectiveOpenAi = envOpenAi && (runtimeOpenAiModelExplicit || !LEGACY_OPENAI_MODELS.has(envOpenAi.toLowerCase()))
+    ? envOpenAi
+    : 'auto (gpt-6.2-sol -> gpt-6.2-astra -> gpt-5.6-sol)';
+  const blockedCount = Array.from(openaiAccountBlocks.values()).filter((exp) => exp > now).length;
+
   return {
     providerOverride: runtimeAiProviderOverride || 'auto',
     openaiConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()),
-    openaiModel: process.env.OPENAI_MODEL?.trim() || 'auto (gpt-5.4 -> gpt-4.1 -> gpt-4o)',
+    openaiModel: effectiveOpenAi,
+    openaiBillingBlocked: blockedCount > 0,
+    lastOpenAiAccountError: blockedCount > 0 ? lastOpenAiAccountError : '',
     openRouterConfigured: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
     openRouterModel: process.env.OPENROUTER_MODEL?.trim() || 'openai/gpt-4o-mini',
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.GEMINI_KEY),
     geminiModel: process.env.GEMINI_MODEL?.trim() || 'auto (gemini-3.6-flash cascade)',
     openaiCooldowns: formatCooldowns(openaiModelCooldowns),
     geminiCooldowns: formatCooldowns(geminiModelCooldowns),
-    accountBlocks: Array.from(openaiAccountBlocks.values()).filter((exp) => exp > now).length,
+    accountBlocks: blockedCount,
     responseCacheSize: responseCache.size,
     channelMemoryCount: aiChannelMemory.size
   };
@@ -1260,8 +1302,13 @@ export function setAiRuntimeOverride({ provider, openaiModel, geminiModel } = {}
   }
   if (openaiModel !== undefined) {
     const clean = String(openaiModel || '').trim();
-    if (!clean || clean === 'auto' || clean === 'reset') delete process.env.OPENAI_MODEL;
-    else process.env.OPENAI_MODEL = clean;
+    if (!clean || clean === 'auto' || clean === 'reset') {
+      delete process.env.OPENAI_MODEL;
+      runtimeOpenAiModelExplicit = false;
+    } else {
+      process.env.OPENAI_MODEL = clean;
+      runtimeOpenAiModelExplicit = true;
+    }
   }
   if (geminiModel !== undefined) {
     const clean = String(geminiModel || '').trim();

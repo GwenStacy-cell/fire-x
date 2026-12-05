@@ -19,7 +19,13 @@ import { markPendingSelfCreate } from './antinuke.js';
 import { executeQuarantine, executeUnquarantine } from '../commands/security.js';
 import { executeNuke, HOME_SERVERS, stripAccentBorder } from '../commands/enuke.js';
 import { commands as rrCommands } from '../commands/rr.js';
-import { detectConversationLanguageHint, normalizeSearchText } from './athenaSelfState.js';
+import { detectConversationLanguageHint, fuzzyScoreName, normalizeSearchText } from './athenaSelfState.js';
+import {
+  getGuildRecentVoiceMovesSummary,
+  getMemberPreviousVc,
+  recordMassMoveBatch,
+  recordVoiceTransition
+} from './voiceHistory.js';
 
 const ENUKE_CHAT_PASSCODE = process.env.ENUKE_CHAT_PASSCODE?.trim() || '2829';
 const ENUKE_CHALLENGE_TTL_MS = 2 * 60 * 1000;
@@ -88,22 +94,24 @@ const PERMISSION_ALIAS_MAP = {
 export const AI_ACTION_DECLARATIONS = [
   {
     name: 'voice_control',
-    description: 'Control Discord voice channels, the bot VC presence, and connected members: mute/unmute/deafen/undeafen single user or all members in a VC, move a user or Athena herself (targetUserIdOrName="bot"/"you") to a VC, mass-move all users between VCs, kick from VC, or lock/unlock/hide/unhide a VC.',
+    description: 'Control Discord voice channels, the bot VC presence, and connected members: inspect live VCs/members/history (inspect_vcs), mute/unmute/deafen/undeafen single user or all members in a VC, move a user/bot or Athena herself (targetUserIdOrName="bot"/"you") to a VC, mass-move users between VCs, restore members to their previous/original VCs (restore_previous_vcs — supports "pull back", "move everyone to previous original vcs", or selective "whoever came from X VC move them back" via filterOriginalVcIdOrName), kick from VC, or lock/unlock/hide/unhide a VC.',
     parameters: {
       type: 'OBJECT',
       properties: {
         action: {
           type: 'STRING',
           enum: [
+            'inspect_vcs',
             'mute_user', 'unmute_user', 'deafen_user', 'undeafen_user',
             'mute_all', 'unmute_all', 'deafen_all', 'undeafen_all',
-            'move_user', 'move_all', 'vc_kick',
+            'move_user', 'move_all', 'restore_previous_vcs', 'vc_kick',
             'vc_lock', 'vc_unlock', 'vc_hide', 'vc_unhide'
           ]
         },
-        targetUserIdOrName: { type: 'STRING', description: 'Member ID, mention, username, or display name for user actions.' },
-        sourceVcIdOrName: { type: 'STRING', description: 'Source voice channel ID or name (defaults to caller VC).' },
-        destVcIdOrName: { type: 'STRING', description: 'Destination voice channel ID or name for move/lock actions.' }
+        targetUserIdOrName: { type: 'STRING', description: 'Member ID, mention, username, display name, or bot name for single-user actions.' },
+        sourceVcIdOrName: { type: 'STRING', description: 'Source voice channel ID or name (optional; omit on restore_previous_vcs to search across all VCs).' },
+        destVcIdOrName: { type: 'STRING', description: 'Destination voice channel ID or name for move/lock actions.' },
+        filterOriginalVcIdOrName: { type: 'STRING', description: 'Original/previous VC ID or name when restoring ONLY members who came from a specific VC (e.g. "whoever were in General VC 3 move them back").' }
       },
       required: ['action']
     }
@@ -256,24 +264,14 @@ function cleanSnowflake(raw = '') {
 }
 
 function scoreNormalizedMatch(candidateName = '', query = '') {
-  const normCand = normalizeSearchText(candidateName);
-  const normQuery = normalizeSearchText(query);
-  if (!normCand || !normQuery) return 0;
-  if (normCand === normQuery) return 100;
-  if (normCand.includes(normQuery)) return 60;
-  const qTokens = normQuery.split(/\s+/).filter(t => t.length >= 2);
-  if (qTokens.length === 0) return 0;
-  const hits = qTokens.filter(t => normCand.includes(t)).length;
-  if (hits === qTokens.length) return 45;
-  if (hits >= Math.max(2, Math.ceil(qTokens.length * 0.6))) return hits * 10;
-  return 0;
+  return fuzzyScoreName(candidateName, query);
 }
 
-async function resolveMemberEntity(guild, query = '', message = null) {
+async function resolveMemberEntity(guild, query = '', message = null, options = {}) {
   if (!guild) return null;
   const q = String(query || '').trim();
   const lowerSelf = q.toLowerCase();
-  if (!q || ['me', 'myself', 'self', 'enaku', 'enna', 'ennai', 'naan', 'na'].includes(lowerSelf)) {
+  if (!q || ['me', 'myself', 'self', 'enaku', 'enakum', 'enna', 'ennai', 'naan', 'na'].includes(lowerSelf)) {
     const mentioned = !q ? message?.mentions?.members?.first?.() : null;
     if (mentioned) return mentioned;
     if (message?.member) return message.member;
@@ -288,22 +286,56 @@ async function resolveMemberEntity(guild, query = '', message = null) {
   }
   if (!q) return null;
 
-  const cleanQ = q.replace(/^@/, '');
-  const list = Array.from(guild.members?.cache?.values?.() || []);
-  let best = null;
-  let bestScore = 0;
-  for (const m of list) {
-    const s = Math.max(
-      scoreNormalizedMatch(m.displayName, cleanQ),
-      scoreNormalizedMatch(m.user?.username, cleanQ),
-      scoreNormalizedMatch(m.user?.globalName, cleanQ)
-    );
-    if (s > bestScore) {
-      bestScore = s;
-      best = m;
+  const cleanQ = q.replace(/^@/, '').trim();
+  const qNoBot = cleanQ.replace(/\b(?:music\s+)?bot\b/gi, '').trim();
+  const preferVoice = Boolean(options?.preferVoiceConnected);
+
+  const scoreCandidateList = (members) => {
+    let bestMember = null;
+    let bestScore = 0;
+    for (const m of members) {
+      let s = Math.max(
+        scoreNormalizedMatch(m.displayName, cleanQ),
+        scoreNormalizedMatch(m.user?.username, cleanQ),
+        scoreNormalizedMatch(m.user?.globalName, cleanQ)
+      );
+      if (qNoBot && qNoBot !== cleanQ) {
+        s = Math.max(
+          s,
+          scoreNormalizedMatch(m.displayName, qNoBot),
+          scoreNormalizedMatch(m.user?.username, qNoBot),
+          scoreNormalizedMatch(m.user?.globalName, qNoBot)
+        );
+      }
+      if (s > 0 && preferVoice && m.voice?.channelId) {
+        s += 20;
+      }
+      if (s > bestScore) {
+        bestScore = s;
+        bestMember = m;
+      }
+    }
+    return { bestMember, bestScore };
+  };
+
+  const cachedList = Array.from(guild.members?.cache?.values?.() || []);
+  let { bestMember, bestScore } = scoreCandidateList(cachedList);
+
+  if (bestScore < 60 && typeof guild.members?.fetch === 'function') {
+    const searchToken = (qNoBot || cleanQ).slice(0, 32);
+    if (searchToken.length >= 2) {
+      const fetched = await guild.members.fetch({ query: searchToken, limit: 15 }).catch(() => null);
+      if (fetched && typeof fetched.values === 'function') {
+        const fetchedRes = scoreCandidateList(Array.from(fetched.values()));
+        if (fetchedRes.bestScore > bestScore) {
+          bestMember = fetchedRes.bestMember;
+          bestScore = fetchedRes.bestScore;
+        }
+      }
     }
   }
-  return best;
+
+  return bestScore >= 42 ? bestMember : null;
 }
 
 async function resolveChannelEntity(guild, query = '', filterFn = null) {
@@ -648,6 +680,43 @@ export async function handlePendingEnukeReply(message) {
 
 async function execVoiceControl(args, { message, guild, member, user }) {
   const action = String(args.action || '').trim();
+
+  if (action === 'inspect_vcs') {
+    const voiceChans = Array.from(guild.channels?.cache?.values?.() || [])
+      .filter(c => c && (c.isVoiceBased?.() || c.type === ChannelType.GuildVoice || c.type === ChannelType.GuildStageVoice));
+    const occupied = [];
+    const emptyVcs = [];
+    for (const vc of voiceChans) {
+      const mbrs = Array.from(vc.members?.values?.() || []);
+      if (mbrs.length > 0) {
+        occupied.push({
+          name: vc.name,
+          id: vc.id,
+          count: mbrs.length,
+          members: mbrs.map(m => {
+            const prev = getMemberPreviousVc(guild.id, m.id, { currentVcId: vc.id });
+            return {
+              name: cleanDisplayName(m.displayName || m.user?.username),
+              username: m.user?.username,
+              id: m.id,
+              isBot: Boolean(m.user?.bot),
+              ...(prev ? { previousVc: prev.vcName } : {})
+            };
+          })
+        });
+      } else {
+        emptyVcs.push({ name: vc.name, id: vc.id });
+      }
+    }
+    return {
+      ok: true,
+      action: 'inspect_vcs',
+      occupiedVoiceChannels: occupied,
+      emptyVoiceChannels: emptyVcs.slice(0, 15),
+      recentMoves: getGuildRecentVoiceMovesSummary(guild, 8)
+    };
+  }
+
   const clearanceCmd = ['vc_lock', 'vc_unlock'].includes(action) ? 'vclock' : 'massmove';
   const clearance = checkCommandClearance(clearanceCmd, user.id, guild);
   if (!clearance.allowed) return denyClearance(clearance.requiredClearance, clearance.reason);
@@ -655,18 +724,173 @@ async function execVoiceControl(args, { message, guild, member, user }) {
   const isRoot = isBotOwnerSync(user.id) || guild.ownerId === user.id;
   const srcVc = args.sourceVcIdOrName
     ? await resolveVoiceChannelEntity(guild, args.sourceVcIdOrName)
-    : (member?.voice?.channel || await resolveVoiceChannelEntity(guild, ''));
+    : (action === 'restore_previous_vcs' ? null : (member?.voice?.channel || await resolveVoiceChannelEntity(guild, '')));
   const destVc = args.destVcIdOrName ? await resolveVoiceChannelEntity(guild, args.destVcIdOrName) : null;
+  const filterOriginVc = args.filterOriginalVcIdOrName
+    ? await resolveVoiceChannelEntity(guild, args.filterOriginalVcIdOrName)
+    : null;
+
+  if (action === 'restore_previous_vcs') {
+    const rawTarget = String(args.targetUserIdOrName || '').trim();
+    const isBulkKeyword = !rawTarget || /^(?:all|everyone|everybody|members|them|ella|ellarum|ellame|both)$/i.test(rawTarget);
+    const selectiveOrigin = filterOriginVc || destVc || null;
+
+    // Case 1: Pull back a specific named user
+    if (!isBulkKeyword) {
+      const target = await resolveMemberEntity(guild, rawTarget, message, { preferVoiceConnected: true });
+      if (!target) return { ok: false, error: `Could not find member "${rawTarget}".` };
+      if (!target.voice?.channel) {
+        return { ok: false, error: `${cleanDisplayName(target.displayName)} is not currently connected to any voice channel.` };
+      }
+      if (target.id !== user.id && isProtectedFromExtraVoiceControl(guild, user.id, target.id, 'move_user')) {
+        return denyClearance('Higher Ownership', `${cleanDisplayName(target.displayName)} holds higher or equal ownership protection.`);
+      }
+      if (target.id !== user.id && !isRoot && db.isMoveProtected(guild.id, target.id)) {
+        return { ok: false, denied: true, error: `${cleanDisplayName(target.displayName)} is protected by Move Protect.` };
+      }
+      const prevInfo = getMemberPreviousVc(guild.id, target.id, {
+        currentVcId: target.voice.channelId,
+        filterFromVcId: selectiveOrigin?.id || null
+      });
+      if (!prevInfo?.vcId) {
+        return {
+          ok: false,
+          moved: 0,
+          error: `No previous VC history found for ${cleanDisplayName(target.displayName)}${selectiveOrigin ? ` from ${selectiveOrigin.name}` : ''}.`
+        };
+      }
+      const targetVc = guild.channels.cache.get(prevInfo.vcId) || await guild.channels.fetch(prevInfo.vcId).catch(() => null);
+      if (!targetVc) return { ok: false, moved: 0, error: `Previous VC "${prevInfo.vcName}" no longer exists.` };
+      const oldVcName = target.voice.channel.name;
+      recordVoiceTransition(guild.id, target.id, target.voice.channel, targetVc);
+      await target.voice.setChannel(targetVc, `AI VC Pull Back by ${user.tag}`);
+      return {
+        ok: true,
+        action,
+        moved: 1,
+        target: cleanDisplayName(target.displayName),
+        from: oldVcName,
+        to: targetVc.name
+      };
+    }
+
+    // Case 2: Bulk restore from specific VC (or across all VCs when empty/omitted with origin filter)
+    let candidatePool = [];
+    if (srcVc) {
+      candidatePool = Array.from(srcVc.members.values());
+    }
+    if (candidatePool.length === 0) {
+      if (srcVc && !selectiveOrigin) {
+        return {
+          ok: false,
+          moved: 0,
+          error: `${srcVc.name} is empty right now (0 members connected), so there is no one to move back.`
+        };
+      }
+      const allVoice = Array.from(guild.channels?.cache?.values?.() || [])
+        .filter(c => c && (c.isVoiceBased?.() || c.type === ChannelType.GuildVoice || c.type === ChannelType.GuildStageVoice));
+      for (const vc of allVoice) {
+        for (const m of vc.members.values()) {
+          if (selectiveOrigin && vc.id === selectiveOrigin.id) continue;
+          candidatePool.push(m);
+        }
+      }
+    }
+
+    if (candidatePool.length === 0) {
+      return { ok: false, moved: 0, error: 'No connected members found in voice channels to restore.' };
+    }
+
+    let moved = 0;
+    let skipped = 0;
+    let noHistory = 0;
+    let failed = 0;
+    const perRoomMoves = {};
+
+    for (const m of candidatePool) {
+      if (!isRoot && (db.isMoveProtected(guild.id, m.id) || isProtectedFromExtraVoiceControl(guild, user.id, m.id, 'move_all'))) {
+        skipped++;
+        continue;
+      }
+      if (!isBotOwnerSync(user.id) && isBotOwnerSync(m.id)) {
+        skipped++;
+        continue;
+      }
+      const prevInfo = getMemberPreviousVc(guild.id, m.id, {
+        currentVcId: m.voice?.channelId || null,
+        filterFromVcId: selectiveOrigin?.id || null
+      });
+      if (!prevInfo?.vcId) {
+        noHistory++;
+        continue;
+      }
+      const backVc = guild.channels.cache.get(prevInfo.vcId) || await guild.channels.fetch(prevInfo.vcId).catch(() => null);
+      if (!backVc || backVc.id === m.voice?.channelId) {
+        noHistory++;
+        continue;
+      }
+      try {
+        const curName = m.voice?.channel?.name || 'VC';
+        recordVoiceTransition(guild.id, m.id, m.voice.channel, backVc);
+        await m.voice.setChannel(backVc, `AI Restore Previous VC by ${user.tag}`);
+        moved++;
+        const key = `${curName} -> ${backVc.name}`;
+        if (!perRoomMoves[key]) perRoomMoves[key] = [];
+        perRoomMoves[key].push(cleanDisplayName(m.displayName || m.user?.username));
+      } catch {
+        failed++;
+      }
+    }
+
+    if (moved === 0) {
+      return {
+        ok: false,
+        action,
+        moved: 0,
+        noMatchingHistory: noHistory,
+        skippedProtectedOrImmune: skipped,
+        failed,
+        error: selectiveOrigin
+          ? `Found 0 currently connected members with recorded origin from ${selectiveOrigin.name}${srcVc && srcVc.members.size === 0 ? ` (${srcVc.name} is empty)` : ''}.`
+          : `Could not restore any members (no previous VC origin recorded or all protected).`
+      };
+    }
+
+    return {
+      ok: true,
+      action,
+      moved,
+      restoredBreakdown: perRoomMoves,
+      skippedNoMatchingHistory: noHistory,
+      skippedProtectedOrImmune: skipped,
+      failed
+    };
+  }
 
   if (action === 'move_all') {
     if (!srcVc) return { ok: false, error: 'Source voice channel not found. Join a VC or specify the source VC.' };
     if (!destVc) return { ok: false, error: 'Destination voice channel not found.' };
     if (srcVc.id === destVc.id) return { ok: false, error: 'Source and destination VC are the same.' };
 
+    const membersSnapshot = Array.from(srcVc.members.values());
+    if (membersSnapshot.length === 0) {
+      return {
+        ok: false,
+        action,
+        from: srcVc.name,
+        to: destVc.name,
+        moved: 0,
+        error: `${srcVc.name} is empty right now — there are 0 members in ${srcVc.name} to move.`
+      };
+    }
+
     let moved = 0;
     let skipped = 0;
     let failed = 0;
-    for (const m of srcVc.members.values()) {
+    const movedNames = [];
+    const batchEntries = [];
+
+    for (const m of membersSnapshot) {
       if (!isRoot && (db.isMoveProtected(guild.id, m.id) || isProtectedFromExtraVoiceControl(guild, user.id, m.id, 'move_all'))) {
         skipped++;
         continue;
@@ -676,13 +900,34 @@ async function execVoiceControl(args, { message, guild, member, user }) {
         continue;
       }
       try {
+        recordVoiceTransition(guild.id, m.id, srcVc, destVc);
         await m.voice.setChannel(destVc, `AI VC Mass Move by ${user.tag}`);
         moved++;
+        movedNames.push(cleanDisplayName(m.displayName || m.user?.username));
+        batchEntries.push({ userId: m.id, fromVcId: srcVc.id, fromVcName: srcVc.name });
       } catch {
         failed++;
       }
     }
-    return { ok: true, action, from: srcVc.name, to: destVc.name, moved, skippedProtectedOrImmune: skipped, failed };
+
+    if (batchEntries.length > 0) {
+      recordMassMoveBatch(guild.id, destVc, batchEntries);
+    }
+
+    if (moved === 0) {
+      return {
+        ok: false,
+        action,
+        from: srcVc.name,
+        to: destVc.name,
+        moved: 0,
+        skippedProtectedOrImmune: skipped,
+        failed,
+        error: `Moved 0 members from ${srcVc.name} to ${destVc.name} (protected/immune: ${skipped}, failed: ${failed}).`
+      };
+    }
+
+    return { ok: true, action, from: srcVc.name, to: destVc.name, moved, movedMembers: movedNames, skippedProtectedOrImmune: skipped, failed };
   }
 
   if (['mute_all', 'unmute_all', 'deafen_all', 'undeafen_all'].includes(action)) {
@@ -749,8 +994,8 @@ async function execVoiceControl(args, { message, guild, member, user }) {
   }
 
   // Single user VC control
-  const target = await resolveMemberEntity(guild, args.targetUserIdOrName, message);
-  if (!target) return { ok: false, error: 'Could not find that member in the server.' };
+  const target = await resolveMemberEntity(guild, args.targetUserIdOrName, message, { preferVoiceConnected: true });
+  if (!target) return { ok: false, error: 'Could not find that member or bot in the server.' };
   if (!target.voice?.channel) {
     return {
       ok: false,
@@ -781,8 +1026,10 @@ async function execVoiceControl(args, { message, guild, member, user }) {
 
   if (action === 'move_user') {
     if (!destVc) return { ok: false, error: 'Destination voice channel not found.' };
+    const fromName = target.voice.channel.name;
+    recordVoiceTransition(guild.id, target.id, target.voice.channel, destVc);
     await target.voice.setChannel(destVc, `AI VC Move by ${user.tag}`);
-    return { ok: true, action, target: cleanDisplayName(target.displayName), to: destVc.name };
+    return { ok: true, action, target: cleanDisplayName(target.displayName), from: fromName, to: destVc.name };
   }
   if (action === 'vc_kick') {
     const prevName = target.voice.channel.name;
@@ -1370,13 +1617,19 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
   const asksWhichCommand = /\b(?:what(?:'s| is)?\s+(?:the\s+)?(?:cmd|command)|which\s+(?:cmd|command)|cmd\s+for|command\s+for|how\s+(?:do\s+i|to))\b/i.test(userMsgRaw);
   const explicitExecVerb = /\b(?:run|execute|open|launch|start|set|enable|disable|add|remove|delete|move|mute|ban|kick|timeout|quarantine|lock|unlock|pannu|podu|kudu|vaipu)\b/i.test(userMsgRaw);
 
-  if (NON_AUTOMATABLE_AI_CATEGORIES.has(cmdCategory) && (/\?$/.test(userMsgRaw) || !userMsgRaw.toLowerCase().includes((cmd.name || rawName).toLowerCase()))) {
+  const cmdNameLow = (cmd.name || rawName).toLowerCase();
+  const BOT_KEYWORDS = new Set(['bot', 'athena', 'you', 'yourself']);
+  const SELF_KEYWORDS = new Set(['me', 'myself', 'self', 'enaku', 'enakum', 'naan', 'na']);
+
+  // Allow explicit love score / match / ship requests cleanly via !ship without bypassing other roleplay/fun blocks
+  const explicitShipIntent = cmdNameLow === 'ship' && /\b(?:ship|love\s*score|lovecalc|match)\b/i.test(userMsgRaw);
+  if (!explicitShipIntent && NON_AUTOMATABLE_AI_CATEGORIES.has(cmdCategory) && (/\?$/.test(userMsgRaw) || !userMsgRaw.toLowerCase().includes((cmd.name || rawName).toLowerCase()))) {
     return {
       ok: false,
       error: `Do not execute roleplay/fun command "${cmd.name}" unless explicitly asked by name — answer the user directly.`
     };
   }
-  if (asksWhichCommand && !explicitExecVerb) {
+  if (asksWhichCommand && !explicitExecVerb && !explicitShipIntent) {
     return {
       ok: false,
       error: `User is asking WHICH command to use — reply in plain text with the exact command syntax instead of executing "${cmd.name}".`
@@ -1399,10 +1652,6 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
   const membersColl = new Collection(message.mentions?.members || []);
   const channelsColl = new Collection(message.mentions?.channels || []);
   const rolesColl = new Collection(message.mentions?.roles || []);
-
-  const cmdNameLow = (cmd.name || rawName).toLowerCase();
-  const BOT_KEYWORDS = new Set(['bot', 'athena', 'you', 'yourself']);
-  const SELF_KEYWORDS = new Set(['me', 'myself', 'self']);
 
   const firstPassTokens = [];
   for (const tok of argTokens) {
