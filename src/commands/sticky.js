@@ -6,8 +6,10 @@ import { formatChannelLink, formatUserLink, isExtraOwnerOrHigher } from '../util
 import {
   clearStickyDebounce,
   extractStickyPayloadFromMessage,
+  invalidateChannelSticky,
   sendStickyToChannel
 } from '../utils/stickyEngine.js';
+import { syncStickyToMongoNow } from '../utils/mongoSync.js';
 
 const UNSET_ACTIONS = new Set(['remove', 'unset', 'clear', 'off', 'delete', 'disable', 'stop']);
 const STATUS_ACTIONS = new Set(['status', 'info', 'list', 'view', 'help']);
@@ -58,32 +60,85 @@ function describeStickyMode(stickyData) {
   return 'Text Card';
 }
 
-export async function unsetStickyForChannel(guild, channel, actorUser) {
+async function safeDeleteStickyMessage(channel, messageId) {
+  if (!channel?.messages?.delete || !messageId) return;
+  if (channel.client?.ignoredDeletes) {
+    channel.client.ignoredDeletes.add(messageId);
+    setTimeout(() => channel.client?.ignoredDeletes?.delete(messageId), 15_000).unref?.();
+  }
+  await channel.messages.delete(messageId).catch(() => null);
+}
+
+export async function unsetStickyForChannel(guild, channel, actorUser, options = {}) {
   if (!guild?.id || !channel?.id) {
     return cv2.danger('Invalid Channel', `${BULLET_EMOJI} Could not resolve target channel.`);
   }
-  clearStickyDebounce(channel.id);
+  invalidateChannelSticky(channel.id);
   const existing = db.getStickyMessage(guild.id, channel.id);
   const removed = db.removeStickyMessage(guild.id, channel.id);
+  db.flushSync?.();
+  await syncStickyToMongoNow(db, guild.id).catch(() => null);
+
   if (!removed) {
+    const otherStickies = db.getGuildStickyMessages(guild.id);
+    const otherHint = otherStickies.length > 0
+      ? `\n${BULLET_EMOJI} **Note:** ${otherStickies.length} sticky configuration(s) remain active in other channel(s) — run \`!sticky status\` to view or \`!unsticky all\` to clear all.`
+      : '';
     return cv2.info(
       'No Sticky Active',
-      `${BULLET_EMOJI} There is no active sticky message configured in ${formatChannelLink(channel, guild)}.\n` +
+      `${BULLET_EMOJI} There is no active sticky message configured in ${formatChannelLink(channel, guild)}.${otherHint}\n` +
       `${BULLET_EMOJI} Reply to any UI/message with \`!sticky set\` or pass \`!sticky set <msgId/link>\` to pin one at the bottom.`
     );
   }
+
   if (existing?.lastMessageId) {
-    if (channel.client?.ignoredDeletes) {
-      channel.client.ignoredDeletes.add(existing.lastMessageId);
-      const delId = existing.lastMessageId;
-      setTimeout(() => channel.client?.ignoredDeletes?.delete(delId), 15_000).unref?.();
-    }
-    await channel.messages?.delete?.(existing.lastMessageId).catch(() => null);
+    await safeDeleteStickyMessage(channel, existing.lastMessageId);
   }
+  if (options?.repliedMessageId && options.repliedMessageId !== existing?.lastMessageId) {
+    const repliedMsg = await channel.messages?.fetch?.(options.repliedMessageId).catch(() => null);
+    if (repliedMsg && repliedMsg.author?.id === guild.client?.user?.id) {
+      await safeDeleteStickyMessage(channel, repliedMsg.id);
+    }
+  }
+
   const actorLine = actorUser ? `\n${BULLET_EMOJI} **Removed By:** ${formatUserLink(actorUser, guild)}` : '';
   return cv2.success(
     'Sticky Unset',
-    `${BULLET_EMOJI} Sticky **${describeStickyMode(existing)}** has been unset and cleaned up in ${formatChannelLink(channel, guild)}.${actorLine}`
+    `${BULLET_EMOJI} Sticky **${describeStickyMode(existing)}** has been permanently unset and cleaned up in ${formatChannelLink(channel, guild)}.${actorLine}`
+  );
+}
+
+export async function unsetAllStickiesForGuild(guild, actorUser) {
+  if (!guild?.id) {
+    return cv2.danger('Invalid Server', `${BULLET_EMOJI} Could not resolve target server.`);
+  }
+  const existingStickies = db.getGuildStickyMessages(guild.id);
+  for (const { channelId } of existingStickies) {
+    invalidateChannelSticky(channelId);
+  }
+  const removedList = db.clearGuildStickyMessages ? db.clearGuildStickyMessages(guild.id) : [];
+  db.flushSync?.();
+  await syncStickyToMongoNow(db, guild.id).catch(() => null);
+
+  if (!removedList || removedList.length === 0) {
+    return cv2.info(
+      'No Stickies Active',
+      `${BULLET_EMOJI} There are no active sticky messages configured anywhere in this server.`
+    );
+  }
+
+  for (const { channelId, data } of removedList) {
+    if (!data?.lastMessageId) continue;
+    const ch = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
+    if (ch) {
+      await safeDeleteStickyMessage(ch, data.lastMessageId);
+    }
+  }
+
+  const actorLine = actorUser ? `\n${BULLET_EMOJI} **Cleared By:** ${formatUserLink(actorUser, guild)}` : '';
+  return cv2.success(
+    'All Stickies Cleared',
+    `${BULLET_EMOJI} Permanently removed **${removedList.length}** sticky configuration(s) across the server and synced database state.${actorLine}`
   );
 }
 
@@ -126,7 +181,7 @@ export function buildStickyStatusPayload(guild, channel) {
         `${BULLET_EMOJI} \`!sticky set\` *(reply to ANY UI/message)* — Clone that exact UI & buttons as sticky\n` +
         `${BULLET_EMOJI} \`!sticky set <msgId | msgLink> [#channel]\` — Clone a UI by message ID or Discord link\n` +
         `${BULLET_EMOJI} \`!sticky set <Title | Message>\` — Create a custom CV2 sticky card\n` +
-        `${BULLET_EMOJI} \`!sticky unset [#channel]\` / \`!unsticky\` — Remove & clean up the sticky\n` +
+        `${BULLET_EMOJI} \`!sticky unset [#channel]\` / \`!unsticky [all]\` — Remove & clean up sticky UIs\n` +
         `${BULLET_EMOJI} \`!sticky repost [#channel]\` — Push the active sticky back to the bottom`
     }
   ];
@@ -226,11 +281,18 @@ export const commands = [
         const targetCh = await resolveGuildChannelByToken(message.guild, args[1], message.channel) || message.channel;
         return message.reply(buildStickyStatusPayload(message.guild, targetCh));
       } else if (UNSET_ACTIONS.has(rawFirst)) {
+        const argTarget = args[1]?.toLowerCase() || '';
+        if (argTarget === 'all' || argTarget === '*') {
+          const resPayload = await unsetAllStickiesForGuild(message.guild, message.author);
+          return message.reply(resPayload);
+        }
         const targetCh = await resolveGuildChannelByToken(message.guild, args[1], message.channel);
         if (!targetCh) {
           return message.reply(cv2.warn('Channel Not Found', `${BULLET_EMOJI} Could not find that target channel in this server.`));
         }
-        const resPayload = await unsetStickyForChannel(message.guild, targetCh, message.author);
+        const resPayload = await unsetStickyForChannel(message.guild, targetCh, message.author, {
+          repliedMessageId: targetCh.id === message.channel.id ? (message.reference?.messageId || null) : null
+        });
         return message.reply(resPayload);
       } else if (rawFirst === 'repost' || rawFirst === 'refresh') {
         const targetCh = await resolveGuildChannelByToken(message.guild, args[1], message.channel);
@@ -325,10 +387,10 @@ export const commands = [
             return message.reply(cv2.warn('Cannot Clone UI', `${BULLET_EMOJI} ${extracted.error}`));
           }
 
-          clearStickyDebounce(targetChannel.id);
+          invalidateChannelSticky(targetChannel.id);
           const prevSticky = db.getStickyMessage(message.guild.id, targetChannel.id);
           if (prevSticky?.lastMessageId) {
-            await targetChannel.messages.delete(prevSticky.lastMessageId).catch(() => null);
+            await safeDeleteStickyMessage(targetChannel, prevSticky.lastMessageId);
           }
 
           db.setStickyMessage(message.guild.id, targetChannel.id, {
@@ -354,6 +416,8 @@ export const commands = [
           await sendStickyToChannel(message.guild, targetChannel, savedSticky).catch((err) => {
             console.error('[Sticky] Initial UI dispatch failed:', err?.message || err);
           });
+          db.flushSync?.();
+          await syncStickyToMongoNow(db, message.guild.id).catch(() => null);
           return;
         }
 
@@ -369,10 +433,10 @@ export const commands = [
           ));
         }
 
-        clearStickyDebounce(targetChannel.id);
+        invalidateChannelSticky(targetChannel.id);
         const prevSticky = db.getStickyMessage(message.guild.id, targetChannel.id);
         if (prevSticky?.lastMessageId) {
-          await targetChannel.messages.delete(prevSticky.lastMessageId).catch(() => null);
+          await safeDeleteStickyMessage(targetChannel, prevSticky.lastMessageId);
         }
 
         db.setStickyMessage(message.guild.id, targetChannel.id, content, {
@@ -392,6 +456,8 @@ export const commands = [
         await sendStickyToChannel(message.guild, targetChannel, savedSticky).catch((err) => {
           console.error('[Sticky] Initial text sticky dispatch failed:', err?.message || err);
         });
+        db.flushSync?.();
+        await syncStickyToMongoNow(db, message.guild.id).catch(() => null);
         return;
       }
 
@@ -420,11 +486,18 @@ export const commands = [
           `${BULLET_EMOJI} ${formatUserLink(message.author, message.guild)}, you need **Manage Messages** permissions to unset sticky messages.`
         ));
       }
+      const rawArg = args[0]?.toLowerCase() || '';
+      if (rawArg === 'all' || rawArg === '*') {
+        const resPayload = await unsetAllStickiesForGuild(message.guild, message.author);
+        return message.reply(resPayload);
+      }
       const targetCh = await resolveGuildChannelByToken(message.guild, args[0], message.channel);
       if (!targetCh) {
         return message.reply(cv2.warn('Channel Not Found', `${BULLET_EMOJI} Could not find that target channel in this server.`));
       }
-      const resPayload = await unsetStickyForChannel(message.guild, targetCh, message.author);
+      const resPayload = await unsetStickyForChannel(message.guild, targetCh, message.author, {
+        repliedMessageId: targetCh.id === message.channel.id ? (message.reference?.messageId || null) : null
+      });
       return message.reply(resPayload);
     }
   }

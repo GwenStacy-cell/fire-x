@@ -16,12 +16,22 @@ export function clearStickyDebounce(channelId) {
   }
 }
 
+const stickyEpoch = new Map();
+
+export function invalidateChannelSticky(channelId) {
+  if (!channelId) return;
+  clearStickyDebounce(channelId);
+  stickyEpoch.set(channelId, (stickyEpoch.get(channelId) || 0) + 1);
+}
+
 export function scheduleStickyRepost(guild, channel, delayMs = 1500) {
   if (!guild?.id || !channel?.id) return;
   clearStickyDebounce(channel.id);
+  const scheduledEpoch = stickyEpoch.get(channel.id) || 0;
   const timer = setTimeout(async () => {
     stickyDebounceTimers.delete(channel.id);
     if (stickyInFlight.has(channel.id)) return;
+    if ((stickyEpoch.get(channel.id) || 0) !== scheduledEpoch) return;
 
     const freshSticky = db.getStickyMessage(guild.id, channel.id);
     if (!freshSticky) return;
@@ -405,6 +415,9 @@ export function buildSendableStickyPayload(stickyData, options = {}) {
 export async function sendStickyToChannel(guild, channel, stickyData) {
   if (!guild?.id || !channel?.id || !stickyData) return null;
 
+  const entryEpoch = stickyEpoch.get(channel.id) || 0;
+  if (!db.getStickyMessage(guild.id, channel.id)) return null;
+
   if (stickyData.lastMessageId) {
     if (channel.client?.ignoredDeletes) {
       const oldId = stickyData.lastMessageId;
@@ -412,6 +425,11 @@ export async function sendStickyToChannel(guild, channel, stickyData) {
       setTimeout(() => channel.client?.ignoredDeletes?.delete(oldId), 15_000).unref?.();
     }
     await channel.messages.delete(stickyData.lastMessageId).catch(() => null);
+  }
+
+  // Re-verify sticky was not unset while deleting the old sticky message
+  if (!db.getStickyMessage(guild.id, channel.id) || (stickyEpoch.get(channel.id) || 0) !== entryEpoch) {
+    return null;
   }
 
   const payload = buildSendableStickyPayload(stickyData);
@@ -428,6 +446,20 @@ export async function sendStickyToChannel(guild, channel, stickyData) {
     } else {
       throw err;
     }
+  }
+
+  // Abort and self-delete if unset/invalidated mid-flight while awaiting Discord API
+  const stillActive = db.getStickyMessage(guild.id, channel.id);
+  if (!stillActive || (stickyEpoch.get(channel.id) || 0) !== entryEpoch) {
+    if (sentMessage?.id) {
+      if (channel.client?.ignoredDeletes) {
+        channel.client.ignoredDeletes.add(sentMessage.id);
+        const orphanId = sentMessage.id;
+        setTimeout(() => channel.client?.ignoredDeletes?.delete(orphanId), 15_000).unref?.();
+      }
+      await sentMessage.delete().catch(() => null);
+    }
+    return null;
   }
 
   if (sentMessage?.id) {

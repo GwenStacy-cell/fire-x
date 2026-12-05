@@ -7,7 +7,8 @@ import cv2 from '../cv2.js';
 import { TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI, BULLET_EMOJI } from '../utils/emojis.js';
 import { cleanDisplayName, formatUserLink, logToSecurityChannel, BOT_OWNER_COMMANDS, SERVER_OWNER_COMMANDS } from '../utils/helpers.js';
 import { unsetStickyForChannel } from '../commands/sticky.js';
-import { scheduleStickyRepost, sendStickyToChannel } from '../utils/stickyEngine.js';
+import { invalidateChannelSticky, scheduleStickyRepost, sendStickyToChannel } from '../utils/stickyEngine.js';
+import { syncStickyToMongoNow } from '../utils/mongoSync.js';
 import { getCommandDirectoryData } from '../utils/commandDirectory.js';
 import { getRawTlsLaneStatus } from '../utils/rawTlsBanLane.js';
 import {
@@ -2836,6 +2837,8 @@ export function registerDashboardRoutes(app, client) {
         const freshSticky = db.getStickyMessage(guild.id, channelId);
         await sendStickyToChannel(guild, ch, freshSticky).catch(() => null);
         scheduleStickyRepost?.(guild, ch, 500);
+        db.flushSync?.();
+        await syncStickyToMongoNow(db, guild.id).catch(() => null);
         return res.json({ ok: true, message: `Sticky message pinned in #${ch.name}!` });
       }
 
@@ -2848,7 +2851,10 @@ export function registerDashboardRoutes(app, client) {
         if (ch) {
           await unsetStickyForChannel(guild, ch, req.dashUser);
         } else {
+          invalidateChannelSticky(channelId);
           db.removeStickyMessage(guild.id, channelId);
+          db.flushSync?.();
+          await syncStickyToMongoNow(db, guild.id).catch(() => null);
         }
         return res.json({ ok: true, message: 'Sticky message unset & cleaned up.' });
       }

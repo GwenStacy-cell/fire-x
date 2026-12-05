@@ -2972,10 +2972,21 @@ class Database {
       if (Object.keys(this.cache.stickyMessages[guildId]).length === 0) {
         delete this.cache.stickyMessages[guildId];
       }
-      this.save();
+      this.flushSync();
       return true;
     }
     return false;
+  }
+
+  clearGuildStickyMessages(guildId) {
+    if (!this.cache.stickyMessages || !this.cache.stickyMessages[guildId]) return [];
+    const removedEntries = Object.entries(this.cache.stickyMessages[guildId]).map(([channelId, data]) => ({
+      channelId,
+      data
+    }));
+    delete this.cache.stickyMessages[guildId];
+    this.flushSync();
+    return removedEntries;
   }
 
   updateStickyMessageData(guildId, channelId, messageId, sentAt) {

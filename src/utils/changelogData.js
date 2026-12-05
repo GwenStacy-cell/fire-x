@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '06 December 2026',
+    version: 'v4.0.92',
+    headline: 'Sticky Message Durable Unset, Mongo Purge & In-Flight Race Protection',
+    summary: 'Fixed removed/unset sticky UIs (such as cloned !vcpanel panels) coming back automatically after container restarts or mid-flight reposts by purging deleted sticky records from MongoDB, making sticky_messages authoritative during hydration, synchronously flushing removals, and guarding sendStickyToChannel with an invalidation epoch.',
+    whatsNew: [
+      { title: 'Immediate MongoDB Sticky Sync & Purge (src/utils/mongoSync.js & src/database.js)', desc: 'Added clearGuildStickyMessages() + synchronous flushSync() on sticky removal, added deleteMany purge for deleted guild stickies in syncToMongo(), stopped legacy channel_setups.stickyMessages from overriding deleted sticky_messages during hydrateFromMongo(), and added syncStickyToMongoNow() for instant unset/set cloud consistency.' },
+      { title: 'Bulk Server Unstick & Reply Cleanup (src/commands/sticky.js)', desc: 'Added !unsticky all / !sticky remove all / !sticky clear all support, synchronous + MongoDB purge even when channel state is empty, and cleanup of replied sticky bot messages.' }
+    ],
+    improvements: [
+      { title: 'VC Control Panel Live Listener Lifecycle (src/commands/vcpanel.js)', desc: 'Added automatic listener teardown on missing access/unknown channel errors and idle expiry so deleted or orphaned VC panels do not leak voiceStateUpdate handlers.' }
+    ],
+    fixes: [
+      { title: 'In-Flight Sticky Repost Race Guard (src/utils/stickyEngine.js)', desc: 'Added per-channel invalidateChannelSticky() epochs checked before and after channel.send() so any repost that completes concurrently with !unsticky or !sticky unset is automatically self-deleted without writing stale state.' }
+    ]
+  },
+  {
+    date: '06 December 2026',
     version: 'v4.0.91',
     headline: 'Primary Bot Owner Designation Update & Auth Vault Sync',
     summary: 'Designated 1383136323183050974 as the Primary Bot Owner for exclusive ezal owner add/remove/clear control, prioritized PRIMARY_OWNER_ID/HARDCODED_PRIMARY_OWNER_ID over container OWNER_ID ordering, unified getPrimaryBotOwnerId() in web auth, and warmed all Bot Owner user caches on startup.',

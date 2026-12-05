@@ -344,7 +344,8 @@ export async function hydrateFromMongo(db, statsDB = null) {
         if (doc.verification) db.cache.verification[gid] = doc.verification;
         if (doc.birthdays) db.cache.birthdays[gid] = doc.birthdays;
         if (doc.apps) db.cache.apps[gid] = doc.apps;
-        if (doc.stickyMessages) db.cache.stickyMessages[gid] = doc.stickyMessages;
+        // Note: stickyMessages is hydrated authoritatively from sticky_messages in step 10 below
+        // so stale setup snapshots cannot resurrect freshly unset stickies across restarts.
         if (doc.triggers) db.cache.triggers[gid] = doc.triggers;
 
         // Ensure guildConfig bindings are also synced
@@ -430,11 +431,13 @@ export async function hydrateFromMongo(db, statsDB = null) {
         }
       }
 
-      // 10. Hydrate Dedicated Sticky Messages
+      // 10. Hydrate Dedicated Sticky Messages (authoritative source of truth)
       const allStickyDocs = await stickyCol.find({}).toArray();
-      db.cache.stickyMessages = db.cache.stickyMessages || {};
+      db.cache.stickyMessages = {};
       for (const doc of allStickyDocs) {
-        db.cache.stickyMessages[doc._id] = doc.channels || {};
+        if (doc?.channels && Object.keys(doc.channels).length > 0) {
+          db.cache.stickyMessages[doc._id] = doc.channels;
+        }
       }
 
       // 11. Hydrate Dedicated News Feeds (!news)
@@ -851,7 +854,9 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
                 quoteChannelId: gCfg.quoteChannelId || null,
                 autoReacts: gCfg.autoReacts || null,
                 autoMediaAll: Boolean(gCfg.autoMediaAll),
-                stickyMessages: cache.stickyMessages?.[gid] || null,
+                stickyMessages: (cache.stickyMessages?.[gid] && Object.keys(cache.stickyMessages[gid]).length > 0)
+                  ? cache.stickyMessages[gid]
+                  : null,
                 apps: cache.apps?.[gid] || null,
                 triggers: cache.triggers?.[gid] || null,
                 updatedAt: timestamp
@@ -968,8 +973,11 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
       await autoReactsCol.bulkWrite(reactOps, { ordered: false });
     }
 
-    // 10. Bulk Sync Dedicated Sticky Messages Collection
-    const stickyEntries = Object.entries(cache.stickyMessages || {});
+    // 10. Bulk Sync Dedicated Sticky Messages Collection (upsert active + purge removed)
+    const stickyEntries = Object.entries(cache.stickyMessages || {}).filter(
+      ([, map]) => map && Object.keys(map).length > 0
+    );
+    const activeStickyGuildIds = stickyEntries.map(([gid]) => String(gid));
     if (stickyEntries.length > 0) {
       const stickyOps = stickyEntries.map(([gid, map]) => ({
         updateOne: {
@@ -979,6 +987,9 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
         }
       }));
       await stickyCol.bulkWrite(stickyOps, { ordered: false });
+      await stickyCol.deleteMany({ _id: { $nin: activeStickyGuildIds } }).catch(() => null);
+    } else {
+      await stickyCol.deleteMany({}).catch(() => null);
     }
 
     // 11. Bulk Sync Dedicated News Feeds (!news)
@@ -1728,5 +1739,47 @@ export async function deleteBurnRoomFromMongo(channelId) {
     ).catch(() => null);
   } catch (err) {
     console.warn('[MongoSync] Error deleting burn room from MongoDB:', err.message);
+  }
+}
+
+/**
+ * Immediately persists or purges a guild's sticky configuration in MongoDB
+ * so restarts/deploys never resurrect freshly unset stickies.
+ */
+export async function syncStickyToMongoNow(db, guildId) {
+  if (!guildId) return false;
+  if (!isConnected && !(await connectMongo())) return false;
+  if (!mongoDb) return false;
+  try {
+    const gid = String(guildId);
+    const stickyCol = mongoDb.collection('sticky_messages');
+    const setupsCol = mongoDb.collection('channel_setups');
+    const guildStickies = db?.cache?.stickyMessages?.[gid];
+    const hasStickies = Boolean(
+      guildStickies && typeof guildStickies === 'object' && Object.keys(guildStickies).length > 0
+    );
+    const timestamp = new Date().toISOString();
+
+    if (hasStickies) {
+      await stickyCol.updateOne(
+        { _id: gid },
+        { $set: { channels: guildStickies, updatedAt: timestamp } },
+        { upsert: true }
+      );
+      await setupsCol.updateOne(
+        { _id: gid },
+        { $set: { stickyMessages: guildStickies, updatedAt: timestamp } }
+      ).catch(() => null);
+    } else {
+      await stickyCol.deleteOne({ _id: gid });
+      await setupsCol.updateOne(
+        { _id: gid },
+        { $set: { stickyMessages: null, updatedAt: timestamp } }
+      ).catch(() => null);
+    }
+    return true;
+  } catch (err) {
+    console.warn('[MongoSync] Error syncing sticky state to MongoDB:', err.message);
+    return false;
   }
 }

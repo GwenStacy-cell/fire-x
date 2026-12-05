@@ -110,18 +110,33 @@ export const commands = [
 
       const panelMsg = await message.channel.send(generatePayload());
 
-      // Live Updater for Connected Members
+      // Live Updater for Connected Members (auto-detaches on message deletion, missing access, or idle expiry)
+      let listenerTimer = null;
+      const detachVoiceListener = () => {
+        if (listenerTimer) {
+          clearTimeout(listenerTimer);
+          listenerTimer = null;
+        }
+        message.client.off('voiceStateUpdate', voiceUpdateListener);
+      };
+
       const voiceUpdateListener = async (oldState, newState) => {
         if (oldState.channelId === voiceChannel.id || newState.channelId === voiceChannel.id) {
           try {
             await panelMsg.edit(generatePayload());
           } catch (err) {
-            if (err?.code === 10008 || err?.status === 404) message.client.off('voiceStateUpdate', voiceUpdateListener);
+            const code = err?.code;
+            const status = err?.status;
+            if (code === 10008 || code === 10003 || code === 50001 || status === 404 || status === 403) {
+              detachVoiceListener();
+            }
           }
         }
       };
 
       message.client.on('voiceStateUpdate', voiceUpdateListener);
+      listenerTimer = setTimeout(detachVoiceListener, 60 * 60 * 1000);
+      listenerTimer.unref?.();
 
           }
   }
