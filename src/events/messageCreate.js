@@ -565,8 +565,7 @@ export default {
           });
         }
       // 3. ATHENA DM NOTIFICATION FOR TAGS
-      if (message.guild && message.mentions.users.size > 0) {
-        if (!db.isTagDmEnabled(message.guild.id)) return;
+      if (message.guild && message.mentions.users.size > 0 && db.isTagDmEnabled(message.guild.id)) {
         message.mentions.users.forEach(async (user) => {
           if (user.id === message.author.id || user.bot) return;
           
@@ -1041,32 +1040,12 @@ export default {
     }
 
     // ==========================================
-    // 0. OWNER MENTION DETECTION
+    // 0. OWNER MENTION REACTION (DM handled cleanly by Athena Notification above)
     // ==========================================
     const allOwnerIds = getBotOwnerIds();
     const mentionedOwnerIds = allOwnerIds.filter(oid => oid !== userId && message.mentions.has(oid));
     if (mentionedOwnerIds.length > 0) {
-      try {
-        await message.react('1522714425235210400').catch(() => null);
-        const dmEmbed = cv2.info(
-          'You were tagged!',
-          null,
-          [
-            { name: 'Tagger', value: `[${message.author.tag}](https://discord.com/users/${userId})`, inline: true },
-            { name: 'Server', value: `${message.guild.name}`, inline: true },
-            { name: 'Channel', value: `[${message.channel.name.replace(/[^\p{L}\p{N}\s\-_|]/gu, '').replace(/^[\s\-_|]+/, '').trim() || 'channel'}](https://discord.com/channels/${guildId}/${message.channel.id})`, inline: true },
-            { name: 'Message Link', value: `[Jump to Message](https://discord.com/channels/${guildId}/${message.channel.id}/${message.id})` }
-          ]
-        );
-        for (const oid of mentionedOwnerIds) {
-          const ownerUser = await message.client.users.fetch(oid).catch(() => null);
-          if (ownerUser) {
-            await ownerUser.send(dmEmbed).catch(() => null);
-          }
-        }
-      } catch (err) {
-        console.error('[Owner Mention]', err);
-      }
+      await message.react('1522714425235210400').catch(() => null);
     }
 
     if (message.guild && !message.member && message.author?.id) {

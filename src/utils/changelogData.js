@@ -16,6 +16,19 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '06 December 2026',
+    version: 'v4.0.96',
+    headline: 'Removed Duplicate Owner Tag DM Container',
+    summary: 'Eliminated the redundant "You were tagged!" DM container sent alongside "Athena Notification" whenever a Bot Owner is mentioned, while preserving the owner ping message reaction and respecting Tag DM / server block preferences cleanly without early handler returns.',
+    whatsNew: [],
+    improvements: [
+      { title: 'Single Consolidated Tag Notification (src/events/messageCreate.js)', desc: 'Removed the duplicate cv2.info "You were tagged!" DM dispatch inside Owner Mention Detection so owners receive only the single rich "Athena Notification" DM (with Jump to Channel, Ack, Reply (Owner), and Block Server Messages actions) and gated Tag DM checks safely without exiting downstream message handlers.' }
+    ],
+    fixes: [
+      { title: 'Fixed Bot Owners receiving two separate DM containers every time they were pinged.' }
+    ]
+  },
+  {
+    date: '06 December 2026',
     version: 'v4.0.95',
     headline: 'Zero-Reversion Persistence Engine for Bot Owners, No-Prefix, Auto VC TTS & Sticky Messages',
     summary: 'Eliminated state reversions across restarts and deploys for Dynamic Bot Owners, No-Prefix users/servers/managers, Auto-TTS VC & user toggles, and Sticky Messages by introducing monotonic per-domain timestamps (_domainUpdatedAt), synchronous disk flushes across all mutators, automatic Atlas storage-quota reclamation & retry, conflict-safe MongoDB hydration, critical-domain pre-exit prioritization, and 2.5 MB core_cache compaction.',
