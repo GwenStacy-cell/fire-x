@@ -13,6 +13,7 @@ const geminiModelCooldowns = new Map(); // modelId -> expiresAtMs
 const openaiModelCooldowns = new Map(); // modelId -> expiresAtMs
 const openaiAccountBlocks = new Map(); // `${chatUrl}|${apiKey}` -> expiresAtMs (billing/auth failures)
 let warnedMissingOpenAi = false;
+let runtimeAiProviderOverride = null; // null | 'openai' | 'gemini' | 'openrouter'
 
 function convertSchemaNodeToOpenAI(node) {
   if (!node || typeof node !== 'object') return node;
@@ -791,7 +792,7 @@ export async function generateAIResponse(prompt, context = {}) {
 
   // Tier 1: ChatGPT / OpenAI Primary Engine (active whenever OPENAI_API_KEY is configured)
   const openaiKey = process.env.OPENAI_API_KEY?.trim();
-  if (openaiKey) {
+  if (openaiKey && runtimeAiProviderOverride !== 'gemini' && runtimeAiProviderOverride !== 'openrouter') {
     const baseUrl = (process.env.OPENAI_BASE_URL?.trim() || 'https://api.openai.com/v1').replace(/\/+$/, '');
     const chatUrl = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
     const accountKey = `${chatUrl}|${openaiKey}`;
@@ -876,7 +877,7 @@ export async function generateAIResponse(prompt, context = {}) {
 
   // Tier 1.5: OpenRouter ChatGPT Engine (if OPENROUTER_API_KEY configured)
   const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
-  if (openRouterKey) {
+  if (openRouterKey && runtimeAiProviderOverride !== 'gemini') {
     try {
       const orModel = process.env.OPENROUTER_MODEL?.trim() || 'openai/gpt-4o-mini';
       const res = await runOpenAICompatibleLoop({
@@ -1224,6 +1225,65 @@ export async function generateAIResponse(prompt, context = {}) {
     success: false,
     error: 'Neural engine edge providers currently unreachable.'
   };
+}
+
+export function getAiRuntimeStatus() {
+  const now = Date.now();
+  const formatCooldowns = (map) => Array.from(map.entries())
+    .filter(([, exp]) => exp > now)
+    .map(([id, exp]) => ({ id, remainingSec: Math.ceil((exp - now) / 1000) }));
+
+  return {
+    providerOverride: runtimeAiProviderOverride || 'auto',
+    openaiConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()),
+    openaiModel: process.env.OPENAI_MODEL?.trim() || 'auto (gpt-5.4 -> gpt-4.1 -> gpt-4o)',
+    openRouterConfigured: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
+    openRouterModel: process.env.OPENROUTER_MODEL?.trim() || 'openai/gpt-4o-mini',
+    geminiConfigured: Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.GEMINI_KEY),
+    geminiModel: process.env.GEMINI_MODEL?.trim() || 'auto (gemini-3.6-flash cascade)',
+    openaiCooldowns: formatCooldowns(openaiModelCooldowns),
+    geminiCooldowns: formatCooldowns(geminiModelCooldowns),
+    accountBlocks: Array.from(openaiAccountBlocks.values()).filter((exp) => exp > now).length,
+    responseCacheSize: responseCache.size,
+    channelMemoryCount: aiChannelMemory.size
+  };
+}
+
+export function setAiRuntimeOverride({ provider, openaiModel, geminiModel } = {}) {
+  if (provider !== undefined) {
+    const clean = String(provider || '').toLowerCase().trim();
+    if (!clean || clean === 'auto' || clean === 'default' || clean === 'reset') {
+      runtimeAiProviderOverride = null;
+    } else if (['openai', 'gemini', 'openrouter'].includes(clean)) {
+      runtimeAiProviderOverride = clean;
+    }
+  }
+  if (openaiModel !== undefined) {
+    const clean = String(openaiModel || '').trim();
+    if (!clean || clean === 'auto' || clean === 'reset') delete process.env.OPENAI_MODEL;
+    else process.env.OPENAI_MODEL = clean;
+  }
+  if (geminiModel !== undefined) {
+    const clean = String(geminiModel || '').trim();
+    if (!clean || clean === 'auto' || clean === 'reset') delete process.env.GEMINI_MODEL;
+    else process.env.GEMINI_MODEL = clean;
+  }
+  return getAiRuntimeStatus();
+}
+
+export function clearAiBackoffs() {
+  const cleared = geminiModelCooldowns.size + openaiModelCooldowns.size + openaiAccountBlocks.size + responseCache.size;
+  geminiModelCooldowns.clear();
+  openaiModelCooldowns.clear();
+  openaiAccountBlocks.clear();
+  responseCache.clear();
+  return cleared;
+}
+
+export function clearAllAiChannelMemory() {
+  const count = aiChannelMemory.size;
+  aiChannelMemory.clear();
+  return count;
 }
 
 /**

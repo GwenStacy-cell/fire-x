@@ -11,6 +11,18 @@ export function hasActiveRrSetup(channelId, userId) {
   return activeRrSetupSessions.has(`${channelId}:${userId}`);
 }
 
+export function listActiveRrSessions() {
+  return Array.from(activeRrSetupSessions).map((key) => {
+    const [channelId, userId] = key.split(':');
+    return { channelId, userId };
+  });
+}
+
+export function clearRrSession(channelId, userId) {
+  if (!channelId || !userId) return false;
+  return activeRrSetupSessions.delete(`${channelId}:${userId}`);
+}
+
 export const commands = [
   {
     name: 'rrsetup',

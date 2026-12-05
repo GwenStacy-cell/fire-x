@@ -31,6 +31,134 @@ import { initRawTlsLane } from '../utils/rawTlsBanLane.js';
 import { pruneDuplicateSecurityLogChannels } from '../utils/helpers.js';
 import { prewarmCanvasWorker } from '../utils/canvasWorkerHost.js';
 
+let runtimePresenceOverride = null; // { status, text, activityType, updatedAt }
+
+export function getRuntimePresenceState() {
+  return runtimePresenceOverride ? { ...runtimePresenceOverride } : null;
+}
+
+export async function setRuntimePresenceOverride(client, { status = 'online', text = '', activityType = ActivityType.Custom } = {}) {
+  const validStatuses = ['online', 'idle', 'dnd', 'invisible'];
+  const cleanStatus = validStatuses.includes(String(status || '').toLowerCase()) ? String(status).toLowerCase() : 'online';
+  const cleanText = String(text || '').trim().slice(0, 128);
+  runtimePresenceOverride = {
+    status: cleanStatus,
+    text: cleanText,
+    activityType,
+    updatedAt: Date.now()
+  };
+
+  if (client?.user?.setPresence) {
+    client.user.setPresence({
+      activities: cleanText
+        ? [activityType === ActivityType.Custom ? { name: 'status', type: ActivityType.Custom, state: cleanText } : { name: cleanText, type: activityType }]
+        : [],
+      status: cleanStatus
+    });
+  }
+  return getRuntimePresenceState();
+}
+
+export function clearRuntimePresenceOverride(client) {
+  runtimePresenceOverride = null;
+  if (client?.user?.setPresence) {
+    const currentVersion = CHANGELOG_ENTRIES[0]?.version || 'v4.0.89';
+    client.user.setPresence({
+      activities: [{ name: 'status', type: ActivityType.Custom, state: `Athena ${currentVersion} is now rolling out..` }],
+      status: 'online'
+    });
+  }
+  return true;
+}
+
+export function buildGlobalSlashPayload() {
+  const prioritySlash = ['athena', 'ask', 'security', 'antinuke', 'news', 'ticket', 'ticketpanel', 'verify', 'welcome', 'autorole', 'cammode', 'panic', 'rate', 'stats'];
+  const eligibleSlash = allCommands.filter(cmd => !cmd.hidden && !cmd.slashHidden && typeof cmd.executeSlash === 'function');
+  eligibleSlash.sort((a, b) => {
+    const aPri = prioritySlash.indexOf(a.name);
+    const bPri = prioritySlash.indexOf(b.name);
+    if (aPri !== -1 && bPri !== -1) return aPri - bPri;
+    if (aPri !== -1) return -1;
+    if (bPri !== -1) return 1;
+    return 0;
+  });
+
+  // Deduplicate slash commands strictly by name (case-insensitive) to prevent DiscordAPIError[50035]
+  const seenSlashNames = new Set();
+  const uniqueEligibleSlash = [];
+  for (const cmd of eligibleSlash) {
+    if (!cmd.name || typeof cmd.name !== 'string') continue;
+    const normalizedName = cmd.name.toLowerCase().trim();
+    if (seenSlashNames.has(normalizedName)) continue;
+    seenSlashNames.add(normalizedName);
+    uniqueEligibleSlash.push(cmd);
+  }
+
+  return uniqueEligibleSlash
+    .map(cmd => {
+      if (cmd.slashDef && typeof cmd.slashDef.toJSON === 'function') {
+        return cmd.slashDef.toJSON();
+      }
+      return {
+        name: cmd.name,
+        description: (cmd.description || 'No description').slice(0, 100),
+        options: (cmd.options || []).map(opt => ({
+          ...opt,
+          description: (opt.description || 'Option description').slice(0, 100)
+        })),
+        default_member_permissions: (() => {
+          if (!cmd.permissions || !cmd.permissions.length) return null;
+          try {
+            let mask = 0n;
+            for (const perm of cmd.permissions) {
+              if (typeof perm === 'bigint') {
+                mask |= perm;
+              } else if (typeof perm === 'number') {
+                mask |= BigInt(perm);
+              } else if (typeof perm === 'string') {
+                if (PermissionFlagsBits && PermissionFlagsBits[perm] !== undefined) {
+                  mask |= BigInt(PermissionFlagsBits[perm]);
+                } else {
+                  try { mask |= BigInt(perm); } catch {}
+                }
+              }
+            }
+            return mask > 0n ? mask.toString() : null;
+          } catch {
+            return null;
+          }
+        })()
+      };
+    }).slice(0, 100);
+}
+
+export async function syncGlobalSlashCommands(client, { force = false, guildId = null } = {}) {
+  const slashData = buildGlobalSlashPayload();
+  const currentSlashHash = crypto.createHash('sha256').update(JSON.stringify(slashData)).digest('hex');
+
+  if (!force && !guildId && db.cache.lastSlashHash === currentSlashHash) {
+    return { skipped: true, count: slashData.length, hash: currentSlashHash, scope: 'global' };
+  }
+
+  const token = process.env.DISCORD_TOKEN || client?.token;
+  if (!token || !client?.user?.id) {
+    throw new Error('Client user or Discord token not initialized.');
+  }
+
+  const rest = new REST({ version: '10' }).setToken(token);
+  const route = guildId
+    ? Routes.applicationGuildCommands(client.user.id, String(guildId))
+    : Routes.applicationCommands(client.user.id);
+
+  await rest.put(route, { body: slashData });
+
+  if (!guildId) {
+    db.cache.lastSlashHash = currentSlashHash;
+    db.save();
+  }
+  return { skipped: false, count: slashData.length, hash: currentSlashHash, scope: guildId ? `guild:${guildId}` : 'global' };
+}
+
 export default {
   name: 'clientReady',
   once: true,
@@ -297,6 +425,17 @@ export default {
     let statusIndex = 0;
 
     const updatePresence = async () => {
+      if (runtimePresenceOverride) {
+        const ov = runtimePresenceOverride;
+        client.user.setPresence({
+          activities: ov.text
+            ? [ov.activityType === ActivityType.Custom ? { name: 'status', type: ActivityType.Custom, state: ov.text } : { name: ov.text, type: ov.activityType }]
+            : [],
+          status: ov.status || 'online'
+        });
+        return;
+      }
+
       let stateStr = customStatuses[statusIndex];
       if (stateStr.includes('{version}')) {
         const currentVersion = CHANGELOG_ENTRIES[0]?.version || 'v3.1.7';
@@ -662,82 +801,11 @@ export default {
 
       console.log(chalk.blue(' Syncing slash commands globally...'));
 
-      const prioritySlash = ['athena', 'ask', 'security', 'antinuke', 'news', 'ticket', 'ticketpanel', 'verify', 'welcome', 'autorole', 'cammode', 'panic', 'rate', 'stats'];
-      const eligibleSlash = allCommands.filter(cmd => !cmd.hidden && !cmd.slashHidden && typeof cmd.executeSlash === 'function');
-      eligibleSlash.sort((a, b) => {
-        const aPri = prioritySlash.indexOf(a.name);
-        const bPri = prioritySlash.indexOf(b.name);
-        if (aPri !== -1 && bPri !== -1) return aPri - bPri;
-        if (aPri !== -1) return -1;
-        if (bPri !== -1) return 1;
-        return 0;
-      });
-
-      // Deduplicate slash commands strictly by name (case-insensitive) to prevent DiscordAPIError[50035]
-      const seenSlashNames = new Set();
-      const uniqueEligibleSlash = [];
-      for (const cmd of eligibleSlash) {
-        if (!cmd.name || typeof cmd.name !== 'string') continue;
-        const normalizedName = cmd.name.toLowerCase().trim();
-        if (seenSlashNames.has(normalizedName)) continue;
-        seenSlashNames.add(normalizedName);
-        uniqueEligibleSlash.push(cmd);
-      }
-
-      const slashData = uniqueEligibleSlash
-        .map(cmd => {
-          // Map options and build proper REST format
-          if (cmd.slashDef && typeof cmd.slashDef.toJSON === 'function') {
-            return cmd.slashDef.toJSON();
-          }
-          
-          return {
-            name: cmd.name,
-            description: (cmd.description || 'No description').slice(0, 100),
-            options: (cmd.options || []).map(opt => ({
-              ...opt,
-              description: (opt.description || 'Option description').slice(0, 100)
-            })),
-            default_member_permissions: (() => {
-              if (!cmd.permissions || !cmd.permissions.length) return null;
-              try {
-                let mask = 0n;
-                for (const perm of cmd.permissions) {
-                  if (typeof perm === 'bigint') {
-                    mask |= perm;
-                  } else if (typeof perm === 'number') {
-                    mask |= BigInt(perm);
-                  } else if (typeof perm === 'string') {
-                    if (PermissionFlagsBits && PermissionFlagsBits[perm] !== undefined) {
-                      mask |= BigInt(PermissionFlagsBits[perm]);
-                    } else {
-                      try { mask |= BigInt(perm); } catch {}
-                    }
-                  }
-                }
-                return mask > 0n ? mask.toString() : null;
-              } catch {
-                return null;
-              }
-            })()
-          };
-        }).slice(0, 100);
-
-      // ⚡ Zero-Latency Hash Matching: Avoid redundant global REST registration if commands haven't changed!
-      const currentSlashHash = crypto.createHash('sha256').update(JSON.stringify(slashData)).digest('hex');
-      if (db.cache.lastSlashHash === currentSlashHash) {
-        console.log(chalk.green(` All ${slashData.length} Slash Commands are already synchronized (0ms hash match).`));
+      const syncRes = await syncGlobalSlashCommands(client, { force: false });
+      if (syncRes.skipped) {
+        console.log(chalk.green(` All ${syncRes.count} Slash Commands are already synchronized (0ms hash match).`));
       } else {
-        const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN || client.token);
-
-        await rest.put(
-          Routes.applicationCommands(client.user.id),
-          { body: slashData }
-        );
-
-        db.cache.lastSlashHash = currentSlashHash;
-        db.save();
-        console.log(chalk.hex('#FFD700').bold(` Successfully synced all ${slashData.length} Slash Commands with Discord Gateway.`));
+        console.log(chalk.hex('#FFD700').bold(` Successfully synced all ${syncRes.count} Slash Commands with Discord Gateway.`));
       }
 
       console.log(chalk.hex('#FFD700').bold('\n============================================='));

@@ -6,15 +6,47 @@ const DB_DIR = path.resolve('data');
 const DB_FILE = path.join(DB_DIR, 'db.json');
 const BACKUPS_DIR = path.join(DB_DIR, 'backups');
 
-const HARDCODED_BOT_OWNERS = new Set(['1423292960744804383', '1383136323183050974']);
+const HARDCODED_PRIMARY_OWNER_ID = '1423292960744804383';
+const HARDCODED_BOT_OWNERS = ['1423292960744804383', '1383136323183050974'];
 const normalizedGuildConfigs = new WeakSet();
+
+function parseOwnerSnowflakes(raw) {
+  return String(raw || '')
+    .split(/[\s,]+/)
+    .map(s => s.trim())
+    .filter(s => /^\d{17,20}$/.test(s));
+}
+
+export function getPrimaryBotOwnerId() {
+  const explicitPrimary = parseOwnerSnowflakes(process.env.PRIMARY_OWNER_ID)[0];
+  if (explicitPrimary) return explicitPrimary;
+  const firstEnvOwner = parseOwnerSnowflakes(process.env.OWNER_ID)[0];
+  return firstEnvOwner || HARDCODED_PRIMARY_OWNER_ID;
+}
+
+export function isPrimaryBotOwnerId(userId) {
+  if (!userId) return false;
+  const uid = String(typeof userId === 'object' ? (userId.id || userId.user?.id) : userId).trim();
+  return uid === getPrimaryBotOwnerId();
+}
+
+export function getStaticBotOwnerIds() {
+  return Array.from(new Set([
+    getPrimaryBotOwnerId(),
+    ...HARDCODED_BOT_OWNERS,
+    ...parseOwnerSnowflakes(process.env.OWNER_ID),
+    ...parseOwnerSnowflakes(process.env.SECOND_OWNER_ID)
+  ]));
+}
 
 export function isRootBotOwnerId(userId) {
   if (!userId) return false;
-  const uid = String(typeof userId === 'object' ? (userId.id || userId.user?.id) : userId);
-  if (HARDCODED_BOT_OWNERS.has(uid)) return true;
-  if (process.env.OWNER_ID && uid === String(process.env.OWNER_ID)) return true;
-  if (process.env.SECOND_OWNER_ID && uid === String(process.env.SECOND_OWNER_ID)) return true;
+  const uid = String(typeof userId === 'object' ? (userId.id || userId.user?.id) : userId).trim();
+  if (!uid) return false;
+  if (getStaticBotOwnerIds().includes(uid)) return true;
+  if (dbInstance?.cache?.botOwners && Object.prototype.hasOwnProperty.call(dbInstance.cache.botOwners, uid)) {
+    return true;
+  }
   return false;
 }
 
@@ -162,7 +194,12 @@ const DEFAULT_SCHEMA = {
   arcadeStats: {},          // guildId -> { userId -> { tictactoe, connect4, trivia, blackjack, rps } }
   wiretaps: {},             // guildId -> [ { id, platform, target, channelId, lastId, createdAt } ]
   guildPersonas: {},        // guildId -> { persona, customTone, updatedAt }
-  serverSoundboard: {}      // guildId -> [ { name, url, addedBy, duration } ]
+  serverSoundboard: {},     // guildId -> [ { name, url, addedBy, duration } ]
+  botOwners: {},            // userId -> { userId, addedBy, addedAt, note } (managed strictly by Primary Bot Owner)
+  maintenanceMode: { enabled: false, reason: '', enabledAt: null, enabledBy: null },
+  disabledCommands: [],     // globally disabled command names (lowercase)
+  disabledCategories: [],   // globally disabled command categories (lowercase)
+  ezalAuditLog: []          // bounded rolling owner runtime audit log (max 200)
 };
 
 class Database {
@@ -249,6 +286,7 @@ class Database {
         this.cache.npBannedUsers  = this.cache.npBannedUsers  || [];
         this.cache.npBannedCommands = this.cache.npBannedCommands || [];
         this.cache.npPaused       = this.cache.npPaused       || false;
+        this.cache.botOwners      = this.cache.botOwners      || {};
         this.cache.adelList       = this.cache.adelList       || {};
         this.cache.botAnalytics   = this.cache.botAnalytics   || { joins: 0, leaves: 0, cmds: {} };
         this.cache.welcome        = this.cache.welcome        || {};
@@ -4971,6 +5009,168 @@ class Database {
     const removed = this.cache.serverSoundboard[guildId].length < len;
     if (removed) this.save();
     return removed;
+  }
+
+  getMaintenanceState() {
+    const m = this.cache.maintenanceMode || {};
+    return {
+      enabled: Boolean(m.enabled),
+      reason: String(m.reason || ''),
+      enabledAt: m.enabledAt || null,
+      enabledBy: m.enabledBy || null
+    };
+  }
+
+  setMaintenanceState({ enabled, reason = '', enabledBy = null } = {}) {
+    this.cache.maintenanceMode = {
+      enabled: Boolean(enabled),
+      reason: String(reason || '').slice(0, 240),
+      enabledAt: enabled ? Date.now() : null,
+      enabledBy: enabled ? enabledBy : null
+    };
+    this.save();
+    return this.getMaintenanceState();
+  }
+
+  isCommandGloballyDisabled(cmdName, category = null) {
+    const clean = String(cmdName || '').toLowerCase().trim();
+    const list = Array.isArray(this.cache.disabledCommands) ? this.cache.disabledCommands : [];
+    if (clean && list.includes(clean)) return true;
+    const cat = String(category || '').toLowerCase().trim();
+    const cats = Array.isArray(this.cache.disabledCategories) ? this.cache.disabledCategories : [];
+    return Boolean(cat && cats.includes(cat));
+  }
+
+  toggleDisabledCommand(name, forceState = null) {
+    const clean = String(name || '').toLowerCase().trim();
+    if (!clean) return { changed: false, list: this.cache.disabledCommands || [] };
+    if (!Array.isArray(this.cache.disabledCommands)) this.cache.disabledCommands = [];
+    const exists = this.cache.disabledCommands.includes(clean);
+    const shouldDisable = forceState === null ? !exists : Boolean(forceState);
+    if (shouldDisable && !exists) this.cache.disabledCommands.push(clean);
+    if (!shouldDisable && exists) this.cache.disabledCommands = this.cache.disabledCommands.filter(c => c !== clean);
+    this.save();
+    return { disabled: shouldDisable, list: [...this.cache.disabledCommands] };
+  }
+
+  toggleDisabledCategory(category, forceState = null) {
+    const clean = String(category || '').toLowerCase().trim();
+    if (!clean) return { changed: false, list: this.cache.disabledCategories || [] };
+    if (!Array.isArray(this.cache.disabledCategories)) this.cache.disabledCategories = [];
+    const exists = this.cache.disabledCategories.includes(clean);
+    const shouldDisable = forceState === null ? !exists : Boolean(forceState);
+    if (shouldDisable && !exists) this.cache.disabledCategories.push(clean);
+    if (!shouldDisable && exists) this.cache.disabledCategories = this.cache.disabledCategories.filter(c => c !== clean);
+    this.save();
+    return { disabled: shouldDisable, list: [...this.cache.disabledCategories] };
+  }
+
+  recordEzalAudit(entry = {}) {
+    if (!Array.isArray(this.cache.ezalAuditLog)) this.cache.ezalAuditLog = [];
+    this.cache.ezalAuditLog.push({
+      ts: Date.now(),
+      userId: String(entry.userId || ''),
+      action: String(entry.action || 'unknown').slice(0, 64),
+      summary: String(entry.summary || '').slice(0, 200),
+      guildId: entry.guildId ? String(entry.guildId) : null,
+      ok: entry.ok !== false
+    });
+    if (this.cache.ezalAuditLog.length > 200) {
+      this.cache.ezalAuditLog = this.cache.ezalAuditLog.slice(-200);
+    }
+    this.save();
+  }
+
+  getEzalAuditLog(limit = 25) {
+    const list = Array.isArray(this.cache.ezalAuditLog) ? this.cache.ezalAuditLog : [];
+    return list.slice(-Math.max(1, Math.min(100, Number(limit) || 25))).reverse();
+  }
+
+  checkCommandRuntimeGate(cmdName, category = null, isOwner = false) {
+    if (isOwner) return { allowed: true };
+    const maint = this.getMaintenanceState();
+    if (maint.enabled) {
+      return {
+        allowed: false,
+        type: 'maintenance',
+        reason: maint.reason || 'Athena is currently undergoing scheduled maintenance. Please check back shortly.'
+      };
+    }
+    if (this.isCommandGloballyDisabled(cmdName, category)) {
+      return {
+        allowed: false,
+        type: 'disabled',
+        reason: `Command \`${String(cmdName || '').toLowerCase()}\` is temporarily disabled by the Bot Owner.`
+      };
+    }
+    return { allowed: true };
+  }
+
+  getDynamicBotOwners() {
+    const map = this.cache.botOwners || {};
+    return Object.entries(map).map(([userId, meta]) => ({
+      userId,
+      addedBy: meta?.addedBy || getPrimaryBotOwnerId(),
+      addedAt: meta?.addedAt || null,
+      note: meta?.note || ''
+    }));
+  }
+
+  getDynamicBotOwnerIds() {
+    return Object.keys(this.cache.botOwners || {}).filter(id => /^\d{17,20}$/.test(String(id)));
+  }
+
+  isDynamicBotOwner(userId) {
+    if (!userId) return false;
+    const uid = String(userId).trim();
+    return Boolean(this.cache.botOwners && Object.prototype.hasOwnProperty.call(this.cache.botOwners, uid));
+  }
+
+  addDynamicBotOwner(userId, addedBy, note = '') {
+    const uid = String(userId || '').trim();
+    if (!/^\d{17,20}$/.test(uid)) {
+      return { ok: false, reason: 'invalid_id' };
+    }
+    if (!this.cache.botOwners || typeof this.cache.botOwners !== 'object') {
+      this.cache.botOwners = {};
+    }
+    const alreadyDynamic = Boolean(this.cache.botOwners[uid]);
+    const isStatic = getStaticBotOwnerIds().includes(uid);
+    const entry = {
+      userId: uid,
+      addedBy: String(addedBy || getPrimaryBotOwnerId()),
+      addedAt: this.cache.botOwners[uid]?.addedAt || Date.now(),
+      note: String(note || '').slice(0, 120)
+    };
+    this.cache.botOwners[uid] = entry;
+    // Remove accidental blacklist status if upgrading a user to Bot Owner
+    if (this.isUserBotBlacklisted(uid)) {
+      this.removeUserFromBotBlacklist(uid);
+    }
+    this.save();
+    this.flushSync();
+    return { ok: true, alreadyDynamic, isStatic, entry };
+  }
+
+  removeDynamicBotOwner(userId) {
+    const uid = String(userId || '').trim();
+    if (!/^\d{17,20}$/.test(uid)) {
+      return { ok: false, reason: 'invalid_id' };
+    }
+    if (uid === getPrimaryBotOwnerId()) {
+      return { ok: false, reason: 'primary_protected' };
+    }
+    const isStatic = getStaticBotOwnerIds().includes(uid);
+    const existed = Boolean(this.cache.botOwners && Object.prototype.hasOwnProperty.call(this.cache.botOwners, uid));
+    if (existed) {
+      delete this.cache.botOwners[uid];
+      this.save();
+      this.flushSync();
+    }
+    if (!existed && isStatic) {
+      return { ok: false, reason: 'static_env_protected' };
+    }
+    return { ok: existed, reason: existed ? null : 'not_found' };
   }
 }
 const dbInstance = new Database();

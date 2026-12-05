@@ -35,6 +35,15 @@ export function getCamModeTimerCount() {
   return camModeTimers.size;
 }
 
+export function listCamModeTimers() {
+  const list = [];
+  for (const [key, entry] of camModeTimers.entries()) {
+    const [guildId, userId] = key.split(':');
+    list.push({ guildId, userId, channelId: entry?.channelId || null });
+  }
+  return list;
+}
+
 /**
  * Checks whether a user is allowed to manage Cam-Mode (Server Owner & Bot Owner only).
  */

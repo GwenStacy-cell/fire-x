@@ -37,13 +37,14 @@ import { activeVoiceSessions } from './soundboardEngine.js';
 // --- IN-MEMORY REAL-TIME COMMAND & INTERACTION TELEMETRY ---
 const commandHistory = [];
 const commandCounts = new Map();
+const commandPerfStats = new Map(); // cmd -> { count, errors, totalMs, maxMs, lastUsedAt }
 let totalCommandsCount = 0;
 let prefixCommandsCount = 0;
 let slashCommandsCount = 0;
 let buttonInteractionsCount = 0;
 let commandErrorsCount = 0;
 
-export function recordCommandExecution(cmdName, type = 'prefix', isError = false) {
+export function recordCommandExecution(cmdName, type = 'prefix', isError = false, durationMs = null) {
   const now = Date.now();
   totalCommandsCount++;
   if (type === 'prefix') prefixCommandsCount++;
@@ -52,6 +53,17 @@ export function recordCommandExecution(cmdName, type = 'prefix', isError = false
 
   const clean = (cmdName || 'unknown').toLowerCase();
   commandCounts.set(clean, (commandCounts.get(clean) || 0) + 1);
+
+  const cur = commandPerfStats.get(clean) || { name: clean, count: 0, errors: 0, totalMs: 0, maxMs: 0, lastUsedAt: now };
+  cur.count++;
+  if (isError) cur.errors++;
+  if (typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs >= 0) {
+    cur.totalMs += durationMs;
+    if (durationMs > cur.maxMs) cur.maxMs = durationMs;
+  }
+  cur.lastUsedAt = now;
+  commandPerfStats.set(clean, cur);
+
   commandHistory.push({ name: clean, type, time: now });
 
   // Keep rolling 5-minute window for velocity calculation
@@ -59,6 +71,25 @@ export function recordCommandExecution(cmdName, type = 'prefix', isError = false
   while (commandHistory.length > 0 && commandHistory[0].time < fiveMinAgo) {
     commandHistory.shift();
   }
+}
+
+export function getCommandUsageStats(limit = 20) {
+  const rows = Array.from(commandPerfStats.values()).map((r) => ({
+    ...r,
+    avgMs: r.count > 0 ? Math.round((r.totalMs / r.count) * 10) / 10 : 0,
+    maxMs: Math.round(r.maxMs * 10) / 10
+  }));
+  rows.sort((a, b) => b.count - a.count || b.maxMs - a.maxMs);
+  return {
+    totalCommandsCount,
+    prefixCommandsCount,
+    slashCommandsCount,
+    buttonInteractionsCount,
+    commandErrorsCount,
+    recentVelocity5m: commandHistory.length,
+    top: rows.slice(0, Math.max(1, Math.min(40, Number(limit) || 20))),
+    slowest: [...rows].filter((r) => r.maxMs > 0).sort((a, b) => b.maxMs - a.maxMs).slice(0, 8)
+  };
 }
 
 export function recordButtonInteraction() {

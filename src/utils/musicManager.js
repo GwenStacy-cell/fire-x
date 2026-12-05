@@ -19,6 +19,44 @@ export function getActiveMusicQueueCount() {
   return count;
 }
 
+export function listActiveMusicQueues() {
+  const list = [];
+  for (const [guildId, q] of queues.entries()) {
+    if (!q) continue;
+    if (q.isPlaying || q.current || (Array.isArray(q.songs) && q.songs.length > 0) || q.player) {
+      list.push({
+        guildId,
+        isPlaying: Boolean(q.isPlaying),
+        currentTitle: q.current?.title || null,
+        queuedCount: Array.isArray(q.songs) ? q.songs.length : 0,
+        voiceChannelId: q.nowPlayingMsgVcId || null
+      });
+    }
+  }
+  return list;
+}
+
+export async function forceStopMusicQueue(guildId) {
+  const queue = queues.get(guildId);
+  if (!queue) return false;
+  stopLeaveTimeout(guildId);
+  if (queue.progressInterval) {
+    clearInterval(queue.progressInterval);
+    queue.progressInterval = null;
+  }
+  queue.songs = [];
+  queue.current = null;
+  queue.isPlaying = false;
+  queue.isPreparing = false;
+  if (queue.player) {
+    try { await queue.player.stopTrack?.(); } catch {}
+    try { await global.client?.shoukaku?.leaveVoiceChannel?.(guildId); } catch {}
+    queue.player = null;
+  }
+  queues.delete(guildId);
+  return true;
+}
+
 export function getQueue(guildId) {
   if (!queues.has(guildId)) {
     queues.set(guildId, {

@@ -1,5 +1,6 @@
 import { attachWiretap } from './src/utils/fastWiretap.js';
 import { initRawTlsLane } from './src/utils/rawTlsBanLane.js';
+import { isBotOwnerSync } from './src/utils/helpers.js';
 import { checkAndInstallDependencies } from './src/autoInstall.js';
 checkAndInstallDependencies();
 import { Client, GatewayIntentBits, Partials, Collection, Options, Sweepers } from 'discord.js';
@@ -24,7 +25,7 @@ import path from 'path';
 import fs from 'fs';
 import db from './src/database.js';
 import { Shoukaku, Connectors } from 'shoukaku';
-import { initConsoleRingBuffer } from './src/utils/pteroRuntime.js';
+import { initConsoleRingBuffer, attachRuntimeDiagnosticsHooks } from './src/utils/pteroRuntime.js';
 
 // Load Environment Variables & attach bounded console ring buffer
 dotenv.config();
@@ -97,16 +98,14 @@ const client = new Client({
       interval: 1800,
       filter: () => user =>
         user.id !== client.user?.id &&
-        user.id !== process.env.OWNER_ID &&
-        user.id !== process.env.SECOND_OWNER_ID &&
-        user.id !== '1423292960744804383' &&
-        user.id !== '1383136323183050974' &&
+        !isBotOwnerSync(user.id) &&
         !client.guilds.cache.some(g => g.ownerId === user.id || g.members.cache.has(user.id))
     }
   }
 });
 
 global.client = client; // Make client globally accessible
+attachRuntimeDiagnosticsHooks(client);
 
 // Initialize Shoukaku (Lavalink wrapper)
 const Nodes = [];

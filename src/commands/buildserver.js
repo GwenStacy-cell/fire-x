@@ -2,6 +2,8 @@ import { PermissionFlagsBits, ChannelType } from 'discord.js';
 import cv2 from '../cv2.js';
 import db from '../database.js';
 
+import { isBotOwnerSync } from '../utils/helpers.js';
+
 export const commands = [
   {
     name: 'buildserver',
@@ -9,7 +11,7 @@ export const commands = [
     description: 'Auto-builds an aesthetic support server layout for the bot.',
     type: 1,
     async executePrefix(message, args) {
-      if (message.author.id !== process.env.OWNER_ID && message.author.id !== message.guild.ownerId) {
+      if (!isBotOwnerSync(message.author.id) && message.author.id !== message.guild.ownerId) {
         return message.reply(cv2.danger('Access Denied', 'Only the **Bot Owner** or **Server Owner** can use this command.'));
       }
 

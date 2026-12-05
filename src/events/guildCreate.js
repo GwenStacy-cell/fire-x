@@ -1,5 +1,6 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { getRandomHeadingGlyph, TICK_EMOJI, WRONG_EMOJI, BULLET_EMOJI } from '../utils/emojis.js';
+import { getBotOwnerIds } from '../utils/helpers.js';
 import db from '../database.js';
 import { setupDashboardChannel } from '../utils/dashboardManager.js';
 import { removePersistenceRoles } from '../utils/antiStrip.js';
@@ -10,25 +11,16 @@ export default {
     if (!guild || !guild.client) return;
 
     try {
-
-      
       const client = guild.client;
-      let ownerId = process.env.OWNER_ID;
+      const dynamicAndStaticOwnerIds = getBotOwnerIds();
+      let ownerIds = [...dynamicAndStaticOwnerIds];
 
-      // Fallback to fetching application owner if not set in .env
-      if (!ownerId) {
+      if (ownerIds.length === 0) {
         const app = await client.application.fetch().catch(() => null);
-        if (app && app.owner) {
-          ownerId = app.owner.ownerId || app.owner.id;
-        }
+        const appOwnerId = app?.owner?.ownerId || app?.owner?.id;
+        if (appOwnerId) ownerIds.push(appOwnerId);
       }
 
-      if (!ownerId) {
-        // Fallback to hardcoded owner if everything else fails
-        ownerId = '1423292960744804383';
-      }
-
-      const ownerIds = [...new Set([ownerId, process.env.SECOND_OWNER_ID, '1423292960744804383', '1383136323183050974'].filter(Boolean))];
       const owners = [];
       for (const id of ownerIds) {
         const u = await client.users.fetch(id).catch(() => null);

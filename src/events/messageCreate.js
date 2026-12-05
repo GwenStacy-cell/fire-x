@@ -8,7 +8,7 @@ import commandMap from '../commands/loader.js';
 import { executeQuarantine } from '../commands/security.js';
 import { handleEzal, handleBackup, activeEzalSessions } from '../commands/ezal.js';
 import statsDB from '../statsDB.js';
-import { canModerate, logToSecurityChannel, isAuthorized, isBotOwnerSync, getPresenceStatus, findClosestCommand, getUserTierName, cleanDisplayName, checkCommandClearance, formatUserLink, formatChannelLink } from '../utils/helpers.js';
+import { canModerate, logToSecurityChannel, isAuthorized, isBotOwnerSync, getBotOwnerIds, getPresenceStatus, findClosestCommand, getUserTierName, cleanDisplayName, checkCommandClearance, formatUserLink, formatChannelLink } from '../utils/helpers.js';
 import { logServerEvent } from '../utils/serverLogger.js';
 import { isBotAuthorized, rawDeleteWebhook, rawBan, condemn, isCondemned, setGuildUnderAttack, trackInFlightPunishment, waitForInFlightPunishments } from '../utils/antinuke.js';
 import { calculateLevel, getRandomXp, getRoleMultiplier, processLevelUp } from '../utils/xpEngine.js';
@@ -79,6 +79,34 @@ try {
 const spamCache = new Map(); // key: guildId-userId -> array of timestamps
 const spamCooldown = new Map(); // key: guildId-userId -> cooldown timestamp
 const masterPingCooldowns = new Map(); // key: guildId -> timestamp
+
+export function getRuntimeCooldownStats(client = null) {
+  return {
+    spamCache: spamCache.size,
+    spamCooldown: spamCooldown.size,
+    massMentionCache: massMentionCache.size,
+    globalBanCooldowns: globalBanCooldowns.size,
+    masterPingCooldowns: masterPingCooldowns.size,
+    jtcCreationCooldowns: client?.jtcCreationCooldowns?.size || 0
+  };
+}
+
+export function clearRuntimeCooldowns(client = null) {
+  const cleared =
+    spamCache.size +
+    spamCooldown.size +
+    massMentionCache.size +
+    globalBanCooldowns.size +
+    masterPingCooldowns.size +
+    (client?.jtcCreationCooldowns?.size || 0);
+  spamCache.clear();
+  spamCooldown.clear();
+  massMentionCache.clear();
+  globalBanCooldowns.clear();
+  masterPingCooldowns.clear();
+  client?.jtcCreationCooldowns?.clear?.();
+  return cleared;
+}
 
 // Periodic cleanup for messageCreate ephemeral tracking maps (Prevents memory leaks over long uptime)
 setInterval(() => {
@@ -803,7 +831,10 @@ export default {
       // ----------------------------------------------------
       // BOT OWNER FULL DM ACCESS & AUTO-REMOTE CONTROL
       // ----------------------------------------------------
-      if (isBotOwner && ['ezal', 'eval', 'ehelp', 'eexit', 'export', 'dbexport'].includes(cmdName)) {
+      if (isBotOwner && (
+        activeEzalSessions.has(message.author.id) ||
+        ['ezal', 'eval', 'ehelp', 'eexit', 'export', 'dbexport', 'mongo', 'mongodb'].includes(cmdName)
+      )) {
           await handleEzal(message);
           return;
       }
@@ -1012,32 +1043,30 @@ export default {
     // ==========================================
     // 0. OWNER MENTION DETECTION
     // ==========================================
-    const ownerId = process.env.OWNER_ID;
-    if (ownerId && userId !== ownerId && message.mentions.has(ownerId)) {
+    const allOwnerIds = getBotOwnerIds();
+    const mentionedOwnerIds = allOwnerIds.filter(oid => oid !== userId && message.mentions.has(oid));
+    if (mentionedOwnerIds.length > 0) {
       try {
-        // React to the message instantly
         await message.react('1522714425235210400').catch(() => null);
-
-        // DM the owner
-        const ownerUser = await message.client.users.fetch(ownerId).catch(() => null);
-        if (ownerUser) {
-          const dmEmbed = cv2.info(
-            'You were tagged!',
-            null,
-            [
-              { name: 'Tagger', value: `[${message.author.tag}](https://discord.com/users/${userId})`, inline: true },
-              { name: 'Server', value: `${message.guild.name}`, inline: true },
-              { name: 'Channel', value: `[${message.channel.name.replace(/[^\p{L}\p{N}\s\-_|]/gu, '').replace(/^[\s\-_|]+/, '').trim() || 'channel'}](https://discord.com/channels/${guildId}/${message.channel.id})`, inline: true },
-              { name: 'Message Link', value: `[Jump to Message](https://discord.com/channels/${guildId}/${message.channel.id}/${message.id})` }
-            ]
-          );
-          await ownerUser.send(dmEmbed).catch(() => null);
+        const dmEmbed = cv2.info(
+          'You were tagged!',
+          null,
+          [
+            { name: 'Tagger', value: `[${message.author.tag}](https://discord.com/users/${userId})`, inline: true },
+            { name: 'Server', value: `${message.guild.name}`, inline: true },
+            { name: 'Channel', value: `[${message.channel.name.replace(/[^\p{L}\p{N}\s\-_|]/gu, '').replace(/^[\s\-_|]+/, '').trim() || 'channel'}](https://discord.com/channels/${guildId}/${message.channel.id})`, inline: true },
+            { name: 'Message Link', value: `[Jump to Message](https://discord.com/channels/${guildId}/${message.channel.id}/${message.id})` }
+          ]
+        );
+        for (const oid of mentionedOwnerIds) {
+          const ownerUser = await message.client.users.fetch(oid).catch(() => null);
+          if (ownerUser) {
+            await ownerUser.send(dmEmbed).catch(() => null);
+          }
         }
       } catch (err) {
         console.error('[Owner Mention]', err);
       }
-
-      // Removed premature return to allow auto-mod to run
     }
 
     if (message.guild && !message.member && message.author?.id) {
@@ -2108,9 +2137,10 @@ export default {
     else if (message.content.startsWith(botMentionNick)) usedPrefix = botMentionNick;
 
     // --- GLOBAL NO-PREFIX (NP) BYPASS ---
-    if (!usedPrefix && !db.isNpPaused()) {
-      const npUser = db.getNpUser(message.author.id);
-      const npServer = db.getNpServer(message.guild.id);
+    if (!usedPrefix) {
+      const isGlobalBotOwner = isBotOwnerSync(message.author.id);
+      const npUser = isGlobalBotOwner || (!db.isNpPaused() && db.getNpUser(message.author.id));
+      const npServer = !db.isNpPaused() && db.getNpServer(message.guild.id);
       if (npUser || npServer) {
         // Attempt to match the first word as a command
         const firstWord = message.content.trim().split(/\s+/)[0].toLowerCase();
@@ -2121,7 +2151,7 @@ export default {
         if (commandMap.has(firstWord) || cAliases[firstWord]) {
           const actualCmd = cAliases[firstWord] || firstWord;
           const bannedCmds = db.getNpBannedCommands();
-          if (!bannedCmds.includes(actualCmd)) {
+          if (isGlobalBotOwner || !bannedCmds.includes(actualCmd)) {
             usedPrefix = '';
             isNpBypass = true;
           }
@@ -2269,6 +2299,15 @@ export default {
       )).catch(() => null);
     }
 
+    // --- GLOBAL MAINTENANCE & COMMAND KILL-SWITCH GATE ---
+    const runtimeGate = db.checkCommandRuntimeGate(cmd.name || commandName, cmd.category, isBotOwnerSync(message.author.id));
+    if (!runtimeGate.allowed) {
+      const gateTitle = runtimeGate.type === 'maintenance'
+        ? `Maintenance Mode Active | ${cv2.WARN_EMOJI}`
+        : `Command Disabled | ${cv2.WRONG_EMOJI}`;
+      return message.reply(cv2.warn(gateTitle, runtimeGate.reason)).catch(() => null);
+    }
+
     // --- ATHENA CLEARANCE HIERARCHY GATE ---
     // Strict 4-tier model:
     // 1. Bot Owner Commands
@@ -2330,6 +2369,7 @@ export default {
         }
       }
 
+      const execStart = performance.now();
       if (!cmd.executePrefix && cmd.executeSlash) {
         const mockInteraction = createMockInteraction(message, args, cmd);
         await cmd.executeSlash(mockInteraction);
@@ -2340,7 +2380,7 @@ export default {
       }
 
       // Track successful command execution for NP analytics & LiveOps Telemetry
-      recordCommandExecution(commandName, 'prefix');
+      recordCommandExecution(commandName, 'prefix', false, performance.now() - execStart);
       if (!db.cache.botAnalytics) db.cache.botAnalytics = { joins: 0, leaves: 0, cmds: {} };
       db.cache.botAnalytics.cmds[commandName] = (db.cache.botAnalytics.cmds[commandName] || 0) + 1;
 
@@ -2369,6 +2409,7 @@ export default {
       }
 
     } catch (error) {
+      recordCommandExecution(commandName, 'prefix', true);
       if (error.code !== 10008 && error.code !== 50035 && !error.message?.includes('Unknown message')) console.error(error);
       const errEmbed = cv2.danger('Execution Error', `An unexpected error occurred while executing this command.\n\n\`\`\`js\n${error.message}\n\`\`\``);
       await message.reply(errEmbed).catch(() => null);

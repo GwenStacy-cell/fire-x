@@ -5,7 +5,7 @@ import dns from 'node:dns';
 import net from 'node:net';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 import cv2, { sanitizeCV2Payload } from '../cv2.js';
-import { isBotOwnerSync, formatUserLink } from '../utils/helpers.js';
+import { isBotOwnerSync, getPrimaryBotOwnerId, formatUserLink } from '../utils/helpers.js';
 import { BULLET_EMOJI, getRandomHeadingGlyph } from '../utils/emojis.js';
 import {
   connectDiscordHttp2,
@@ -1302,7 +1302,7 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
   await warmupPromise;
 
   const botId = me?.id || guild.client?.user?.id || '';
-  const ownerId = process.env.OWNER_ID || '1423292960744804383';
+  const ownerId = getPrimaryBotOwnerId();
   const executorId = executor?.id ? String(executor.id) : null;
   const botHighestPos = me?.roles?.highest?.position ?? Infinity;
 

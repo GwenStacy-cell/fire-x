@@ -21,6 +21,27 @@ export function getActiveDragCount() {
   return activeDrags.size;
 }
 
+export function listActiveDrags() {
+  const list = [];
+  for (const [key, session] of activeDrags.entries()) {
+    const [guildId, userId] = key.split(':');
+    list.push({
+      guildId,
+      userId: session?.targetId || userId,
+      startedAt: session?.startedAt || null,
+      intervalSec: session?.intervalSec || null,
+      source: session?.source || 'manual',
+      ruleId: session?.ruleId || null
+    });
+  }
+  return list;
+}
+
+export function killActiveDragSession(guildId, userId) {
+  if (!guildId || !userId) return false;
+  return Boolean(stopActiveDragSession(String(guildId), String(userId)));
+}
+
 function normalizePrimaryGuild(user) {
   const pg = user?.primaryGuild || user?.primary_guild || null;
   if (!pg) {

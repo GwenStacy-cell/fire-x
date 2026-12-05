@@ -2,12 +2,14 @@ import { ChannelType, PermissionFlagsBits, ActionRowBuilder, ButtonBuilder, Butt
 import db from '../database.js';
 import { connectToHomeVc } from '../utils/voice.js';
 import cv2 from '../cv2.js';
-import { isBotOwnerSync, getOrCreateQuarantineRole, isAuthorized } from '../utils/helpers.js';
+import { isBotOwnerSync, getOrCreateQuarantineRole, isAuthorized, formatUserLink } from '../utils/helpers.js';
+import { createMockInteraction } from '../utils/mockInteraction.js';
 import { handleEmergency } from './security.js';
 import { buildStatusPanel } from './globalcontrols.js';
 import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI, UPTIME_EMOJI } from '../utils/emojis.js';
 import {
   formatBytes,
+  maskSecrets,
   getContainerTelemetry,
   formatContainerMemSummary,
   getDirectoryStorageBreakdown,
@@ -19,6 +21,28 @@ import {
   getRedactedEnvAudit,
   measureEventLoopLagMs
 } from '../utils/pteroRuntime.js';
+import {
+  handleEzalShell,
+  handleEzalGit,
+  handleEzalReload,
+  handleEzalSyncSlash,
+  handleEzalMaintenance,
+  handleEzalDisableCmd,
+  handleEzalCooldowns,
+  handleEzalPteroControl,
+  handleEzalSql,
+  handleEzalDbRuntime,
+  handleEzalSessions,
+  handleEzalAiRuntime,
+  buildEzalGatewayPayload,
+  buildEzalTopCmdsPayload,
+  handleEzalPresence,
+  handleEzalUserLookup,
+  handleEzalGuildControl,
+  handleEzalAuditPanel,
+  handleEzalLogExport,
+  handleEzalOwnerControl
+} from '../utils/ezalRuntimeOps.js';
 import statsDB from '../statsDB.js';
 import { performance } from 'perf_hooks';
 import { exec } from 'child_process';
@@ -910,7 +934,7 @@ export async function handleRollsnap(message, args) {
 }
 
 // ==========================================
-// 📖 EZAL OWNER SUITE HELP (2-PAGE INTERACTIVE MENU)
+// EZAL OWNER SUITE HELP (4-PAGE INTERACTIVE MENU)
 // ==========================================
 
 function buildEhelpNavRow(activePage) {
@@ -923,19 +947,20 @@ function buildEhelpNavRow(activePage) {
       .setDisabled(activePage === 1),
     new ButtonBuilder()
       .setCustomId('ezal_p2')
-      .setLabel('100 Snapshots Grid')
+      .setLabel('Snapshots Grid')
       .setEmoji('1567037372133019710')
       .setStyle(activePage === 2 ? ButtonStyle.Success : ButtonStyle.Secondary)
       .setDisabled(activePage === 2),
     new ButtonBuilder()
       .setCustomId('ezal_p3')
-      .setLabel('Runtime & Host')
+      .setLabel('Host & Telemetry')
       .setStyle(activePage === 3 ? ButtonStyle.Success : ButtonStyle.Secondary)
       .setDisabled(activePage === 3),
     new ButtonBuilder()
-      .setCustomId('ezal_rt_sys')
-      .setLabel('Host Telemetry')
-      .setStyle(ButtonStyle.Primary),
+      .setCustomId('ezal_p4')
+      .setLabel('Ops & Control')
+      .setStyle(activePage === 4 ? ButtonStyle.Success : ButtonStyle.Secondary)
+      .setDisabled(activePage === 4),
     new ButtonBuilder()
       .setCustomId('ezal_close')
       .setEmoji('1567037365547962449')
@@ -944,41 +969,96 @@ function buildEhelpNavRow(activePage) {
 }
 
 export function getEhelpPagePayload(page = 1) {
+  if (page === 4) {
+    const fields = [
+      {
+        name: 'Bot Owner Access Control [Primary Owner Only]',
+        value:
+          '`ezal owner add <@user|ID> [note]` - Appoint global Bot Owner *(you & only you)*\n' +
+          '`ezal owner remove <@user|ID>` / `clear` - Revoke dynamic Bot Owner clearance\n' +
+          '`ezal owner list` / `ezal owners` - Inspect Primary, Env & Dynamic Bot Owners\n' +
+          '> **Pure Clearance:** Grants `ezal`, `enuke`, global NP, `!fadmin`, Join DMs & Web Root'
+      },
+      {
+        name: 'Shell, Git & Hot-Reload',
+        value:
+          '`ezal sh <cmd>` - Execute shell command in container (redacted, timeout 20s, attaches file if long)\n' +
+          '`ezal git [status|diff|log|pull]` - Inspect branch/diff/commits or fast-forward pull\n' +
+          '`ezal reload <cmd|file|all>` - Safe ESM hot-reload without restarting active VCs/music\n' +
+          '`ezal syncslash [force|list|guildId]` - Push or inspect global Discord slash manifest'
+      },
+      {
+        name: 'Maintenance, AI & Active Sessions',
+        value:
+          '`ezal maintenance <on|off|status> [reason]` - Lock/unlock global bot commands (owners bypass)\n' +
+          '`ezal disablecmd <cmd|list|clear>` / `enablecmd` / `disablecat` - Runtime command kill-switch\n' +
+          '`ezal cooldowns [clear]` - Inspect/flush spam, JTC & AI cooldown maps\n' +
+          '`ezal sessions [kill <type> <id>]` - Inspect or force-stop live VCDrag/Cam/Music/SFX/RR/Ezal sessions\n' +
+          '`ezal ai [provider|model|gemini-model|clearbackoff|clearmem]` - Runtime AI routing & quota control'
+      },
+      {
+        name: 'SQLite, JSON DB, Forensics & Presence',
+        value:
+          '`ezal sql [tables|schema <table>|<query> [--write]]` - Query/manage `data/stats.db`\n' +
+          '`ezal dbpath [dot.path]` / `ezal dbprune [apply]` - Inspect `db.cache` or prune left guild configs\n' +
+          '`ezal presence [status|text|reset]` (`botstatus`) - Override rotating bot status\n' +
+          '`ezal finduser <userId>` / `ezal guild <guildId>` / `ezal leave <guildId> confirm` - Global forensics\n' +
+          '`ezal audit [limit]` - View owner runtime audit log'
+      }
+    ];
+    const row = buildEhelpNavRow(4);
+    const payload = cv2.info(
+      `Ezal Suite • Live Runtime Ops & Control | ${TICK_EMOJI}`,
+      `> -# Bot-Owner live execution, hot-reloads, database queries, AI overrides, and emergency kill-switches.`,
+      fields
+    );
+    return {
+      ...payload,
+      components: [...payload.components, row.toJSON ? row.toJSON() : row]
+    };
+  }
+
   if (page === 3) {
     const fields = [
       {
         name: 'Container & Pterodactyl Telemetry',
         value:
           '`ezal sys` / `ezal host` / `ezal ptero` - Live Container RAM, Disk, CPU, Network & V8 heap telemetry\n' +
-          '`ezal disk` / `ezal storage` - Top workspace folder sizes, `data/` DB & WAL sizes vs disk cap\n' +
-          '`ezal diskclean [apply] [git]` - Dry-run or prune temp files, checkpoint SQLite WAL & optional git GC\n' +
-          '`ezal env` - Redacted `.env` integration status (Pterodactyl API, MongoDB, Gemini, Tokens masked)'
+          '`ezal ptero <start|restart|stop|kill|backups|backup|startup>` - Full Pterodactyl Client API power & panel backups\n' +
+          '`ezal disk` / `ezal diskclean [apply] [git]` - Workspace disk usage, SQLite WAL & temp pruning\n' +
+          '`ezal env` - Redacted `.env` integration status (AI keys, Pterodactyl, Mongo, Tokens masked)'
       },
       {
-        name: 'Memory Profiler, Daemons & Socket Pools',
+        name: 'Memory, Gateway, Profiler & Sockets',
         value:
-          '`ezal mem` / `ezal caches` - Discord.js guild/member/message caches + top `db.cache` memory breakdown\n' +
-          '`ezal trim` / `ezal gc` - Sweep stale cached messages (>15m) & trigger V8 GC (`--expose-gc`)\n' +
-          '`ezal jobs` / `ezal daemons` - Event-loop lag/utilization + active loops (`CloudSync`, `AutoDeploy`, `VCDrag`, `CamMode`, Music)\n' +
-          '`ezal sockets [rewarm]` / `ezal rest` - Undici 128-socket pool + Raw TLS latency & manual pre-warm'
+          '`ezal mem` / `ezal trim` / `ezal gc` - Discord.js & `db.cache` profiler + manual GC sweep\n' +
+          '`ezal jobs` / `ezal daemons` - Event-loop lag/utilization + active loops & voice monitors\n' +
+          '`ezal gateway` / `ezal ratelimits` - Shard states, resumes, REST 429 buckets & process fault counters\n' +
+          '`ezal topcmds` / `ezal profiler` - Command call frequencies, error counts & peak handler latencies\n' +
+          '`ezal sockets [rewarm]` / `ezal rest` - Undici 128-socket pool + Raw TLS latency & pre-warm'
       },
       {
         name: 'Console Inspector & Safe Lifecycle Control',
         value:
-          '`ezal logs [limit] [filter]` - Tail redacted in-memory stdout/stderr console ring buffer\n' +
+          '`ezal logs [limit] [filter]` / `ezal logs export [errors]` - Tail or attach redacted console ring buffer\n' +
           '`ezal errors [limit]` - View recent caught runtime/API error lines (tokens masked)\n' +
-          '`ezal restart [pull|backup]` - Flush SQLite + MongoDB (optional backup/git pull) & exit cleanly for Pterodactyl reboot'
+          '`ezal restart [pull|backup]` - Flush SQLite + MongoDB (optional backup/git pull) & exit cleanly for reboot'
       }
     ];
     const row = buildEhelpNavRow(3);
+    const rtOpenBtn = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('ezal_rt_sys').setLabel('Open Host Dashboard').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('ezal_rt_gw').setLabel('Gateway & 429s').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('ezal_rt_topcmds').setLabel('Cmd Profiler').setStyle(ButtonStyle.Secondary)
+    );
     const payload = cv2.info(
       `Ezal Suite • Runtime & Container Matrix | ${TICK_EMOJI}`,
-      `> -# Bot-Owner-only host telemetry, storage hygiene, cache trim, console inspection, and safe reboot controls.`,
+      `> -# Bot-Owner-only host telemetry, storage hygiene, cache trim, gateway diagnostics, and panel controls.`,
       fields
     );
     return {
       ...payload,
-      components: [...payload.components, row.toJSON ? row.toJSON() : row]
+      components: [...payload.components, row.toJSON ? row.toJSON() : row, rtOpenBtn.toJSON()]
     };
   }
 
@@ -1046,6 +1126,12 @@ export function getEhelpPagePayload(page = 1) {
 
   // PAGE 1: Core Operations - All original commands fully preserved
   const fields = [
+    {
+      name: 'Bot Owner Control [Primary Owner Only]',
+      value:
+        '`ezal owner add <@user|ID> [note]` - Appoint global Bot Owner *(you only)*\n' +
+        '`ezal owner remove <@user|ID>` / `list` - Revoke or list global Bot Owners'
+    },
     {
       name: 'Backup System & Remote Admin',
       value:
@@ -1130,7 +1216,7 @@ export function getEhelpPagePayload(page = 1) {
 
   const payload = cv2.info(
     'Ezal Owner Suite • Core Operations | <a:03_tick_circle:1565665642084827206>',
-    '> -# **Access Notice:** Prefix-only • Restricted to Bot & Server Owner (`restore`/`backupall` Bot Owner only).\n> -# Click **100 Snapshots Grid** below for 20-min rolling buffer & recovery matrix.',
+    '> -# **Access Notice:** Prefix-only • Pure Bot Owner & Server Owner (`ezal owner` Primary Owner only).\n> -# Browse **Snapshots Grid**, **Host & Telemetry**, & **Ops & Control** below.',
     fields
   );
   return {
@@ -1150,11 +1236,13 @@ async function handleEhelp(message) {
 
   collector.on('collect', async i => {
     try {
-      if (i.customId === 'ezal_p1') {
-        await i.update(getEhelpPagePayload(1));
-      } else if (i.customId === 'ezal_p2') {
-        await i.update(getEhelpPagePayload(2));
-      } else if (i.customId === 'ezal_p3' || i.customId.startsWith('ezal_rt_')) {
+      if (
+        i.customId === 'ezal_p1' ||
+        i.customId === 'ezal_p2' ||
+        i.customId === 'ezal_p3' ||
+        i.customId === 'ezal_p4' ||
+        i.customId.startsWith('ezal_rt_')
+      ) {
         // Handled cleanly by persistent interactionCreate.js router to prevent double acknowledgment
         return;
       } else if (i.customId === 'ezal_takesnap') {
@@ -1260,7 +1348,7 @@ export function calculateTelemetry(message, startHr = null, startCpu = null) {
 export function buildEzalModePayload(message, mode = 'enable', modeName = 'Ezal', customData = null, startHr = null, startCpu = null) {
   const glyph = getRandomHeadingGlyph();
   const bullet = BULLET_EMOJI;
-  const userId = message.author.id;
+  const userLink = formatUserLink(message.author, message.guild);
   const telemetry = calculateTelemetry(message, startHr || undefined, startCpu || undefined);
 
   let title = '';
@@ -1271,16 +1359,16 @@ export function buildEzalModePayload(message, mode = 'enable', modeName = 'Ezal'
     title = `${glyph} Ezal Mode Enabled`;
     content = 
       `# ${title}\n\n` +
-      `-# ${bullet} High-level administrative runtime authorized for <@${userId}>\n\n` +
-      `-# Developer: <@${userId}> | State: Active & Authorized | Use \`ehelp\` for guide or \`eexit\` to terminate\n` +
+      `-# ${bullet} High-level administrative runtime authorized for ${userLink}\n\n` +
+      `-# Developer: ${userLink} | State: Active & Authorized | Use \`ehelp\` for guide or \`eexit\` to terminate\n` +
       `-# Eta : ${telemetry.eta}    Ect : ${telemetry.ect}    Tat : ${telemetry.tat}`;
     accentColor = 0x5865F2;
   } else if (mode === 'exit') {
     title = `${glyph} Ezal Mode Terminated`;
     content = 
       `# ${title}\n\n` +
-      `-# ${bullet} High-level administrative runtime terminated for <@${userId}>\n\n` +
-      `-# Developer: <@${userId}> | State: Inactive & Closed | Use \`ezal\` to reactivate\n` +
+      `-# ${bullet} High-level administrative runtime terminated for ${userLink}\n\n` +
+      `-# Developer: ${userLink} | State: Inactive & Closed | Use \`ezal\` to reactivate\n` +
       `-# Eta : ${telemetry.eta}    Ect : ${telemetry.ect}    Tat : ${telemetry.tat}`;
     accentColor = 0xED4245;
   } else if (mode === 'eval_success') {
@@ -1289,7 +1377,7 @@ export function buildEzalModePayload(message, mode = 'enable', modeName = 'Ezal'
       `# ${title}\n\n` +
       `-# ${bullet} Runtime Execution Complete:\n` +
       `\`\`\`js\n${customData}\n\`\`\`\n` +
-      `-# Developer: <@${userId}> | State: Active & Authorized | Use \`ehelp\` for guide or \`eexit\` to terminate\n` +
+      `-# Developer: ${userLink} | State: Active & Authorized | Use \`ehelp\` for guide or \`eexit\` to terminate\n` +
       `-# Eta : ${telemetry.eta}    Ect : ${telemetry.ect}    Tat : ${telemetry.tat}`;
     accentColor = 0x57F287;
   } else if (mode === 'eval_error') {
@@ -1298,7 +1386,7 @@ export function buildEzalModePayload(message, mode = 'enable', modeName = 'Ezal'
       `# ${title}\n\n` +
       `-# ${bullet} Runtime Exception Encountered:\n` +
       `\`\`\`js\n${customData}\n\`\`\`\n` +
-      `-# Developer: <@${userId}> | State: Active & Exception Caught | Use \`ehelp\` for guide or \`eexit\` to terminate\n` +
+      `-# Developer: ${userLink} | State: Active & Exception Caught | Use \`ehelp\` for guide or \`eexit\` to terminate\n` +
       `-# Eta : ${telemetry.eta}    Ect : ${telemetry.ect}    Tat : ${telemetry.tat}`;
     accentColor = 0xED4245;
   }
@@ -1360,23 +1448,20 @@ export async function handleEvalCode(message, codeArgs, startHr = null, startCpu
     }
 
     let output = typeof evaled === 'string' ? evaled : util.inspect(evaled, { depth: 1, maxArrayLength: 30 });
-
-    // Mask secrets
-    const token = process.env.DISCORD_TOKEN;
-    const mongoUri = process.env.MONGODB_URI || process.env.MONGO_URI;
-    if (token) output = output.replaceAll(token, '[REDACTED_BOT_TOKEN]');
-    if (mongoUri) output = output.replaceAll(mongoUri, '[REDACTED_MONGO_URI]');
+    output = maskSecrets(output);
 
     if (output.length > 1800) {
       output = output.slice(0, 1800) + '\n... [Truncated]';
     }
 
+    db.recordEzalAudit({ userId: message.author.id, guildId: message.guild?.id, action: 'eval', summary: code.slice(0, 120), ok: true });
     const payload = buildEzalModePayload(message, 'eval_success', 'Ezal', output, startHr, startCpu);
     return message.reply(payload);
   } catch (err) {
-    let errStr = err?.stack || err?.message || String(err);
+    let errStr = maskSecrets(err?.stack || err?.message || String(err));
     if (errStr.length > 1800) errStr = errStr.slice(0, 1800) + '\n...';
 
+    db.recordEzalAudit({ userId: message.author.id, guildId: message.guild?.id, action: 'eval', summary: `ERR: ${code.slice(0, 110)}`, ok: false });
     const payload = buildEzalModePayload(message, 'eval_error', 'Ezal', errStr, startHr, startCpu);
     return message.reply(payload);
   }
@@ -1391,7 +1476,7 @@ export async function handleEzal(message) {
   const startHr = process.hrtime.bigint();
   const startCpu = process.cpuUsage();
 
-  const parts = message.content.trim().split(/ +/);
+  const parts = message.content.trim().split(/\s+/);
   const rawFirst = parts[0].toLowerCase().replace(/^!/, '');
   const sub   = (parts[1] || '').toLowerCase();
   const args  = parts.slice(2);
@@ -1597,7 +1682,6 @@ export async function handleEzal(message) {
       return message.reply(panel);
     }
     case 'health':
-    case 'audit':
     case 'healthcheck':
     case 'securityhealth': {
       const { getSecurityHealthPanel } = await import('./security.js');
@@ -1627,8 +1711,7 @@ export async function handleEzal(message) {
     }
     case 'ss':
     case 'status':
-    case 'secstatus':
-    case 'botstatus': {
+    case 'secstatus': {
       const { getSecurityStatusPanel } = await import('./security.js');
       let targetGuild = message.guild;
       if (targetArgs[0] && /^\d{17,20}$/.test(targetArgs[0])) {
@@ -1640,8 +1723,13 @@ export async function handleEzal(message) {
     }
     case 'sys':
     case 'host':
-    case 'ptero':
     case 'runtime':
+      return message.reply(await buildEzalSysPanel(message.client, { forceRefresh: true }));
+
+    case 'ptero':
+      if (targetArgs.length > 0) {
+        return handleEzalPteroControl(message, targetArgs);
+      }
       return message.reply(await buildEzalSysPanel(message.client, { forceRefresh: true }));
 
     case 'disk':
@@ -1671,6 +1759,10 @@ export async function handleEzal(message) {
 
     case 'logs':
     case 'console': {
+      const firstSub = String(targetArgs[0] || '').toLowerCase();
+      if (firstSub === 'export' || firstSub === 'file' || firstSub === 'download') {
+        return handleEzalLogExport(message, targetArgs);
+      }
       const maybeNum = Number(targetArgs[0]);
       const hasCount = Number.isFinite(maybeNum) && maybeNum > 0;
       const limit = hasCount ? maybeNum : 25;
@@ -1680,6 +1772,9 @@ export async function handleEzal(message) {
 
     case 'errors':
     case 'errs': {
+      if (String(targetArgs[0] || '').toLowerCase() === 'export') {
+        return handleEzalLogExport(message, ['errors', ...targetArgs.slice(1)]);
+      }
       const limit = Number(targetArgs[0]) || 20;
       return message.reply(buildEzalLogsPanel({ mode: 'errors', limit }));
     }
@@ -1697,11 +1792,101 @@ export async function handleEzal(message) {
     case 'env':
       return message.reply(buildEzalEnvPanel());
 
+    case 'sh':
+    case 'shell':
+    case 'bash':
+    case 'exec':
+      return handleEzalShell(message, targetArgs);
+
+    case 'git':
+      return handleEzalGit(message, targetArgs);
+
+    case 'reload':
+    case 'hotreload':
+      return handleEzalReload(message, targetArgs);
+
+    case 'syncslash':
+    case 'regslash':
+    case 'slashsync':
+      return handleEzalSyncSlash(message, targetArgs);
+
+    case 'maintenance':
+    case 'maint':
+      return handleEzalMaintenance(message, targetArgs);
+
+    case 'disablecmd':
+    case 'enablecmd':
+    case 'disablecat':
+    case 'catkill':
+      return handleEzalDisableCmd(message, targetAction, targetArgs);
+
+    case 'cooldowns':
+    case 'cd':
+      return handleEzalCooldowns(message, targetArgs);
+
+    case 'sql':
+    case 'sqlite':
+    case 'query':
+      return handleEzalSql(message, targetArgs);
+
+    case 'dbpath':
+    case 'dbprune':
+      return handleEzalDbRuntime(message, targetAction, targetArgs);
+
+    case 'sessions':
+    case 'sess':
+      return handleEzalSessions(message, targetArgs);
+
+    case 'ai':
+    case 'aiengine':
+      return handleEzalAiRuntime(message, targetArgs);
+
+    case 'gateway':
+    case 'shards':
+    case 'ratelimits':
+    case 'rl':
+      return message.reply(buildEzalGatewayPanel(message.client));
+
+    case 'topcmds':
+    case 'profiler':
+    case 'perf':
+      return message.reply(await buildEzalTopCmdsPanel());
+
+    case 'presence':
+    case 'botstatus':
+      return handleEzalPresence(message, targetArgs);
+
+    case 'finduser':
+    case 'user':
+    case 'whoisglobal':
+      return handleEzalUserLookup(message, targetArgs);
+
+    case 'guild':
+    case 'leave':
+      return handleEzalGuildControl(message, targetAction, targetArgs);
+
+    case 'audit':
+    case 'auditlog':
+      return handleEzalAuditPanel(message, targetArgs);
+
+    case 'owner':
+    case 'owners':
+    case 'botowner':
+    case 'botowners':
+    case 'addowner':
+    case 'removeowner':
+    case 'delowner':
+      return handleEzalOwnerControl(message, targetAction, targetArgs);
+
     default: {
       const { default: commandMap } = await import('./loader.js');
       const knownCmd = commandMap.get(targetAction);
       if (knownCmd && knownCmd.executePrefix) {
         return knownCmd.executePrefix(message, targetArgs);
+      }
+      if (knownCmd && knownCmd.executeSlash) {
+        const mockInteraction = createMockInteraction(message, targetArgs, knownCmd);
+        return knownCmd.executeSlash(mockInteraction);
       }
       if (activeEzalSessions.has(message.author.id) && !isEzalCmd) {
         return handleEvalCode(message, parts, startHr, startCpu);
@@ -2353,7 +2538,7 @@ async function handleSecurityGlobal(message, args) {
       }
     }
     
-    return cv2.edit(msg, `<:emoji_16:1533860111704002665> **Global Security Disabled.** Successfully scrubbed firewalls and dashboards from ` + count + ` servers.`);
+    return cv2.edit(msg, `${TICK_EMOJI} **Global Security Disabled.** Successfully scrubbed firewalls and dashboards from ` + count + ` servers.`);
   }
 
   if (action.startsWith('records') || action.startsWith('logs') || action.startsWith('live') || action.startsWith('incidents') || action.startsWith('threats')) {
@@ -2376,7 +2561,7 @@ async function handleSecurityGlobal(message, args) {
     return message.reply(panel);
   }
 
-  return message.reply('<:cross_red:1533860128015519895> Invalid action. Please use `ezal security enable all`, `ezal security disable all`, `ezal security records [serverId]`, or `ezal security status [serverId]`');
+  return message.reply(`${WRONG_EMOJI} Invalid action. Please use \`ezal security enable all\`, \`ezal security disable all\`, \`ezal security records [serverId]\`, or \`ezal security status [serverId]\``);
 }
 
 // =========================================================================
@@ -2384,7 +2569,7 @@ async function handleSecurityGlobal(message, args) {
 // =========================================================================
 
 function buildEzalRuntimeRow(activeTab = 'sys', extraBtn = null) {
-  const buttons = [
+  const row1Buttons = [
     new ButtonBuilder()
       .setCustomId('ezal_rt_sys')
       .setLabel(activeTab === 'sys' ? 'Refresh Host' : 'Host Telemetry')
@@ -2407,23 +2592,39 @@ function buildEzalRuntimeRow(activeTab = 'sys', extraBtn = null) {
       .setStyle(activeTab === 'logs' ? ButtonStyle.Primary : ButtonStyle.Secondary)
   ];
 
-  const rows = [new ActionRowBuilder().addComponents(...buttons)];
+  const row2Buttons = [
+    new ButtonBuilder()
+      .setCustomId('ezal_rt_sockets')
+      .setLabel('Sockets & TLS')
+      .setStyle(activeTab === 'sockets' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId('ezal_rt_env')
+      .setLabel('Env Audit')
+      .setStyle(activeTab === 'env' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId('ezal_rt_gw')
+      .setLabel('Gateway & 429s')
+      .setStyle(activeTab === 'gw' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder()
+      .setCustomId('ezal_rt_topcmds')
+      .setLabel('Cmd Profiler')
+      .setStyle(activeTab === 'topcmds' ? ButtonStyle.Primary : ButtonStyle.Secondary)
+  ];
   if (extraBtn) {
-    rows.push(
-      new ActionRowBuilder().addComponents(
-        extraBtn,
-        new ButtonBuilder().setCustomId('ezal_close').setEmoji('1567037365547962449').setStyle(ButtonStyle.Danger)
-      )
-    );
-  } else {
-    rows.push(
-      new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('ezal_p3').setLabel('Runtime Help').setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId('ezal_close').setEmoji('1567037365547962449').setStyle(ButtonStyle.Danger)
-      )
-    );
+    row2Buttons.push(extraBtn);
   }
-  return rows;
+
+  const row3Buttons = [
+    new ButtonBuilder().setCustomId('ezal_p3').setLabel('Host Help').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('ezal_p4').setLabel('Ops Help').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('ezal_close').setEmoji('1567037365547962449').setStyle(ButtonStyle.Danger)
+  ];
+
+  return [
+    new ActionRowBuilder().addComponents(...row1Buttons),
+    new ActionRowBuilder().addComponents(...row2Buttons),
+    new ActionRowBuilder().addComponents(...row3Buttons)
+  ];
 }
 
 export async function buildEzalSysPanel(client, { forceRefresh = true } = {}) {
@@ -2695,9 +2896,14 @@ export async function buildEzalSocketsPanel(client, { rewarm = false } = {}) {
     ]
   );
 
+  const rewarmBtn = new ButtonBuilder()
+    .setCustomId('ezal_rt_rewarm')
+    .setLabel('Re-Warm TLS Pool')
+    .setStyle(ButtonStyle.Primary);
+
   return {
     ...payload,
-    components: [...payload.components, ...buildEzalRuntimeRow('jobs').map((r) => r.toJSON())]
+    components: [...payload.components, ...buildEzalRuntimeRow('sockets', rewarmBtn).map((r) => r.toJSON())]
   };
 }
 
@@ -2707,10 +2913,30 @@ function buildEzalEnvPanel() {
     `> ${BULLET_EMOJI} \`${e.key}\`: ${e.set ? `${TICK_EMOJI} Configured${e.value ? ` (\`${e.value}\`)` : ''}` : `${WARN_EMOJI} \`Unset\``}`
   ).join('\n');
 
-  return cv2.info(
+  const payload = cv2.info(
     `Ezal Runtime • Redacted Environment Audit | ${TICK_EMOJI}`,
     `-# Secret credentials are masked cleanly; add \`PTERO_PANEL_URL\`, \`PTERO_CLIENT_API_KEY\`, and \`PTERO_SERVER_ID\` for direct Pterodactyl API telemetry.\n\n${lines}`
   );
+  return {
+    ...payload,
+    components: [...payload.components, ...buildEzalRuntimeRow('env').map((r) => r.toJSON())]
+  };
+}
+
+export function buildEzalGatewayPanel(client) {
+  const payload = buildEzalGatewayPayload(client);
+  return {
+    ...payload,
+    components: [...payload.components, ...buildEzalRuntimeRow('gw').map((r) => r.toJSON())]
+  };
+}
+
+export async function buildEzalTopCmdsPanel() {
+  const payload = await buildEzalTopCmdsPayload();
+  return {
+    ...payload,
+    components: [...payload.components, ...buildEzalRuntimeRow('topcmds').map((r) => r.toJSON())]
+  };
 }
 
 async function handleEzalRestart(message, args = []) {
@@ -2755,9 +2981,9 @@ async function handleEzalRestart(message, args = []) {
 
 export async function handleEzalRuntimeInteraction(interaction) {
   const cid = interaction.customId;
-  if (cid === 'ezal_p3') {
+  if (cid === 'ezal_p3' || cid === 'ezal_p4') {
     await interaction.deferUpdate().catch(() => null);
-    return interaction.editReply(getEhelpPagePayload(3)).catch(() => null);
+    return interaction.editReply(getEhelpPagePayload(cid === 'ezal_p4' ? 4 : 3)).catch(() => null);
   }
   if (!cid.startsWith('ezal_rt_')) return false;
 
@@ -2771,6 +2997,11 @@ export async function handleEzalRuntimeInteraction(interaction) {
   else if (cid === 'ezal_rt_jobs') payload = await buildEzalJobsPanel(interaction.client);
   else if (cid === 'ezal_rt_logs') payload = buildEzalLogsPanel({ mode: 'logs', limit: 25 });
   else if (cid === 'ezal_rt_errors') payload = buildEzalLogsPanel({ mode: 'errors', limit: 20 });
+  else if (cid === 'ezal_rt_sockets') payload = await buildEzalSocketsPanel(interaction.client, { rewarm: false });
+  else if (cid === 'ezal_rt_rewarm') payload = await buildEzalSocketsPanel(interaction.client, { rewarm: true });
+  else if (cid === 'ezal_rt_env') payload = buildEzalEnvPanel();
+  else if (cid === 'ezal_rt_gw') payload = buildEzalGatewayPanel(interaction.client);
+  else if (cid === 'ezal_rt_topcmds') payload = await buildEzalTopCmdsPanel();
 
   if (payload) {
     return interaction.editReply(payload).catch(() => null);

@@ -442,6 +442,11 @@ export default {
         return interaction.editReply(getEhelpPagePayload(2)).catch(() => null);
       }
 
+      if (interaction.customId === 'ezal_p4') {
+        await interaction.deferUpdate().catch(() => null);
+        return interaction.editReply(getEhelpPagePayload(4)).catch(() => null);
+      }
+
       if (interaction.customId === 'ezal_takesnap') {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => null);
         const targetGuild = interaction.guild;
@@ -2191,6 +2196,17 @@ export default {
         return interaction.reply({ content: 'Command not found.', flags: MessageFlags.Ephemeral });
       }
 
+      const runtimeGate = db.checkCommandRuntimeGate(command.name || interaction.commandName, command.category, isBotOwnerSync(interaction.user.id));
+      if (!runtimeGate.allowed) {
+        const gateTitle = runtimeGate.type === 'maintenance'
+          ? `Maintenance Mode Active | ${cv2.WARN_EMOJI}`
+          : `Command Disabled | ${cv2.WRONG_EMOJI}`;
+        return interaction.reply({
+          ...cv2.warn(gateTitle, runtimeGate.reason),
+          flags: MessageFlags.Ephemeral
+        }).catch(() => null);
+      }
+
       // --- ATHENA CLEARANCE HIERARCHY GATE ---
       // Strict 4-tier model:
       // 1. Bot Owner Commands
@@ -2231,13 +2247,14 @@ export default {
         }
       }
 
+      const execStart = performance.now();
       try {
         await command.executeSlash(interaction);
-        import('../utils/liveOpsMonitor.js').then(m => m.recordCommandExecution(interaction.commandName, 'slash')).catch(() => null);
+        import('../utils/liveOpsMonitor.js').then(m => m.recordCommandExecution(interaction.commandName, 'slash', false, performance.now() - execStart)).catch(() => null);
         if (!db.cache.botAnalytics) db.cache.botAnalytics = { joins: 0, leaves: 0, cmds: {} };
         db.cache.botAnalytics.cmds[interaction.commandName] = (db.cache.botAnalytics.cmds[interaction.commandName] || 0) + 1;
       } catch (error) {
-        import('../utils/liveOpsMonitor.js').then(m => m.recordCommandExecution(interaction.commandName, 'slash', true)).catch(() => null);
+        import('../utils/liveOpsMonitor.js').then(m => m.recordCommandExecution(interaction.commandName, 'slash', true, performance.now() - execStart)).catch(() => null);
         if (error.code === 10062 || error.code === 10015 || error.code === 40060) {
           console.warn(`[InteractionCreate] Interaction expired or already handled: ${error.message}`);
           return;
@@ -3448,6 +3465,9 @@ export default {
       }
 
       if (interaction.isButton() && interaction.customId.startsWith('gen_invite_')) {
+        if (!isBotOwnerSync(interaction.user.id)) {
+          return interaction.reply({ content: 'Only authorized Bot Owners can generate remote server invites.', flags: 64 });
+        }
         const targetGuildId = interaction.customId.split('_')[2];
         const targetGuild = interaction.client.guilds.cache.get(targetGuildId);
         if (!targetGuild) {

@@ -17,6 +17,7 @@ import {
   isBotOwnerOrServerOwner,
   isBotOwnerOrServerOwnerStrict,
   isBotOwnerSync,
+  getPrimaryBotOwnerId,
   isExtraOwner,
   isServerAdmin,
   syncQuarantinePermissions,
@@ -4969,12 +4970,13 @@ async function handleExtraOwner(guild, moderator, action, targetUser) {
   } else {
     // List
     const owners = db.getExtraOwners(guild.id);
+    const primaryOwnerId = getPrimaryBotOwnerId();
     if (owners.length === 0) {
-      return cv2.info('No Extra Owners', `There are no extra owners configured for this server.\n\n**Bot Owner:** ${formatUserLink(process.env.OWNER_ID || 'Unknown', guild)}\n**Server Owner:** ${formatUserLink(guild.ownerId, guild)}`);
+      return cv2.info('No Extra Owners', `There are no extra owners configured for this server.\n\n**Bot Owner:** ${formatUserLink(primaryOwnerId, guild)}\n**Server Owner:** ${formatUserLink(guild.ownerId, guild)}`);
     }
 
     const formattedList = owners.map(id => `- ${formatUserLink(id, guild)} (ID: \`${id}\`)`).join('\n');
-    return cv2.owner('Extra Owners List', `**Bot Owner:** ${formatUserLink(process.env.OWNER_ID || 'Unknown', guild)}\n**Server Owner:** ${formatUserLink(guild.ownerId, guild)}\n\n**Extra Owners:**\n${formattedList}`);
+    return cv2.owner('Extra Owners List', `**Bot Owner:** ${formatUserLink(primaryOwnerId, guild)}\n**Server Owner:** ${formatUserLink(guild.ownerId, guild)}\n\n**Extra Owners:**\n${formattedList}`);
   }
 }
 

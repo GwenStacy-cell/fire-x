@@ -1,3 +1,6 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { commands as morningCmds } from './morning.js';
 import { commands as roleplayCmds } from './roleplay.js';
 import { commands as dmCmds } from './dm.js';
@@ -266,6 +269,25 @@ export const allCommands = [
 
 export const commandMap = new Map();
 
+function registerCommandInMap(cmd) {
+  if (!cmd || !cmd.name) return;
+  const old = commandMap.get(cmd.name);
+  if (old && old !== cmd && Array.isArray(old.aliases)) {
+    for (const oldAlias of old.aliases) {
+      if (commandMap.get(oldAlias) === old) commandMap.delete(oldAlias);
+    }
+  }
+  commandMap.set(cmd.name, cmd);
+  if (Array.isArray(cmd.aliases)) {
+    for (const alias of cmd.aliases) {
+      commandMap.set(alias, cmd);
+    }
+  }
+  const idx = allCommands.findIndex((c) => c && c.name === cmd.name);
+  if (idx !== -1) allCommands[idx] = cmd;
+  else allCommands.push(cmd);
+}
+
 for (const cmd of allCommands) {
   commandMap.set(cmd.name, cmd);
   if (cmd.aliases) {
@@ -273,6 +295,113 @@ for (const cmd of allCommands) {
       commandMap.set(alias, cmd);
     }
   }
+}
+
+const COMMANDS_DIR = path.dirname(fileURLToPath(import.meta.url));
+let cmdNameToFileCache = null;
+
+function getRegisteredModuleFiles() {
+  const loaderSrc = fs.readFileSync(path.join(COMMANDS_DIR, 'loader.js'), 'utf8');
+  const files = [];
+  const importRegex = /from\s+['"]\.\/([^'"]+\.js)['"]/g;
+  let match;
+  while ((match = importRegex.exec(loaderSrc)) !== null) {
+    if (!files.includes(match[1])) files.push(match[1]);
+  }
+  return files;
+}
+
+async function buildCommandFileIndex() {
+  const index = new Map();
+  const files = getRegisteredModuleFiles();
+  for (const file of files) {
+    const fullPath = path.join(COMMANDS_DIR, file);
+    try {
+      const mod = await import(pathToFileURL(fullPath).href);
+      const exported = Array.isArray(mod.commands)
+        ? mod.commands
+        : (mod.default && typeof mod.default === 'object' && mod.default.name ? [mod.default] : []);
+      for (const c of exported) {
+        if (c && c.name) {
+          index.set(String(c.name).toLowerCase(), file);
+        }
+      }
+    } catch {}
+  }
+  cmdNameToFileCache = index;
+  return index;
+}
+
+/**
+ * Hot-reloads a command module (or all command files) with ESM cache-busting after verifying clean module load.
+ */
+export async function reloadCommandModule(target) {
+  const raw = String(target || '').toLowerCase().trim();
+  if (!raw) return { ok: false, error: 'Specify a command name, filename, or `all`.' };
+
+  if (raw === 'all') {
+    const files = getRegisteredModuleFiles();
+    const reloadedFiles = [];
+    const updatedCommands = [];
+    const failedFiles = [];
+    const stamp = Date.now();
+    for (const file of files) {
+      const fullPath = path.join(COMMANDS_DIR, file);
+      try {
+        const mod = await import(`${pathToFileURL(fullPath).href}?reload=${stamp}`);
+        const exported = Array.isArray(mod.commands)
+          ? mod.commands
+          : (mod.default && typeof mod.default === 'object' && mod.default.name ? [mod.default] : []);
+        for (const c of exported) {
+          if (c && c.name) {
+            registerCommandInMap(c);
+            updatedCommands.push(c.name);
+          }
+        }
+        reloadedFiles.push(file);
+      } catch (err) {
+        failedFiles.push({ file, error: err?.message || String(err) });
+      }
+    }
+    await buildCommandFileIndex();
+    return { ok: failedFiles.length === 0, reloadedFiles, updatedCommands, failedFiles };
+  }
+
+  const cleanFile = raw.endsWith('.js') ? raw : `${raw}.js`;
+  let resolvedFile = getRegisteredModuleFiles().includes(cleanFile) ? cleanFile : null;
+
+  if (!resolvedFile) {
+    const existingCmd = commandMap.get(raw);
+    const lookupName = (existingCmd?.name || raw).toLowerCase();
+    const index = cmdNameToFileCache || (await buildCommandFileIndex());
+    resolvedFile = index.get(lookupName) || (await buildCommandFileIndex()).get(lookupName) || null;
+  }
+
+  if (!resolvedFile) {
+    return { ok: false, error: `No module found in \`src/commands/\` for \`${raw}\`.` };
+  }
+
+  const fullPath = path.join(COMMANDS_DIR, resolvedFile);
+  const mod = await import(`${pathToFileURL(fullPath).href}?reload=${Date.now()}`);
+  const exported = Array.isArray(mod.commands)
+    ? mod.commands
+    : (mod.default && typeof mod.default === 'object' && mod.default.name ? [mod.default] : []);
+
+  if (!exported.length) {
+    return { ok: false, error: `Loaded \`${resolvedFile}\`, but it exported no command definitions.` };
+  }
+
+  const updatedCommands = [];
+  for (const c of exported) {
+    if (c && c.name) {
+      registerCommandInMap(c);
+      updatedCommands.push(c.name);
+      if (cmdNameToFileCache) {
+        cmdNameToFileCache.set(String(c.name).toLowerCase(), resolvedFile);
+      }
+    }
+  }
+  return { ok: true, reloadedFiles: [resolvedFile], updatedCommands, failedFiles: [] };
 }
 
 export default commandMap;

@@ -1,5 +1,12 @@
 import { PermissionFlagsBits, ChannelType, MessageFlags } from 'discord.js';
-import db from '../database.js';
+import db, {
+  getPrimaryBotOwnerId,
+  isPrimaryBotOwnerId,
+  getStaticBotOwnerIds,
+  isRootBotOwnerId
+} from '../database.js';
+
+export { getPrimaryBotOwnerId, isPrimaryBotOwnerId };
 
 /**
  * Checks whether server-wide mention/tag DM notifications are enabled for the given guild.
@@ -296,12 +303,10 @@ export function parseDuration(str) {
  * Checks if a user is the hardcoded bot owner (from OWNER_ID env) or the application owner
  */
 export async function isBotOwner(user, client = null) {
-  const resolvedClient = client || user.client;
-  
-  // Check hardcoded OWNER_ID first (fastest)
-  const ownerIdEnv = process.env.OWNER_ID;
-  if (ownerIdEnv && user.id === ownerIdEnv) return true;
-  if (HARDCODED_OWNER_IDS.includes(user.id)) return true;
+  const uid = typeof user === 'object' ? (user?.id || user?.user?.id) : user;
+  if (isBotOwnerSync(uid)) return true;
+
+  const resolvedClient = client || user?.client;
 
   // Check application owner
   if (!resolvedClient?.application) return false;
@@ -311,8 +316,8 @@ export async function isBotOwner(user, client = null) {
     }
     const owner = resolvedClient.application.owner;
     if (owner) {
-      if (owner.id) return user.id === owner.id;
-      if (owner.members) return owner.members.has(user.id);
+      if (owner.id) return uid === owner.id;
+      if (owner.members) return owner.members.has(uid);
     }
   } catch (error) {
     console.error('Error checking bot owner:', error);
@@ -321,25 +326,18 @@ export async function isBotOwner(user, client = null) {
 }
 
 /**
- * Synchronous fast-check for bot owner using just the env variable (no API call)
+ * Synchronous fast-check for bot owner (Primary Owner, Env/Hardcoded Owners, and Dynamic Bot Owners)
  */
-// Hardcoded fallback in case .env is not present on the server
-const HARDCODED_OWNER_IDS = ['1423292960744804383', '1383136323183050974'];
-
 export function isBotOwnerSync(userId) {
   if (!userId) return false;
-  const idStr = String(userId?.id || userId);
-  if (HARDCODED_OWNER_IDS.includes(idStr)) return true;
-  if (process.env.OWNER_ID && idStr === String(process.env.OWNER_ID)) return true;
-  if (process.env.SECOND_OWNER_ID && idStr === String(process.env.SECOND_OWNER_ID)) return true;
-  return false;
+  return isRootBotOwnerId(userId);
 }
 
 export function getBotOwnerIds() {
-  const ids = new Set(HARDCODED_OWNER_IDS);
-  if (process.env.OWNER_ID) ids.add(String(process.env.OWNER_ID));
-  if (process.env.SECOND_OWNER_ID) ids.add(String(process.env.SECOND_OWNER_ID));
-  return Array.from(ids);
+  return Array.from(new Set([
+    ...getStaticBotOwnerIds(),
+    ...(typeof db.getDynamicBotOwnerIds === 'function' ? db.getDynamicBotOwnerIds() : [])
+  ]));
 }
 
 /**

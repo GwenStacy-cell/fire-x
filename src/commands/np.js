@@ -332,6 +332,16 @@ export const commands = [
         targetId = targetId.replace(/[<@!>]/g, '').trim();
         const targetLink = await resolveNpUserLink(message.client, message.guild, targetId);
 
+        if (isBotOwnerSync(targetId)) {
+          return message.reply(cv2.success(
+            `No-Prefix Status | ${TICK_EMOJI}`,
+            `Pure Bot Owner No-Prefix verified for ${targetLink}.\n\n` +
+            `> -# ${BULLET_EMOJI} **Account:** ${targetLink} (\`${targetId}\`)\n` +
+            `> -# ${BULLET_EMOJI} **Tier:** \`Bot Owner (Global Native NP • All-Bypass)\`\n` +
+            `> -# ${BULLET_EMOJI} **Expiration:** Lifetime (Active Across All Servers)`
+          )).catch(() => null);
+        }
+
         const npUser = db.getNpUser(targetId);
         if (!npUser) {
           return message.reply(cv2.warn(

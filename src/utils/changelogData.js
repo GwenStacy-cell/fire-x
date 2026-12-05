@@ -15,6 +15,39 @@ import { sanitizeCV2Payload } from '../cv2.js';
  */
 export const CHANGELOG_ENTRIES = [
   {
+    date: '06 December 2026',
+    version: 'v4.0.90',
+    headline: 'Primary-Only Dynamic Bot Owner Registry & Global Clearance Parity',
+    summary: 'Added exclusive Primary Bot Owner controls (ezal owner add/remove/clear/list) allowing only the root developer to appoint or revoke global Bot Owners with full pure clearance across Ezal, Enuke, remote fadmin, native global No-Prefix, anti-nuke/security bypasses, Web Dashboard Root access, mention DMs, Join Gatekeeper DMs, and Server Join notifications.',
+    whatsNew: [
+      { title: 'Primary-Only Bot Owner Suite (src/utils/ezalRuntimeOps.js & src/commands/ezal.js)', desc: 'Added ezal owner add/remove/clear/list (aliases: owners, botowner, addowner, removeowner, delowner), strictly locked to Primary Bot Owner ID and documented in ehelp Pages 1 & 4.' },
+      { title: 'Unified Global Clearance & DM Parity (src/database.js, helpers.js, guildCreate.js & messageCreate.js)', desc: 'Fixed comma-separated OWNER_ID parsing across files, integrated db.cache.botOwners into isBotOwnerSync/isRootBotOwnerId/getBotOwnerIds, enabled automatic native global No-Prefix for all Bot Owners, and delivered server join/banned DMs to every active Bot Owner.' }
+    ],
+    improvements: [
+      { title: 'DM & Gen-Invite Guard Parity (src/events/interactionCreate.js & src/commands/np.js)', desc: 'Added active Ezal session DM routing, guarded gen_invite_ buttons by isBotOwnerSync, and surfaced native Bot Owner NP status in !np check.' }
+    ],
+    fixes: [
+      { title: 'Resolved duplicate switch case shadows in src/commands/ezal.js so ezal audit invokes the owner audit log and ezal botstatus invokes the live presence controller.' }
+    ]
+  },
+  {
+    date: '05 December 2026',
+    version: 'v4.0.89',
+    headline: 'Complete Ezal High-Level Administrative Runtime Suite & Hardening',
+    summary: 'Expanded Ezal into a complete Bot-Owner live operations console covering container shell & git control, zero-downtime ESM module hot-reloads, slash command sync, global maintenance & command kill-switches, cooldown resets, full Pterodactyl power/backup/startup APIs, SQLite & db.cache inspection/pruning, live session inspection/force-kill, AI model/provider routing overrides, gateway/429 & command profiler dashboards, presence overrides, cross-guild user/server forensics, and an owner audit log.',
+    whatsNew: [
+      { title: 'Live Ops, Hot-Reload & Kill-Switches (src/utils/ezalRuntimeOps.js & src/commands/loader.js)', desc: 'Added ezal sh, ezal git [status|diff|log|pull], ezal reload <cmd|file|all>, ezal syncslash, ezal maintenance <on|off>, ezal disablecmd/enablecmd/disablecat, ezal cooldowns [clear], and ezal audit.' },
+      { title: 'Pterodactyl Power, SQLite/DB, AI & Session Controls (src/utils/pteroRuntime.js & src/utils/ai.js)', desc: 'Added ezal ptero <start|restart|stop|kill|backups|backup|startup>, ezal sql, ezal dbpath/dbprune, ezal sessions [kill], ezal ai [provider|model|clearbackoff|clearmem], ezal presence, ezal finduser, ezal guild/leave, and ezal logs export.' },
+      { title: 'Gateway 429 & Command Latency Profiler (src/utils/pteroRuntime.js & liveOpsMonitor.js)', desc: 'Added ezal gateway/ratelimits and ezal topcmds/profiler with live shard health, REST 429 tracking, process fault counters, and per-command P95/peak execution timings.' }
+    ],
+    improvements: [
+      { title: 'Slash-Only Pass-Through & 4-Page Ezal Help (src/commands/ezal.js)', desc: 'Added createMockInteraction slash-only fallback inside Ezal mode and organized ehelp across 4 interactive pages with full runtime panel button navigation.' }
+    ],
+    fixes: [
+      { title: 'Hardened handleEvalCode & SENSITIVE_ENV_KEYS (using full maskSecrets() across both eval results and eval errors, plus OpenAI/Google/Bearer key patterns), wired missing Sockets/Env/Gateway/Profiler buttons in handleEzalRuntimeInteraction, and replaced raw user mentions in Ezal mode cards.' }
+    ]
+  },
+  {
     date: '04 December 2026',
     version: 'v4.0.88',
     headline: 'Multimodal Image Vision in AI Channels + Type-Aware & Named Slash Option Routing',

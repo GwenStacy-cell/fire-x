@@ -21,14 +21,21 @@ let cachedPteroDetails = { ts: 0, data: null };
 
 const SENSITIVE_ENV_KEYS = [
   'DISCORD_TOKEN',
+  'DISCORD_CLIENT_SECRET',
   'MONGODB_URI',
   'MONGO_URI',
   'PTERO_CLIENT_API_KEY',
   'PTERO_API_KEY',
   'GEMINI_API_KEY',
+  'GOOGLE_API_KEY',
+  'GEMINI_KEY',
   'OPENAI_API_KEY',
+  'OPENROUTER_API_KEY',
   'GROQ_API_KEY',
   'KLIPY_API_KEY',
+  'ELEVENLABS_API_KEY',
+  'AI_VOICE_API_KEY',
+  'SPOTIFY_CLIENT_SECRET',
   'SMTP_PASS',
   'EMAIL_PASS',
   'SESSION_SECRET',
@@ -57,8 +64,11 @@ export function maskSecrets(input) {
       out = out.replaceAll(val, `[REDACTED_${key}]`);
     }
   }
-  // Mask raw Discord bot tokens or Mongo SRV passwords if present in stack/log strings
+  // Mask raw Discord bot tokens, OpenAI/Google API keys, Bearer headers, or Mongo SRV passwords
   out = out.replace(/[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}/g, '[REDACTED_DISCORD_TOKEN]');
+  out = out.replace(/\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}/g, '[REDACTED_API_KEY]');
+  out = out.replace(/\bAIza[0-9A-Za-z_-]{25,}/g, '[REDACTED_GOOGLE_KEY]');
+  out = out.replace(/(Bearer\s+)[A-Za-z0-9._-]{16,}/gi, '$1[REDACTED_TOKEN]');
   out = out.replace(/(mongodb(?:\+srv)?:\/\/[^:/@\s]+:)([^@\s]+)(@)/gi, '$1[REDACTED]$3');
   return out;
 }
@@ -143,6 +153,18 @@ export function getConsoleLogs({ limit = 25, filter = null, stream = 'all' } = {
 
 export function getConsoleErrors(limit = 20) {
   return errorRing.slice(-Math.max(1, Math.min(50, Number(limit) || 20)));
+}
+
+export function exportConsoleLogBuffer({ mode = 'all', filter = null } = {}) {
+  const source = mode === 'errors' ? errorRing : consoleRing;
+  let items = source;
+  if (filter) {
+    const needle = String(filter).toLowerCase();
+    items = items.filter((e) => e.text.toLowerCase().includes(needle));
+  }
+  return items
+    .map((e) => `${new Date(e.ts).toISOString()} [${e.stream.toUpperCase()}] ${e.text}`)
+    .join('\n');
 }
 
 function readTextSafe(filePath) {
@@ -298,6 +320,42 @@ export function getPteroConfig() {
   };
 }
 
+/** Shared authenticated request helper for Pterodactyl Client API endpoints. */
+async function pteroRequest(subPath = '', { method = 'GET', body = null, timeoutMs = 5000 } = {}) {
+  const cfg = getPteroConfig();
+  if (!cfg.configured) {
+    return { ok: false, status: 0, error: 'Pterodactyl API env vars (PTERO_PANEL_URL, PTERO_CLIENT_API_KEY, PTERO_SERVER_ID) are not configured.' };
+  }
+
+  const headers = {
+    Authorization: `Bearer ${cfg.apiKey}`,
+    Accept: 'application/json'
+  };
+  if (body !== null) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  const suffix = subPath ? (subPath.startsWith('/') ? subPath : `/${subPath}`) : '';
+  try {
+    const res = await fetch(`${cfg.panelUrl}/api/client/servers/${cfg.serverId}${suffix}`, {
+      method,
+      headers,
+      ...(body !== null ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    const text = await res.text().catch(() => '');
+    let json = null;
+    try { json = text ? JSON.parse(text) : null; } catch {}
+    if (!res.ok) {
+      const apiErr = json?.errors?.[0]?.detail || text.slice(0, 180) || `HTTP ${res.status}`;
+      return { ok: false, status: res.status, error: apiErr, data: json };
+    }
+    return { ok: true, status: res.status, data: json };
+  } catch (err) {
+    return { ok: false, status: 0, error: err?.message || 'Pterodactyl request failed' };
+  }
+}
+
 /**
  * Queries Pterodactyl Client API when PTERO_PANEL_URL, PTERO_CLIENT_API_KEY, and PTERO_SERVER_ID are set.
  */
@@ -310,30 +368,17 @@ export async function fetchPteroResources(forceRefresh = false) {
     return cachedPteroResources.data;
   }
 
-  const headers = {
-    Authorization: `Bearer ${cfg.apiKey}`,
-    Accept: 'application/json'
-  };
-
   try {
-    const res = await fetch(`${cfg.panelUrl}/api/client/servers/${cfg.serverId}/resources`, {
-      headers,
-      signal: AbortSignal.timeout(4000)
-    });
-    if (!res.ok) return null;
-    const json = await res.json();
-    const attr = json?.attributes || {};
+    const res = await pteroRequest('/resources', { timeoutMs: 4000 });
+    if (!res.ok || !res.data) return null;
+    const attr = res.data?.attributes || {};
     const r = attr.resources || {};
 
     let details = cachedPteroDetails.data;
     if (!details || now - cachedPteroDetails.ts > 300_000) {
-      const detRes = await fetch(`${cfg.panelUrl}/api/client/servers/${cfg.serverId}`, {
-        headers,
-        signal: AbortSignal.timeout(4000)
-      }).catch(() => null);
-      if (detRes?.ok) {
-        const detJson = await detRes.json().catch(() => null);
-        details = detJson?.attributes || null;
+      const detRes = await pteroRequest('', { timeoutMs: 4000 });
+      if (detRes.ok && detRes.data?.attributes) {
+        details = detRes.data.attributes;
         cachedPteroDetails = { ts: now, data: details };
       }
     }
@@ -359,6 +404,64 @@ export async function fetchPteroResources(forceRefresh = false) {
   } catch {
     return null;
   }
+}
+
+export async function sendPteroPowerAction(signal) {
+  const cleanSignal = String(signal || '').toLowerCase().trim();
+  if (!['start', 'restart', 'stop', 'kill'].includes(cleanSignal)) {
+    return { ok: false, error: 'Signal must be start, restart, stop, or kill.' };
+  }
+  return pteroRequest('/power', { method: 'POST', body: { signal: cleanSignal }, timeoutMs: 6000 });
+}
+
+export async function fetchPteroBackups() {
+  const res = await pteroRequest('/backups', { timeoutMs: 6000 });
+  if (!res.ok) return res;
+  const list = Array.isArray(res.data?.data) ? res.data.data.map((item) => {
+    const a = item?.attributes || {};
+    return {
+      uuid: a.uuid,
+      name: a.name || a.uuid,
+      bytes: Number(a.bytes || 0),
+      isSuccessful: Boolean(a.is_successful),
+      isLocked: Boolean(a.is_locked),
+      createdAt: a.created_at || null,
+      completedAt: a.completed_at || null
+    };
+  }) : [];
+  return { ok: true, backups: list };
+}
+
+export async function createPteroBackup(name = '') {
+  const cleanName = String(name || '').trim().slice(0, 120);
+  const res = await pteroRequest('/backups', {
+    method: 'POST',
+    body: cleanName ? { name: cleanName } : {},
+    timeoutMs: 8000
+  });
+  if (!res.ok) return res;
+  const a = res.data?.attributes || {};
+  return { ok: true, backup: { uuid: a.uuid, name: a.name || cleanName || a.uuid } };
+}
+
+export async function fetchPteroStartup() {
+  const res = await pteroRequest('/startup', { timeoutMs: 6000 });
+  if (!res.ok) return res;
+  const vars = Array.isArray(res.data?.data) ? res.data.data.map((v) => {
+    const a = v?.attributes || {};
+    const valStr = maskSecrets(String(a.server_value ?? a.default_value ?? ''));
+    return {
+      name: a.name,
+      envVariable: a.env_variable,
+      value: /key|token|secret|pass|uri/i.test(String(a.env_variable || '')) ? '[REDACTED]' : valStr
+    };
+  }) : [];
+  return {
+    ok: true,
+    startupCommand: maskSecrets(res.data?.meta?.startup_command || ''),
+    dockerImages: res.data?.meta?.docker_images || {},
+    variables: vars
+  };
 }
 
 async function computeDirSize(dirPath, maxEntries = 15000) {
@@ -740,16 +843,117 @@ export function formatContainerMemSummary(telemetry) {
   return used;
 }
 
+const gatewayDiagState = {
+  rateLimitTotal: 0,
+  rateLimitGlobal: 0,
+  recentRateLimits: [],
+  shardDisconnects: 0,
+  shardReconnecting: 0,
+  shardResumes: 0,
+  shardErrors: 0,
+  processWarnings: 0,
+  unhandledRejections: 0,
+  uncaughtExceptions: 0,
+  recentFaults: []
+};
+let processDiagHooked = false;
+
+function recordDiagFault(kind, detail) {
+  gatewayDiagState.recentFaults.push({
+    ts: Date.now(),
+    kind,
+    detail: maskSecrets(stripAnsi(detail)).slice(0, 220)
+  });
+  if (gatewayDiagState.recentFaults.length > 20) gatewayDiagState.recentFaults.shift();
+}
+
+export function attachRuntimeDiagnosticsHooks(client) {
+  if (!processDiagHooked) {
+    processDiagHooked = true;
+    process.on('warning', (w) => {
+      gatewayDiagState.processWarnings++;
+      recordDiagFault('warning', w?.message || String(w));
+    });
+    process.on('unhandledRejection', (err) => {
+      gatewayDiagState.unhandledRejections++;
+      recordDiagFault('unhandledRejection', err?.stack || err?.message || String(err));
+    });
+    process.on('uncaughtExceptionMonitor', (err) => {
+      gatewayDiagState.uncaughtExceptions++;
+      recordDiagFault('uncaughtException', err?.stack || err?.message || String(err));
+    });
+  }
+
+  if (!client || client._ezalRuntimeDiagHooked) return false;
+  client._ezalRuntimeDiagHooked = true;
+
+  client.rest?.on?.('rateLimited', (info) => {
+    gatewayDiagState.rateLimitTotal++;
+    if (info?.global) gatewayDiagState.rateLimitGlobal++;
+    gatewayDiagState.recentRateLimits.push({
+      ts: Date.now(),
+      route: String(info?.route || info?.url || 'unknown'),
+      method: String(info?.method || 'GET'),
+      timeToResetMs: Number(info?.timeToReset || 0),
+      limit: Number(info?.limit || 0),
+      global: Boolean(info?.global)
+    });
+    if (gatewayDiagState.recentRateLimits.length > 30) gatewayDiagState.recentRateLimits.shift();
+  });
+
+  client.on?.('shardDisconnect', () => { gatewayDiagState.shardDisconnects++; });
+  client.on?.('shardReconnecting', () => { gatewayDiagState.shardReconnecting++; });
+  client.on?.('shardResume', () => { gatewayDiagState.shardResumes++; });
+  client.on?.('shardError', (err) => {
+    gatewayDiagState.shardErrors++;
+    recordDiagFault('shardError', err?.message || String(err));
+  });
+  client.on?.('error', (err) => {
+    gatewayDiagState.shardErrors++;
+    recordDiagFault('clientError', err?.message || String(err));
+  });
+  return true;
+}
+
+export function getGatewayDiagnostics(client) {
+  const WS_NAMES = ['READY', 'CONNECTING', 'RECONNECTING', 'IDLE', 'NEARLY', 'DISCONNECTED', 'WAITING_FOR_GUILDS', 'IDENTIFYING', 'RESUMING'];
+  const shards = Array.from(client?.ws?.shards?.values?.() || []).map((s) => ({
+    id: s.id,
+    status: WS_NAMES[s.status] || `STATUS_${s.status}`,
+    ping: Math.round(s.ping || 0),
+    sequence: s.sequence ?? 0
+  }));
+
+  return {
+    shards,
+    wsPing: Math.round(client?.ws?.ping || 0),
+    uptimeSec: Math.round(process.uptime()),
+    ...gatewayDiagState,
+    recentRateLimits: gatewayDiagState.recentRateLimits.slice(-10),
+    recentFaults: gatewayDiagState.recentFaults.slice(-8)
+  };
+}
+
 export function getRedactedEnvAudit() {
   const ptero = getPteroConfig();
   return [
     { key: 'DISCORD_TOKEN', set: Boolean(process.env.DISCORD_TOKEN) },
     { key: 'MONGODB_URI', set: Boolean(process.env.MONGODB_URI || process.env.MONGO_URI) },
     { key: 'OWNER_ID', value: process.env.OWNER_ID || 'Default Hardcoded', set: true },
+    { key: 'OPENAI_API_KEY', set: Boolean(process.env.OPENAI_API_KEY) },
+    { key: 'OPENAI_MODEL', value: process.env.OPENAI_MODEL || 'Auto Cascade', set: Boolean(process.env.OPENAI_MODEL) },
+    { key: 'GEMINI_API_KEY', set: Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.GEMINI_KEY) },
+    { key: 'GEMINI_MODEL', value: process.env.GEMINI_MODEL || 'Auto Cascade', set: Boolean(process.env.GEMINI_MODEL) },
+    { key: 'OPENROUTER_API_KEY', set: Boolean(process.env.OPENROUTER_API_KEY) },
+    { key: 'GROQ_API_KEY', set: Boolean(process.env.GROQ_API_KEY) },
+    { key: 'KLIPY_API_KEY', set: Boolean(process.env.KLIPY_API_KEY) },
+    { key: 'ELEVENLABS_API_KEY', set: Boolean(process.env.ELEVENLABS_API_KEY || process.env.AI_VOICE_API_KEY) },
+    { key: 'EMAIL_PASS', set: Boolean(process.env.EMAIL_PASS || process.env.SMTP_PASS) },
     { key: 'PTERO_PANEL_URL', value: ptero.panelUrl || 'Unset', set: Boolean(ptero.panelUrl) },
     { key: 'PTERO_CLIENT_API_KEY', set: Boolean(ptero.apiKey) },
     { key: 'PTERO_SERVER_ID', value: ptero.serverId || 'Unset', set: Boolean(ptero.serverId) },
-    { key: 'GEMINI_API_KEY', set: Boolean(process.env.GEMINI_API_KEY) },
+    { key: 'SESSION_SECRET', set: Boolean(process.env.SESSION_SECRET) },
+    { key: 'DASHBOARD_PIN', set: Boolean(process.env.DASHBOARD_PIN) },
     { key: 'NODE_ENV', value: process.env.NODE_ENV || 'production', set: true }
   ];
 }
