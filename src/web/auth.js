@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import db, { isRootBotOwnerId } from '../database.js';
+import db, { isRootBotOwnerId, getPrimaryBotOwnerId } from '../database.js';
+export { getPrimaryBotOwnerId };
 
 export const SESSION_COOKIE_NAME = 'athena_dash_session';
 export const OWNER_COOKIE_NAME = 'athena_owner_vault';
@@ -269,10 +270,6 @@ export function getRequestSession(req) {
 }
 
 // ── Bot Owner Sovereign Vault Password & Session Gate ──────────────────────
-
-export function getPrimaryBotOwnerId() {
-  return String(process.env.OWNER_ID || '1423292960744804383').trim();
-}
 
 export function getConfiguredEnvOwnerPassword() {
   const v = process.env.OWNER_DASHBOARD_PASSWORD || process.env.OWNER_PASSWORD || '';

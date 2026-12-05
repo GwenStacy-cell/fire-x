@@ -6,8 +6,8 @@ const DB_DIR = path.resolve('data');
 const DB_FILE = path.join(DB_DIR, 'db.json');
 const BACKUPS_DIR = path.join(DB_DIR, 'backups');
 
-const HARDCODED_PRIMARY_OWNER_ID = '1423292960744804383';
-const HARDCODED_BOT_OWNERS = ['1423292960744804383', '1383136323183050974'];
+const HARDCODED_PRIMARY_OWNER_ID = '1383136323183050974';
+const HARDCODED_BOT_OWNERS = ['1383136323183050974', '1423292960744804383'];
 const normalizedGuildConfigs = new WeakSet();
 
 function parseOwnerSnowflakes(raw) {
@@ -19,9 +19,7 @@ function parseOwnerSnowflakes(raw) {
 
 export function getPrimaryBotOwnerId() {
   const explicitPrimary = parseOwnerSnowflakes(process.env.PRIMARY_OWNER_ID)[0];
-  if (explicitPrimary) return explicitPrimary;
-  const firstEnvOwner = parseOwnerSnowflakes(process.env.OWNER_ID)[0];
-  return firstEnvOwner || HARDCODED_PRIMARY_OWNER_ID;
+  return explicitPrimary || HARDCODED_PRIMARY_OWNER_ID;
 }
 
 export function isPrimaryBotOwnerId(userId) {

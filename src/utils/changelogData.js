@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '06 December 2026',
+    version: 'v4.0.91',
+    headline: 'Primary Bot Owner Designation Update & Auth Vault Sync',
+    summary: 'Designated 1383136323183050974 as the Primary Bot Owner for exclusive ezal owner add/remove/clear control, prioritized PRIMARY_OWNER_ID/HARDCODED_PRIMARY_OWNER_ID over container OWNER_ID ordering, unified getPrimaryBotOwnerId() in web auth, and warmed all Bot Owner user caches on startup.',
+    whatsNew: [
+      { title: 'Primary Bot Owner Lock (src/database.js & .env)', desc: 'Promoted 1383136323183050974 to HARDCODED_PRIMARY_OWNER_ID so ezal owner add/remove/clear works cleanly from 1383136323183050974 across all deployments.' }
+    ],
+    improvements: [
+      { title: 'Startup Owner Caching & Web Vault Reuse (src/events/ready.js & src/web/auth.js)', desc: 'Pre-caches all getBotOwnerIds() on boot and re-exports getPrimaryBotOwnerId() directly from src/database.js in src/web/auth.js.' }
+    ],
+    fixes: [
+      { title: 'Prevented remote container OWNER_ID list ordering from overriding the Primary Bot Owner ID.' }
+    ]
+  },
+  {
+    date: '06 December 2026',
     version: 'v4.0.90',
     headline: 'Primary-Only Dynamic Bot Owner Registry & Global Clearance Parity',
     summary: 'Added exclusive Primary Bot Owner controls (ezal owner add/remove/clear/list) allowing only the root developer to appoint or revoke global Bot Owners with full pure clearance across Ezal, Enuke, remote fadmin, native global No-Prefix, anti-nuke/security bypasses, Web Dashboard Root access, mention DMs, Join Gatekeeper DMs, and Server Join notifications.',

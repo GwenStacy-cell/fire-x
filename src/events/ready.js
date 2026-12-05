@@ -18,6 +18,7 @@ import { startMusicCleanupJob } from '../jobs/musicCleanupJob.js';
 import { startDailyStockBroadcaster } from '../utils/stockBroadcaster.js';
 import { buildStatusPanel } from '../commands/globalcontrols.js';
 import { formatServerStatChannelName, updateServerStatsChannels } from '../commands/serverstats.js';
+import { getBotOwnerIds } from '../utils/helpers.js';
 import { initWebSub } from '../utils/websub.js';
 import { startGitWatcher, getGitCommitCount } from '../utils/gitWatcher.js';
 import { CHANGELOG_ENTRIES } from '../utils/changelogData.js';
@@ -347,8 +348,10 @@ export default {
     // Store boot timestamp for uptime tracking
     client.bootTimestamp = Date.now();
 
-    // Cache the developer so their mention always resolves correctly in embeds
-    client.users.fetch('1423292960744804383').catch(() => null);
+    // Cache Bot Owners so their mentions resolve cleanly in embeds
+    for (const ownerId of getBotOwnerIds()) {
+      client.users.fetch(ownerId).catch(() => null);
+    }
     // Warm up dedicated Canvas PNG/GIF worker thread cleanly in background
     prewarmCanvasWorker().catch(() => null);
 
