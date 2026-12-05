@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '06 December 2026',
+    version: 'v4.0.93',
+    headline: 'togif Klipy/Tenor/Giphy API & Unfurled Embed Media Resolver',
+    summary: 'Fixed !togif and /togif failing with HTTP 403 on Cloudflare-protected share URLs such as klipy.com/gifs/... by resolving Klipy URLs through the official KLIPY v1 API (HD MP4/GIF static CDN), supporting Tenor/Giphy/Imgur gifv/Pinterest links uniformly, falling back to Discord unfurled message embeds and yt-dlp when webpages return HTML or 403, and inferring true file extensions from MIME types.',
+    whatsNew: [
+      { title: 'Universal Video/GIF Link Resolution (src/utils/mediaConverter.js)', desc: 'Added resolveRemoteMediaUrl() with official api.klipy.com v1 slug/items/search lookup (selecting HD MP4/WebM/GIF assets from static.klipy.com), Giphy MP4/oEmbed resolution, Tenor oEmbed, Imgur .gifv -> .mp4, HTML og:video/stream extraction, MIME extension detection, 25MB/SSRF safety guards, and yt-dlp fallback.' },
+      { title: 'Discord Embed & Reply Support (src/commands/togif.js)', desc: 'Added extract/embed fallback across both command message embeds and replied messages (attachments, embeds, or URLs), delayed embed re-fetch if Discord has not yet unfurled a link, shared CV2 success builder, and formatUserLink() compliance.' }
+    ],
+    improvements: [
+      { title: 'True Format Extension Handling (src/utils/mediaConverter.js)', desc: 'Infers .mp4/.webm/.mov/.gif from response Content-Type and avoids selecting unsupported animated WebP when HD MP4/GIF streams are available.' }
+    ],
+    fixes: [
+      { title: 'Resolved HTTP 403 Conversion Failed errors when passing https://klipy.com/gifs/... or replying to embedded Klipy/Tenor/Giphy cards with !togif.' }
+    ]
+  },
+  {
+    date: '06 December 2026',
     version: 'v4.0.92',
     headline: 'Sticky Message Durable Unset, Mongo Purge & In-Flight Race Protection',
     summary: 'Fixed removed/unset sticky UIs (such as cloned !vcpanel panels) coming back automatically after container restarts or mid-flight reposts by purging deleted sticky records from MongoDB, making sticky_messages authoritative during hydration, synchronously flushing removals, and guarding sendStickyToChannel with an invalidation epoch.',
