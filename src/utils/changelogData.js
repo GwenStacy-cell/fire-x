@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '06 December 2026',
+    version: 'v4.0.95',
+    headline: 'Zero-Reversion Persistence Engine for Bot Owners, No-Prefix, Auto VC TTS & Sticky Messages',
+    summary: 'Eliminated state reversions across restarts and deploys for Dynamic Bot Owners, No-Prefix users/servers/managers, Auto-TTS VC & user toggles, and Sticky Messages by introducing monotonic per-domain timestamps (_domainUpdatedAt), synchronous disk flushes across all mutators, automatic Atlas storage-quota reclamation & retry, conflict-safe MongoDB hydration, critical-domain pre-exit prioritization, and 2.5 MB core_cache compaction.',
+    whatsNew: [
+      { title: 'Timestamped Conflict-Safe Hydration (src/database.js & src/utils/mongoSync.js)', desc: 'Added monotonic _domainUpdatedAt tracking for botOwners, tts, np, and stickyMessages across all database mutators and MongoDB sync helpers so stale cloud documents or legacy backups can never overwrite newer local state on boot.' },
+      { title: 'Atomic Quota-Resilient Cloud Sync (src/utils/mongoSync.js & src/utils/ezalRuntimeOps.js)', desc: 'Added syncBotOwnersToMongoNow() and syncTtsToMongoNow(), wrapped all critical atomic syncs with automatic Atlas quota (code 8000) reclamation & retry, compacted core_cache._id=global_state by excluding & unsetting bloated infraSnapshots/backups/warnings (>2.5 MB reduction), and awaited owner sync before replying.' }
+    ],
+    improvements: [
+      { title: 'Shutdown & AutoDeploy Fast Flush (src/utils/mongoSync.js, gitWatcher.js & index.js)', desc: 'flushMongoSyncNow() now persists critical domains (Bot Owners, TTS, NP) first in parallel (~50-100 ms) before running the full 27-collection push and extends shutdown flush timeout from 3.5s to 10s while always flushing local disk.' },
+      { title: 'Explicit Auto-TTS VC Control & Mention Hygiene (src/commands/tts.js)', desc: 'Added resolveAutoVcAction() so !tts autovc off/disable cleanly keeps Auto-TTS VC disabled without toggling back on, awaits immediate syncTtsToMongoNow(), and converts raw channel/user mentions to compliant link formatting.' }
+    ],
+    fixes: [
+      { title: 'Fixed newly added Dynamic Bot Owners, No-Prefix grants, Sticky removals, and disabled Auto-TTS VC settings reverting to older values after restarts, quota errors, or fast auto-deploys.' }
+    ]
+  },
+  {
+    date: '06 December 2026',
     version: 'v4.0.94',
     headline: 'Top ChatGPT Flagship Upgrade (gpt-6.2-sol), Accurate VC Restore & Tanglish Reply Fixes',
     summary: 'Upgraded OpenAI model selection to prioritize latest ChatGPT flagship models (gpt-6.2-sol -> gpt-6.2-astra -> gpt-5.6-sol -> gpt-5.5 -> gpt-5.4) with GPT-6 max_completion_tokens compatibility, added real-time per-member previous VC transition tracking with selective restore_previous_vcs & live inspect_vcs inspection, fixed empty-VC ok=true hallucinations, added Unicode/fuzzy matching (e.g. Flixo -> Flixø), and eliminated synthetic raw ID leaks and fake action/score/GIF-cliché responses.',

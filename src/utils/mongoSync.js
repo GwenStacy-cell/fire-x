@@ -232,8 +232,18 @@ async function createIndexes() {
 }
 
 /**
+ * Checks if a MongoDB error indicates an Atlas free-tier / cluster storage quota block.
+ */
+function isMongoQuotaError(err) {
+  const code = err?.code;
+  const msg = String(err?.message || err || '');
+  return code === 8000 || /space quota|over your space quota|quota/i.test(msg);
+}
+
+/**
  * Reclaims cluster storage quota by purging bulky historical snapshot documents
- * from `cloud_backups`. All active configs remain in their respective live collections.
+ * from `cloud_backups` and compacting legacy bloated keys from `core_cache`.
+ * All active configs remain in their respective live collections.
  */
 export async function reclaimStorageQuotaIfNeeded() {
   if (!mongoDb) return;
@@ -245,9 +255,151 @@ export async function reclaimStorageQuotaIfNeeded() {
       await backupsCol.drop().catch(() => backupsCol.deleteMany({}));
       console.log(chalk.green.bold('[MongoSync] Successfully reclaimed ~500 MB of MongoDB Atlas storage quota! Writes unblocked.'));
     }
+    await mongoDb.collection('core_cache').updateOne(
+      { _id: 'global_state' },
+      { $unset: { backups: '', infraSnapshots: '', warnings: '' } }
+    ).catch(() => null);
   } catch (err) {
     console.warn(chalk.yellow(`[MongoSync] Storage reclamation notice: ${err.message}`));
   }
+}
+
+/**
+ * Executes an atomic MongoDB write operation, automatically reclaiming storage quota
+ * and retrying once if Atlas rejects the write with quota code 8000.
+ */
+async function withMongoQuotaRetry(label, opFn) {
+  try {
+    return await opFn();
+  } catch (err) {
+    if (isMongoQuotaError(err)) {
+      console.warn(chalk.yellow(`[MongoSync] ${label} hit Atlas quota (${err?.message || err}). Reclaiming space & retrying once...`));
+      await reclaimStorageQuotaIfNeeded().catch(() => null);
+      return await opFn();
+    }
+    throw err;
+  }
+}
+
+function cloneDomainValue(val, fallback) {
+  if (val === undefined || val === null) return fallback;
+  try {
+    return structuredClone(val);
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * Captures critical local domain states + monotonic timestamps before hydration overwrites db.cache.
+ */
+export function snapshotCriticalLocalDomains(cache = {}) {
+  const safeCache = cache && typeof cache === 'object' ? cache : {};
+  const ts = (safeCache._domainUpdatedAt && typeof safeCache._domainUpdatedAt === 'object')
+    ? { ...safeCache._domainUpdatedAt }
+    : {};
+  return {
+    domainUpdatedAt: ts,
+    botOwners: cloneDomainValue(safeCache.botOwners, {}),
+    tts: cloneDomainValue(safeCache.tts, { users: {}, autoTts: {}, autoVc: {} }),
+    stickyMessages: cloneDomainValue(safeCache.stickyMessages, {}),
+    np: {
+      npUsers: cloneDomainValue(safeCache.npUsers, {}),
+      npServers: cloneDomainValue(safeCache.npServers, {}),
+      npManagers: cloneDomainValue(safeCache.npManagers, []),
+      npBannedUsers: cloneDomainValue(safeCache.npBannedUsers, []),
+      npBannedCommands: cloneDomainValue(safeCache.npBannedCommands, []),
+      npPaused: Boolean(safeCache.npPaused)
+    }
+  };
+}
+
+/**
+ * Conflict-safe merger for critical mutable domains (`botOwners`, `tts`, `np`, `stickyMessages`).
+ * Whenever local `data/db.json` carries a strictly newer `_domainUpdatedAt` timestamp than MongoDB,
+ * preserves local state and returns the domain name in `domainsToPush` so cloud catches up immediately.
+ */
+export function resolveCriticalDomainsWithPriority(db, localSnapshot, { coreDoc = null, stickyDocs = [], npDoc = null } = {}) {
+  const cache = db?.cache || {};
+  const localTs = localSnapshot?.domainUpdatedAt || {};
+  const remoteCoreTs = (coreDoc?._domainUpdatedAt && typeof coreDoc._domainUpdatedAt === 'object')
+    ? coreDoc._domainUpdatedAt
+    : {};
+  const domainsToPush = new Set();
+
+  // 1. Dynamic Bot Owners
+  const localTsOwners = Number(localTs.botOwners || 0);
+  const mongoTsOwners = Number(remoteCoreTs.botOwners || 0);
+  if (localTsOwners > mongoTsOwners) {
+    cache.botOwners = cloneDomainValue(localSnapshot.botOwners, {});
+    domainsToPush.add('botOwners');
+  } else if (coreDoc?.botOwners && typeof coreDoc.botOwners === 'object') {
+    cache.botOwners = cloneDomainValue(coreDoc.botOwners, {});
+  }
+
+  // 2. TTS & Auto VC TTS
+  const localTsTts = Number(localTs.tts || 0);
+  const mongoTsTts = Number(remoteCoreTs.tts || 0);
+  if (localTsTts > mongoTsTts) {
+    cache.tts = cloneDomainValue(localSnapshot.tts, { users: {}, autoTts: {}, autoVc: {} });
+    domainsToPush.add('tts');
+  } else if (coreDoc?.tts && typeof coreDoc.tts === 'object') {
+    cache.tts = cloneDomainValue(coreDoc.tts, { users: {}, autoTts: {}, autoVc: {} });
+  }
+  if (!cache.tts || typeof cache.tts !== 'object') cache.tts = { users: {}, autoTts: {}, autoVc: {} };
+  if (!cache.tts.users) cache.tts.users = {};
+  if (!cache.tts.autoTts) cache.tts.autoTts = {};
+  if (!cache.tts.autoVc) cache.tts.autoVc = {};
+
+  // 3. Sticky Messages
+  const localTsSticky = Number(localTs.stickyMessages || 0);
+  const mongoTsSticky = Number(remoteCoreTs.stickyMessages || 0);
+  const remoteStickies = {};
+  for (const doc of (stickyDocs || [])) {
+    if (doc?.channels && Object.keys(doc.channels).length > 0) {
+      remoteStickies[doc._id] = doc.channels;
+    }
+  }
+  if (localTsSticky > mongoTsSticky) {
+    cache.stickyMessages = cloneDomainValue(localSnapshot.stickyMessages, {});
+    domainsToPush.add('stickyMessages');
+  } else {
+    cache.stickyMessages = remoteStickies;
+  }
+
+  // 4. No-Prefix Access & Permissions
+  const localTsNp = Number(localTs.np || 0);
+  const mongoTsNp = Math.max(Number(npDoc?.domainUpdatedAt || 0), Number(remoteCoreTs.np || 0));
+  if (localTsNp > mongoTsNp) {
+    cache.npUsers = cloneDomainValue(localSnapshot.np?.npUsers, {});
+    cache.npServers = cloneDomainValue(localSnapshot.np?.npServers, {});
+    cache.npManagers = cloneDomainValue(localSnapshot.np?.npManagers, []);
+    cache.npBannedUsers = cloneDomainValue(localSnapshot.np?.npBannedUsers, []);
+    cache.npBannedCommands = cloneDomainValue(localSnapshot.np?.npBannedCommands, []);
+    cache.npPaused = Boolean(localSnapshot.np?.npPaused);
+    domainsToPush.add('np');
+  } else if (npDoc) {
+    if (npDoc.users) cache.npUsers = npDoc.users;
+    if (npDoc.servers) cache.npServers = npDoc.servers;
+    if (Array.isArray(npDoc.managers)) cache.npManagers = npDoc.managers;
+    if (Array.isArray(npDoc.bannedUsers)) cache.npBannedUsers = npDoc.bannedUsers;
+    if (Array.isArray(npDoc.bannedCommands)) cache.npBannedCommands = npDoc.bannedCommands;
+    if (typeof npDoc.paused === 'boolean') cache.npPaused = npDoc.paused;
+  }
+
+  // Merge domain timestamp map cleanly (preserve max timestamp per domain)
+  const mergedTs = { ...remoteCoreTs };
+  for (const [k, v] of Object.entries(localTs)) {
+    const nLocal = Number(v || 0);
+    const nPrev = Number(mergedTs[k] || 0);
+    mergedTs[k] = Math.max(nLocal, nPrev);
+  }
+  if (npDoc?.domainUpdatedAt) {
+    mergedTs.np = Math.max(Number(mergedTs.np || 0), Number(npDoc.domainUpdatedAt || 0));
+  }
+  cache._domainUpdatedAt = mergedTs;
+
+  return domainsToPush;
 }
 
 /**
@@ -301,11 +453,14 @@ export async function hydrateFromMongo(db, statsDB = null) {
     if (mongoGuildCount > 0) {
       console.log(chalk.yellow(`[MongoSync] Hydrating all guilds, counting, setups, tickets, rates, and triggers from MongoDB Cloud...`));
 
-      // 1. Hydrate Core / Global configs
+      // Capture critical mutable domain timestamps BEFORE overwriting from MongoDB
+      const localSnapshot = snapshotCriticalLocalDomains(db.cache);
+
+      // 1. Hydrate Core / Global configs (critical timestamped domains resolved via resolveCriticalDomainsWithPriority below)
       const coreDoc = await coreCol.findOne({ _id: 'global_state' });
       if (coreDoc) {
         for (const [key, val] of Object.entries(coreDoc)) {
-          if (key === '_id' || key === 'updatedAt') continue;
+          if (['_id', 'updatedAt', '_domainUpdatedAt', 'botOwners', 'tts', 'backups', 'infraSnapshots', 'warnings'].includes(key)) continue;
           db.cache[key] = val;
         }
       }
@@ -431,14 +586,8 @@ export async function hydrateFromMongo(db, statsDB = null) {
         }
       }
 
-      // 10. Hydrate Dedicated Sticky Messages (authoritative source of truth)
+      // 10. Fetch Dedicated Sticky Messages (conflict resolution runs cleanly after fetching NP too)
       const allStickyDocs = await stickyCol.find({}).toArray();
-      db.cache.stickyMessages = {};
-      for (const doc of allStickyDocs) {
-        if (doc?.channels && Object.keys(doc.channels).length > 0) {
-          db.cache.stickyMessages[doc._id] = doc.channels;
-        }
-      }
 
       // 11. Hydrate Dedicated News Feeds (!news)
       const allNewsDocs = await newsCol.find({}).toArray();
@@ -608,22 +757,25 @@ export async function hydrateFromMongo(db, statsDB = null) {
         }
       }
 
-      // 25. Hydrate Dedicated No-Prefix Access & Permissions
+      // 25. Fetch Dedicated No-Prefix Access & Resolve Critical Domains with Local-vs-Cloud Timestamp Priority
       const npDoc = await npCol.findOne({ _id: 'global_noprefix' });
-      if (npDoc) {
-        if (npDoc.users) db.cache.npUsers = npDoc.users;
-        if (npDoc.servers) db.cache.npServers = npDoc.servers;
-        if (Array.isArray(npDoc.managers)) db.cache.npManagers = npDoc.managers;
-        if (Array.isArray(npDoc.bannedUsers)) db.cache.npBannedUsers = npDoc.bannedUsers;
-        if (Array.isArray(npDoc.bannedCommands)) db.cache.npBannedCommands = npDoc.bannedCommands;
-        if (typeof npDoc.paused === 'boolean') db.cache.npPaused = npDoc.paused;
-      }
+      const domainsToPush = resolveCriticalDomainsWithPriority(db, localSnapshot, {
+        coreDoc,
+        stickyDocs: allStickyDocs,
+        npDoc
+      });
 
-      // 26. Fail-Safe Recovery from Latest Cloud Backup Snapshot if any essential cache is missing
+      // 26. Fail-Safe Recovery from Latest Cloud Backup Snapshot if any non-critical essential cache is missing
+      const PROTECTED_DOMAIN_KEYS = new Set([
+        'botOwners', 'stickyMessages', 'tts', '_domainUpdatedAt',
+        'npUsers', 'npServers', 'npManagers', 'npBannedUsers', 'npBannedCommands', 'npPaused',
+        'backups', 'infraSnapshots', 'warnings'
+      ]);
       const latestBackup = await backupsCol.find().sort({ timestamp: -1 }).limit(1).toArray();
       if (latestBackup.length > 0 && latestBackup[0].data) {
         const bData = latestBackup[0].data;
         for (const [k, v] of Object.entries(bData)) {
+          if (PROTECTED_DOMAIN_KEYS.has(k)) continue;
           if (!db.cache[k] || (typeof db.cache[k] === 'object' && Object.keys(db.cache[k]).length === 0 && Object.keys(v || {}).length > 0)) {
             db.cache[k] = v;
           }
@@ -646,6 +798,23 @@ export async function hydrateFromMongo(db, statsDB = null) {
       // Re-initialize fast lookup sets
       if (typeof db.load === 'function') {
         db.load();
+      }
+
+      // Push any newer local domain mutations back up to MongoDB immediately so cloud catches up
+      if (domainsToPush.size > 0) {
+        console.log(chalk.yellow(`[MongoSync] Preserved newer local state for [${Array.from(domainsToPush).join(', ')}]; syncing upward to MongoDB...`));
+        if (domainsToPush.has('botOwners')) await syncBotOwnersToMongoNow(db).catch(() => false);
+        if (domainsToPush.has('tts')) await syncTtsToMongoNow(db).catch(() => false);
+        if (domainsToPush.has('np')) await syncNpToMongoNow(db).catch(() => false);
+        if (domainsToPush.has('stickyMessages')) {
+          const stickyGuildIds = new Set([
+            ...Object.keys(localSnapshot.stickyMessages || {}),
+            ...(allStickyDocs || []).map((d) => String(d._id))
+          ]);
+          for (const gid of stickyGuildIds) {
+            await syncStickyToMongoNow(db, gid).catch(() => false);
+          }
+        }
       }
 
       // Update sync statistics
@@ -780,14 +949,23 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
       'incidentReports', 'securityLiveRecords', 'nukeSignatures', 'minigamesStats',
       'arcadeStats', 'chessStats', 'botBlacklist', 'botBlacklistData', 'bannedServers',
       'npUsers', 'npServers', 'npManagers', 'npBannedUsers', 'npBannedCommands', 'npPaused',
-      'backups'
+      'backups', 'infraSnapshots'
     ]);
     const globalPayload = { _id: 'global_state', updatedAt: timestamp };
     for (const [key, val] of Object.entries(cache)) {
       if (EXCLUDED_CORE_KEYS.has(key)) continue;
       globalPayload[key] = val;
     }
-    await coreCol.updateOne({ _id: 'global_state' }, { $set: globalPayload }, { upsert: true });
+    await withMongoQuotaRetry('pushToMongo.core_cache', () =>
+      coreCol.updateOne(
+        { _id: 'global_state' },
+        {
+          $set: globalPayload,
+          $unset: { backups: '', infraSnapshots: '', warnings: '' }
+        },
+        { upsert: true }
+      )
+    );
 
     // 2. Bulk Sync Guilds (Preserves antinuke, whitelist, extraOwners, mediaChannelId, quoteChannelId, rateChannelId, autoReacts, etc.)
     const guildEntries = Object.entries(cache.guilds || {});
@@ -1293,6 +1471,7 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
     }
 
     // 25. Sync Dedicated No-Prefix Access & Permissions
+    const npDomainTs = Number(cache?._domainUpdatedAt?.np || 0) || Date.now();
     await npCol.updateOne(
       { _id: 'global_noprefix' },
       {
@@ -1303,6 +1482,7 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
           bannedUsers: cache.npBannedUsers || [],
           bannedCommands: cache.npBannedCommands || [],
           paused: Boolean(cache.npPaused),
+          domainUpdatedAt: npDomainTs,
           updatedAt: timestamp
         }
       },
@@ -1389,9 +1569,9 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
     };
   } catch (err) {
     console.error(chalk.red('[MongoSync] Push error:'), err);
-    if (err?.code === 8000 || err?.message?.includes('space quota') || err?.message?.includes('quota')) {
-      console.warn(chalk.yellow('[MongoSync] Space quota reached. Dropping cloud_backups to reclaim cluster storage...'));
-      await mongoDb.collection('cloud_backups').drop().catch(() => mongoDb.collection('cloud_backups').deleteMany({}));
+    if (isMongoQuotaError(err)) {
+      console.warn(chalk.yellow('[MongoSync] Space quota reached. Reclaiming storage & compacting core_cache...'));
+      await reclaimStorageQuotaIfNeeded().catch(() => null);
     }
     return { success: false, error: err.message };
   } finally {
@@ -1483,7 +1663,7 @@ export async function syncVerificationToMongoNow(db, guildId) {
 /**
  * Flushes any pending debounced or queued MongoDB sync before restart or shutdown.
  */
-export async function flushMongoSyncNow(db, statsDB = null, reason = 'Shutdown Flush', timeoutMs = 4000) {
+export async function flushMongoSyncNow(db, statsDB = null, reason = 'Shutdown Flush', timeoutMs = 10000) {
   try {
     if (!getMongoUri()) return { success: false, reason: 'No URI' };
     if (saveDebounceTimer) {
@@ -1491,19 +1671,99 @@ export async function flushMongoSyncNow(db, statsDB = null, reason = 'Shutdown F
       saveDebounceTimer = null;
     }
     hasPendingMongoSync = false;
+
+    // Immediately persist tiny critical domains FIRST (~50-100ms) so shutdown/restart
+    // never drops Bot Owners, Auto VC TTS, or No-Prefix changes even if full push is slow.
+    await Promise.all([
+      syncBotOwnersToMongoNow(db).catch(() => false),
+      syncTtsToMongoNow(db).catch(() => false),
+      syncNpToMongoNow(db).catch(() => false)
+    ]);
+
     const deadline = Date.now() + timeoutMs;
     while (isSyncing && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 100));
     }
     if (!isSyncing) {
+      const remainingMs = Math.max(1500, deadline - Date.now());
       return await Promise.race([
         pushToMongo(db, statsDB, reason),
-        new Promise((r) => setTimeout(() => r({ success: false, reason: 'Timeout' }), timeoutMs))
+        new Promise((r) => setTimeout(() => r({ success: false, reason: 'Timeout' }), remainingMs))
       ]);
     }
     return { success: false, reason: 'Sync still busy' };
   } catch (err) {
     return { success: false, error: err?.message || String(err) };
+  }
+}
+
+/**
+ * Immediately syncs Dynamic Bot Owners to MongoDB (`core_cache`) with automatic quota recovery.
+ */
+export async function syncBotOwnersToMongoNow(db) {
+  try {
+    if (!isConnected && !(await connectMongo())) return false;
+    if (!mongoDb || !db?.cache) return false;
+    const coreCol = mongoDb.collection('core_cache');
+    const botOwners = db.cache.botOwners || {};
+    if (!db.cache._domainUpdatedAt || typeof db.cache._domainUpdatedAt !== 'object') {
+      db.cache._domainUpdatedAt = {};
+    }
+    const domainTs = Number(db.cache._domainUpdatedAt.botOwners || 0) || Date.now();
+    db.cache._domainUpdatedAt.botOwners = domainTs;
+    await withMongoQuotaRetry('syncBotOwnersToMongoNow', () =>
+      coreCol.updateOne(
+        { _id: 'global_state' },
+        {
+          $set: {
+            botOwners,
+            '_domainUpdatedAt.botOwners': domainTs,
+            updatedAt: new Date()
+          },
+          $unset: { backups: '', infraSnapshots: '', warnings: '' }
+        },
+        { upsert: true }
+      )
+    );
+    return true;
+  } catch (err) {
+    console.warn('[MongoSync] Immediate BotOwners sync failed:', err?.message || err);
+    return false;
+  }
+}
+
+/**
+ * Immediately syncs TTS / Auto VC TTS state to MongoDB (`core_cache`) with automatic quota recovery.
+ */
+export async function syncTtsToMongoNow(db) {
+  try {
+    if (!isConnected && !(await connectMongo())) return false;
+    if (!mongoDb || !db?.cache) return false;
+    const coreCol = mongoDb.collection('core_cache');
+    const tts = db.cache.tts || { users: {}, autoTts: {}, autoVc: {} };
+    if (!db.cache._domainUpdatedAt || typeof db.cache._domainUpdatedAt !== 'object') {
+      db.cache._domainUpdatedAt = {};
+    }
+    const domainTs = Number(db.cache._domainUpdatedAt.tts || 0) || Date.now();
+    db.cache._domainUpdatedAt.tts = domainTs;
+    await withMongoQuotaRetry('syncTtsToMongoNow', () =>
+      coreCol.updateOne(
+        { _id: 'global_state' },
+        {
+          $set: {
+            tts,
+            '_domainUpdatedAt.tts': domainTs,
+            updatedAt: new Date()
+          },
+          $unset: { backups: '', infraSnapshots: '', warnings: '' }
+        },
+        { upsert: true }
+      )
+    );
+    return true;
+  } catch (err) {
+    console.warn('[MongoSync] Immediate TTS sync failed:', err?.message || err);
+    return false;
   }
 }
 
@@ -1516,21 +1776,35 @@ export async function syncNpToMongoNow(db) {
     if (!mongoDb || !db?.cache) return false;
     const cache = db.cache;
     const npCol = mongoDb.collection('noprefix_access');
-    await npCol.updateOne(
-      { _id: 'global_noprefix' },
-      {
-        $set: {
-          users: cache.npUsers || {},
-          servers: cache.npServers || {},
-          managers: cache.npManagers || [],
-          bannedUsers: cache.npBannedUsers || [],
-          bannedCommands: cache.npBannedCommands || [],
-          paused: Boolean(cache.npPaused),
-          updatedAt: new Date()
-        }
-      },
-      { upsert: true }
-    );
+    const coreCol = mongoDb.collection('core_cache');
+    if (!cache._domainUpdatedAt || typeof cache._domainUpdatedAt !== 'object') {
+      cache._domainUpdatedAt = {};
+    }
+    const domainTs = Number(cache._domainUpdatedAt.np || 0) || Date.now();
+    cache._domainUpdatedAt.np = domainTs;
+    await withMongoQuotaRetry('syncNpToMongoNow', async () => {
+      await npCol.updateOne(
+        { _id: 'global_noprefix' },
+        {
+          $set: {
+            users: cache.npUsers || {},
+            servers: cache.npServers || {},
+            managers: cache.npManagers || [],
+            bannedUsers: cache.npBannedUsers || [],
+            bannedCommands: cache.npBannedCommands || [],
+            paused: Boolean(cache.npPaused),
+            domainUpdatedAt: domainTs,
+            updatedAt: new Date()
+          }
+        },
+        { upsert: true }
+      );
+      await coreCol.updateOne(
+        { _id: 'global_state' },
+        { $set: { '_domainUpdatedAt.np': domainTs, updatedAt: new Date() } },
+        { upsert: true }
+      ).catch(() => null);
+    });
     return true;
   } catch (err) {
     console.warn('[MongoSync] Immediate NP sync failed:', err?.message || err);
@@ -1760,23 +2034,37 @@ export async function syncStickyToMongoNow(db, guildId) {
     );
     const timestamp = new Date().toISOString();
 
-    if (hasStickies) {
-      await stickyCol.updateOne(
-        { _id: gid },
-        { $set: { channels: guildStickies, updatedAt: timestamp } },
-        { upsert: true }
-      );
-      await setupsCol.updateOne(
-        { _id: gid },
-        { $set: { stickyMessages: guildStickies, updatedAt: timestamp } }
-      ).catch(() => null);
-    } else {
-      await stickyCol.deleteOne({ _id: gid });
-      await setupsCol.updateOne(
-        { _id: gid },
-        { $set: { stickyMessages: null, updatedAt: timestamp } }
-      ).catch(() => null);
+    if (!db.cache._domainUpdatedAt || typeof db.cache._domainUpdatedAt !== 'object') {
+      db.cache._domainUpdatedAt = {};
     }
+    const domainTs = Number(db.cache._domainUpdatedAt.stickyMessages || 0) || Date.now();
+    db.cache._domainUpdatedAt.stickyMessages = domainTs;
+    const coreCol = mongoDb.collection('core_cache');
+
+    await withMongoQuotaRetry('syncStickyToMongoNow', async () => {
+      if (hasStickies) {
+        await stickyCol.updateOne(
+          { _id: gid },
+          { $set: { channels: guildStickies, updatedAt: timestamp } },
+          { upsert: true }
+        );
+        await setupsCol.updateOne(
+          { _id: gid },
+          { $set: { stickyMessages: guildStickies, updatedAt: timestamp } }
+        ).catch(() => null);
+      } else {
+        await stickyCol.deleteOne({ _id: gid });
+        await setupsCol.updateOne(
+          { _id: gid },
+          { $set: { stickyMessages: null, updatedAt: timestamp } }
+        ).catch(() => null);
+      }
+      await coreCol.updateOne(
+        { _id: 'global_state' },
+        { $set: { '_domainUpdatedAt.stickyMessages': domainTs, updatedAt: new Date() } },
+        { upsert: true }
+      ).catch(() => null);
+    });
     return true;
   } catch (err) {
     console.warn('[MongoSync] Error syncing sticky state to MongoDB:', err.message);

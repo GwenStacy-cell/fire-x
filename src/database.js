@@ -194,6 +194,7 @@ const DEFAULT_SCHEMA = {
   guildPersonas: {},        // guildId -> { persona, customTone, updatedAt }
   serverSoundboard: {},     // guildId -> [ { name, url, addedBy, duration } ]
   botOwners: {},            // userId -> { userId, addedBy, addedAt, note } (managed strictly by Primary Bot Owner)
+  _domainUpdatedAt: {},     // domain -> monotonic epoch ms for conflict-safe local vs MongoDB hydration
   maintenanceMode: { enabled: false, reason: '', enabledAt: null, enabledBy: null },
   disabledCommands: [],     // globally disabled command names (lowercase)
   disabledCategories: [],   // globally disabled command categories (lowercase)
@@ -285,6 +286,7 @@ class Database {
         this.cache.npBannedCommands = this.cache.npBannedCommands || [];
         this.cache.npPaused       = this.cache.npPaused       || false;
         this.cache.botOwners      = this.cache.botOwners      || {};
+        this.cache._domainUpdatedAt = (this.cache._domainUpdatedAt && typeof this.cache._domainUpdatedAt === 'object') ? this.cache._domainUpdatedAt : {};
         this.cache.adelList       = this.cache.adelList       || {};
         this.cache.botAnalytics   = this.cache.botAnalytics   || { joins: 0, leaves: 0, cmds: {} };
         this.cache.welcome        = this.cache.welcome        || {};
@@ -458,6 +460,26 @@ class Database {
         if (this.needsSave) this.save(); // Process any changes that happened during the async write
       }
     }, delayMs);
+  }
+
+  /**
+   * Records a strictly monotonic local mutation timestamp for a critical domain
+   * so conflict-safe cloud hydration never overwrites newer local state with stale MongoDB docs.
+   */
+  _touchDomain(domain) {
+    if (!this.cache || typeof this.cache !== 'object') return 0;
+    if (!this.cache._domainUpdatedAt || typeof this.cache._domainUpdatedAt !== 'object') {
+      this.cache._domainUpdatedAt = {};
+    }
+    const prev = Number(this.cache._domainUpdatedAt[domain] || 0);
+    const next = Math.max(Date.now(), Number.isFinite(prev) ? prev + 1 : 0);
+    this.cache._domainUpdatedAt[domain] = next;
+    return next;
+  }
+
+  getDomainUpdatedAt(domain) {
+    const val = Number(this.cache?._domainUpdatedAt?.[domain] || 0);
+    return Number.isFinite(val) ? val : 0;
   }
 
   /**
@@ -2948,7 +2970,8 @@ class Database {
         lastSentAt: 0
       };
     }
-    this.save();
+    this._touchDomain('stickyMessages');
+    this.flushSync();
     return true;
   }
 
@@ -2958,7 +2981,8 @@ class Database {
     if (this.cache.stickyMessages[guildId][channelId]) {
       this.cache.stickyMessages[guildId][channelId].footerText = footerText;
       this.cache.stickyMessages[guildId][channelId].lastSentAt = 0;
-      this.save();
+      this._touchDomain('stickyMessages');
+      this.flushSync();
       return true;
     }
     return false;
@@ -2972,6 +2996,7 @@ class Database {
       if (Object.keys(this.cache.stickyMessages[guildId]).length === 0) {
         delete this.cache.stickyMessages[guildId];
       }
+      this._touchDomain('stickyMessages');
       this.flushSync();
       return true;
     }
@@ -2985,6 +3010,7 @@ class Database {
       data
     }));
     delete this.cache.stickyMessages[guildId];
+    this._touchDomain('stickyMessages');
     this.flushSync();
     return removedEntries;
   }
@@ -3096,14 +3122,19 @@ class Database {
     if (!this.cache.npManagers) this.cache.npManagers = [];
     if (!this.cache.npManagers.includes(userId)) {
       this.cache.npManagers.push(userId);
-      this.save();
+      this._touchDomain('np');
+      this.flushSync();
     }
   }
 
   removeNpManager(userId) {
     if (this.cache.npManagers) {
-      this.cache.npManagers = this.cache.npManagers.filter(id => id !== userId);
-      this.save();
+      const next = this.cache.npManagers.filter(id => id !== userId);
+      if (next.length !== this.cache.npManagers.length) {
+        this.cache.npManagers = next;
+        this._touchDomain('np');
+        this.flushSync();
+      }
     }
   }
 
@@ -3129,6 +3160,7 @@ class Database {
       appointedBy: appointedBy ? String(appointedBy).replace(/[<@!>]/g, '').trim() : null,
       addedAt: Date.now()
     };
+    this._touchDomain('np');
     this.flushSync();
     import('./utils/mongoSync.js').then((m) => m.syncNpToMongoNow?.(this)).catch(() => null);
   }
@@ -3136,7 +3168,9 @@ class Database {
   removeNpUser(userId) {
     if (this.cache.npUsers && this.cache.npUsers[userId]) {
       delete this.cache.npUsers[userId];
-      this.save();
+      this._touchDomain('np');
+      this.flushSync();
+      import('./utils/mongoSync.js').then((m) => m.syncNpToMongoNow?.(this)).catch(() => null);
       return true;
     }
     return false;
@@ -3162,13 +3196,15 @@ class Database {
       appointedBy: appointedBy,
       addedAt: Date.now()
     };
-    this.save();
+    this._touchDomain('np');
+    this.flushSync();
   }
 
   removeNpServer(guildId) {
     if (this.cache.npServers && this.cache.npServers[guildId]) {
       delete this.cache.npServers[guildId];
-      this.save();
+      this._touchDomain('np');
+      this.flushSync();
       return true;
     }
     return false;
@@ -3180,7 +3216,8 @@ class Database {
 
   setNpPaused(paused) {
     this.cache.npPaused = paused;
-    this.save();
+    this._touchDomain('np');
+    this.flushSync();
   }
 
   getNpBannedCommands() {
@@ -3192,7 +3229,8 @@ class Database {
     const name = commandName.toLowerCase();
     if (!this.cache.npBannedCommands.includes(name)) {
       this.cache.npBannedCommands.push(name);
-      this.save();
+      this._touchDomain('np');
+      this.flushSync();
       return true;
     }
     return false;
@@ -3204,7 +3242,8 @@ class Database {
     const initialLen = this.cache.npBannedCommands.length;
     this.cache.npBannedCommands = this.cache.npBannedCommands.filter(c => c !== name);
     if (this.cache.npBannedCommands.length !== initialLen) {
-      this.save();
+      this._touchDomain('np');
+      this.flushSync();
       return true;
     }
     return false;
@@ -3288,8 +3327,9 @@ class Database {
   setAutoTtsVc(guildId, vcId) {
     if (!this.cache.tts) this.cache.tts = { users: {}, autoTts: {}, autoVc: {} };
     if (!this.cache.tts.autoVc) this.cache.tts.autoVc = {};
-    this.cache.tts.autoVc[guildId] = vcId;
-    this.save();
+    this.cache.tts.autoVc[guildId] = vcId ?? null;
+    this._touchDomain('tts');
+    this.flushSync();
   }
 
   getTtsPrefs(userId) {
@@ -3459,14 +3499,18 @@ class Database {
     const list = this.getAutoTtsUsers(guildId);
     if (!list.includes(userId)) {
       list.push(userId);
-      this.save();
+      this._touchDomain('tts');
+      this.flushSync();
     }
   }
 
   removeAutoTtsUser(guildId, userId) {
-    let list = this.getAutoTtsUsers(guildId);
+    const list = this.getAutoTtsUsers(guildId);
+    if (!this.cache.tts) this.cache.tts = { users: {}, autoTts: {}, autoVc: {} };
+    if (!this.cache.tts.autoTts) this.cache.tts.autoTts = {};
     this.cache.tts.autoTts[guildId] = list.filter(id => id !== userId);
-    this.save();
+    this._touchDomain('tts');
+    this.flushSync();
   }
 
   // --- APP BUILDER SYSTEM ---
@@ -5156,7 +5200,7 @@ class Database {
     if (this.isUserBotBlacklisted(uid)) {
       this.removeUserFromBotBlacklist(uid);
     }
-    this.save();
+    this._touchDomain('botOwners');
     this.flushSync();
     return { ok: true, alreadyDynamic, isStatic, entry };
   }
@@ -5173,7 +5217,7 @@ class Database {
     const existed = Boolean(this.cache.botOwners && Object.prototype.hasOwnProperty.call(this.cache.botOwners, uid));
     if (existed) {
       delete this.cache.botOwners[uid];
-      this.save();
+      this._touchDomain('botOwners');
       this.flushSync();
     }
     if (!existed && isStatic) {

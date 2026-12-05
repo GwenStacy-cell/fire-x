@@ -140,10 +140,10 @@ export async function startGitWatcher(intervalMs = 30000) {
 
         // Flush DB to disk and MongoDB before pulling/exiting
         try {
-          if (db?.needsSave || db?.saveTimeout) {
+          if (typeof db?.flushSync === 'function') {
             db.flushSync();
           }
-          await flushMongoSyncNow(db, null, 'AutoDeploy Pre-Exit Flush', 3500).catch(() => null);
+          await flushMongoSyncNow(db, null, 'AutoDeploy Pre-Exit Flush', 10000).catch(() => null);
         } catch {}
 
         // Check if package.json changed

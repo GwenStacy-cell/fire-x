@@ -622,8 +622,8 @@ import { flushMongoSyncNow } from './src/utils/mongoSync.js';
 // Graceful Shutdown to ensure DB flushes and cloud backup is taken
 async function handleShutdown(signal) {
   console.log(chalk.yellow(`\n[System] Received ${signal}, initiating graceful shutdown...`));
-  // Force immediate save if pending
-  if (db.needsSave || db.saveTimeout) {
+  // Always perform a final disk flush before cloud sync so nothing in RAM is missed
+  if (typeof db?.flushSync === 'function') {
     console.log(chalk.yellow('[System] Flushing database to disk...'));
     const success = db.flushSync();
     if (success) {
@@ -632,7 +632,7 @@ async function handleShutdown(signal) {
   }
 
   try {
-    await flushMongoSyncNow(db, null, `Graceful Shutdown (${signal})`, 3500);
+    await flushMongoSyncNow(db, null, `Graceful Shutdown (${signal})`, 10000);
   } catch {}
 
   try {

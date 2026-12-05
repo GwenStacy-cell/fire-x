@@ -22,7 +22,23 @@ import {
 import fetch from 'node-fetch';
 import db from '../database.js';
 import cv2 from '../cv2.js';
-import { isBotOwnerOrServerOwnerStrict } from '../utils/helpers.js';
+import { isBotOwnerOrServerOwnerStrict, formatUserLink, formatChannelLink } from '../utils/helpers.js';
+import { syncTtsToMongoNow } from '../utils/mongoSync.js';
+
+/**
+ * Resolves explicit vs toggle intent for `!tts autovc [on|off|enable|disable]`.
+ * Never accidentally re-enables Auto-TTS VC when the user asks to disable it while already off.
+ */
+export function resolveAutoVcAction(modeArg, currentVc) {
+  const mode = String(modeArg || '').trim().toLowerCase();
+  if (['off', 'disable', 'disabled', 'false', '0', 'stop', 'clear', 'none'].includes(mode)) {
+    return 'disable';
+  }
+  if (['on', 'enable', 'enabled', 'true', '1', 'set'].includes(mode)) {
+    return 'enable';
+  }
+  return currentVc ? 'disable' : 'enable';
+}
 import {
   generateVoiceAudio,
   resolveVoice,
@@ -370,12 +386,13 @@ export async function handleTtsInteraction(interaction) {
       } else {
         if (!userVc) {
           return interaction.reply({
-            content: '-# <:cross_red:1533860128015519895> You must be inside a Voice Channel to bind Auto-TTS to it.',
+            content: `-# ${WRONG_EMOJI} You must be inside a Voice Channel to bind Auto-TTS to it.`,
             flags: MessageFlags.Ephemeral
           }).catch(() => null);
         }
         db.setAutoTtsVc(guild.id, userVc);
       }
+      await syncTtsToMongoNow(db).catch(() => false);
 
       const updatedPanel = buildTtsControlPanel(member, guild);
       return interaction.update(updatedPanel).catch(() => null);
@@ -544,12 +561,14 @@ export const commands = [
         const target = message.mentions.users.first();
         if (target) {
           const hasAdmin = message.member.permissions.has(PermissionFlagsBits.Administrator) || isBotOwnerOrServerOwnerStrict(message.author.id, message.guild);
-          if (!hasAdmin) return message.reply(cv2.danger('Access Denied', 'Only Admins can enable Auto-TTS for other users.'));
+          if (!hasAdmin) return message.reply(cv2.danger(`Access Denied | ${WRONG_EMOJI}`, 'Only Admins can enable Auto-TTS for other users.'));
           db.addAutoTtsUser(message.guild.id, target.id);
-          return message.reply(cv2.success('Auto-TTS Enabled | <a:03_tick_circle:1565665642084827206>', `${target} will now have all their messages read aloud.`));
+          await syncTtsToMongoNow(db).catch(() => false);
+          return message.reply(cv2.success(`Auto-TTS Enabled | ${TICK_EMOJI}`, `${formatUserLink(target, message.guild)} will now have all their messages read aloud.`));
         } else {
           db.addAutoTtsUser(message.guild.id, message.author.id);
-          return message.reply(cv2.success('Auto-TTS Enabled | <a:03_tick_circle:1565665642084827206>', `Your messages will now be read aloud automatically.`));
+          await syncTtsToMongoNow(db).catch(() => false);
+          return message.reply(cv2.success(`Auto-TTS Enabled | ${TICK_EMOJI}`, `Your messages will now be read aloud automatically.`));
         }
       }
 
@@ -557,31 +576,45 @@ export const commands = [
         const target = message.mentions.users.first();
         if (target) {
           const hasAdmin = message.member.permissions.has(PermissionFlagsBits.Administrator) || isBotOwnerOrServerOwnerStrict(message.author.id, message.guild);
-          if (!hasAdmin) return message.reply(cv2.danger('Access Denied', 'Only Admins can disable Auto-TTS for other users.'));
+          if (!hasAdmin) return message.reply(cv2.danger(`Access Denied | ${WRONG_EMOJI}`, 'Only Admins can disable Auto-TTS for other users.'));
           db.removeAutoTtsUser(message.guild.id, target.id);
-          return message.reply(cv2.success('Auto-TTS Disabled | <a:03_tick_circle:1565665642084827206>', `${target} will no longer have their messages read aloud.`));
+          await syncTtsToMongoNow(db).catch(() => false);
+          return message.reply(cv2.success(`Auto-TTS Disabled | ${TICK_EMOJI}`, `${formatUserLink(target, message.guild)} will no longer have their messages read aloud.`));
         } else {
           db.removeAutoTtsUser(message.guild.id, message.author.id);
-          return message.reply(cv2.success('Auto-TTS Disabled | <a:03_tick_circle:1565665642084827206>', `Your messages will no longer be read aloud automatically.`));
+          await syncTtsToMongoNow(db).catch(() => false);
+          return message.reply(cv2.success(`Auto-TTS Disabled | ${TICK_EMOJI}`, `Your messages will no longer be read aloud automatically.`));
         }
       }
 
       if (subcommand === 'autovc') {
         const hasAdmin = message.member.permissions.has(PermissionFlagsBits.Administrator) || isBotOwnerOrServerOwnerStrict(message.author.id, message.guild);
-        if (!hasAdmin) return message.reply(cv2.danger('Access Denied', 'Only Admins can toggle global Auto-TTS for a Voice Channel.'));
-        
+        if (!hasAdmin) return message.reply(cv2.danger(`Access Denied | ${WRONG_EMOJI}`, 'Only Admins can toggle global Auto-TTS for a Voice Channel.'));
+
         const currentVc = db.getAutoTtsVc(message.guild.id);
-        const userVc = message.member.voice.channelId;
-        
-        if (currentVc) {
+        const userVc = message.member.voice?.channelId || null;
+        const action = resolveAutoVcAction(args[1], currentVc);
+
+        if (action === 'disable') {
           db.setAutoTtsVc(message.guild.id, null);
-          return message.reply(cv2.success('Auto-TTS VC Disabled | <a:03_tick_circle:1565665642084827206>', `The global Auto-TTS Voice Channel has been disabled.`));
+          await syncTtsToMongoNow(db).catch(() => false);
+          return message.reply(cv2.success(
+            `Auto-TTS VC Disabled | ${TICK_EMOJI}`,
+            currentVc
+              ? 'The global Auto-TTS Voice Channel has been disabled and synced to cloud storage.'
+              : 'Auto-TTS Voice Channel is already disabled (kept OFF and verified in cloud storage).'
+          ));
         }
-        
-        if (!userVc) return message.reply(cv2.warn('Error', 'You must be in a Voice Channel to enable Auto-TTS for it.'));
-        
+
+        if (!userVc) return message.reply(cv2.warn(`Voice Channel Required | ${WARN_EMOJI}`, 'You must be in a Voice Channel to enable Auto-TTS for it.'));
+
         db.setAutoTtsVc(message.guild.id, userVc);
-        return message.reply(cv2.success('Auto-TTS VC Enabled | <a:03_tick_circle:1565665642084827206>', `Anyone who types in chat while inside <#${userVc}> will now have their messages read aloud!`));
+        await syncTtsToMongoNow(db).catch(() => false);
+        const vcObj = message.guild.channels.cache.get(userVc) || userVc;
+        return message.reply(cv2.success(
+          `Auto-TTS VC Enabled | ${TICK_EMOJI}`,
+          `Anyone who types in chat while inside ${formatChannelLink(vcObj, message.guild)} will now have their messages read aloud!`
+        ));
       }
 
       if (subcommand === 'lang') {

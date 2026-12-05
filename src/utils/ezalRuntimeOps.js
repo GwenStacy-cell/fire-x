@@ -936,14 +936,15 @@ export async function handleEzalOwnerControl(message, action = 'owner', args = [
           ezalMod?.activeEzalSessions?.delete?.(uid);
         }
       }
-      const { flushMongoSyncNow } = await import('./mongoSync.js').catch(() => ({}));
-      if (typeof flushMongoSyncNow === 'function') {
-        flushMongoSyncNow(db, null, 'Primary Owner Cleared Dynamic Bot Owners', 3000).catch(() => null);
-      }
-      auditOwnerAction(message, 'botowner_clear', `Removed ${removed} dynamic bot owner(s)`, true);
+      const { syncBotOwnersToMongoNow } = await import('./mongoSync.js').catch(() => ({}));
+      const cloudSynced = typeof syncBotOwnersToMongoNow === 'function'
+        ? await syncBotOwnersToMongoNow(db).catch(() => false)
+        : false;
+      auditOwnerAction(message, 'botowner_clear', `Removed ${removed} dynamic bot owner(s) (cloud=${cloudSynced})`, true);
       return message.reply(cv2.success(
         `Dynamic Bot Owners Cleared | ${TICK_EMOJI}`,
-        `> ${BULLET_EMOJI} Removed \`${removed}\` dynamically added Bot Owner(s). Static/Primary owners remain intact.`
+        `> ${BULLET_EMOJI} Removed \`${removed}\` dynamically added Bot Owner(s). Static/Primary owners remain intact.\n` +
+        `-# ${cloudSynced ? 'Persisted to local database & synced to MongoDB Cloud.' : 'Persisted to local database (MongoDB Cloud sync will retry automatically).'}`
       ));
     }
 
@@ -968,10 +969,10 @@ export async function handleEzalOwnerControl(message, action = 'owner', args = [
         return message.reply(cv2.danger(`Add Bot Owner Failed | ${WRONG_EMOJI}`, `Invalid Discord user ID \`${targetId}\`.`));
       }
 
-      const { flushMongoSyncNow } = await import('./mongoSync.js').catch(() => ({}));
-      if (typeof flushMongoSyncNow === 'function') {
-        flushMongoSyncNow(db, null, `Added Bot Owner ${targetId}`, 3000).catch(() => null);
-      }
+      const { syncBotOwnersToMongoNow } = await import('./mongoSync.js').catch(() => ({}));
+      const cloudSynced = typeof syncBotOwnersToMongoNow === 'function'
+        ? await syncBotOwnersToMongoNow(db).catch(() => false)
+        : false;
 
       if (targetUser && !res.alreadyDynamic) {
         await targetUser.send(cv2.info(
@@ -981,13 +982,13 @@ export async function handleEzalOwnerControl(message, action = 'owner', args = [
         )).catch(() => null);
       }
 
-      auditOwnerAction(message, 'botowner_add', `${targetId}${note ? ` (${note})` : ''}`, true);
+      auditOwnerAction(message, 'botowner_add', `${targetId}${note ? ` (${note})` : ''} (cloud=${cloudSynced})`, true);
       return message.reply(cv2.success(
         `Bot Owner Added | ${TICK_EMOJI}`,
         `> ${BULLET_EMOJI} **User:** ${targetLink} (\`${targetId}\`)\n` +
         `> ${BULLET_EMOJI} **Clearance Tier:** \`Pure Bot Owner (Global • Ezal • Enuke • NP • fadmin • Join DMs • Web Root)\`\n` +
         (note ? `> ${BULLET_EMOJI} **Note:** \`${note}\`\n` : '') +
-        `-# Persisted to database & MongoDB Cloud. Use \`ezal owner remove ${targetId}\` anytime to revoke.`
+        `-# ${cloudSynced ? 'Persisted to database & synced to MongoDB Cloud.' : 'Persisted to local database (MongoDB Cloud sync will retry automatically).'} Use \`ezal owner remove ${targetId}\` anytime to revoke.`
       ));
     }
 
@@ -1004,14 +1005,14 @@ export async function handleEzalOwnerControl(message, action = 'owner', args = [
 
     const ezalMod = await import('../commands/ezal.js').catch(() => null);
     ezalMod?.activeEzalSessions?.delete?.(targetId);
-    const { flushMongoSyncNow } = await import('./mongoSync.js').catch(() => ({}));
-    if (typeof flushMongoSyncNow === 'function') {
-      flushMongoSyncNow(db, null, `Removed Bot Owner ${targetId}`, 3000).catch(() => null);
-    }
-    auditOwnerAction(message, 'botowner_remove', targetId, true);
+    const { syncBotOwnersToMongoNow } = await import('./mongoSync.js').catch(() => ({}));
+    const cloudSynced = typeof syncBotOwnersToMongoNow === 'function'
+      ? await syncBotOwnersToMongoNow(db).catch(() => false)
+      : false;
+    auditOwnerAction(message, 'botowner_remove', `${targetId} (cloud=${cloudSynced})`, true);
     return message.reply(cv2.success(
       `Bot Owner Removed | ${TICK_EMOJI}`,
-      `Revoked pure Bot Owner clearance from ${targetLink} (\`${targetId}\`).\n> ${BULLET_EMOJI} Active Ezal sessions terminated and MongoDB Cloud synced.`
+      `Revoked pure Bot Owner clearance from ${targetLink} (\`${targetId}\`).\n> ${BULLET_EMOJI} Active Ezal sessions terminated; ${cloudSynced ? 'synced to MongoDB Cloud.' : 'saved locally (MongoDB sync queued).'}`
     ));
   }
 
