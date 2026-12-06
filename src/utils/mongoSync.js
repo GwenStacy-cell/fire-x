@@ -303,6 +303,7 @@ export function snapshotCriticalLocalDomains(cache = {}) {
     botOwners: cloneDomainValue(safeCache.botOwners, {}),
     tts: cloneDomainValue(safeCache.tts, { users: {}, autoTts: {}, autoVc: {} }),
     stickyMessages: cloneDomainValue(safeCache.stickyMessages, {}),
+    counting: cloneDomainValue(safeCache.counting, {}),
     welcome: cloneDomainValue(safeCache.welcome, {}),
     leave: cloneDomainValue(safeCache.leave, {}),
     np: {
@@ -317,11 +318,11 @@ export function snapshotCriticalLocalDomains(cache = {}) {
 }
 
 /**
- * Conflict-safe merger for critical mutable domains (`botOwners`, `tts`, `np`, `stickyMessages`, `welcome`, `leave`).
+ * Conflict-safe merger for critical mutable domains (`botOwners`, `tts`, `np`, `stickyMessages`, `counting`, `welcome`, `leave`).
  * Whenever local `data/db.json` carries a strictly newer `_domainUpdatedAt` timestamp than MongoDB,
  * preserves local state and returns the domain name in `domainsToPush` so cloud catches up immediately.
  */
-export function resolveCriticalDomainsWithPriority(db, localSnapshot, { coreDoc = null, stickyDocs = [], npDoc = null, setupDocs = null } = {}) {
+export function resolveCriticalDomainsWithPriority(db, localSnapshot, { coreDoc = null, stickyDocs = [], npDoc = null, setupDocs = null, countingDocs = null } = {}) {
   const cache = db?.cache || {};
   const localTs = localSnapshot?.domainUpdatedAt || {};
   const remoteCoreTs = (coreDoc?._domainUpdatedAt && typeof coreDoc._domainUpdatedAt === 'object')
@@ -459,6 +460,41 @@ export function resolveCriticalDomainsWithPriority(db, localSnapshot, { coreDoc 
       mergedTs[`leave:${gid}`] = Math.max(Number(mergedTs[`leave:${gid}`] || 0), Number(sDoc.leaveDomainUpdatedAt));
     }
   }
+
+  // 4.6. Counting Channels & Streaks (per-guild timestamp protection so restarts never roll back counts)
+  const countingMap = new Map();
+  if (Array.isArray(countingDocs)) {
+    for (const cDoc of countingDocs) {
+      if (cDoc?._id) countingMap.set(String(cDoc._id), cDoc);
+    }
+  }
+  const countGids = new Set([
+    ...Object.keys(localSnapshot.counting || {}),
+    ...Object.keys(cache.counting || {}),
+    ...countingMap.keys()
+  ]);
+  if (!cache.counting || typeof cache.counting !== 'object') cache.counting = {};
+  for (const gid of countGids) {
+    const lTs = Number(localTs[`counting:${gid}`] || 0);
+    const cDoc = countingMap.get(String(gid));
+    const mTs = Number(cDoc?.countingDomainUpdatedAt || remoteCoreTs[`counting:${gid}`] || 0);
+    if (lTs > mTs) {
+      if (localSnapshot.counting?.[gid] !== undefined) {
+        cache.counting[gid] = cloneDomainValue(localSnapshot.counting[gid], {});
+      }
+      domainsToPush.add(`counting:${gid}`);
+    } else if (cDoc) {
+      const cleanCountDoc = { ...cDoc };
+      delete cleanCountDoc._id;
+      delete cleanCountDoc.updatedAt;
+      delete cleanCountDoc.countingDomainUpdatedAt;
+      cache.counting[gid] = cleanCountDoc;
+    }
+    if (cDoc?.countingDomainUpdatedAt) {
+      mergedTs[`counting:${gid}`] = Math.max(Number(mergedTs[`counting:${gid}`] || 0), Number(cDoc.countingDomainUpdatedAt));
+    }
+  }
+
   if (npDoc?.domainUpdatedAt) {
     mergedTs.np = Math.max(Number(mergedTs.np || 0), Number(npDoc.domainUpdatedAt || 0));
   }
@@ -828,12 +864,13 @@ export async function hydrateFromMongo(db, statsDB = null) {
         coreDoc,
         stickyDocs: allStickyDocs,
         npDoc,
-        setupDocs: allSetupDocs
+        setupDocs: allSetupDocs,
+        countingDocs: allCountingDocs
       });
 
       // 26. Fail-Safe Recovery from Latest Cloud Backup Snapshot if any non-critical essential cache is missing
       const PROTECTED_DOMAIN_KEYS = new Set([
-        'botOwners', 'stickyMessages', 'tts', 'welcome', 'leave', '_domainUpdatedAt',
+        'botOwners', 'stickyMessages', 'tts', 'counting', 'welcome', 'leave', '_domainUpdatedAt',
         'npUsers', 'npServers', 'npManagers', 'npBannedUsers', 'npBannedCommands', 'npPaused',
         'backups', 'infraSnapshots', 'warnings'
       ]);
@@ -882,12 +919,17 @@ export async function hydrateFromMongo(db, statsDB = null) {
           }
         }
         const wlGuildIds = new Set();
+        const countingGuildIds = new Set();
         for (const dKey of domainsToPush) {
           if (dKey.startsWith('welcome:')) wlGuildIds.add(dKey.slice(8));
           if (dKey.startsWith('leave:')) wlGuildIds.add(dKey.slice(6));
+          if (dKey.startsWith('counting:')) countingGuildIds.add(dKey.slice(9));
         }
         for (const gid of wlGuildIds) {
           await syncWelcomeLeaveToMongoNow(db, gid).catch(() => false);
+        }
+        for (const gid of countingGuildIds) {
+          await syncCountingToMongoNow(db, gid).catch(() => false);
         }
       }
 
@@ -1089,6 +1131,25 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
         }
       }
     }
+    // Per-guild counting adoption: never let stale container counting cache revert newer cloud counts
+    const remoteCounting = await countingCol.find({}).toArray().catch(() => null);
+    if (Array.isArray(remoteCounting)) {
+      if (!cache.counting || typeof cache.counting !== 'object') cache.counting = {};
+      for (const cDoc of remoteCounting) {
+        const gid = String(cDoc._id);
+        const rCountTs = Number(cDoc.countingDomainUpdatedAt || remoteTs[`counting:${gid}`] || 0);
+        const lCountTs = Number(localTs[`counting:${gid}`] || 0);
+        if (rCountTs > lCountTs) {
+          const cleanCountDoc = { ...cDoc };
+          delete cleanCountDoc._id;
+          delete cleanCountDoc.updatedAt;
+          delete cleanCountDoc.countingDomainUpdatedAt;
+          cache.counting[gid] = cleanCountDoc;
+          adoptedDomains.push(`counting:${gid}`);
+          remoteTs[`counting:${gid}`] = rCountTs;
+        }
+      }
+    }
     if (adoptedDomains.length > 0) {
       const mergedTs = { ...localTs };
       delete mergedTs.welcome;
@@ -1153,7 +1214,13 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
       const countingOps = countingEntries.map(([gid, config]) => ({
         updateOne: {
           filter: { _id: String(gid) },
-          update: { $set: { ...config, updatedAt: timestamp } },
+          update: {
+            $set: {
+              ...config,
+              countingDomainUpdatedAt: Number(cache._domainUpdatedAt?.[`counting:${gid}`] || 0),
+              updatedAt: timestamp
+            }
+          },
           upsert: true
         }
       }));
@@ -2354,4 +2421,64 @@ export async function syncGuildWelcomeFromMongoIfNewer(db, guildId) {
   } catch {
     return false;
   }
+}
+
+const countingSyncQueues = new Map();
+
+/**
+ * Serialized immediate per-guild sync for Counting state to MongoDB (`counting` collection + `core_cache`).
+ * Serialization prevents out-of-order concurrent count writes from ever reverting a newer count.
+ */
+export async function syncCountingToMongoNow(db, guildId) {
+  if (!guildId || !db?.cache) return false;
+  const gid = String(guildId).trim();
+  if (!/^\d{17,20}$/.test(gid)) return false;
+  const prev = countingSyncQueues.get(gid) || Promise.resolve(true);
+  const next = prev.catch(() => true).then(async () => {
+    try {
+      if (!isConnected && !(await connectMongo())) return false;
+      if (!mongoDb || !db?.cache) return false;
+      const countingCol = mongoDb.collection('counting');
+      const coreCol = mongoDb.collection('core_cache');
+      const cfg = db.cache.counting?.[gid];
+      if (!cfg) return false;
+
+      if (!db.cache._domainUpdatedAt || typeof db.cache._domainUpdatedAt !== 'object') {
+        db.cache._domainUpdatedAt = {};
+      }
+      const cKey = `counting:${gid}`;
+      const cTs = Number(db.cache._domainUpdatedAt[cKey] || 0) || Date.now();
+      db.cache._domainUpdatedAt[cKey] = cTs;
+
+      await withMongoQuotaRetry('syncCountingToMongoNow', async () => {
+        await countingCol.updateOne(
+          { _id: gid },
+          {
+            $set: {
+              ...cfg,
+              countingDomainUpdatedAt: cTs,
+              updatedAt: new Date()
+            }
+          },
+          { upsert: true }
+        );
+        await coreCol.updateOne(
+          { _id: 'global_state' },
+          {
+            $set: {
+              [`_domainUpdatedAt.${cKey}`]: cTs,
+              updatedAt: new Date()
+            }
+          },
+          { upsert: true }
+        ).catch(() => null);
+      });
+      return true;
+    } catch (err) {
+      console.warn('[MongoSync] Error syncing counting state to MongoDB:', err?.message || err);
+      return false;
+    }
+  });
+  countingSyncQueues.set(gid, next);
+  return next;
 }

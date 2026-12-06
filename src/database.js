@@ -3887,7 +3887,9 @@ class Database {
   updateCounting(guildId, data) {
     const config = this.getCounting(guildId);
     this.cache.counting[guildId] = { ...config, ...data };
-    this.save();
+    this._touchDomain(`counting:${guildId}`);
+    this.flushSync();
+    import('./utils/mongoSync.js').then((m) => m.syncCountingToMongoNow?.(this, guildId)).catch(() => null);
     return this.cache.counting[guildId];
   }
 
@@ -3896,7 +3898,9 @@ class Database {
     config.currentCount = 0;
     config.lastUserId = null;
     config.lastMessageId = null;
-    this.save();
+    this._touchDomain(`counting:${guildId}`);
+    this.flushSync();
+    import('./utils/mongoSync.js').then((m) => m.syncCountingToMongoNow?.(this, guildId)).catch(() => null);
     return config;
   }
 

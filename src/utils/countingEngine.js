@@ -1,4 +1,5 @@
 import db from '../database.js';
+import { syncCountingToMongoNow } from './mongoSync.js';
 
 export const EMOJI_TICK = '<:Bold_White_Check_Mark_on_Black:1560884427620618341>';
 export const EMOJI_WRONG = '<:hedwig_wrong:1560881643869306982>';
@@ -7,6 +8,9 @@ export const EMOJI_WARN = '<a:zzz_Exclamation:1533859965649817630>';
 export const ID_TICK = '1560884427620618341';
 export const ID_WRONG = '1560881643869306982';
 export const ID_WARN = '1533859965649817630';
+
+// Per-guild mutex queue so concurrent counts never evaluate against stale currentCount
+const guildCountingLocks = new Map();
 
 /**
  * Safely parses integer or simple arithmetic expressions (+, -, *, /, ^)
@@ -46,12 +50,26 @@ export function evaluateCountInput(text, allowMath = true) {
 }
 
 /**
- * Processes an incoming message in a dedicated counting channel
+ * Processes an incoming message in a dedicated counting channel (serialized per guild).
  * @param {import('discord.js').Message} message 
- * @param {object} config 
+ * @param {object} initialConfig 
  */
-export async function handleCountingMessage(message, config) {
+export function handleCountingMessage(message, initialConfig) {
+  if (!message?.guild || message.author?.bot || message.system) return Promise.resolve();
+  const gid = String(message.guild.id);
+  const prev = guildCountingLocks.get(gid) || Promise.resolve();
+  const next = prev.catch(() => null).then(() => processCountingMessageSerialized(message, initialConfig));
+  guildCountingLocks.set(gid, next);
+  return next;
+}
+
+async function processCountingMessageSerialized(message, initialConfig) {
   if (!message.guild || message.author.bot || message.system) return;
+
+  // Always read the latest serialized config from db cache inside the mutex
+  const liveCfg = db.getCounting(message.guild.id);
+  const config = liveCfg || initialConfig;
+  if (!config || config.channelId !== message.channel?.id) return;
 
   const content = message.content.trim();
   const parsedNum = evaluateCountInput(content, config.allowMath !== false);
@@ -64,7 +82,7 @@ export async function handleCountingMessage(message, config) {
     const warnMsg = await message.channel.send({
       content: `-# ${EMOJI_WARN} ${message.author} **Only numbers are allowed in this channel!** The next number is **${target}**.`
     }).catch(() => null);
-    if (warnMsg) setTimeout(() => warnMsg.delete().catch(() => null), 4000);
+    if (warnMsg) setTimeout(() => warnMsg.delete().catch(() => null), 8000);
     return;
   }
 
@@ -73,20 +91,19 @@ export async function handleCountingMessage(message, config) {
     if (config.saves > 0) {
       config.saves--;
       db.updateCounting(message.guild.id, { saves: config.saves });
+      syncCountingToMongoNow(db, message.guild.id).catch(() => false);
       await message.react(ID_WARN).catch(() => null);
       const warnMsg = await message.reply({
         content: `-# ${EMOJI_WARN} ${message.author} **You cannot count twice in a row!** A server save was consumed (**${config.saves}** remaining). Next number is still **${target}**!`
       }).catch(() => null);
-      if (warnMsg) setTimeout(() => warnMsg.delete().catch(() => null), 6000);
+      if (warnMsg) setTimeout(() => warnMsg.delete().catch(() => null), 20000);
       return;
     }
 
     // RUINED
-    await message.react(EMOJI_WRONG).catch(() => message.react(ID_WRONG)).catch(() => null);
     const finalCount = currentCount;
     const highScore = Math.max(config.highScore || 0, finalCount);
-    
-    // Update DB
+
     config.currentCount = 0;
     config.highScore = highScore;
     config.lastUserId = null;
@@ -95,6 +112,9 @@ export async function handleCountingMessage(message, config) {
     if (!config.users[message.author.id]) config.users[message.author.id] = { count: 0, ruins: 0 };
     config.users[message.author.id].ruins = (config.users[message.author.id].ruins || 0) + 1;
     db.updateCounting(message.guild.id, config);
+    syncCountingToMongoNow(db, message.guild.id).catch(() => false);
+
+    await message.react(EMOJI_WRONG).catch(() => message.react(ID_WRONG)).catch(() => null);
 
     const ruinContainer = {
       type: 17,
@@ -115,16 +135,16 @@ export async function handleCountingMessage(message, config) {
     if (config.saves > 0) {
       config.saves--;
       db.updateCounting(message.guild.id, { saves: config.saves });
+      syncCountingToMongoNow(db, message.guild.id).catch(() => false);
       await message.react(ID_WARN).catch(() => null);
       const warnMsg = await message.reply({
         content: `-# ${EMOJI_WARN} ${message.author} typed **${parsedNum}**, but the next number was **${target}**! A server save was consumed (**${config.saves}** remaining). Next number is still **${target}**!`
       }).catch(() => null);
-      if (warnMsg) setTimeout(() => warnMsg.delete().catch(() => null), 6000);
+      if (warnMsg) setTimeout(() => warnMsg.delete().catch(() => null), 20000);
       return;
     }
 
     // RUINED
-    await message.react(EMOJI_WRONG).catch(() => message.react(ID_WRONG)).catch(() => null);
     const finalCount = currentCount;
     const highScore = Math.max(config.highScore || 0, finalCount);
 
@@ -136,6 +156,9 @@ export async function handleCountingMessage(message, config) {
     if (!config.users[message.author.id]) config.users[message.author.id] = { count: 0, ruins: 0 };
     config.users[message.author.id].ruins = (config.users[message.author.id].ruins || 0) + 1;
     db.updateCounting(message.guild.id, config);
+    syncCountingToMongoNow(db, message.guild.id).catch(() => false);
+
+    await message.react(EMOJI_WRONG).catch(() => message.react(ID_WRONG)).catch(() => null);
 
     const ruinContainer = {
       type: 17,
@@ -151,8 +174,7 @@ export async function handleCountingMessage(message, config) {
     return;
   }
 
-  // 4. Correct number!
-  await message.react(EMOJI_TICK).catch(() => message.react(ID_TICK)).catch(() => null);
+  // 4. Correct number! Commit synchronously BEFORE reacting so concurrent counts never race.
   config.currentCount = parsedNum;
   config.lastUserId = message.author.id;
   config.lastMessageId = message.id;
@@ -173,6 +195,9 @@ export async function handleCountingMessage(message, config) {
   }
 
   db.updateCounting(message.guild.id, config);
+  syncCountingToMongoNow(db, message.guild.id).catch(() => false);
+
+  await message.react(EMOJI_TICK).catch(() => message.react(ID_TICK)).catch(() => null);
 
   // Milestone Celebration
   if (parsedNum % 100 === 0 || (isNewRecord && parsedNum % 50 === 0)) {

@@ -16,6 +16,19 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '06 December 2026',
+    version: 'v4.1.3',
+    headline: 'Atomic Counting Persistence, Concurrency Mutex & Timestamped Cloud Sync',
+    summary: 'Fixed counting streaks rolling back to earlier numbers after restarts or quota delays (such as rejecting valid next counts with the save-consumed exclamation reaction) by adding synchronous flushSync(), serialized syncCountingToMongoNow(), per-guild counting:<guildId> conflict protection, per-guild message concurrency serialization before Discord reactions, and longer 20s save-consumed notices.',
+    whatsNew: [
+      { title: 'Zero-Rollback Counting Engine (src/utils/countingEngine.js, database.js & mongoSync.js)', desc: 'db.updateCounting() and resetCounting() now stamp per-guild counting:<guildId> timestamps and flush synchronously; added serialized syncCountingToMongoNow() with quota retry, bidirectional timestamp conflict protection on hydrateFromMongo()/pushToMongo(), per-guild counting mutex before reactions, and 20s save warning retention while keeping all existing counting emojis intact.' }
+    ],
+    improvements: [],
+    fixes: [
+      { title: 'Fixed counting progress reverting on reboot and rapid concurrent counting messages racing on the same target number.' }
+    ]
+  },
+  {
+    date: '06 December 2026',
     version: 'v4.1.2',
     headline: 'True Repository Git Commit Count on Shallow Containers',
     summary: 'Fixed the bot presence status "No of Git Commits Done so far - 1" caused by --depth 1 shallow auto-deploy clones by querying the true full branch commit count cleanly via lightweight GitHub API pagination Link headers with 5-minute caching.',
