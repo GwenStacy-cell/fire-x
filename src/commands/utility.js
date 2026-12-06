@@ -3390,7 +3390,7 @@ export const helpModules = [
   ] },
 
   { id: 'ai', category: 'AI & SYSTEM INTELLIGENCE', shortLabel: 'AI Guide', label: 'AI & System Intelligence', emoji: 'ai', commands: [
-    "`!athena <question> / /athena <query>` - Interactive AI Specialist explaining all 257+ commands & step-by-step setups `[Public]`",
+    "`!athena <question> / /athena <query>` - Interactive AI Specialist explaining all 390+ commands (1,440+ triggers) & step-by-step setups `[Public]`",
     "`!athena` (no args) - Interactive Quick-Action Guidance Hub with one-click domain explainers `[Public]`",
     "`!aiannounce [prompt] [#channel] / /aiannounce` - AI Announcement Studio to craft, format, enhance & preview broadcasts `[Extra Owner]`",
     "`!ask <prompt> / /ask <prompt>` - Direct conversational AI query engine for general questions and server queries `[Public]`",
@@ -3402,7 +3402,7 @@ export const helpModules = [
     "",
     "-# **__Athena AI Specialist Capabilities & Architecture:__**",
     "-# <a:target_blink:1565667466984554588> **__AI Announcement Studio:__** Turns brief, typo-laden notes into polished Discord announcements with custom emojis, live ephemeral preview, and channel targeting.",
-    "-# <a:target_blink:1565667466984554588> **__257+ Command Deep-Dive & Knowledge Base:__** Full awareness of all command parameters, syntax variations, permission tiers, and edge cases across every bot module.",
+    "-# <a:target_blink:1565667466984554588> **__390+ Command Deep-Dive & Live Knowledge Base:__** Full awareness of all live commands, aliases, slash availability, permissions, and features across every bot module.",
     "-# <a:target_blink:1565667466984554588> **__Fuzzy Typo Auto-Correction:__** Powered by Damerau-Levenshtein distance. Typo variations (e.g. `!athena how to use rnkthme`, `tcikets`, `atninuke`) are automatically recognized and resolved.",
     "-# <a:target_blink:1565667466984554588> **__Prefix-First Step-by-Step Walkthroughs:__** Guides users step-by-step with clean markdown codeblocks (`!command ...`) while clarifying if slash commands or dashboard alternatives exist.",
     "-# <a:target_blink:1565667466984554588> **__Context-Aware Multi-Turn Thread Memory:__** Retains conversation history for 10 minutes in each channel, allowing natural follow-up questions without re-typing context.",

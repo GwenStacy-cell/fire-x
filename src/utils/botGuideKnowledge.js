@@ -2,8 +2,8 @@ import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WRONG_EMOJI, WARN_EMOJ
 import { ARCHITECTURE_TOPICS, COMMAND_EXPLAINERS } from './explainerRegistry.js';
 import { helpModules } from '../commands/utility.js';
 import { generateAIResponse, formatAIToGreyMarkdown } from './ai.js';
-export { searchCodebase, formatCodebaseContext, describeFileRole, getAllBotCommands, SEMANTIC_INTENTS, detectAndCorrectTypos } from './codebaseKnowledge.js';
-import { searchCodebase, formatCodebaseContext, describeFileRole, getAllBotCommands, SEMANTIC_INTENTS, detectAndCorrectTypos } from './codebaseKnowledge.js';
+export { searchCodebase, formatCodebaseContext, describeFileRole, getAllBotCommands, getLiveCatalogStats, SEMANTIC_INTENTS, detectAndCorrectTypos } from './codebaseKnowledge.js';
+import { searchCodebase, formatCodebaseContext, describeFileRole, getAllBotCommands, getLiveCatalogStats, SEMANTIC_INTENTS, detectAndCorrectTypos } from './codebaseKnowledge.js';
 import { 
   getGuideSession, 
   recordGuideTurn, 
@@ -21,8 +21,11 @@ import {
   SERVER_OWNER_COMMANDS, 
   PUBLIC_COMMANDS, 
   isBotOwnerSync, 
-  isExtraOwnerOrHigher 
+  isExtraOwnerOrHigher,
+  checkCommandClearance,
+  formatUserLink
 } from './helpers.js';
+import { commandMap as liveCommandMap, allCommands as liveAllCommands } from '../commands/loader.js';
 
 export { 
   getGuideSession, 
@@ -98,25 +101,35 @@ export async function resolveMemberClearance(guild, user, member = null) {
  */
 export function getCommandClearanceRequirement(commandName = '', commandMeta = null) {
   const clean = (commandName || '').toLowerCase().trim();
-  if (!clean) return { level: 'public', label: 'Public / Everyone' };
+  const canonical = (liveCommandMap.get(clean)?.name || clean).toLowerCase().trim();
+  if (!canonical) return { level: 'public', label: 'Public / Everyone' };
 
-  if (BOT_OWNER_COMMANDS.has(clean)) {
+  if (BOT_OWNER_COMMANDS.has(clean) || BOT_OWNER_COMMANDS.has(canonical)) {
     return { level: 'bot_owner', label: 'Bot Owner ONLY' };
   }
-  if (SERVER_OWNER_COMMANDS.has(clean)) {
+  if (SERVER_OWNER_COMMANDS.has(clean) || SERVER_OWNER_COMMANDS.has(canonical)) {
     return { level: 'server_owner', label: 'Server Owner & Bot Owner' };
   }
-  if (PUBLIC_COMMANDS.has(clean)) {
+  if (PUBLIC_COMMANDS.has(clean) || PUBLIC_COMMANDS.has(canonical)) {
     return { level: 'public', label: 'Public (Everyone)' };
+  }
+  if (['staffpulse', 'modstats', 'staffstats', 'modquota', 'staffquota'].includes(canonical)) {
+    return { level: 'staff_supervisor', label: 'Staff Supervisor (Mod Perms) or Extra Owner' };
+  }
+  if (['sticky', 'stick', 'unsticky', 'removesticky', 'unsetsticky'].includes(clean) || canonical === 'sticky') {
+    return { level: 'sticky_manager', label: 'Manage Messages / Administrator or Extra Owner' };
   }
 
   if (commandMeta?.category === 'owner') {
     return { level: 'bot_owner', label: 'Bot Owner ONLY' };
   }
+  if (commandMeta?.clearance === 'public') {
+    return { level: 'public', label: 'Public (Everyone)' };
+  }
   if (commandMeta?.clearance) {
-    const clr = commandMeta.clearance.toLowerCase();
-    if (clr.includes('bot owner')) return { level: 'bot_owner', label: 'Bot Owner ONLY' };
-    if (clr.includes('server owner')) return { level: 'server_owner', label: 'Server Owner & Bot Owner' };
+    const clr = String(commandMeta.clearance).toLowerCase();
+    if (clr.includes('bot_owner') || clr.includes('bot owner')) return { level: 'bot_owner', label: 'Bot Owner ONLY' };
+    if (clr.includes('server_owner') || clr.includes('server owner')) return { level: 'server_owner', label: 'Server Owner & Bot Owner' };
     if (clr.includes('public')) return { level: 'public', label: 'Public (Everyone)' };
   }
 
@@ -124,9 +137,15 @@ export function getCommandClearanceRequirement(commandName = '', commandMeta = n
 }
 
 /**
- * Checks if the member has permission to execute the command.
+ * Checks if the member has permission to execute the command using live runtime gatekeeper rules.
  */
-export function canMemberExecuteCommand(memberClearance, commandRequirement) {
+export function canMemberExecuteCommand(memberClearance, commandRequirement, { cmdName = '', userId = null, guild = null } = {}) {
+  if (cmdName && userId) {
+    try {
+      const liveCheck = checkCommandClearance(cmdName, userId, guild);
+      if (liveCheck && typeof liveCheck.allowed === 'boolean') return liveCheck.allowed;
+    } catch {}
+  }
   if (!commandRequirement || commandRequirement.level === 'public') return true;
   if (!memberClearance) return false;
 
@@ -136,7 +155,7 @@ export function canMemberExecuteCommand(memberClearance, commandRequirement) {
   if (commandRequirement.level === 'server_owner') {
     return memberClearance.isServerOwner || memberClearance.isBotOwner;
   }
-  if (commandRequirement.level === 'extra_owner') {
+  if (['extra_owner', 'staff_supervisor', 'sticky_manager'].includes(commandRequirement.level)) {
     return memberClearance.isExtraOwner || memberClearance.isServerOwner || memberClearance.isBotOwner;
   }
   return true;
@@ -420,9 +439,27 @@ export function generateFollowUpSuggestions(commandName = '', commandMeta = null
  * Searches the live command explainers, architecture deep-dives, and categorized help modules
  * to extract authoritative ground truth for any user query or doubt.
  */
+export function isCatalogOverviewQuery(query = '') {
+  const q = String(query || '').toLowerCase();
+  const asksOverview = /\b(all\s*commands?|all\s*features?|what\s+(commands?|features?|modules?|tools?|can\s+(you|athena)\s+do)|how\s+many\s+(commands?|features?|aliases|triggers|modules)|feature\s*list|command\s*list|list\s+commands?|available\s+(commands?|features?|modules?)|capabilities)\b/i.test(q);
+  const asksSpecificCheck = /\b(is|does|do you have|can (i|you)|available\s+or\s+not)\b/i.test(q) && q.split(/\s+/).filter(w => w.length > 2).length <= 8 && !asksOverview;
+  return asksOverview && !asksSpecificCheck;
+}
+
+/**
+ * Searches the live command catalog, explainers, architecture deep-dives, and help modules
+ * to extract authoritative ground truth for any user query, availability check, or usage question.
+ */
 export function findRelevantKnowledge(query = '', prefix = '!', allCommands = []) {
   const cleanQuery = query.toLowerCase().trim();
-  const tokens = cleanQuery.split(/\s+/).filter(t => t.length > 2);
+  const cmdNameSet = new Set();
+  for (const c of allCommands || []) {
+    if (c?.name) cmdNameSet.add(c.name.toLowerCase());
+    for (const a of c?.aliases || []) cmdNameSet.add(String(a).toLowerCase());
+  }
+  const hasQrCodePhrase = /\bqr\s*code\b/i.test(cleanQuery);
+  const rawWords = cleanQuery.split(/\s+/).map(w => w.replace(/^[!/]+/, '').replace(/[^a-z0-9_-]/g, '')).filter(Boolean);
+  const tokens = Array.from(new Set(rawWords.filter(t => (t.length > 2 || cmdNameSet.has(t)) && !(hasQrCodePhrase && t === 'qr'))));
   const isSecurityQuery = cleanQuery.includes('security') || cleanQuery.includes('antinuke') || cleanQuery.includes('anti-nuke') || cleanQuery.includes('protect') || cleanQuery.includes('bulletproof') || cleanQuery.includes('defense') || cleanQuery.includes('defend');
 
   const matchedCommands = [];
@@ -437,11 +474,11 @@ export function findRelevantKnowledge(query = '', prefix = '!', allCommands = []
     }
   }
 
-  // 1. Search COMMAND_EXPLAINERS
+  // 1. Search COMMAND_EXPLAINERS (enforcing authoritative live hasSlash & syntax metadata from allCommands)
   for (const [cmdKey, cmdData] of Object.entries(COMMAND_EXPLAINERS)) {
     let score = 0;
     const nameMatch = cmdData.name.toLowerCase() === cleanQuery || (cmdData.aliases || []).some(a => a.toLowerCase() === cleanQuery);
-    if (nameMatch) score += 40;
+    if (nameMatch) score += 45;
 
     if (intentMatchedCmds.has(cmdData.name.toLowerCase()) || (cmdData.aliases || []).some(a => intentMatchedCmds.has(a.toLowerCase()))) {
       score += 50;
@@ -449,13 +486,13 @@ export function findRelevantKnowledge(query = '', prefix = '!', allCommands = []
 
     if (isSecurityQuery) {
       if (cmdData.name === 'security' || cmdData.name === 'antinuke') score += 100;
-      if (cmdData.name === 'setup') score -= 50; // Channel binding !setup is not the security enable command
+      if (cmdData.name === 'setup') score -= 50;
     }
 
     for (const token of tokens) {
-      if (cmdData.name.toLowerCase() === token) score += 20;
+      if (cmdData.name.toLowerCase() === token) score += 35;
       else if (cmdData.name.toLowerCase().includes(token)) score += 8;
-      if ((cmdData.aliases || []).some(a => a.toLowerCase() === token)) score += 15;
+      if ((cmdData.aliases || []).some(a => a.toLowerCase() === token)) score += 28;
       else if ((cmdData.aliases || []).some(a => a.toLowerCase().includes(token))) score += 5;
       if (cmdData.purpose && cmdData.purpose.toLowerCase().includes(token)) score += 3;
       if (cmdData.architecture && cmdData.architecture.toLowerCase().includes(token)) score += 3;
@@ -467,14 +504,22 @@ export function findRelevantKnowledge(query = '', prefix = '!', allCommands = []
         ? allCommands.find(c => c.name.toLowerCase() === cmdData.name.toLowerCase() || (cmdData.aliases || []).some(a => c.name.toLowerCase() === a.toLowerCase()))
         : null;
 
-      const executionMode = codeMatch?.executionMode || (cmdData.syntax && cmdData.syntax.includes('/') ? 'Dual Execution (Prefix & Slash Supported)' : 'Prefix Supported');
-      const hasPrefix = codeMatch ? codeMatch.hasPrefix : true;
-      const hasSlash = codeMatch ? codeMatch.hasSlash : (executionMode.includes('Dual') || (cmdData.syntax && cmdData.syntax.includes('/')));
+      const hasSlash = codeMatch ? Boolean(codeMatch.hasSlash) : false;
+      const executionMode = codeMatch?.executionMode || (hasSlash ? 'Dual Execution (Prefix & Slash Supported)' : 'Prefix Only (Slash slot unavailable under 100-command Discord cap)');
+      const hasPrefix = codeMatch ? codeMatch.hasPrefix !== false : true;
       const slashAlternative = codeMatch?.slashAlternative || (hasSlash ? `/${cmdData.name} (Slash Command Available)` : 'Not Available as a Slash Command (Prefix Only)');
-      const primaryPrefixSyntax = cmdData.syntax ? cmdData.syntax.replace(/!/g, prefix) : `${prefix}${cmdData.name}`;
+      const primaryPrefixSyntax = codeMatch?.primaryPrefixSyntax
+        ? codeMatch.primaryPrefixSyntax.replace(/!/g, prefix)
+        : (cmdData.syntax ? cmdData.syntax.replace(/!/g, prefix) : `${prefix}${cmdData.name}`);
 
       matchedCommands.push({
         ...cmdData,
+        aliases: Array.from(new Set([...(cmdData.aliases || []), ...(codeMatch?.aliases || [])])),
+        syntaxLines: codeMatch?.syntaxLines || [],
+        options: codeMatch?.options || [],
+        choices: codeMatch?.choices || [],
+        file: codeMatch?.file || cmdData.file || null,
+        lineNum: codeMatch?.lineNum || null,
         executionMode,
         hasPrefix,
         hasSlash,
@@ -485,28 +530,29 @@ export function findRelevantKnowledge(query = '', prefix = '!', allCommands = []
     }
   }
 
-  // 1b. Search full catalog of 250+ bot commands extracted dynamically from codebase
+  // 1b. Search FULL live catalog of all registered commands extracted dynamically from loader + codebase
   if (Array.isArray(allCommands) && allCommands.length > 0) {
     for (const cmd of allCommands) {
       const cleanName = cmd.name.toLowerCase();
-      // Skip if already in matchedCommands from COMMAND_EXPLAINERS
       if (matchedCommands.some(c => c.name.toLowerCase() === cleanName)) continue;
 
       let score = 0;
       const nameMatch = cleanName === cleanQuery || (cmd.aliases || []).some(a => a.toLowerCase() === cleanQuery);
-      if (nameMatch) score += 40;
+      if (nameMatch) score += 45;
 
       if (intentMatchedCmds.has(cleanName) || (cmd.aliases || []).some(a => intentMatchedCmds.has(a.toLowerCase()))) {
-        score += 50;
+        score += 55;
       }
 
       for (const token of tokens) {
-        if (cleanName === token) score += 20;
-        else if (cleanName.includes(token)) score += 8;
-        if ((cmd.aliases || []).some(a => a.toLowerCase() === token)) score += 15;
-        else if ((cmd.aliases || []).some(a => a.toLowerCase().includes(token))) score += 5;
+        if (cleanName === token) score += 35;
+        else if (cleanName.includes(token)) score += 9;
+        if ((cmd.aliases || []).some(a => a.toLowerCase() === token)) score += 28;
+        else if ((cmd.aliases || []).some(a => a.toLowerCase().includes(token))) score += 6;
         if (cmd.description && cmd.description.toLowerCase().includes(token)) score += 4;
         if (cmd.category && cmd.category.toLowerCase().includes(token)) score += 2;
+        if (cmd.moduleLabel && cmd.moduleLabel.toLowerCase().includes(token)) score += 3;
+        if (Array.isArray(cmd.syntaxLines) && cmd.syntaxLines.some(s => s.toLowerCase().includes(token))) score += 3;
       }
 
       if (score > 0) {
@@ -518,16 +564,21 @@ export function findRelevantKnowledge(query = '', prefix = '!', allCommands = []
           name: cmd.name,
           aliases: cmd.aliases || [],
           category: cmd.category,
-          clearance: cmd.category === 'owner' ? 'Server Owner / Bot Owner' : 'Server Administration / Staff',
+          clearance: cmd.clearanceLabel || (cmd.category === 'owner' ? 'Bot Owner ONLY' : 'Extra Owner (or Server Owner)'),
           syntax: primaryPrefixSyntax,
           primaryPrefixSyntax,
+          syntaxLines: cmd.syntaxLines || [],
+          options: cmd.options || [],
+          choices: cmd.choices || [],
           slashAlternative: cmd.slashAlternative || (cmd.hasSlash ? `/${cmd.name}${cmd.optionsSyntax ? ` ${cmd.optionsSyntax}` : ''} (Slash Command Available)` : 'Not Available as a Slash Command (Prefix Only)'),
           executionMode: cmd.executionMode || 'Prefix Supported',
           hasPrefix: cmd.hasPrefix !== undefined ? cmd.hasPrefix : true,
           hasSlash: !!cmd.hasSlash,
+          file: cmd.file || null,
+          lineNum: cmd.lineNum || null,
           purpose: cmd.description || `Execute ${cmd.name} command operations.`,
-          architecture: `• **Implementation Location:** \`${cmd.file}\` (Line ${cmd.lineNum}).`,
-          example: `${prefix}${cmd.name}${cmd.optionsSyntax ? ` ${cmd.optionsSyntax}` : ''}`,
+          architecture: cmd.file ? `• **Implementation Location:** \`src/${cmd.file.replace(/^src\//, '')}\` (Line ${cmd.lineNum || 1}).` : '',
+          example: (cmd.syntaxLines?.[0] ? cmd.syntaxLines[0].split(/\s+[-—]\s+/)[0].replace(/!/g, prefix) : `${prefix}${cmd.name}${cmd.optionsSyntax ? ` ${cmd.optionsSyntax}` : ''}`),
           score
         });
       }
@@ -968,16 +1019,23 @@ export async function generateAthenaGuideResponse(userQuestion, { guild, user, m
     ? 'Tanglish'
     : userLang;
 
-  // 1. Fetch all real commands from codebase catalog and live ground truth context
-  const allCommands = await getAllBotCommands();
+  // 1. Fetch all real commands & live counts from loader + commandDirectory + codebase
+  const [allCommands, catalogStats] = await Promise.all([
+    getAllBotCommands(),
+    getLiveCatalogStats()
+  ]);
   const typoResult = detectAndCorrectTypos(cleanPrompt, allCommands);
   const effectivePrompt = typoResult.hasTypo ? typoResult.correctedQuery : cleanPrompt;
   const searchQuery = augmentQueryWithSession(effectivePrompt, activeSession);
+  const overviewMode = isCatalogOverviewQuery(cleanPrompt);
+
+  const cmdCountLabel = `${catalogStats.totalCommands}+`;
+  const trigCountLabel = `${catalogStats.totalTriggers.toLocaleString('en-US')}+`;
 
   const sessionExpSec = activeSession ? Math.floor(activeSession.expiresAt / 1000) : 0;
   if (detectedLang === 'Tanglish') {
     await reportProgress(
-      `Tanglish intent detected: "${shortPrompt}"... Scanning Athena catalog...`,
+      `Tanglish intent detected: "${shortPrompt}"... Scanning ${cmdCountLabel} commands...`,
       `Athena Prime is synthesizing guidance in fluent Tanglish (Tamil + English)...`
     );
   } else if (detectedLang === 'Tamil') {
@@ -987,49 +1045,59 @@ export async function generateAthenaGuideResponse(userQuestion, { guild, user, m
     );
   } else if (typoResult.hasTypo) {
     await reportProgress(
-      `Fuzzy match: detected typo "${typoResult.originalToken}" \u2192 Interpreted as "!${typoResult.correctedCommand}"...`,
-      `Auto-correcting query across 254 commands and catalog of 400+ aliases...`
+      `Fuzzy match: detected typo "${typoResult.originalToken}" \u2192 Interpreted as "${prefix}${typoResult.correctedCommand}"...`,
+      `Auto-correcting query across ${catalogStats.totalCommands} commands and ${trigCountLabel} aliases...`
     );
   } else {
     await reportProgress(
       activeSession && activeSession.turnCount >= 1
-        ? `Scanning catalog & analyzing follow-up (Turn #${activeSession.turnCount + 1}) for: "${shortPrompt}"...`
-        : `Athena Prime is scanning catalog of 250+ commands & detecting intent for: "${shortPrompt}"...`,
+        ? `Scanning ${cmdCountLabel} commands & analyzing follow-up (Turn #${activeSession.turnCount + 1}) for: "${shortPrompt}"...`
+        : `Athena Prime is checking ${cmdCountLabel} live commands (${trigCountLabel} triggers) for: "${shortPrompt}"...`,
       activeSession && activeSession.turnCount >= 1
         ? `Thread active (rolling timer expires <t:${sessionExpSec}:R>) • Correlating with previous turns...`
-        : `Analyzing command catalog and matching user keywords across system registries...`
+        : `Inspecting command registry, slash availability, permissions & source files...`
     );
   }
 
   const knowledge = findRelevantKnowledge(searchQuery, prefix, allCommands);
-  const codeSnippets = await searchCodebase(searchQuery, { maxSnippets: 5, snippetLines: 45 });
+  const codeQuery = typoResult.correctedCommand && !searchQuery.toLowerCase().includes(typoResult.correctedCommand.toLowerCase())
+    ? `${searchQuery} ${typoResult.correctedCommand}`
+    : searchQuery;
+  const codeSnippets = await searchCodebase(codeQuery, { maxSnippets: 5, snippetLines: 45 });
   const codeContext = formatCodebaseContext(codeSnippets);
 
-  // Permissions-aware clearance evaluation
-  const primaryCmd = (knowledge.matchedCommands.length > 0) ? knowledge.matchedCommands[0].name : (typoResult.hasTypo ? typoResult.correctedCommand : (activeSession?.primaryCommand || ''));
-  const primaryCmdMeta = (knowledge.matchedCommands.length > 0) ? knowledge.matchedCommands[0] : null;
+  // Permissions-aware & live runtime disable-state evaluation
+  const primaryCmd = (knowledge.matchedCommands.length > 0) ? knowledge.matchedCommands[0].name : (typoResult.correctedCommand || (activeSession?.primaryCommand || ''));
+  const primaryCmdMeta = (knowledge.matchedCommands.length > 0)
+    ? knowledge.matchedCommands[0]
+    : (primaryCmd ? allCommands.find(c => c.name.toLowerCase() === primaryCmd.toLowerCase()) || null : null);
   const memberClearance = await resolveMemberClearance(guild, user, member);
   const requiredClearance = getCommandClearanceRequirement(primaryCmd, primaryCmdMeta);
-  const canExecute = canMemberExecuteCommand(memberClearance, requiredClearance);
+  const canExecute = canMemberExecuteCommand(memberClearance, requiredClearance, { cmdName: primaryCmd, userId: user?.id, guild });
+
+  const isGloballyDisabled = primaryCmd
+    ? Boolean(db.isCommandGloballyDisabled?.(primaryCmd, primaryCmdMeta?.category))
+    : false;
+  const isMaintenanceOn = Boolean(db.cache?.maintenanceMode?.enabled);
+  const isRegisteredLive = Boolean(primaryCmd && (liveCommandMap.has(primaryCmd.toLowerCase()) || allCommands.some(c => c.name.toLowerCase() === primaryCmd.toLowerCase())));
 
   // One-click action buttons and user-requested buttons
   const requestedButton = detectRequestedButton(cleanPrompt, primaryCmd);
   const actionButtons = getCommandActionButtons(primaryCmd, cleanPrompt, requestedButton, primaryCmdMeta);
 
-  // Check if requested capability exists in Athena Prime's command matrix
+  // Check if requested capability exists in Athena Prime's live command matrix
   const maxCmdScore = knowledge.matchedCommands.length > 0 ? knowledge.matchedCommands[0].score : 0;
   const maxTopicScore = knowledge.matchedTopics.length > 0 ? knowledge.matchedTopics[0].score : 0;
-  const hasStrongSnippets = codeSnippets.length > 0 && codeSnippets.some(s => s.score >= 20);
-  const isFoundInBot = (maxCmdScore >= 16) || (maxTopicScore >= 16) || hasStrongSnippets || typoResult.hasTypo;
+  const maxModuleScore = (overviewMode && helpModules.length > 0) ? 20 : 0;
+  const hasStrongSnippets = codeSnippets.length > 0 && codeSnippets.some(s => s.score >= 25);
+  const isFoundInBot = (maxCmdScore >= 14) || (maxTopicScore >= 14) || (maxModuleScore >= 16) || hasStrongSnippets || typoResult.hasTypo || overviewMode;
 
   if (!isFoundInBot) {
-    await sleep(700);
     await reportProgress(
-      `Verifying catalog of 254 commands & scanning repository modules...`,
-      `Query check: analyzing whether requested capability exists in Athena's command matrix...`
+      `Verified ${catalogStats.totalCommands} commands (${trigCountLabel} triggers) — feature not present.`,
+      `Synthesizing honest availability report & closest real Athena commands...`
     );
-    await sleep(700);
-    const notFoundText = buildFeatureNotFoundResponse(cleanPrompt, prefix);
+    const notFoundText = buildFeatureNotFoundResponse(cleanPrompt, prefix, catalogStats);
     return {
       success: true,
       text: formatAIToGreyMarkdown(notFoundText),
@@ -1040,7 +1108,19 @@ export async function generateAthenaGuideResponse(userQuestion, { guild, user, m
     };
   }
 
-  // Discover which real files Athena is reading and diving into
+  // Build live feature & command overview summary when the user asks about Athena's total features/commands
+  const liveOverviewBlock = overviewMode
+    ? [
+        '=== ATHENA LIVE FEATURE & COMMAND CATALOG SUMMARY ===',
+        `• Total Unique Commands: ${catalogStats.totalCommands} commands`,
+        `• Total Invokable Triggers (Commands + Aliases): ${catalogStats.totalTriggers} triggers`,
+        `• Feature Suites (${catalogStats.totalModules} Suites): ${helpModules.map(m => m.shortLabel || m.label).join(', ')}`,
+        `• Global Slash Commands: ${catalogStats.slashCount} commands synced as /slash commands (Discord caps global slash commands at 100); all ${catalogStats.totalCommands} commands work seamlessly with the server prefix \`${prefix}\`.`,
+        ''
+      ].join('\n')
+    : '';
+
+  // Discover real source files analyzed
   const discoveredFiles = new Set();
   for (const snippet of codeSnippets) {
     if (snippet.file) {
@@ -1062,27 +1142,14 @@ export async function generateAthenaGuideResponse(userQuestion, { guild, user, m
   } else if (fileList.length === 2) {
     filesDisplay = `\`${fileList[0]}\` & \`${fileList[1]}\``;
   } else if (fileList.length >= 3) {
-    filesDisplay = `\`${fileList[0]}\`, \`${fileList[1]}\`${fileList.length > 2 ? ` & \`${fileList[2]}\`` : ''}`;
+    filesDisplay = `\`${fileList[0]}\`, \`${fileList[1]}\` & \`${fileList[2]}\``;
   } else {
     filesDisplay = '`src/commands/` & `src/utils/`';
   }
 
-  await sleep(850);
   await reportProgress(
-    `Reading & diving deep into ${filesDisplay}...`,
-    `Parsing function declarations, execution routes & live source code implementations...`
-  );
-
-  await sleep(900);
-  await reportProgress(
-    `Analyzing execution pipeline, permissions & database persistence...`,
-    `Cross-examining Discord API interactions and state schemas in \`src/database.js\`...`
-  );
-
-  await sleep(900);
-  await reportProgress(
-    `Synthesizing step-by-step guidance & neural reasoning (almost done)...`,
-    `Structuring clear user instructions, architectural breakdown & code citations...`
+    `Inspecting ${filesDisplay} & live command registry...`,
+    `Verifying exact syntax, slash status, aliases, permissions & database state...`
   );
 
   // 2. Build the persona and instruction prompt
@@ -1163,30 +1230,27 @@ export async function generateAthenaGuideResponse(userQuestion, { guild, user, m
       : '',
     languageDirective,
     '',
+    'CRITICAL LIVE AVAILABILITY & CATALOG GROUND TRUTH:',
+    `• Live Catalog Size: ${catalogStats.totalCommands} unique commands & ${catalogStats.totalTriggers} triggers (including aliases) across ${catalogStats.totalModules} feature suites (${catalogStats.slashCount} synced global /slash slots; NEVER say Athena only has 250 or 254 features!).`,
+    primaryCmd
+      ? `• Target Command Live Status: \`${prefix}${primaryCmd}\` — Registered: ${isRegisteredLive ? 'YES' : 'NO'} | Globally Disabled: ${isGloballyDisabled ? 'YES (Disabled by Bot Owner)' : 'NO (Enabled)'} | Maintenance Mode: ${isMaintenanceOn ? 'ACTIVE' : 'OFF'} | Slash Support: ${primaryCmdMeta?.hasSlash ? `YES (/${primaryCmd})` : 'Prefix Only (not in 100 global slash slots)'}`
+      : `• Query Scope: Catalog/Feature discovery across all ${catalogStats.totalCommands} live commands.`,
+    '• If a command or feature IS NOT present in Athena\'s live codebase below, explicitly say "Not Available in Athena" without inventing commands.',
+    '• If a command IS globally disabled or Prefix-Only, tell the user clearly so they know whether it works right now and whether `/slash` works.',
+    '',
     'CRITICAL GROUND TRUTH & ANTI-HALLUCINATION RULES:',
-    '- Ground every command, feature, parameter, option, and theme STRICTLY in the provided BOT SOURCE CODE and Ground Truth Knowledge Base.',
-    '- ZERO TOLERANCE FOR FAKE COMMANDS: Never invent, guess, or fabricate fake commands (such as inventing `!rateedit` when the real command is `!rate <#channel>`, or inventing `!setup security` when the real command is `!security enable all`). If a user asks with an incorrect command name, typo, or alias, you MUST guide them directly to the real command name and syntax.',
-    '- If a requested feature genuinely does not exist in Athena, honestly state that Athena does not have this capability rather than inventing fake steps.',
-    '- Conduct a deep-dive analysis into the provided source code, explaining both the user-facing command instructions AND the underlying code architecture.',
-    '- You MUST ALWAYS include a dedicated section at the end of your response explicitly citing where in the source code you deep-dived and analyzed the answer from, including file paths and line ranges.',
-    '- Structure your response clearly with these sections:',
-    '  1. **__Direct Overview:__** Direct, authoritative answer explaining the capability or answering the user\'s question.',
-    '  2. **__Step-by-Step Instructions:__** Actionable, numbered step-by-step guidance on how to use, configure, or toggle the feature (e.g. Step 1: Requirements & Clearance, Step 2: Running command, Step 3: Options & verification).',
-    '  3. **__Under-the-Hood Architecture:__** Deep technical breakdown of how the engine operates behind the scenes (database persistence, Discord REST API, canvas rendering, audit logs, etc.).',
-    '  4. **__Source Code Deep Dive & Analysis:__** Explicitly cite ONLY the real source code files provided in the BOT SOURCE CODE context above (e.g. `src/commands/news.js`, `src/commands/ticketpanel.js`, `src/commands/rate.js`), explaining what each real file implements based strictly on its code. Never hallucinate line ranges or invent files not in the provided code snippets.',
+    '- Ground every command, feature, parameter, option, and availability claim STRICTLY in the live catalog, BOT SOURCE CODE, and Ground Truth Knowledge Base.',
+    '- ZERO TOLERANCE FOR FAKE COMMANDS: Never invent or fabricate commands or nonexistent `/slash` variants. Always give the exact real prefix syntax (`' + prefix + 'command <args>`) and any working aliases first.',
+    '- Make instructions EASY to understand and immediately usable:',
+    '  1. **__Availability & Access:__** Available or Not (+ Enabled/Disabled state, Prefix vs `/Slash` status, Aliases, Required Clearance & whether THIS user can run it right now).',
+    '  2. **__How to Use Easily:__** Clear numbered steps with exact copy-paste command syntax (`' + prefix + '...`) and real examples/subcommands.',
+    '  3. **__Key Features (From Athena Code):__** What the command/system actually does behind the scenes.',
+    '  4. **__Source Code References:__** Cite ONLY real `src/...` files and verified line ranges from the context below.',
     '',
     'CRITICAL EXECUTION MODALITY & PREFIX-FIRST TEACHING RULES:',
-    '- 1. UNIVERSAL PREFIX-FIRST INSTRUCTION MANDATE: You MUST ALWAYS teach the user how to configure, execute, and use features using the server\'s prefix (`' + prefix + 'command <args>`) FIRST as the primary, universal instruction method. In Discord, global slash commands are capped at 100, meaning many commands are Prefix-Only. Furthermore, prefix commands are 100% reliable, immediate, and never fail registration.',
-    '- 2. EXPLICIT SLASH COMMAND STATUS & AVAILABILITY: For EVERY command or feature you explain, you MUST explicitly inform the user whether a Discord slash command (`/command`) is available or if the feature is Prefix-Only:',
-    '  • If Dual Execution (Prefix & Slash Supported): Mention that the user can also execute it as a slash command (`/command <args>`) if they prefer slash interactions.',
-    '  • If Prefix Only: State explicitly: "Slash command is NOT available for this feature; execute it using the prefix command `' + prefix + 'command <args>`."',
-    '  • If Slash Only: State that it is executed via `/command <args>`.',
-    '- 3. COMPLETE STEP-BY-STEP OPERATIONAL DETAILS: For every command/feature, provide all practical details to make it work:',
-    '  • Clearance & Prerequisites: exact permission (Server Owner, Extra Owner, Administrator, Moderate Members, or standard Member) and role hierarchy requirement (Athena role above managed roles).',
-    '  • Exact Arguments: clearly differentiate between `<required>` and `[optional]` parameters, noting expected formats (channel mentions `<#channel>`, user mentions `<@user>`, durations `5m/1h`, URLs, choices).',
-    '  • Interactive UI Steps: if the command opens an interactive dashboard, button row, or modal (e.g. `!ticketpanel`, `!rate`, `!learn`), describe what buttons/dropdowns appear and what to click.',
-    '  • Database State & Persistence: mention which SQLite database methods or tables persist the configuration (e.g. `db.setNewsSetup`, `db.setRateChannel`, `db.updateGuildConfig`).',
-    '  • Live Verification: tell the user how to test and verify that the command took effect (e.g. checking confirmation embed, checking `#security-logs`, or running a status command).',
+    '- 1. ALWAYS teach prefix syntax (`' + prefix + 'command <args>`) FIRST so users get a command that works 100% of the time.',
+    '- 2. ONLY mention `/command` as available if `Slash Command Availability` says it is registered; otherwise explicitly tell them it is Prefix-Only.',
+    '- 3. Differentiate `<required>` vs `[optional]` arguments, mention interactive buttons/modals if the command uses a panel, and explain how to verify it worked.',
     '',
     'CRITICAL INTERACTIVE ONE-CLICK ACTION BUTTONS DIRECTIVE:',
     '- Athena equips one-click grey action buttons directly on the Discord response card: ' + (actionButtons.map(b => `[${b.label}]`).join(', ') || 'One-Click Actions') + '.',
@@ -1323,6 +1387,7 @@ export async function generateAthenaGuideResponse(userQuestion, { guild, user, m
     '- Complete all sentences cleanly. Never cut off or truncate.',
     '- Discord Display Length Constraint: Keep your total response under 2,600 characters so the entire guide renders completely without truncation. Provide precise, direct setup commands and key syntax without unnecessary filler.',
     '',
+    liveOverviewBlock,
     codeContext ? codeContext + '\n' : '',
     'Ground Truth Knowledge Base (Current Live State):',
     knowledge.rawContext
@@ -1359,7 +1424,13 @@ export async function generateAthenaGuideResponse(userQuestion, { guild, user, m
 
   if (!aiResult.success) {
     // Dynamic codebase synthesizer in case all external AI edge endpoints are offline
-    const fallbackText = buildDynamicCodeGuide(cleanPrompt, knowledge, prefix, codeSnippets, memberClearance, requiredClearance, canExecute, typoResult, actionButtons, requestedButton, detectedLang);
+    const fallbackText = buildDynamicCodeGuide(cleanPrompt, knowledge, prefix, codeSnippets, memberClearance, requiredClearance, canExecute, typoResult, actionButtons, requestedButton, detectedLang, {
+      catalogStats,
+      isRegisteredLive,
+      isGloballyDisabled,
+      isMaintenanceOn,
+      overviewMode
+    });
     const suggestions = generateFollowUpSuggestions(primaryCmd, primaryCmdMeta, cleanPrompt, fallbackText, memberClearance, canExecute);
     const updatedSession = recordGuideTurn(guild?.id, user?.id, channelId, cleanPrompt, {
       matchedCommands: knowledge.matchedCommands,
@@ -1459,15 +1530,44 @@ export async function generateAthenaGuideResponse(userQuestion, { guild, user, m
  * Dynamic codebase synthesizer that analyzes real source code snippets on the fly
  * without ANY hardcoded presets or query-specific if-branches.
  */
-function buildDynamicCodeGuide(prompt, knowledge, prefix = '!', codeSnippets = [], memberClearance = null, requiredClearance = null, canExecute = true, typoResult = null, actionButtons = [], requestedButton = null, language = 'English') {
+function buildDynamicCodeGuide(prompt, knowledge, prefix = '!', codeSnippets = [], memberClearance = null, requiredClearance = null, canExecute = true, typoResult = null, actionButtons = [], requestedButton = null, language = 'English', runtimeMeta = {}) {
   const cleanPrompt = (prompt || '').trim();
   const isTanglish = language === 'Tanglish';
+  const catalogStats = runtimeMeta?.catalogStats || {
+    totalCommands: new Set(liveCommandMap.values()).size || 397,
+    totalTriggers: liveCommandMap.size || 1405,
+    totalModules: helpModules.length || 25,
+    slashCount: 100
+  };
+  const { isRegisteredLive = true, isGloballyDisabled = false, isMaintenanceOn = false, overviewMode = false } = runtimeMeta || {};
 
-  // 1. Dynamically scan code snippets for primary command definitions
+  // 1. Prioritize authoritative knowledge.matchedCommands first (merged from commandDirectory + loader), then snippet scan
   let primaryCmd = null;
-  const detectedCmds = [];
+  if (knowledge?.matchedCommands && knowledge.matchedCommands.length > 0) {
+    const kCmd = knowledge.matchedCommands[0];
+    primaryCmd = {
+      name: kCmd.name,
+      aliases: kCmd.aliases || [],
+      description: kCmd.purpose || kCmd.description,
+      category: kCmd.category,
+      choices: kCmd.choices || [],
+      options: kCmd.options || [],
+      syntax: kCmd.syntax,
+      primaryPrefixSyntax: kCmd.primaryPrefixSyntax,
+      syntaxLines: kCmd.syntaxLines || [],
+      hasSlash: Boolean(kCmd.hasSlash),
+      executionMode: kCmd.executionMode,
+      slashAlternative: kCmd.slashAlternative,
+      clearance: kCmd.clearance,
+      architecture: kCmd.architecture,
+      file: kCmd.file,
+      lineNum: kCmd.lineNum
+    };
+  }
 
+  const detectedCmds = [];
   for (const snip of codeSnippets) {
+    if (primaryCmd) break;
     const lines = snip.code.split('\n');
     for (let i = 0; i < lines.length; i++) {
       const nameMatch = lines[i].match(/^\s*name:\s*['"]([a-zA-Z0-9_-]+)['"]/);
@@ -1477,9 +1577,6 @@ function buildDynamicCodeGuide(prompt, knowledge, prefix = '!', codeSnippets = [
         let category = '';
         let choices = [];
         let isTopLevel = false;
-        let hasPrefix = false;
-        let hasSlash = false;
-        let slashHidden = false;
 
         for (let j = Math.max(0, i - 4); j < Math.min(lines.length, i + 35); j++) {
           const l = lines[j];
@@ -1489,44 +1586,22 @@ function buildDynamicCodeGuide(prompt, knowledge, prefix = '!', codeSnippets = [
           if (cm && !category) category = cm[1];
           const chm = l.match(/value:\s*['"]([a-zA-Z0-9_-]+)['"]/);
           if (chm && !choices.includes(chm[1])) choices.push(chm[1]);
-          if (l.includes('executePrefix')) {
-            hasPrefix = true;
-            isTopLevel = true;
-          }
-          if (l.includes('executeSlash')) {
-            hasSlash = true;
-            isTopLevel = true;
-          }
-          if (l.includes('slashHidden: true') || l.includes('slashHidden:true')) {
-            slashHidden = true;
-          }
-          if (l.includes('category:')) {
+          if (l.includes('executePrefix') || l.includes('executeSlash') || l.includes('category:')) {
             isTopLevel = true;
           }
         }
-
-        if (slashHidden) hasSlash = false;
-        let executionMode = 'Prefix Only';
-        if (hasPrefix && hasSlash) executionMode = 'Dual Execution (Prefix & Slash Supported)';
-        else if (hasPrefix && !hasSlash) executionMode = 'Prefix Only';
-        else if (!hasPrefix && hasSlash) executionMode = 'Slash Command Only';
-        else {
-          executionMode = 'Prefix Supported';
-          hasPrefix = true;
-        }
-
-        const slashAlternative = hasSlash ? `/${cmdName} (Slash Command Available)` : 'Not Available as a Slash Command (Prefix Only)';
 
         if (isTopLevel && !detectedCmds.some(c => c.name === cmdName)) {
           const entry = {
             name: cmdName,
+            aliases: [],
             description: desc,
             category: category || snip.role,
             choices,
-            hasPrefix,
-            hasSlash,
-            executionMode,
-            slashAlternative,
+            hasPrefix: true,
+            hasSlash: false,
+            executionMode: 'Prefix Supported',
+            slashAlternative: 'Check Slash Status',
             file: snip.file,
             lineNum: snip.startLine + i
           };
@@ -1535,23 +1610,6 @@ function buildDynamicCodeGuide(prompt, knowledge, prefix = '!', codeSnippets = [
         }
       }
     }
-  }
-
-  // Fallback to matched knowledge commands if snippets didn't capture a declaration header
-  if (!primaryCmd && knowledge.matchedCommands && knowledge.matchedCommands.length > 0) {
-    const kCmd = knowledge.matchedCommands[0];
-    primaryCmd = {
-      name: kCmd.name,
-      description: kCmd.purpose || kCmd.description,
-      category: kCmd.category,
-      choices: [],
-      syntax: kCmd.syntax,
-      primaryPrefixSyntax: kCmd.primaryPrefixSyntax,
-      executionMode: kCmd.executionMode,
-      slashAlternative: kCmd.slashAlternative,
-      clearance: kCmd.clearance,
-      architecture: kCmd.architecture
-    };
   }
 
   // Detect database operations and system calls directly from the extracted code
@@ -1582,23 +1640,40 @@ function buildDynamicCodeGuide(prompt, knowledge, prefix = '!', codeSnippets = [
     parts.push(`> **Interpreted as \`!${typoResult.correctedCommand}\` (auto-corrected from \`${typoResult.originalToken}\`)**\n`);
   }
 
-  // --- Title & Overview ---
-  if (primaryCmd) {
-    parts.push(`**__${primaryCmd.name.toUpperCase()} — Code Analysis & Step-by-Step Guide__**\n`);
-    if (isTanglish) {
-      if (primaryCmd.name === 'serverstats' || /member\s*count/i.test(cleanPrompt)) {
-        parts.push(`• **__Direct Overview:__** Athena Prime-la server member count paakka rendu official methods irukku:\n  1. **Live Dynamic Voice Channel Counters:** \`${prefix}serverstats setup\` run panna, Server Stats category keezha live member counts (Total, Humans, Bots) kaattum voice channels create aagum.\n  2. **Welcome & Leave Messages:** \`${prefix}welcome\` panel-la \`{membercount}\` placeholder use panni greetings-la dynamic member count kaattalaam.`);
-      } else {
-        parts.push(`• **__Direct Overview:__** Athena Prime-la \`${primaryCmd.name}\` module: ${primaryCmd.description || 'Autonomous Discord system implementation.'}`);
-      }
-    } else {
-      parts.push(`• **__Direct Overview:__** ${primaryCmd.description || `Autonomous module implementation within Athena Prime.`}`);
+  // --- Title & Live Availability Overview ---
+  if (overviewMode && !primaryCmd) {
+    parts.push(`**__Athena Prime Live Feature & Command Catalog (${catalogStats.totalCommands} Commands • ${catalogStats.totalTriggers.toLocaleString('en-US')}+ Triggers)__**\n`);
+    parts.push(isTanglish
+      ? `• **__Availability:__** Athena Prime-la ippo **${catalogStats.totalCommands} commands** (${catalogStats.totalTriggers.toLocaleString('en-US')}+ triggers & aliases) **${catalogStats.totalModules} feature suites**-la active-aa irukku.`
+      : `• **__Availability & Access:__** Athena Prime actively supports **${catalogStats.totalCommands} unique commands** (${catalogStats.totalTriggers.toLocaleString('en-US')}+ triggers with aliases) across **${catalogStats.totalModules} feature suites** (${catalogStats.slashCount} global \`/slash\` slots + all \`${prefix}command\` triggers).`);
+    parts.push(`\n• **__Available Feature Suites (Browse with \`${prefix}help\`):__**`);
+    for (const mod of helpModules.slice(0, 12)) {
+      const sample = (mod.commands || []).find(l => typeof l === 'string' && l.trim().startsWith('`'));
+      parts.push(`  -# ${BULLET_EMOJI} **${mod.shortLabel || mod.label}:** ${sample ? sample.replace(/`/g, '').slice(0, 90) : mod.category}`);
     }
+  } else if (primaryCmd) {
+    const aliasText = (primaryCmd.aliases && primaryCmd.aliases.length > 0)
+      ? primaryCmd.aliases.slice(0, 8).map(a => `\`${prefix}${a}\``).join(', ')
+      : '`None`';
+    const liveStatusStr = isGloballyDisabled
+      ? 'Disabled Globally by Bot Owner'
+      : (isMaintenanceOn ? 'Maintenance Mode Active' : (isRegisteredLive ? 'Available & Active' : 'Available in Code'));
+    const slashText = primaryCmd.hasSlash
+      ? `Yes — \`/${primaryCmd.name}\` is live (plus prefix \`${prefix}${primaryCmd.name}\`)`
+      : `Prefix Only — \`/${primaryCmd.name}\` is not in the 100 global slash slots; use \`${prefix}${primaryCmd.name}\``;
+
+    parts.push(`**__${prefix}${primaryCmd.name.toUpperCase()} — Availability & Easy Guide__**\n`);
+    parts.push(isTanglish
+      ? `• **__Availability & Access:__** **${liveStatusStr}** • Slash: ${slashText} • Aliases: ${aliasText}`
+      : `• **__Availability & Access:__** **${liveStatusStr}** • **Slash:** ${slashText} • **Aliases:** ${aliasText}`);
+    parts.push(isTanglish
+      ? `• **__Enna Pannum:__** ${primaryCmd.description || 'Autonomous Discord system implementation.'}`
+      : `• **__What It Does:__** ${primaryCmd.description || `Autonomous module implementation within Athena Prime.`}`);
   } else {
     parts.push(`**__Athena Code Analysis & Step-by-Step Guide__**\n`);
     parts.push(isTanglish
-      ? `• **__Direct Overview:__** Source code deep-dive conducted for: *${cleanPrompt}*. Athena repository-la irundhu live parameters extract panniyachu.`
-      : `• **__Direct Overview:__** Source code deep-dive conducted for: *${cleanPrompt}*. Extracted live parameters and execution flow directly from the repository.`);
+      ? `• **__Direct Overview:__** Source code deep-dive conducted for: *${cleanPrompt}*. Athena repository-la **${catalogStats.totalCommands}+ commands** irukku.`
+      : `• **__Direct Overview:__** Verified live across **${catalogStats.totalCommands} commands** (${catalogStats.totalTriggers.toLocaleString('en-US')}+ triggers) for: *${cleanPrompt}*.`);
   }
 
   if (!canExecute && memberClearance) {
@@ -1606,47 +1681,38 @@ function buildDynamicCodeGuide(prompt, knowledge, prefix = '!', codeSnippets = [
       parts.push(`\n-# **__Notice:__** Indha command-ku **__${requiredClearance?.label || 'Extra Owner'}__** clearance thevaipPadum.`);
       parts.push(`-# Neenga **__${memberClearance.label}__** aaga irupadhala direct execution mudiyadhu, but server protection system epdi work aagudhu-nu kizhe paarkalam:\n`);
     } else {
-      parts.push(`\n-# **__Notice:__** This command requires **__${requiredClearance?.label || 'Extra Owner'}__** clearance.`);
-      parts.push(`-# As a **__${memberClearance.label}__**, you do not possess Extra Owner or Server Owner clearance to execute this command directly, but here is an overview of how the system operates server-wide:\n`);
+      parts.push(`\n-# **__Your Access:__** Locked — requires **__${requiredClearance?.label || 'Extra Owner'}__** clearance (Your role: **__${memberClearance.label}__**).\n`);
     }
-  } else if (memberClearance?.isExtraOwner || memberClearance?.isServerOwner || memberClearance?.isBotOwner) {
-    parts.push(`\n-# **__Clearance:__** **__Authorized (${memberClearance.label})__** • Full ownership clearance granted for this command.\n`);
+  } else if (memberClearance) {
+    parts.push(`\n-# **__Your Access:__** Ready to Use (${memberClearance.label}) • Clearance: \`${requiredClearance?.label || 'Public'}\`.\n`);
   }
 
-  // --- Step-by-Step Guidance ---
-  parts.push(`\n• **__Step-by-Step Instructions:__**`);
+  // --- Easy Step-by-Step Usage ---
+  parts.push(`\n• **__How to Use Easily:__**`);
 
-  // Step 1: Clearance & Prerequisites
-  const isElevated = primaryCmd && (primaryCmd.category === 'security' || (primaryCmd.description || '').toLowerCase().includes('owner') || (primaryCmd.description || '').toLowerCase().includes('admin'));
-  const clearanceText = requiredClearance?.label || (isElevated ? 'Extra Owner (or Server Owner)' : '@everyone (Standard User)');
-  const memberStatus = canExecute 
-    ? `Authorized: ${memberClearance?.label || 'Authorized'}` 
-    : `Requires elevated clearance (Your role: ${memberClearance?.label || 'Community Member'})`;
+  const clearanceText = requiredClearance?.label || 'Public (Everyone)';
   parts.push(isTanglish
-    ? `  -# ${BULLET_EMOJI} **__Step 1: Clearance & Role Hierarchy:__** Thevaipadum clearance: \`${clearanceText}\` • [${memberStatus}]. Server Settings-la Athena-voda bot role managed roles-ku mela irukkanum.`
-    : `  -# ${BULLET_EMOJI} **__Step 1: Clearance & Role Hierarchy:__** Requires clearance: \`${clearanceText}\` • [${memberStatus}]. Ensure Athena's bot role is positioned above target managed roles in Server Settings.`);
+    ? `  -# ${BULLET_EMOJI} **__Clearance:__** \`${clearanceText}\`.`
+    : `  -# ${BULLET_EMOJI} **__Who Can Run It:__** \`${clearanceText}\`.`);
 
-  // Step 2: Running command & choices
   if (primaryCmd) {
-    const cmdSyntax = primaryCmd.primaryPrefixSyntax || (primaryCmd.syntax ? primaryCmd.syntax.replace(/!/g, prefix) : `${prefix}${primaryCmd.name}`);
-    parts.push(`  -# ${BULLET_EMOJI} **__Step 2: Primary Execution (Prefix First):__** \`${cmdSyntax}\``);
-    parts.push(`    -# ${BULLET_EMOJI} **__Execution Modality:__** \`${primaryCmd.executionMode || 'Prefix Supported'}\``);
-    parts.push(`    -# ${BULLET_EMOJI} **__Slash Command Availability:__** \`${primaryCmd.slashAlternative || (primaryCmd.hasSlash ? `/${primaryCmd.name}` : (isTanglish ? 'Slash Command illai (Prefix Only)' : 'Not Available as a Slash Command (Prefix Only)'))}\``);
-
-    if (primaryCmd.choices && primaryCmd.choices.length > 0) {
-      parts.push(`    -# Supported choices & subcommands: ${primaryCmd.choices.map(c => `\`${c}\``).join(', ')}.`);
-      // Add detailed sub-step for choices found in code
-      for (const choice of primaryCmd.choices.slice(0, 4)) {
-        parts.push(`    -# \u2014 \`${prefix}${primaryCmd.name} ${choice}\``);
+    const cmdSyntax = (primaryCmd.primaryPrefixSyntax || (primaryCmd.syntax ? primaryCmd.syntax.replace(/!/g, prefix) : `${prefix}${primaryCmd.name}`)).replace(/!/g, prefix);
+    parts.push(`  -# ${BULLET_EMOJI} **__Copy-Paste Command:__** \`${cmdSyntax}\``);
+    if (Array.isArray(primaryCmd.syntaxLines) && primaryCmd.syntaxLines.length > 0) {
+      for (const sLine of primaryCmd.syntaxLines.slice(0, 4)) {
+        parts.push(`    -# \u2022 ${sLine.replace(/!/g, prefix)}`);
       }
+    } else if (primaryCmd.choices && primaryCmd.choices.length > 0) {
+      parts.push(`    -# Subcommands / choices: ${primaryCmd.choices.slice(0, 6).map(c => `\`${prefix}${primaryCmd.name} ${c}\``).join(', ')}`);
+    } else if (Array.isArray(primaryCmd.options) && primaryCmd.options.length > 0) {
+      const optHints = primaryCmd.options.slice(0, 4).map(o => `\`${o.required ? `<${o.name}>` : `[${o.name}]`}\`${o.description ? ` (${o.description.slice(0, 45)})` : ''}`);
+      parts.push(`    -# Parameters: ${optHints.join(' • ')}`);
     }
   } else if (knowledge.matchedCommands.length > 0) {
     const cmd = knowledge.matchedCommands[0];
-    parts.push(`  -# ${BULLET_EMOJI} **__Step 2: Primary Execution (Prefix First):__** \`${(cmd.primaryPrefixSyntax || cmd.syntax).replace(/!/g, prefix)}\` \u2014 ${cmd.purpose}`);
-    parts.push(`    -# ${BULLET_EMOJI} **__Execution Modality:__** \`${cmd.executionMode || 'Prefix Supported'}\``);
-    parts.push(`    -# ${BULLET_EMOJI} **__Slash Command Availability:__** \`${cmd.slashAlternative || (cmd.hasSlash ? `/${cmd.name}` : (isTanglish ? 'Slash Command illai (Prefix Only)' : 'Not Available as a Slash Command (Prefix Only)'))}\``);
-  } else {
-    parts.push(`  -# ${BULLET_EMOJI} **__Step 2: Command Execution:__** Execute the relevant module command using the server prefix \`${prefix}\` as identified in the source snippets below.`);
+    parts.push(`  -# ${BULLET_EMOJI} **__Copy-Paste Command:__** \`${(cmd.primaryPrefixSyntax || cmd.syntax).replace(/!/g, prefix)}\` \u2014 ${cmd.purpose}`);
+  } else if (!overviewMode) {
+    parts.push(`  -# ${BULLET_EMOJI} **__Command Execution:__** Run \`${prefix}help\` or the matching command from the source citations below.`);
   }
 
   // Step 3: Verification & Inspection
@@ -1718,14 +1784,17 @@ function buildDynamicCodeGuide(prompt, knowledge, prefix = '!', codeSnippets = [
  * Builds the Interactive Guidance Hub when !athena is called without arguments
  */
 export function buildGuideHubContainer(guild, user, prefix = '!') {
+  const uniqueCmdCount = new Set(liveCommandMap.values()).size || 397;
+  const totalTriggersCount = liveCommandMap.size || 1405;
+  const userLabel = user ? formatUserLink(user, guild) : 'Member';
   const container = {
     type: 17,
     components: [
       {
         type: 10,
         content: `# ${getRandomHeadingGlyph()} Athena Prime System Guide & Intelligence Hub | ${TICK}\n` +
-          `-# Greetings, <@${user.id}>. I am **Athena Prime**, your server's autonomous guardian and system intelligence.\n` +
-          `-# Ask me anything about my **245+ commands**, server configurations, or security architectures to receive step-by-step instructions tailored to your needs.`
+          `-# Greetings, ${userLabel}. I am **Athena Prime**, your server's autonomous guardian and system intelligence.\n` +
+          `-# Ask me if a command is available, how to use any of my **${uniqueCmdCount}+ commands (${totalTriggersCount.toLocaleString('en-US')}+ triggers)** easily, or how systems work under the hood.`
       },
       { type: 14, divider: true },
       {
@@ -1802,9 +1871,10 @@ export function buildAthenaGuideContainer(user, query, aiResult, accentColor = '
     ? ` \u00b7 **__Language:__** \`${aiResult.language === 'Tanglish' ? 'Tanglish (Tamil + English)' : aiResult.language}\``
     : '';
 
+  const userRef = user ? formatUserLink(user) : 'Member';
   const headerText =
     `## Athena System Guide & Intelligence | ${TICK}\n` +
-    `-# ${BULLET_EMOJI} **__Member:__** <@${user.id}>${clearanceBadge} \u00b7 **__Model:__** \`${aiResult.model}\` \u00b7 **__Latency:__** \`${aiResult.latencyMs}ms\`\n` +
+    `-# ${BULLET_EMOJI} **__Member:__** ${userRef}${clearanceBadge} \u00b7 **__Model:__** \`${aiResult.model}\` \u00b7 **__Latency:__** \`${aiResult.latencyMs}ms\`\n` +
     `-# ${BULLET_EMOJI} **__Question:__** *${query.length > 130 ? query.slice(0, 127) + '...' : query}*${sourceLine}${threadLine}${permissionNotice}${typoLine}`;
 
   const comps = [
@@ -1957,23 +2027,26 @@ export function buildThinkingContainer(title, detail = '', session = null) {
 /**
  * Authoritative response when a user queries a feature completely absent from Athena Prime
  */
-export function buildFeatureNotFoundResponse(query, prefix = '!') {
+export function buildFeatureNotFoundResponse(query, prefix = '!', catalogStats = null) {
+  const totalCmds = catalogStats?.totalCommands || new Set(liveCommandMap.values()).size || 394;
+  const totalTrigs = catalogStats?.totalTriggers || liveCommandMap.size || 1445;
+  const totalMods = catalogStats?.totalModules || helpModules.length || 25;
   return [
-    `• **__Direct Overview:__** Athena Prime does not currently support **__"${query}"__** — no matching command or module exists in my command matrix.`,
-    `Athena Prime is an autonomous Discord security, antinuke, and server management engine engineered specifically for bulletproof server defense, staff automation, and community engagement.`,
+    `• **__Availability Verdict:__** **Not Available** — Athena Prime does not currently have a built-in command matching **__"${query}"__**.`,
+    `Athena Prime is an autonomous Discord security, antinuke, moderation, voice, media, AI, and community platform with **${totalCmds}+ live commands** (${totalTrigs.toLocaleString('en-US')}+ triggers across **${totalMods} suites**).`,
     ``,
     `• **__System Matrix Scope & Closest Capabilities:__**`,
-    `Athena's core architecture does not implement external features outside of Discord management. If you are looking to configure related server capabilities:`,
-    `> -# ${BULLET_EMOJI} **__Server Protection:__** \`${prefix}security enable all\` (Deploy 32 antinuke modules and unbypassable firewall) / \`${prefix}sectrack\` (Live tracking + explanations)`,
-    `> -# ${BULLET_EMOJI} **__Automated Alerts & Feeds:__** \`${prefix}news setup\` (Automated RSS news syndication) / \`${prefix}setmedia\` (Social media auto-embed)`,
-    `> -# ${BULLET_EMOJI} **__Community & Games:__** \`${prefix}rank\` (Cinematic XP cards) / \`${prefix}rate\` (Edit rating) / \`${prefix}casino\` (Minigames)`,
-    `> -# ${BULLET_EMOJI} **__Support & Staff:__** \`${prefix}ticketpanel\` (Interactive tickets with smart AI triage) / \`${prefix}automod\` (AI toxic shield)`,
-    `> -# ${BULLET_EMOJI} **__Full Command Catalog:__** Run \`${prefix}help\` to explore all 250+ supported commands categorized by domain.`,
+    `If you meant a related feature already built into Athena:`,
+    `> -# ${BULLET_EMOJI} **__Server Protection:__** \`${prefix}security enable all\` (32 antinuke shields + firewall) / \`${prefix}sectrack\` (Live tracking & explanations)`,
+    `> -# ${BULLET_EMOJI} **__Media & Downloads:__** \`${prefix}togif\` (MP4/video to GIF) / \`${prefix}pinterest\` (\`${prefix}pin\`) / \`${prefix}setmedia\` (Auto-embed)`,
+    `> -# ${BULLET_EMOJI} **__Community, Voice & Games:__** \`${prefix}rank\`, \`${prefix}rate\`, \`${prefix}chess\`, \`${prefix}jtc\`, \`${prefix}tts\`, \`${prefix}casino\``,
+    `> -# ${BULLET_EMOJI} **__Support & Staff:__** \`${prefix}ticketpanel\` (Interactive tickets + AI triage) / \`${prefix}automod\` (Filters + AI toxicity shield)`,
+    `> -# ${BULLET_EMOJI} **__Browse All ${totalCmds}+ Commands:__** Run \`${prefix}help\` or ask \`${prefix}athena what commands are available?\`.`,
     ``,
-    `• **__Source Code Deep Dive & Analysis:__**`,
-    `• **__Repository Verification:__** Full deep-dive scan conducted across 254 registered bot commands and core engines in \`src/\`.`,
-    `• **__Match Status:__** 0 matching command declarations or database schemas found for this query.`,
-    `• **__Zero-Hallucination Policy:__** Confirmed absence from codebase. No fake commands or imaginary steps are ever generated.`
+    `• **__Source Code Deep Dive & Verification:__**`,
+    `• **__Repository Verification:__** Live scan completed across all **${totalCmds} registered commands** and **${totalTrigs.toLocaleString('en-US')} command triggers** in \`src/\`.`,
+    `• **__Match Status:__** 0 matching command definitions found for **__"${query}"__**.`,
+    `• **__Zero-Hallucination Policy:__** Confirmed unavailable from live codebase. No fake commands or unimplemented steps are suggested.`
   ].join('\n');
 }
 

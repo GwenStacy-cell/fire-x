@@ -35,10 +35,13 @@ export const SEARCH_STOPWORDS = new Set([
   'both', 'each', 'few', 'more', 'most', 'other', 'some', 'such', 'no', 'nor', 'not', 'only',
   'own', 'same', 'so', 'than', 'too', 'very', 'can', 'will', 'just', 'should', 'now',
   'what', 'which', 'who', 'whom', 'this', 'that', 'these', 'those', 'am', 'been', 'being',
-  'have', 'has', 'had', 'having', 'do', 'does', 'did', 'doing', 'right', 'available', 'available?',
-  'please', 'tell', 'me', 'bot', 'athena', 'use', 'using', 'used', 'cmd', 'command', 'commands',
+  'have', 'has', 'had', 'having', 'do', 'does', 'did', 'doing', 'right', 'available', 'available?', 'availability',
+  'please', 'tell', 'me', 'bot', 'athena', 'use', 'using', 'used', 'cmd', 'command', 'commands', 'easy', 'easily',
   'work', 'works', 'working', 'help', 'explain', 'show', 'make', 'give', 'get', 'want', 'need', 'i',
   'like', 'also', 'know', 'see', 'look', 'find', 'call', 'called', 'would', 'could', 'way', 'ways',
+  'feature', 'features', 'exist', 'exists', 'support', 'supported', 'enable', 'enabled', 'disable', 'disabled',
+  'alias', 'aliases', 'slash', 'prefix', 'syntax', 'usage', 'example', 'examples', 'option', 'options',
+  'subcommand', 'subcommands', 'many', 'much', 'list', 'all', 'own', 'code', 'codes',
   ...TANGLISH_VOCABULARY
 ]);
 
@@ -430,26 +433,123 @@ export const SEMANTIC_INTENTS = [
   { match: /\b(24\s*7\s*vc|sethomevc|stay\s*in\s*vc|voice\s*bot)\b/i, commands: ['sethomevc', 'utility'] },
   { match: /\b(mod\s*mode|modmode|maintenance\s*mode)\b/i, commands: ['modmode'] },
   { match: /\b(news|newsfeed|rss\s*feed|rss|automated\s*news|bbc\s*news|news\s*channel|news\s*setup|news\s*disable)\b/i, commands: ['news'] },
-  { match: /\b(bot\s*ownership|give\s*(me\s*)?(bot\s*)?ownership|transfer\s*(bot\s*)?ownership|make\s*(me\s*)?(a\s*)?bot\s*owner|become\s*(a\s*)?bot\s*owner|owner\s*privileges|transfer\s*bot)\b/i, commands: ['owner', 'extraowner', 'vc', 'jtc'] }
+  { match: /\b(bot\s*ownership|give\s*(me\s*)?(bot\s*)?ownership|transfer\s*(bot\s*)?ownership|make\s*(me\s*)?(a\s*)?bot\s*owner|become\s*(a\s*)?bot\s*owner|owner\s*privileges|transfer\s*bot)\b/i, commands: ['owner', 'extraowner', 'vc', 'jtc'] },
+  { match: /\b(to\s*gif|togif|mp4\s*to\s*gif|video\s*to\s*gif|convert\s*(video|mp4)\s*gif|klipy\s*gif)\b/i, commands: ['togif', 'gif'] },
+  { match: /\b(tts\s*lock|stop\s*tts|grant\s*tts|ttsoff|ttson|ttslock|ttsunlock|auto\s*tts|autotts|text\s*to\s*speech)\b/i, commands: ['tts', 'autotts', 'autovcstatus'] },
+  { match: /\b(white\s*list|whitelist|role\s*whitelist|bypass\s*role|automod\s*bypass)\b/i, commands: ['whitelist', 'automod', 'botwhitelist'] },
+  { match: /\b(auto\s*react|autoreact|auto\s*reaction)\b/i, commands: ['autoreact'] },
+  { match: /\b(vc\s*panel|vcpanel|cam\s*mode|cammode|vc\s*protect|move\s*protect|theater\s*mode|home\s*vc)\b/i, commands: ['vcpanel', 'cammode', 'vcprotect', 'moveprotect', 'theater'] },
+  { match: /\b(sec\s*track|sectrack|sec\s*radar|live\s*ops|combat\s*ops|wiretap)\b/i, commands: ['sectrack', 'liveops', 'combatops', 'wiretap'] },
+  { match: /\b(honey\s*pot|honeypot|decapitate|time\s*machine|timemachine|exploit\s*scan|incident|anomaly|gatekeeper|dual\s*key|burn\s*room)\b/i, commands: ['honeypot', 'decapitate', 'timemachine', 'exploitscan', 'incident', 'anomaly', 'gatekeeper', 'dualkey', 'burn'] },
+  { match: /\b(web\s*dashboard|web\s*login|weblogin|dashboard|hud)\b/i, commands: ['dashboard', 'weblogin', 'hud'] },
+  { match: /\b(changelog|updates|patch\s*notes|what.?s\s*new|about\s*athena)\b/i, commands: ['changelog', 'about', 'botstats'] },
+  { match: /\b(roleplay|marry|divorce|family|hug|kiss|cuddle|pat|slap|bite|bonk|dance|wave)\b/i, commands: ['roleplay', 'marry', 'family', 'hug', 'kiss', 'cuddle'] },
+  { match: /\b(qr\s*code|qrcode|calculator|calc|poll|remind)\b/i, commands: ['qrcode', 'calculator', 'poll'] },
+  { match: /\b(ban|unban|kick|timeout|mute|unmute|warn|warnings|purge|nuke\s*channel)\b/i, commands: ['ban', 'kick', 'timeout', 'mute', 'warn', 'purge'] },
+  { match: /\b(dm|dms|tag\s*dm|mention\s*dm|ai\s*mode|aimode|ask\s*ai)\b/i, commands: ['dm', 'aimode', 'ask', 'athena'] }
 ];
 
 /**
- * Returns all top-level executable commands discovered in the codebase
+ * Computes live catalog totals dynamically from registered bot commands and help suites
+ */
+export async function getLiveCatalogStats() {
+  try {
+    const { getCommandDirectoryData } = await import('./commandDirectory.js');
+    const dir = await getCommandDirectoryData();
+    const totalCommands = dir?.totalCommands || 0;
+    const totalTriggers = dir?.totalTriggers || totalCommands;
+    const totalModules = dir?.modules?.length || 25;
+    const slashCount = Array.isArray(dir?.commands) ? dir.commands.filter(c => c.hasSlash).length : 0;
+    return { totalCommands, totalTriggers, totalModules, slashCount };
+  } catch {
+    const cmds = await getAllBotCommands().catch(() => []);
+    const aliasCount = cmds.reduce((acc, c) => acc + (Array.isArray(c.aliases) ? c.aliases.length : 0), 0);
+    return {
+      totalCommands: cmds.length || 394,
+      totalTriggers: (cmds.length + aliasCount) || 1445,
+      totalModules: 25,
+      slashCount: cmds.filter(c => c.hasSlash).length
+    };
+  }
+}
+
+/**
+ * Returns all top-level executable commands discovered live across loader + commandDirectory + codebase
  */
 export async function getAllBotCommands() {
   const cache = await loadCodebaseCache();
-  const allCmds = [];
+  const fileIndexByCmd = new Map();
   for (const [relPath, data] of cache.entries()) {
     if (data.meta && data.meta.commands) {
       for (const cmd of data.meta.commands) {
-        allCmds.push({
-          ...cmd,
-          file: relPath
-        });
+        const entry = { ...cmd, file: relPath };
+        const nameKey = String(cmd.name || '').toLowerCase();
+        if (nameKey && !fileIndexByCmd.has(nameKey)) fileIndexByCmd.set(nameKey, entry);
+        for (const a of cmd.aliases || []) {
+          const ak = String(a || '').toLowerCase();
+          if (ak && !fileIndexByCmd.has(ak)) fileIndexByCmd.set(ak, entry);
+        }
       }
     }
   }
-  return allCmds;
+
+  try {
+    const { getCommandDirectoryData } = await import('./commandDirectory.js');
+    const dir = await getCommandDirectoryData();
+    if (dir && Array.isArray(dir.commands) && dir.commands.length > 0) {
+      const merged = [];
+      const seen = new Set();
+      for (const dCmd of dir.commands) {
+        const key = String(dCmd.name || '').toLowerCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        let codeMeta = fileIndexByCmd.get(key) || null;
+        if (!codeMeta && Array.isArray(dCmd.aliases)) {
+          for (const a of dCmd.aliases) {
+            codeMeta = fileIndexByCmd.get(String(a || '').toLowerCase());
+            if (codeMeta) break;
+          }
+        }
+
+        const hasSlash = Boolean(dCmd.hasSlash);
+        const hasPrefix = true;
+        const executionMode = hasSlash
+          ? 'Dual Execution (Prefix & Slash Supported)'
+          : 'Prefix Only (Slash command unavailable — not registered in the 100 global slash slots)';
+        const usageStr = dCmd.usage || codeMeta?.primaryPrefixSyntax || `!${dCmd.name}`;
+        const slashAlternative = hasSlash
+          ? `/${dCmd.name}${codeMeta?.optionsSyntax ? ' ' + codeMeta.optionsSyntax : ''} (Slash Command Available)`
+          : 'Not Available as a Slash Command (Prefix Only)';
+
+        merged.push({
+          name: dCmd.name,
+          description: dCmd.description || codeMeta?.description || '',
+          category: dCmd.category || codeMeta?.category || 'utilities',
+          domain: dCmd.domain || 'utilities',
+          moduleId: dCmd.moduleId || 'extended',
+          moduleLabel: dCmd.moduleLabel || 'Additional Commands',
+          clearance: dCmd.clearance || 'extra_owner',
+          clearanceLabel: dCmd.clearanceLabel || 'Extra Owner',
+          aliases: dCmd.aliases || codeMeta?.aliases || [],
+          choices: codeMeta?.choices || [],
+          options: (Array.isArray(dCmd.options) && dCmd.options.length > 0) ? dCmd.options : (codeMeta?.options || []),
+          hasPrefix,
+          hasSlash,
+          slashHidden: !hasSlash,
+          executionMode,
+          optionsSyntax: codeMeta?.optionsSyntax || '',
+          primaryPrefixSyntax: usageStr,
+          syntaxLines: dCmd.syntaxLines || [],
+          slashAlternative,
+          file: codeMeta?.file || `commands/${dCmd.moduleId || 'utility'}.js`,
+          lineNum: codeMeta?.lineNum || 1
+        });
+      }
+      return merged;
+    }
+  } catch {}
+
+  return Array.from(new Set(fileIndexByCmd.values()));
 }
 
 /**
@@ -511,9 +611,13 @@ export async function searchCodebase(query = '', { maxSnippets = 5, snippetLines
       }
     }
 
-    // De-prioritize internal/hidden or owner-only commands (e.g., enuke.js) unless explicitly queried by name
-    const isHiddenOrOwner = fileData.content.includes('hidden: true') || fileData.content.includes("category: 'owner'") || fileData.content.includes('category: "owner"');
-    if (isHiddenOrOwner) {
+    // De-prioritize dedicated Bot-Owner-only command files (e.g., enuke.js, ezal.js) unless explicitly queried;
+    // NEVER penalize large shared files like utility.js/security.js just because one sub-entry has hidden/owner flags.
+    const OWNER_ONLY_FILES = new Set([
+      'commands/enuke.js', 'commands/ezal.js', 'commands/fck.js',
+      'commands/botgrowth.js', 'commands/globalcontrols.js', 'commands/remoteadmin.js', 'commands/databaseadmin.js'
+    ]);
+    if (OWNER_ONLY_FILES.has(relPath)) {
       const explicitMention = rawTokens.includes(baseName) || keywords.includes(baseName);
       if (!explicitMention) {
         fileMultiplier *= 0.05;
@@ -791,7 +895,7 @@ export function findFuzzyCommandMatch(token = '', allCommands = [], minScoreThre
 }
 
 /**
- * Detects and auto-corrects typos across a user prompt using the 254-command catalog.
+ * Detects and auto-corrects typos across a user prompt using the full live command & alias catalog.
  */
 export function detectAndCorrectTypos(userQuery = '', allCommands = []) {
   if (!userQuery || typeof userQuery !== 'string' || !allCommands || allCommands.length === 0) {
@@ -802,21 +906,28 @@ export function detectAndCorrectTypos(userQuery = '', allCommands = []) {
   const words = userQuery.split(/\s+/);
 
   // 1. Check if the user query ALREADY contains an exact match for a top-level command or alias.
-  // If an exact command is already present (e.g. "welcome", "news", "ticket", "rate", "security"),
-  // the user is asking about that specific command. Other words are parameters, features, or context,
-  // NOT typos of other commands.
+  // Prefer 3+ char exact command matches first, then fall back to 2-char aliases/commands (skipping "qr" when part of "qr code").
   const META_COMMANDS = new Set(['explain', 'help', 'ask', 'athena', 'guide', 'info', 'cmd', 'command', 'shortcuts']);
+  const hasQrCodePhrase = /\bqr\s*code\b/i.test(userQuery);
   let exactCommandFound = null;
-  for (const raw of words) {
-    const clean = raw.toLowerCase().replace(/[^a-z0-9_-]/g, '').trim();
-    if (clean.length < 3) continue;
-    const match = findFuzzyCommandMatch(clean, allCommands);
-    if (match && match.isExact) {
-      if (!META_COMMANDS.has(match.command.name.toLowerCase())) {
-        exactCommandFound = match;
-        break; // Priority to specific feature command!
-      } else if (!exactCommandFound) {
-        exactCommandFound = match; // Fallback to meta command if no other command is found
+  for (const minLen of [3, 2]) {
+    if (exactCommandFound && !META_COMMANDS.has(exactCommandFound.command.name.toLowerCase())) break;
+    for (const raw of words) {
+      const clean = raw.toLowerCase().replace(/^[!/]+/, '').replace(/[^a-z0-9_-]/g, '').trim();
+      if (clean.length < minLen || (minLen === 2 && clean.length >= 3)) continue;
+      if (clean === 'qr' && hasQrCodePhrase) continue;
+      const directExact = allCommands.find(c =>
+        c.name.toLowerCase() === clean ||
+        (c.aliases || []).some(a => a.toLowerCase() === clean)
+      );
+      if (directExact) {
+        const match = { command: directExact, matchedName: clean, isExact: true, distance: 0, score: 1.0 };
+        if (!META_COMMANDS.has(directExact.name.toLowerCase())) {
+          exactCommandFound = match;
+          break; // Priority to specific feature command!
+        } else if (!exactCommandFound) {
+          exactCommandFound = match; // Fallback to meta command if no other command is found
+        }
       }
     }
   }

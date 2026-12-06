@@ -966,7 +966,7 @@ Before any permission is modified, Athena serializes every channel's exact allow
       {
         pageTitle: 'Dynamic Knowledge RAG & Typo Auto-Correction',
         content: `# ${getRandomHeadingGlyph()} 1. Dynamic Command Catalog Indexing (\`src/utils/botGuideKnowledge.js\`)
-• **Autonomous Codebase RAG:** Dynamically introspects and indexes all 257+ commands, slash schemas, parameter syntax, permission bitmasks, and subcommands directly from \`src/commands/loader.js\`.
+• **Autonomous Codebase RAG:** Dynamically introspects and indexes all 390+ live commands (1,440+ triggers across 25 suites), slash availability, parameter syntax, permissions, and subcommands directly from \`src/commands/loader.js\` and \`src/utils/commandDirectory.js\`.
 • **Subsystem Deep Dockets:** Generates domain dossiers for complex subsystems (Security & Antinuke, AutoMod & Filters, Quarantine Isolation, Ticket Management, Voice Grid, Economy, Leveling).
 • **Fuzzy Typo Auto-Correction (Damerau-Levenshtein Algorithm):**
   • Automatically intercepts misspelled command names (e.g. \`!athena how to use rnkthme\`, \`tcikets\`, \`atninuke\`, \`qrmanager\`, \`vcdrg\`).
@@ -1560,9 +1560,9 @@ export const DETAILED_COMMANDS = {
     category: 'AI & System Intelligence',
     clearance: 'Public / Everyone',
     syntax: '!athena [question] / /athena [query]',
-    purpose: 'Interactive Athena AI Specialist to explain all 257+ commands, resolve doubts, and provide 1-click grey action buttons.',
+    purpose: 'Interactive Athena AI Specialist to explain all 390+ commands (1,440+ triggers), check availability, and provide 1-click grey action buttons.',
     architecture:
-`• **Live Codebase RAG:** Dynamically indexes 257+ commands, permission bitmasks, syntax schemas, and domain dossiers.
+`• **Live Codebase RAG:** Dynamically indexes 390+ commands, 1,440+ triggers, exact global /slash availability, permission checks, and domain dossiers.
 • **Fuzzy Typo Auto-Correction:** Employs Damerau-Levenshtein distance to automatically identify and correct misspelled commands (e.g. \`rnkthme\`, \`tcikets\`).
 • **Context-Aware Thread Memory:** Preserves multi-turn conversational context for 10 minutes with rolling sliding expiry.
 • **Clearance-Aware Guidance:** Adapts instructions to caller's authorization tier (Server Owner, Admin, Mod, Public).
@@ -3882,7 +3882,7 @@ export function buildTopicsDirectoryContainer(prefix = '!') {
 -# ${BULLET_EMOJI} **__Commands:__** \`backup\`, \`restore\`, \`setup\`
 
 ### 8. Athena AI Specialist & Neural Guide Architecture
-> -# **__Under-the-Hood:__** Multi-tier RAG indexing 257+ commands with Damerau-Levenshtein typo auto-correction, 10m rolling thread memory, and dynamic grey action button synthesis.
+> -# **__Under-the-Hood:__** Multi-tier RAG indexing 390+ commands (1,440+ triggers) with Damerau-Levenshtein typo auto-correction, 10m rolling thread memory, and dynamic grey action button synthesis.
 -# ${BULLET_EMOJI} **__Commands:__** \`athena\`, \`ask\`, \`aimode\`, \`explain\``
     },
     { type: 14, divider: true },

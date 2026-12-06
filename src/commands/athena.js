@@ -13,8 +13,11 @@ import {
   getCommandClearanceRequirement,
   canMemberExecuteCommand,
   detectAndCorrectTypos,
-  getAllBotCommands
+  getAllBotCommands,
+  getLiveCatalogStats
 } from '../utils/botGuideKnowledge.js';
+import { commandMap as liveCommandMap } from './loader.js';
+import { getCommandDirectoryData } from '../utils/commandDirectory.js';
 import { getSecurityStatusPanel, getAutoModPanel, handleUnlockdown } from './security.js';
 import { buildTicketManagerPayload, buildTicketPanelPayload } from './ticketpanel.js';
 import { getManagerPanel, executeWelcomeTest } from './welcome.js';
@@ -132,13 +135,15 @@ export const commands = [
 
       const activeSession = getGuideSession(message.guild?.id || '0', message.author.id, message.channel.id);
       const shortPrompt = prompt.length > 45 ? prompt.slice(0, 42) + '...' : prompt;
+      const liveCmdCount = new Set(liveCommandMap.values()).size || 397;
+      const liveTrigCount = (liveCommandMap.size || 1405).toLocaleString('en-US');
       const initialContainer = buildThinkingContainer(
         activeSession && activeSession.turnCount >= 1
-          ? `Scanning catalog & analyzing follow-up (Turn #${activeSession.turnCount + 1}) for: "${shortPrompt}"...`
-          : `Athena Prime is scanning catalog of 250+ commands & detecting intent for: "${shortPrompt}"...`,
+          ? `Scanning ${liveCmdCount}+ commands & analyzing follow-up (Turn #${activeSession.turnCount + 1}) for: "${shortPrompt}"...`
+          : `Athena Prime is scanning ${liveCmdCount}+ commands (${liveTrigCount}+ triggers) for: "${shortPrompt}"...`,
         activeSession && activeSession.turnCount >= 1
           ? `Thread active (rolling timer expires <t:${Math.floor(activeSession.expiresAt / 1000)}:R>) • Correlating with previous turns...`
-          : `Analyzing command catalog and matching user keywords across system registries...`,
+          : `Analyzing live command registry, slash availability & source code...`,
         activeSession
       );
 
@@ -209,13 +214,15 @@ export const commands = [
 
       const activeSession = getGuideSession(interaction.guild?.id || '0', interaction.user.id, interaction.channelId);
       const shortPrompt = prompt.length > 45 ? prompt.slice(0, 42) + '...' : prompt;
+      const liveCmdCount = new Set(liveCommandMap.values()).size || 397;
+      const liveTrigCount = (liveCommandMap.size || 1405).toLocaleString('en-US');
       const initialContainer = buildThinkingContainer(
         activeSession && activeSession.turnCount >= 1
-          ? `Scanning catalog & analyzing follow-up (Turn #${activeSession.turnCount + 1}) for: "${shortPrompt}"...`
-          : `Athena Prime is scanning catalog of 250+ commands & detecting intent for: "${shortPrompt}"...`,
+          ? `Scanning ${liveCmdCount}+ commands & analyzing follow-up (Turn #${activeSession.turnCount + 1}) for: "${shortPrompt}"...`
+          : `Athena Prime is scanning ${liveCmdCount}+ commands (${liveTrigCount}+ triggers) for: "${shortPrompt}"...`,
         activeSession && activeSession.turnCount >= 1
           ? `Thread active (rolling timer expires <t:${Math.floor(activeSession.expiresAt / 1000)}:R>) • Correlating with previous turns...`
-          : `Analyzing command catalog and matching user keywords across system registries...`,
+          : `Analyzing live command registry, slash availability & source code...`,
         activeSession
       );
 
@@ -266,7 +273,7 @@ export async function buildLiveCommandStatusPayload(guild, member, user, cmdName
     const cfg = db.getGuildConfig(guild?.id || '0') || {};
     const authRoles = db.getAuthRoles(guild?.id || '0');
     const modRoles = authRoles.mod && authRoles.mod.length ? authRoles.mod.map(r => `<@&${r}>`).join(', ') : '`Default Staff Permissions`';
-    const logChan = cfg.logChannelId ? `<#${cfg.logChannelId}>` : '`Not Bound`';
+    const logChan = cfg.logChannelId ? formatChannelLink(cfg.logChannelId, guild) : '`Not Bound`';
     const aiTox = cfg.aiToxicityEnabled ? '`Active / AI Toxicity Defense`' : '`Deactivated`';
 
     return {
@@ -301,6 +308,7 @@ export async function buildLiveCommandStatusPayload(guild, member, user, cmdName
   }
 
   if (!cmd) {
+    const liveStats = await getLiveCatalogStats();
     return {
       components: [
         {
@@ -309,8 +317,8 @@ export async function buildLiveCommandStatusPayload(guild, member, user, cmdName
             {
               type: 10,
               content: `# ${getRandomHeadingGlyph()} Command Not Found | ${TICK}\n` +
-                `-# The command \`!${cmdName}\` was not recognized in the Athena catalog of 254+ commands.\n` +
-                `-# Run \`${prefix}help\` to browse all active modules, or use \`${prefix}athena\` to search with AI.`
+                `-# The command \`${prefix}${cmdName}\` was not recognized across Athena's live catalog of **${liveStats.totalCommands}+ commands** (**${liveStats.totalTriggers.toLocaleString('en-US')}+ triggers**).\n` +
+                `-# Run \`${prefix}help\` to browse all active modules, or use \`${prefix}athena\` to check availability & usage.`
             }
           ]
         }
@@ -322,17 +330,20 @@ export async function buildLiveCommandStatusPayload(guild, member, user, cmdName
   const cleanName = cmd.name;
   const clearance = getCommandClearanceRequirement(cleanName, cmd);
   const memberClearance = await resolveMemberClearance(guild, user, member);
-  const canRun = canMemberExecuteCommand(memberClearance, clearance);
+  const canRun = canMemberExecuteCommand(memberClearance, clearance, { cmdName: cleanName, userId: user?.id, guild });
+  const dirData = await getCommandDirectoryData().catch(() => null);
+  const dirEntry = dirData?.commands?.find(c => c.name.toLowerCase() === cleanName.toLowerCase()) || null;
+  const isDisabledCmd = Boolean(db.isCommandGloballyDisabled?.(cleanName, cmd.category));
   const aliases = cmd.aliases && cmd.aliases.length > 0 
-    ? cmd.aliases.map(a => `\`!${a}\``).join(', ') 
+    ? cmd.aliases.map(a => `\`${prefix}${a}\``).join(', ') 
     : '`None`';
 
   const cfg = db.getGuildConfig(guild?.id || '0') || {};
   const statusPoints = [];
 
   // General telemetry
-  statusPoints.push(`-# ${BULLET_EMOJI} **Operational State:** \`Autonomous & Ready\``);
-  statusPoints.push(`-# ${BULLET_EMOJI} **Primary Invocation:** \`${prefix}${cleanName}\``);
+  statusPoints.push(`-# ${BULLET_EMOJI} **Operational State:** ${isDisabledCmd ? '`Disabled Globally by Bot Owner`' : '`Available & Ready`'}`);
+  statusPoints.push(`-# ${BULLET_EMOJI} **Primary Invocation:** \`${prefix}${cleanName}\` (${dirEntry?.hasSlash ? `\`/${cleanName}\` Slash Supported` : '`Prefix Only — 100 global slash cap`'})`);
   statusPoints.push(`-# ${BULLET_EMOJI} **Aliases:** ${aliases}`);
   statusPoints.push(`-# ${BULLET_EMOJI} **Clearance Level:** \`${clearance.label}\``);
   statusPoints.push(`-# ${BULLET_EMOJI} **Your Access:** ${canRun ? '`Granted (Executable)`' : '`Restricted (Clearance Required)`'}`);
@@ -344,8 +355,8 @@ export async function buildLiveCommandStatusPayload(guild, member, user, cmdName
   // Specific module telemetry from database
   if (guild) {
     if (cleanName === 'welcome' || cleanName === 'leave') {
-      const wChan = cfg.welcomeChannelId ? `<#${cfg.welcomeChannelId}>` : '`Not Configured`';
-      const lChan = cfg.leaveChannelId ? `<#${cfg.leaveChannelId}>` : '`Not Configured`';
+      const wChan = cfg.welcomeChannelId ? formatChannelLink(cfg.welcomeChannelId, guild) : '`Not Configured`';
+      const lChan = cfg.leaveChannelId ? formatChannelLink(cfg.leaveChannelId, guild) : '`Not Configured`';
       const wCard = cfg.welcomeCard ? '`Custom Graphic Card`' : '`Standard Text Layout`';
       statusPoints.push(`-# ${BULLET_EMOJI} **Welcome Channel:** ${wChan}`);
       statusPoints.push(`-# ${BULLET_EMOJI} **Leave Channel:** ${lChan}`);
@@ -386,9 +397,10 @@ export async function buildLiveCommandStatusPayload(guild, member, user, cmdName
     } else if (cleanName === 'security' || cleanName === 'antinuke' || cleanName === 'ss') {
       const secConfig = db.getAntinukeConfig ? db.getAntinukeConfig(guild.id) : null;
       const wl = db.getAllWhitelists ? db.getAllWhitelists(guild.id) : null;
-      const wlCount = wl?.users ? Object.keys(wl.users).length : 0;
+      const wlUsersCount = wl?.users ? Object.keys(wl.users).length : 0;
+      const wlRolesCount = wl?.roles ? Object.keys(wl.roles).length : 0;
       statusPoints.push(`-# ${BULLET_EMOJI} **Antinuke Shield:** ${secConfig?.enabled !== false ? '`Active / Monitoring`' : '`Deactivated`'}`);
-      statusPoints.push(`-# ${BULLET_EMOJI} **Whitelisted Accounts:** \`${wlCount} trusted admins\``);
+      statusPoints.push(`-# ${BULLET_EMOJI} **Whitelisted Entities:** \`${wlUsersCount} users • ${wlRolesCount} roles\``);
       actionButtons.unshift({ type: 2, custom_id: 'athena_act_security_status', label: 'Inspect Security Status', style: 2 });
     } else if (cleanName === 'automod' || cleanName === 'filters' || cleanName === 'spam') {
       const aiTox = cfg.aiToxicityEnabled ? '`Active / AI Shielding`' : '`Deactivated`';
@@ -397,7 +409,7 @@ export async function buildLiveCommandStatusPayload(guild, member, user, cmdName
       actionButtons.unshift({ type: 2, custom_id: 'athena_act_automod_panel', label: 'Open AutoMod Panel', style: 2 });
     } else if (cleanName === 'verify' || cleanName === 'verification') {
       const vData = db.getVerification(guild.id);
-      const vChan = vData?.channelId ? `<#${vData.channelId}>` : '`Not Configured`';
+      const vChan = vData?.channelId ? formatChannelLink(vData.channelId, guild) : '`Not Configured`';
       const vRole = vData?.roleId ? `<@&${vData.roleId}>` : '`Not Bound`';
       const vMode = (vData?.mode || 'button').toUpperCase();
       statusPoints.push(`-# ${BULLET_EMOJI} **Gateway Channel:** ${vChan}`);
@@ -412,12 +424,12 @@ export async function buildLiveCommandStatusPayload(guild, member, user, cmdName
       statusPoints.push(`-# ${BULLET_EMOJI} **Panic Lockdown State:** \`${ldState}\``);
       actionButtons.unshift({ type: 2, custom_id: 'athena_act_lockdown_status', label: 'Inspect Lockdown Status', style: 2 });
     } else if (cleanName === 'starboard') {
-      const sChan = cfg.starboardChannelId ? `<#${cfg.starboardChannelId}>` : '`Not Configured`';
+      const sChan = cfg.starboardChannelId ? formatChannelLink(cfg.starboardChannelId, guild) : '`Not Configured`';
       const sLimit = cfg.starboardThreshold || 3;
       statusPoints.push(`-# ${BULLET_EMOJI} **Starboard Channel:** ${sChan}`);
       statusPoints.push(`-# ${BULLET_EMOJI} **Star Reaction Threshold:** \`${sLimit} Stars\``);
     } else if (cleanName === 'birthday') {
-      const bChan = cfg.birthdayChannelId ? `<#${cfg.birthdayChannelId}>` : '`Not Configured`';
+      const bChan = cfg.birthdayChannelId ? formatChannelLink(cfg.birthdayChannelId, guild) : '`Not Configured`';
       const bRole = cfg.birthdayRoleId ? `<@&${cfg.birthdayRoleId}>` : '`Not Bound`';
       statusPoints.push(`-# ${BULLET_EMOJI} **Birthday Channel:** ${bChan}`);
       statusPoints.push(`-# ${BULLET_EMOJI} **Celebration Role:** ${bRole}`);
@@ -432,11 +444,11 @@ export async function buildLiveCommandStatusPayload(guild, member, user, cmdName
       actionButtons.unshift({ type: 2, custom_id: 'athena_act_aiannounce_create', label: 'Draft AI Announcement', style: 2 });
     } else if (cleanName === 'news') {
       const feeds = db.getNewsFeeds ? db.getNewsFeeds(guild.id) : [];
-      const newsChan = cfg.newsChannelId ? `<#${cfg.newsChannelId}>` : '`Not Bound`';
+      const newsChan = cfg.newsChannelId ? formatChannelLink(cfg.newsChannelId, guild) : '`Not Bound`';
       statusPoints.push(`-# ${BULLET_EMOJI} **News Channel:** ${newsChan}`);
       statusPoints.push(`-# ${BULLET_EMOJI} **Subscribed Feeds:** \`${feeds.length} / 5 feeds active\``);
     } else if (cleanName === 'rate' || cleanName === 'rateedit') {
-      const rChan = cfg.rateChannelId ? `<#${cfg.rateChannelId}>` : '`Not Bound`';
+      const rChan = cfg.rateChannelId ? formatChannelLink(cfg.rateChannelId, guild) : '`Not Bound`';
       statusPoints.push(`-# ${BULLET_EMOJI} **Rate Edit Channel:** ${rChan}`);
       statusPoints.push(`-# ${BULLET_EMOJI} **Interaction Method:** \`Interactive 1-5 Star Voting Buttons\``);
     } else if (cleanName === 'dm' || cleanName === 'dms') {
@@ -525,6 +537,7 @@ export async function buildDetailedCommandHelpPayload(guild, member, user, cmdNa
   }
 
   if (!cmd) {
+    const liveStats = await getLiveCatalogStats();
     return {
       components: [
         {
@@ -533,7 +546,7 @@ export async function buildDetailedCommandHelpPayload(guild, member, user, cmdNa
             {
               type: 10,
               content: `# ${getRandomHeadingGlyph()} Command Not Found | ${TICK}\n` +
-                `-# The command \`!${cmdName}\` was not recognized in the Athena catalog.`
+                `-# The command \`${prefix}${cmdName}\` was not recognized across Athena's live catalog of **${liveStats.totalCommands}+ commands**.`
             }
           ]
         }
@@ -544,8 +557,11 @@ export async function buildDetailedCommandHelpPayload(guild, member, user, cmdNa
 
   const cleanName = cmd.name;
   const clearance = getCommandClearanceRequirement(cleanName, cmd);
+  const dirData = await getCommandDirectoryData().catch(() => null);
+  const dirEntry = dirData?.commands?.find(c => c.name.toLowerCase() === cleanName.toLowerCase()) || null;
+  const isDisabledCmd = Boolean(db.isCommandGloballyDisabled?.(cleanName, cmd.category));
   const aliases = cmd.aliases && cmd.aliases.length > 0 
-    ? cmd.aliases.map(a => `\`!${a}\``).join(', ') 
+    ? cmd.aliases.map(a => `\`${prefix}${a}\``).join(', ') 
     : '`None`';
 
   let subcommands = [];
@@ -557,19 +573,29 @@ export async function buildDetailedCommandHelpPayload(guild, member, user, cmdNa
         subcommands.push(`-# ${BULLET_EMOJI} \`${opt.name}\`${opt.required ? ' *(Required)*' : ' *(Optional)*'} - ${opt.description}`);
       }
     }
+  } else if (Array.isArray(dirEntry?.syntaxLines) && dirEntry.syntaxLines.length > 0) {
+    for (const sLine of dirEntry.syntaxLines.slice(0, 6)) {
+      subcommands.push(`-# ${BULLET_EMOJI} ${sLine.replace(/!/g, prefix)}`);
+    }
   }
 
-  let content = `# ${getRandomHeadingGlyph()} Command Manual: !${cleanName} | ${TICK}\n` +
+  const slashAvailText = dirEntry?.hasSlash
+    ? `Yes — \`/${cleanName}\` (or prefix \`${prefix}${cleanName}\`)`
+    : `Prefix Only — use \`${prefix}${cleanName}\` (\`/${cleanName}\` not in 100 global slash slots)`;
+
+  let content = `# ${getRandomHeadingGlyph()} Command Manual: ${prefix}${cleanName} | ${TICK}\n` +
     `-# **__Description:__** ${cmd.description || 'No description registered.'}\n` +
+    `-# ${BULLET_EMOJI} **Availability:** ${isDisabledCmd ? '`Disabled Globally`' : '`Available & Ready`'}\n` +
     `-# ${BULLET_EMOJI} **Category:** \`${cmd.category || 'General'}\`\n` +
     `-# ${BULLET_EMOJI} **Clearance Required:** \`${clearance.label}\`\n` +
-    `-# ${BULLET_EMOJI} **Aliases:** ${aliases}\n`;
+    `-# ${BULLET_EMOJI} **Aliases:** ${aliases}\n` +
+    `-# ${BULLET_EMOJI} **Slash Command:** ${slashAvailText}\n`;
 
   if (subcommands.length > 0) {
-    content += `\n<:info_jtc:1524111455404953663> **__Subcommands & Parameters:__**\n` + subcommands.slice(0, 8).join('\n') + '\n';
+    content += `\n<:info_jtc:1524111455404953663> **__Subcommands, Usage & Parameters:__**\n` + subcommands.slice(0, 8).join('\n') + '\n';
   }
 
-  content += `\n-# **__Quick Invocation:__** Run \`${prefix}${cleanName}\` or \`/${cleanName}\` in any permitted channel.`;
+  content += `\n-# **__Quick Invocation:__** ${dirEntry?.hasSlash ? `Run \`${prefix}${cleanName}\` or \`/${cleanName}\`` : `Run \`${prefix}${cleanName}\``} in any permitted channel.`;
 
   const buttons = [
     { type: 2, custom_id: `athena_act_cmd_status_${cleanName}`, label: `Inspect ${cleanName} Status`, style: 2 },

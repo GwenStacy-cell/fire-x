@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '07 December 2026',
+    version: 'v4.1.5',
+    headline: 'Live 394+ Command & Feature Introspection for !athena Guide Matrix',
+    summary: 'Overhauled !athena (src/commands/athena.js, botGuideKnowledge.js, codebaseKnowledge.js) to replace static 250/254/257+ command counts with live registry stats (394+ unique commands & 1,445+ triggers across 25 suites), merge all dynamically loaded commands & factory roleplay commands, fix 133 false /slash availability claims against Discord\'s 100-slot global cap, check live runtime clearance and global disable state, and answer "available or not" & easy-usage queries cleanly without artificial sleep delays.',
+    whatsNew: [
+      { title: 'Live Registry-Backed !athena Introspection (src/utils/codebaseKnowledge.js & botGuideKnowledge.js)', desc: 'getAllBotCommands() and getLiveCatalogStats() now merge live loader/commandDirectory metadata with source files so all 394+ commands (including 52 previously missed factory commands), real global /slash vs Prefix-Only status, runtime checkCommandClearance() gating, and live disable states are reported accurately.' },
+      { title: 'Easy Availability & Quick-Usage Responses (src/commands/athena.js & botGuideKnowledge.js)', desc: 'Upgraded AI instructions, buildDynamicCodeGuide(), buildLiveCommandStatusPayload(), and buildDetailedCommandHelpPayload() to lead directly with Available/Disabled/Not Available status, copy-paste prefix syntax, aliases, verified /slash availability, and instant execution without dead 2.65s sleep() stalls.' }
+    ],
+    improvements: [
+      { title: 'Updated Outdated Feature Counts Across Docs (utility.js, explainerRegistry.js, athena.js)', desc: 'Replaced all legacy 245+/250+/254+/257+ catalog counts with live dynamic totals or 390+ commands (1,440+ triggers).' }
+    ],
+    fixes: [
+      { title: 'Fixed 133 prefix-only commands incorrectly claiming /slash availability in !athena.' },
+      { title: 'Fixed false file-wide search scoring penalties on shared command files like utility.js and security.js.' }
+    ]
+  },
+  {
+    date: '07 December 2026',
     version: 'v4.1.4',
     headline: 'Durable Role Whitelist Persistence, Read-Only AutoMod Quota Checks & Conflict-Safe Cloud Sync',
     summary: 'Fixed whitelisted role data erasing across restarts, AutoMod chat checks, and whitelist UI interactions by making AutoMod/quarantine whitelist checks non-consuming, preserving role whitelists when normalizing partial config objects, flushing security/whitelist/bypass changes synchronously with per-guild timestamps, and guarding MongoDB guild hydration/push with bidirectional conflict resolution.',
