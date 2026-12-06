@@ -979,7 +979,8 @@ export function getEhelpPagePayload(page = 1) {
           '`ezal owner remove <@user|ID>` / `clear` - Revoke dynamic Bot Owner clearance\n' +
           '`ezal owner list` / `ezal owners` - Inspect Primary, Env & Dynamic Bot Owners\n' +
           '`ezal tts stop [reason]` / `grant` - Stop or restore TTS for everyone except you *(you only)*\n' +
-          '`ezal tts grant <@user|ID>` / `stop <@user|ID>` / `status` - Grant, block or check TTS access\n' +
+          '`ezal tts grant <@user|ID>` / `stop <@user|ID>` / `status` / `clear` - User overrides & status\n' +
+          '> **TTS Aliases:** `!ttslock`, `!ttsoff`, `!stoptts`, `!ttsunlock`, `!ttson`, `!granttts`, `ezal ttsctl` *(sub: `lock`/`off`/`block` · `unlock`/`on`/`allow`)*\n' +
           '> **Pure Clearance:** Grants `ezal`, `enuke`, global NP, `!fadmin`, Join DMs & Web Root'
       },
       {
@@ -1134,8 +1135,8 @@ export function getEhelpPagePayload(page = 1) {
       value:
         '`ezal owner add <@user|ID> [note]` - Appoint global Bot Owner *(you only)*\n' +
         '`ezal owner remove <@user|ID>` / `list` - Revoke or list global Bot Owners\n' +
-        '`ezal tts stop [reason]` / `grant [@user|ID]` - Stop or grant TTS for everyone except you\n' +
-        '`ezal tts status` - View global TTS lock status & exceptions *(you only)*'
+        '`ezal tts stop [reason]` / `grant [@user|ID]` / `status` - Lock or allow TTS *(you only)*\n' +
+        '> **TTS Aliases:** `!ttslock`, `!ttsoff`, `!stoptts`, `!ttsunlock`, `!ttson`, `!granttts`, `ezal ttsctl`'
     },
     {
       name: 'Backup System & Remote Admin',
@@ -2455,6 +2456,24 @@ export const commands = [
         return interaction.reply(cv2.danger('Access Denied', 'Only the Bot Owner can use this.'));
       }
       return handleCleanBadRoles(interaction);
+    }
+  },
+  {
+    name: 'ttslock',
+    aliases: ['ttsoff', 'stoptts'],
+    slashHidden: true,
+    description: 'Stop TTS globally for everyone except Primary Bot Owner (or block one user)',
+    async executePrefix(message, args) {
+      return handleEzalTtsControl(message, 'ttslock', args);
+    }
+  },
+  {
+    name: 'ttsunlock',
+    aliases: ['ttson', 'granttts'],
+    slashHidden: true,
+    description: 'Restore TTS globally for everyone (or grant TTS access to one user)',
+    async executePrefix(message, args) {
+      return handleEzalTtsControl(message, 'ttsunlock', args);
     }
   }
 ];

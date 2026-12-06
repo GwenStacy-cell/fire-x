@@ -16,6 +16,17 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '06 December 2026',
+    version: 'v4.1.1',
+    headline: 'Direct Prefix TTS Lock Shortcuts & Full Alias Docs in Ezal Suite Help',
+    summary: 'Exported top-level Primary-Only TTS lock/unlock prefix commands (!ttslock / !ttsoff / !stoptts and !ttsunlock / !ttson / !granttts) in src/commands/ezal.js and listed all subcommand and prefix aliases directly in ehelp Pages 1 & 4.',
+    whatsNew: [],
+    improvements: [
+      { title: 'Standalone TTS Lock Prefix Shortcuts & ehelp Aliases (src/commands/ezal.js)', desc: 'Added slashHidden prefix commands ttslock (aliases: ttsoff, stoptts) and ttsunlock (aliases: ttson, granttts) alongside ezal ttsctl, and documented every alias in ehelp Pages 1 and 4.' }
+    ],
+    fixes: []
+  },
+  {
+    date: '06 December 2026',
     version: 'v4.1.0',
     headline: 'Primary-Only Global TTS Lock & Per-User Grant Suite (ezal tts)',
     summary: 'Added Primary Bot Owner-exclusive commands in the Ezal Owner Suite (ezal tts stop/grant/status/clear and shortcuts ttslock/ttsunlock/ttsoff/ttson/stoptts/granttts) to stop or restore TTS globally for everyone except the Primary Bot Owner or grant/block specific users, enforced across !tts, /tts, Control Center buttons/modals, and Auto-TTS, and documented in ehelp Pages 1 & 4.',
