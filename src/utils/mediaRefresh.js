@@ -307,3 +307,46 @@ export async function resolveWelcomeConfigMedia(guildId, cfg, { client = null, t
 
   return { resolvedCfg, files, dirty, brokenFields };
 }
+
+/**
+ * Background startup warm-up: refreshes expiring Discord CDN links across all configured
+ * welcome/leave setups and pre-caches healthy media files locally under `data/welcome_media/`.
+ */
+export async function warmAllWelcomeMedia(db, client = null) {
+  if (!db?.cache) return { refreshedGuilds: 0 };
+  const guildIds = new Set([
+    ...Object.keys(db.cache.welcome || {}),
+    ...Object.keys(db.cache.leave || {})
+  ]);
+  if (guildIds.size === 0) return { refreshedGuilds: 0 };
+
+  let refreshedGuilds = 0;
+  const { syncWelcomeLeaveToMongoNow } = await import('./mongoSync.js').catch(() => ({}));
+
+  for (const gid of guildIds) {
+    let changed = false;
+    for (const [kind, getter, setter] of [
+      ['welcome', (id) => db.getWelcomeConfig?.(id), (id, c) => db.setWelcomeConfig?.(id, c)],
+      ['leave', (id) => db.getLeaveConfig?.(id), (id, c) => db.setLeaveConfig?.(id, c)]
+    ]) {
+      const cfg = getter(gid);
+      if (!cfg) continue;
+      const { resolvedCfg, dirty } = await resolveWelcomeConfigMedia(gid, cfg, { client, type: kind }).catch(() => ({ dirty: false }));
+      if (dirty) {
+        const nextCfg = { ...cfg };
+        for (const f of MEDIA_FIELDS) {
+          if (resolvedCfg[f] && !String(resolvedCfg[f]).startsWith('attachment://')) {
+            nextCfg[f] = resolvedCfg[f];
+          }
+        }
+        setter(gid, nextCfg);
+        changed = true;
+      }
+    }
+    if (changed) {
+      refreshedGuilds++;
+      await syncWelcomeLeaveToMongoNow?.(db, gid).catch(() => false);
+    }
+  }
+  return { refreshedGuilds };
+}

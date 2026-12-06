@@ -27,6 +27,7 @@ import { restoreActiveVcDrags } from '../commands/vcdrag.js';
 import { startYouTubeNotifier } from '../utils/youtubeNotifier.js';
 import { checkAndAutoRestore, startCloudBackupScheduler } from '../utils/cloudSync.js';
 import { connectMongo, hydrateFromMongo, startMongoSyncScheduler } from '../utils/mongoSync.js';
+import { warmAllWelcomeMedia } from '../utils/mediaRefresh.js';
 import { snapshotGuildInfrastructure } from '../utils/antinuke.js';
 import { initRawTlsLane } from '../utils/rawTlsBanLane.js';
 import { pruneDuplicateSecurityLogChannels } from '../utils/helpers.js';
@@ -186,6 +187,10 @@ export default {
           }
           // Start 5-minute periodic continuous background sync
           startMongoSyncScheduler(db, statsDB, 5);
+          // Warm local cache & proactively refresh expiring Discord CDN welcome/leave media
+          setTimeout(() => {
+            warmAllWelcomeMedia(db, client).catch(() => null);
+          }, 5000).unref?.();
         }
       }
     } catch (mongoErr) {

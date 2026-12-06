@@ -16,6 +16,20 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '06 December 2026',
+    version: 'v4.0.98',
+    headline: 'Bidirectional Timestamp Guard in pushToMongo & Boot Welcome Media Warm-Up',
+    summary: 'Prevented periodic syncs and pre-exit flushes from overwriting newer MongoDB domain states (welcome, leave, botOwners, tts, np, stickyMessages) when MongoDB carries a newer _domainUpdatedAt timestamp, and scheduled non-blocking startup warmAllWelcomeMedia() caching and CDN URL refresh.',
+    whatsNew: [
+      { title: 'Bidirectional Cloud Conflict Guard (src/utils/mongoSync.js)', desc: 'pushToMongo() now inspects core_cache._domainUpdatedAt prior to pushing and automatically adopts strictly newer cloud domains instead of overwriting them from stale local RAM.' },
+      { title: 'Startup Welcome/Leave Media Pre-Warm (src/utils/mediaRefresh.js & src/events/ready.js)', desc: 'Added warmAllWelcomeMedia() 5s after boot hydration to proactively refresh expiring Discord attachment URLs and warm data/welcome_media/ fallback buffers across all guilds.' }
+    ],
+    improvements: [],
+    fixes: [
+      { title: 'Fixed running host pre-exit or periodic flushes overwriting freshly repaired MongoDB welcome media before reboot.' }
+    ]
+  },
+  {
+    date: '06 December 2026',
     version: 'v4.0.97',
     headline: 'Welcome & Leave Media Auto-Refresh, Attachment Fallback & Persistent Sync',
     summary: 'Fixed blank/broken image placeholders in Welcome and Leave CV2 cards caused by expired Discord CDN attachment signatures (?ex=...) or reverted channel_setups entries by adding automatic Discord CDN URL refresh (/attachments/refresh-urls), local fallback attachment recovery (attachment:// via AttachmentBuilder), immediate syncWelcomeLeaveToMongoNow(), and timestamp-protected hydration.',

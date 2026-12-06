@@ -974,6 +974,81 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
 
     const cache = db.cache || {};
 
+    // 0. Bidirectional Timestamp Guard: Never let stale local RAM (periodic sync or pre-exit flush)
+    // overwrite newer remote critical-domain updates stored in MongoDB.
+    const remoteMeta = await coreCol.findOne(
+      { _id: 'global_state' },
+      { projection: { _domainUpdatedAt: 1, botOwners: 1, tts: 1 } }
+    ).catch(() => null);
+    const remoteTs = (remoteMeta?._domainUpdatedAt && typeof remoteMeta._domainUpdatedAt === 'object')
+      ? remoteMeta._domainUpdatedAt
+      : {};
+    const localTs = (cache._domainUpdatedAt && typeof cache._domainUpdatedAt === 'object')
+      ? cache._domainUpdatedAt
+      : {};
+
+    const adoptedDomains = [];
+    if (Number(remoteTs.botOwners || 0) > Number(localTs.botOwners || 0)) {
+      if (remoteMeta?.botOwners && typeof remoteMeta.botOwners === 'object') {
+        cache.botOwners = remoteMeta.botOwners;
+        adoptedDomains.push('botOwners');
+      }
+    }
+    if (Number(remoteTs.tts || 0) > Number(localTs.tts || 0)) {
+      if (remoteMeta?.tts && typeof remoteMeta.tts === 'object') {
+        cache.tts = remoteMeta.tts;
+        adoptedDomains.push('tts');
+      }
+    }
+    if (Number(remoteTs.np || 0) > Number(localTs.np || 0)) {
+      const npRemote = await npCol.findOne({ _id: 'global_noprefix' }).catch(() => null);
+      if (npRemote) {
+        if (npRemote.users) cache.npUsers = npRemote.users;
+        if (npRemote.servers) cache.npServers = npRemote.servers;
+        if (Array.isArray(npRemote.managers)) cache.npManagers = npRemote.managers;
+        if (Array.isArray(npRemote.bannedUsers)) cache.npBannedUsers = npRemote.bannedUsers;
+        if (Array.isArray(npRemote.bannedCommands)) cache.npBannedCommands = npRemote.bannedCommands;
+        if (typeof npRemote.paused === 'boolean') cache.npPaused = npRemote.paused;
+        adoptedDomains.push('np');
+      }
+    }
+    if (Number(remoteTs.stickyMessages || 0) > Number(localTs.stickyMessages || 0)) {
+      const remoteStickies = await stickyCol.find({}).toArray().catch(() => null);
+      if (Array.isArray(remoteStickies)) {
+        cache.stickyMessages = {};
+        for (const doc of remoteStickies) {
+          if (doc?.channels && Object.keys(doc.channels).length > 0) {
+            cache.stickyMessages[doc._id] = doc.channels;
+          }
+        }
+        adoptedDomains.push('stickyMessages');
+      }
+    }
+    const pullWelcome = Number(remoteTs.welcome || 0) > Number(localTs.welcome || 0);
+    const pullLeave = Number(remoteTs.leave || 0) > Number(localTs.leave || 0);
+    if (pullWelcome || pullLeave) {
+      const remoteSetups = await setupsCol.find({}, { projection: { welcome: 1, leave: 1 } }).toArray().catch(() => null);
+      if (Array.isArray(remoteSetups)) {
+        if (pullWelcome) cache.welcome = {};
+        if (pullLeave) cache.leave = {};
+        for (const s of remoteSetups) {
+          if (pullWelcome && s.welcome) cache.welcome[s._id] = s.welcome;
+          if (pullLeave && s.leave) cache.leave[s._id] = s.leave;
+        }
+        if (pullWelcome) adoptedDomains.push('welcome');
+        if (pullLeave) adoptedDomains.push('leave');
+      }
+    }
+    if (adoptedDomains.length > 0) {
+      const mergedTs = { ...localTs };
+      for (const d of adoptedDomains) {
+        mergedTs[d] = Math.max(Number(mergedTs[d] || 0), Number(remoteTs[d] || 0));
+      }
+      cache._domainUpdatedAt = mergedTs;
+      try { fs.writeFileSync(DB_FILE, JSON.stringify(cache), 'utf8'); } catch {}
+      console.log(chalk.cyan(`[MongoSync] pushToMongo adopted newer cloud state for [${adoptedDomains.join(', ')}] instead of overwriting.`));
+    }
+
     // 1. Sync Core / Global Configs
     const EXCLUDED_CORE_KEYS = new Set([
       'guilds', 'counting', 'welcome', 'leave', 'jtc', 'serverStats', 'tickets', 
