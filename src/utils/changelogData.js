@@ -16,6 +16,19 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '06 December 2026',
+    version: 'v4.1.0',
+    headline: 'Primary-Only Global TTS Lock & Per-User Grant Suite (ezal tts)',
+    summary: 'Added Primary Bot Owner-exclusive commands in the Ezal Owner Suite (ezal tts stop/grant/status/clear and shortcuts ttslock/ttsunlock/ttsoff/ttson/stoptts/granttts) to stop or restore TTS globally for everyone except the Primary Bot Owner or grant/block specific users, enforced across !tts, /tts, Control Center buttons/modals, and Auto-TTS, and documented in ehelp Pages 1 & 4.',
+    whatsNew: [
+      { title: 'Global TTS Access Lock & Per-User Grants (src/database.js, ezalRuntimeOps.js & tts.js)', desc: 'Added Primary-Only TTS lock state persisted synchronously under tts.accessLock and synced immediately via syncTtsToMongoNow(). Stopping TTS globally halts all active voice TTS sessions immediately and blocks prefix commands, slash commands, panel interactions, and Auto-TTS for everyone except the Primary Bot Owner and explicitly granted exceptions.' }
+    ],
+    improvements: [
+      { title: 'Ezal Owner Suite Help & Auto-TTS Gate (src/commands/ezal.js & src/events/messageCreate.js)', desc: 'Documented ezal tts stop/grant/status commands in ehelp Pages 1 and 4 under Bot Owner Control and added db.isUserAllowedTts() gating to messageCreate Auto-TTS triggers.' }
+    ],
+    fixes: []
+  },
+  {
+    date: '06 December 2026',
     version: 'v4.0.99',
     headline: 'Per-Guild Welcome/Leave Timestamp Isolation & On-Demand Cloud Sync',
     summary: 'Replaced global welcome/leave domain timestamps with isolated per-guild timestamps (welcome:<guildId> and leave:<guildId>) across database.js and mongoSync.js so refreshing CDN links in one guild never causes periodic syncs to overwrite another guild with stale cache, and added syncGuildWelcomeFromMongoIfNewer() before welcome/leave dispatch and test previews.',

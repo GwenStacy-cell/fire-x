@@ -2139,7 +2139,7 @@ export default {
     }
 
     // --- AUTO TTS SYSTEM ---
-    if (usedPrefix === null && !message.author.bot) {
+    if (usedPrefix === null && !message.author.bot && db.isUserAllowedTts(message.author.id)) {
       const autoTtsUsers = db.getAutoTtsUsers(message.guild.id);
       const autoTtsVc = db.getAutoTtsVc(message.guild.id);
       

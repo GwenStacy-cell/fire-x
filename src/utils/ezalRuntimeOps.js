@@ -1041,3 +1041,139 @@ export async function handleEzalOwnerControl(message, action = 'owner', args = [
     `-# Commands: \`ezal owner add <@user|id> [note]\`, \`ezal owner remove <@user|id>\`, \`ezal owner clear\`, \`ezal owner list\``
   ));
 }
+
+// =========================================================================
+// 12. GLOBAL TTS ACCESS LOCK & PER-USER GRANT CONTROL (PRIMARY BOT OWNER)
+// =========================================================================
+
+function parseExplicitUserToken(token) {
+  const match = String(token || '').trim().match(/^(?:<@!?(\d{17,20})>|(\d{17,20}))$/);
+  return match ? (match[1] || match[2]) : null;
+}
+
+export async function handleEzalTtsControl(message, action = 'tts', args = []) {
+  const actLower = String(action || 'tts').toLowerCase();
+  let sub = String(args[0] || '').toLowerCase();
+  let rest = args.slice(1);
+
+  if (actLower === 'ttslock' || actLower === 'ttsoff' || actLower === 'stoptts') {
+    sub = 'stop';
+    rest = args;
+  } else if (actLower === 'ttsunlock' || actLower === 'ttson' || actLower === 'granttts') {
+    sub = 'grant';
+    rest = args;
+  } else if (!sub || sub === 'info') {
+    sub = 'status';
+  }
+
+  const isStop = ['stop', 'lock', 'off', 'disable', 'disabled', 'block', 'deny', 'halt', 'revoke', 'remove', 'rm'].includes(sub);
+  const isGrant = ['grant', 'allow', 'unlock', 'on', 'enable', 'enabled', 'open', 'unblock', 'add'].includes(sub);
+  const isClear = ['clear', 'reset', 'wipe'].includes(sub);
+
+  if (isStop || isGrant || isClear) {
+    if (!isPrimaryBotOwnerId(message.author.id)) {
+      auditOwnerAction(message, 'tts_lock_denied', `Unauthorized ezal tts ${sub} attempt by ${message.author.id}`, false);
+      return message.reply(cv2.danger(
+        `Primary Owner Lock | ${WRONG_EMOJI}`,
+        `> ${BULLET_EMOJI} **Restricted Authority:** Only the **Primary Bot Owner** (${formatUserLink(getPrimaryBotOwnerId(), message.guild)}) can stop or grant global TTS usage.`
+      ));
+    }
+
+    const syncTts = async () => {
+      const { syncTtsToMongoNow } = await import('./mongoSync.js').catch(() => ({}));
+      return typeof syncTtsToMongoNow === 'function' ? await syncTtsToMongoNow(db).catch(() => false) : false;
+    };
+
+    if (isClear) {
+      const { clearedAllowed, clearedBlocked } = db.clearTtsUserExceptions(message.author.id);
+      const cloudSynced = await syncTts();
+      auditOwnerAction(message, 'tts_exceptions_clear', `allowed=${clearedAllowed}, blocked=${clearedBlocked}`, true);
+      return message.reply(cv2.success(
+        `TTS Exceptions Cleared | ${TICK_EMOJI}`,
+        `> ${BULLET_EMOJI} Cleared \`${clearedAllowed}\` granted exception(s) and \`${clearedBlocked}\` blocked user override(s).\n` +
+        `-# ${cloudSynced ? 'Synced to MongoDB Cloud.' : 'Saved locally (MongoDB sync queued).'}`
+      ));
+    }
+
+    // Per-user grant/stop when args[0] is an explicit user mention/ID
+    const explicitUserId = parseExplicitUserToken(rest[0]);
+    if (explicitUserId) {
+      const targetUser = await message.client.users.fetch(explicitUserId).catch(() => null);
+      const targetLink = formatUserLink(targetUser || explicitUserId, message.guild);
+
+      if (isStop) {
+        const res = db.revokeTtsUserAccess(explicitUserId, message.author.id);
+        if (!res.ok) {
+          return message.reply(cv2.warn(`Cannot Restrict Primary Owner | ${WARN_EMOJI}`, 'You cannot block TTS access for the Primary Bot Owner.'));
+        }
+        const cloudSynced = await syncTts();
+        auditOwnerAction(message, 'tts_user_stop', `${explicitUserId} (cloud=${cloudSynced})`, true);
+        return message.reply(cv2.success(
+          `TTS Blocked For User | ${TICK_EMOJI}`,
+          `> ${BULLET_EMOJI} Revoked TTS access from ${targetLink} (\`${explicitUserId}\`).\n` +
+          `-# ${cloudSynced ? 'Persisted to database & synced to MongoDB Cloud.' : 'Saved locally (MongoDB sync queued).'}`
+        ));
+      }
+
+      const res = db.grantTtsUserAccess(explicitUserId, message.author.id);
+      const cloudSynced = await syncTts();
+      auditOwnerAction(message, 'tts_user_grant', `${explicitUserId} (cloud=${cloudSynced})`, true);
+      return message.reply(cv2.success(
+        `TTS Granted For User | ${TICK_EMOJI}`,
+        `> ${BULLET_EMOJI} Granted TTS access to ${targetLink} (\`${explicitUserId}\`)${res.alreadyAllowed ? ' *(already granted)*' : ''}.\n` +
+        `-# ${cloudSynced ? 'Persisted to database & synced to MongoDB Cloud.' : 'Saved locally (MongoDB sync queued).'}`
+      ));
+    }
+
+    // Global Lock (everyone except Primary Bot Owner) vs Global Grant (everyone)
+    if (isStop) {
+      const reason = rest.join(' ').trim();
+      db.setTtsGlobalLock(true, message.author.id, reason);
+      const { stopAllActiveTtsSessions } = await import('../commands/tts.js').catch(() => ({}));
+      const haltedSessions = typeof stopAllActiveTtsSessions === 'function' ? stopAllActiveTtsSessions() : 0;
+      const cloudSynced = await syncTts();
+      auditOwnerAction(message, 'tts_global_stop', `halted=${haltedSessions}${reason ? ` reason=${reason}` : ''} (cloud=${cloudSynced})`, true);
+      const lock = db.getTtsAccessLock();
+      return message.reply(cv2.success(
+        `TTS Stopped Globally | ${TICK_EMOJI}`,
+        `> ${BULLET_EMOJI} **Status:** \`LOCKED (Primary Owner Only)\`\n` +
+        `> ${BULLET_EMOJI} **Permitted:** ${formatUserLink(getPrimaryBotOwnerId(), message.guild)}${lock.allowedUsers.length > 0 ? ` + \`${lock.allowedUsers.length}\` granted exception(s)` : ' (everyone else blocked)'}\n` +
+        `> ${BULLET_EMOJI} **Active Sessions Halted:** \`${haltedSessions}\`\n` +
+        (reason ? `> ${BULLET_EMOJI} **Reason:** \`${reason}\`\n` : '') +
+        `-# ${cloudSynced ? 'Persisted to database & synced to MongoDB Cloud.' : 'Saved locally (MongoDB sync queued).'} Use \`ezal tts grant\` to restore TTS for everyone.`
+      ));
+    }
+
+    // Global Grant (open to everyone again)
+    db.setTtsGlobalLock(false, message.author.id, '');
+    const cloudSynced = await syncTts();
+    auditOwnerAction(message, 'tts_global_grant', `cloud=${cloudSynced}`, true);
+    return message.reply(cv2.success(
+      `TTS Granted Globally | ${TICK_EMOJI}`,
+      `> ${BULLET_EMOJI} **Status:** \`OPEN (Everyone Permitted)\`\n` +
+      `> ${BULLET_EMOJI} Global TTS restriction has been lifted — all eligible members may use \`!tts\`, \`/tts\`, and Auto-TTS again.\n` +
+      `-# ${cloudSynced ? 'Persisted to database & synced to MongoDB Cloud.' : 'Saved locally (MongoDB sync queued).'}`
+    ));
+  }
+
+  // Status display
+  const lock = db.getTtsAccessLock();
+  const primaryId = getPrimaryBotOwnerId();
+  const allowedLines = lock.allowedUsers.length > 0
+    ? lock.allowedUsers.map((id) => `> ${BULLET_EMOJI} ${formatUserLink(id, message.guild)} (\`${id}\`)`).join('\n')
+    : `> ${BULLET_EMOJI} None *(Primary Owner only when locked)*`;
+  const blockedLines = lock.blockedUsers.length > 0
+    ? lock.blockedUsers.map((id) => `> ${BULLET_EMOJI} ${formatUserLink(id, message.guild)} (\`${id}\`)`).join('\n')
+    : `> ${BULLET_EMOJI} None`;
+
+  return message.reply(cv2.info(
+    `Global TTS Access Control | ${lock.locked ? WARN_EMOJI : TICK_EMOJI}`,
+    `> ${BULLET_EMOJI} **Current State:** \`${lock.locked ? 'LOCKED (Stopped for Everyone Except Primary Owner)' : 'OPEN (Granted for Everyone)'}\`\n` +
+    `> ${BULLET_EMOJI} **Exempt Authority:** ${formatUserLink(primaryId, message.guild)} (\`${primaryId}\`)\n` +
+    (lock.updatedAt ? `> ${BULLET_EMOJI} **Last Changed:** <t:${Math.floor(lock.updatedAt / 1000)}:R>\n` : '') +
+    (lock.reason ? `> ${BULLET_EMOJI} **Reason:** \`${lock.reason}\`\n` : '') +
+    `\n**Granted Exceptions (${lock.allowedUsers.length})**\n${allowedLines}\n\n` +
+    `**Explicitly Blocked Users (${lock.blockedUsers.length})**\n${blockedLines}\n\n` +
+    `-# Commands: \`ezal tts stop [reason]\`, \`ezal tts grant\`, \`ezal tts grant <@user|id>\`, \`ezal tts stop <@user|id>\`, \`ezal tts clear\``
+  ));
+}

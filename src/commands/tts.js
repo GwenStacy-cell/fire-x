@@ -20,10 +20,44 @@ import {
   entersState
 } from '@discordjs/voice';
 import fetch from 'node-fetch';
-import db from '../database.js';
+import db, { getPrimaryBotOwnerId } from '../database.js';
 import cv2 from '../cv2.js';
 import { isBotOwnerOrServerOwnerStrict, formatUserLink, formatChannelLink } from '../utils/helpers.js';
 import { syncTtsToMongoNow } from '../utils/mongoSync.js';
+
+function buildTtsRestrictedPayload(guild) {
+  const lock = db.getTtsAccessLock();
+  const primaryLink = formatUserLink(getPrimaryBotOwnerId(), guild);
+  const reasonLine = lock.reason ? `\n> ${BULLET_EMOJI} **Reason:** \`${lock.reason}\`` : '';
+  return cv2.danger(
+    `TTS Access Locked | ${WRONG_EMOJI}`,
+    `> ${BULLET_EMOJI} Text-to-Speech has been stopped for everyone except ${primaryLink}.${reasonLine}`
+  );
+}
+
+/**
+ * Halts queues and destroys active TTS playback sessions across all guilds when Primary Owner stops TTS.
+ */
+export function stopAllActiveTtsSessions() {
+  let stopped = 0;
+  for (const [, session] of ttsSessions.entries()) {
+    try {
+      session.queue = [];
+      session.isPlaying = false;
+      if (session.timeout) {
+        clearTimeout(session.timeout);
+        session.timeout = null;
+      }
+      session.player?.stop?.(true);
+      if (session.connection && session.connection.state?.status !== VoiceConnectionStatus.Destroyed) {
+        session.connection.destroy();
+      }
+      stopped++;
+    } catch {}
+  }
+  ttsSessions.clear();
+  return stopped;
+}
 
 /**
  * Resolves explicit vs toggle intent for `!tts autovc [on|off|enable|disable]`.
@@ -108,6 +142,8 @@ async function playNext(guildId) {
 }
 
 export async function queueTtsMessage(member, text, overrideVoice = null) {
+  const uid = member?.id || member?.user?.id;
+  if (!db.isUserAllowedTts(uid)) return false;
   const voiceChannel = member.voice.channel;
   if (!voiceChannel) return false;
 
@@ -327,6 +363,10 @@ export async function handleTtsInteraction(interaction) {
   const member = interaction.member;
   if (!guild || !member) return;
 
+  if (interaction.customId !== 'tts_close_btn' && !db.isUserAllowedTts(interaction.user.id)) {
+    return interaction.reply(cv2.asEphemeral(buildTtsRestrictedPayload(guild))).catch(() => null);
+  }
+
   if (interaction.isStringSelectMenu() && interaction.customId === 'tts_select_voice') {
     const selected = interaction.values[0];
     if (selected === 'tts_voice_default') {
@@ -475,6 +515,9 @@ export const commands = [
       }
     ],
     async executePrefix(message, args) {
+      if (!db.isUserAllowedTts(message.author.id)) {
+        return message.reply(buildTtsRestrictedPayload(message.guild)).catch(() => null);
+      }
       const prefix = db.getGuildConfig(message.guild.id)?.prefix || '!';
       const cleanContent = message.content.trim();
       const firstWord = cleanContent.startsWith(prefix)
@@ -654,6 +697,9 @@ export const commands = [
       message.react('<:emoji_16:1533860111704002665>').catch(() => null);
     },
     async executeSlash(interaction) {
+      if (!db.isUserAllowedTts(interaction.user.id)) {
+        return interaction.reply(cv2.asEphemeral(buildTtsRestrictedPayload(interaction.guild))).catch(() => null);
+      }
       const msgOpt = interaction.options?.getString?.('message');
       const voiceOpt = interaction.options?.getString?.('voice');
 

@@ -3334,6 +3334,97 @@ class Database {
     this.flushSync();
   }
 
+  getTtsAccessLock() {
+    if (!this.cache.tts || typeof this.cache.tts !== 'object') {
+      this.cache.tts = { users: {}, autoTts: {}, autoVc: {} };
+    }
+    if (!this.cache.tts.accessLock || typeof this.cache.tts.accessLock !== 'object') {
+      this.cache.tts.accessLock = {
+        locked: false,
+        updatedBy: null,
+        updatedAt: null,
+        reason: '',
+        allowedUsers: [],
+        blockedUsers: []
+      };
+    }
+    const lock = this.cache.tts.accessLock;
+    if (!Array.isArray(lock.allowedUsers)) lock.allowedUsers = [];
+    if (!Array.isArray(lock.blockedUsers)) lock.blockedUsers = [];
+    lock.locked = Boolean(lock.locked);
+    return lock;
+  }
+
+  /**
+   * Checks whether `userId` may execute TTS commands, interactions, or Auto-TTS.
+   * Primary Bot Owner (`getPrimaryBotOwnerId()`) is ALWAYS permitted even when globally stopped.
+   */
+  isUserAllowedTts(userId) {
+    const uid = String(userId || '').trim();
+    if (!uid) return false;
+    if (isPrimaryBotOwnerId(uid)) return true;
+    const lock = this.getTtsAccessLock();
+    if (lock.blockedUsers.includes(uid)) return false;
+    if (lock.locked) return lock.allowedUsers.includes(uid);
+    return true;
+  }
+
+  setTtsGlobalLock(locked, actorId = null, reason = '') {
+    const lock = this.getTtsAccessLock();
+    lock.locked = Boolean(locked);
+    lock.updatedBy = String(actorId || getPrimaryBotOwnerId());
+    lock.updatedAt = Date.now();
+    lock.reason = String(reason || '').slice(0, 120);
+    if (!lock.locked) {
+      // Unlocking globally also clears explicit per-user blocks
+      lock.blockedUsers = [];
+    }
+    this._touchDomain('tts');
+    this.flushSync();
+    return { ...lock, allowedUsers: [...lock.allowedUsers], blockedUsers: [...lock.blockedUsers] };
+  }
+
+  grantTtsUserAccess(userId, actorId = null) {
+    const uid = String(userId || '').trim();
+    if (!/^\d{17,20}$/.test(uid)) return { ok: false, reason: 'invalid_id' };
+    const lock = this.getTtsAccessLock();
+    lock.blockedUsers = lock.blockedUsers.filter((id) => id !== uid);
+    const alreadyAllowed = lock.allowedUsers.includes(uid);
+    if (!alreadyAllowed) lock.allowedUsers.push(uid);
+    lock.updatedBy = String(actorId || getPrimaryBotOwnerId());
+    lock.updatedAt = Date.now();
+    this._touchDomain('tts');
+    this.flushSync();
+    return { ok: true, alreadyAllowed, uid };
+  }
+
+  revokeTtsUserAccess(userId, actorId = null) {
+    const uid = String(userId || '').trim();
+    if (!/^\d{17,20}$/.test(uid)) return { ok: false, reason: 'invalid_id' };
+    if (isPrimaryBotOwnerId(uid)) return { ok: false, reason: 'primary_protected' };
+    const lock = this.getTtsAccessLock();
+    lock.allowedUsers = lock.allowedUsers.filter((id) => id !== uid);
+    if (!lock.blockedUsers.includes(uid)) lock.blockedUsers.push(uid);
+    lock.updatedBy = String(actorId || getPrimaryBotOwnerId());
+    lock.updatedAt = Date.now();
+    this._touchDomain('tts');
+    this.flushSync();
+    return { ok: true, uid };
+  }
+
+  clearTtsUserExceptions(actorId = null) {
+    const lock = this.getTtsAccessLock();
+    const clearedAllowed = lock.allowedUsers.length;
+    const clearedBlocked = lock.blockedUsers.length;
+    lock.allowedUsers = [];
+    lock.blockedUsers = [];
+    lock.updatedBy = String(actorId || getPrimaryBotOwnerId());
+    lock.updatedAt = Date.now();
+    this._touchDomain('tts');
+    this.flushSync();
+    return { clearedAllowed, clearedBlocked };
+  }
+
   getTtsPrefs(userId) {
     if (!this.cache.tts) this.cache.tts = { users: {}, autoTts: {} };
     if (!this.cache.tts.users[userId]) {

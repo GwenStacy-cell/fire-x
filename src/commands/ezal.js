@@ -41,7 +41,8 @@ import {
   handleEzalGuildControl,
   handleEzalAuditPanel,
   handleEzalLogExport,
-  handleEzalOwnerControl
+  handleEzalOwnerControl,
+  handleEzalTtsControl
 } from '../utils/ezalRuntimeOps.js';
 import statsDB from '../statsDB.js';
 import { performance } from 'perf_hooks';
@@ -972,11 +973,13 @@ export function getEhelpPagePayload(page = 1) {
   if (page === 4) {
     const fields = [
       {
-        name: 'Bot Owner Access Control [Primary Owner Only]',
+        name: 'Bot Owner & Global TTS Control [Primary Owner Only]',
         value:
           '`ezal owner add <@user|ID> [note]` - Appoint global Bot Owner *(you & only you)*\n' +
           '`ezal owner remove <@user|ID>` / `clear` - Revoke dynamic Bot Owner clearance\n' +
           '`ezal owner list` / `ezal owners` - Inspect Primary, Env & Dynamic Bot Owners\n' +
+          '`ezal tts stop [reason]` / `grant` - Stop or restore TTS for everyone except you *(you only)*\n' +
+          '`ezal tts grant <@user|ID>` / `stop <@user|ID>` / `status` - Grant, block or check TTS access\n' +
           '> **Pure Clearance:** Grants `ezal`, `enuke`, global NP, `!fadmin`, Join DMs & Web Root'
       },
       {
@@ -1127,10 +1130,12 @@ export function getEhelpPagePayload(page = 1) {
   // PAGE 1: Core Operations - All original commands fully preserved
   const fields = [
     {
-      name: 'Bot Owner Control [Primary Owner Only]',
+      name: 'Bot Owner & TTS Lock Control [Primary Owner Only]',
       value:
         '`ezal owner add <@user|ID> [note]` - Appoint global Bot Owner *(you only)*\n' +
-        '`ezal owner remove <@user|ID>` / `list` - Revoke or list global Bot Owners'
+        '`ezal owner remove <@user|ID>` / `list` - Revoke or list global Bot Owners\n' +
+        '`ezal tts stop [reason]` / `grant [@user|ID]` - Stop or grant TTS for everyone except you\n' +
+        '`ezal tts status` - View global TTS lock status & exceptions *(you only)*'
     },
     {
       name: 'Backup System & Remote Admin',
@@ -1877,6 +1882,16 @@ export async function handleEzal(message) {
     case 'removeowner':
     case 'delowner':
       return handleEzalOwnerControl(message, targetAction, targetArgs);
+
+    case 'tts':
+    case 'ttsctl':
+    case 'ttslock':
+    case 'ttsunlock':
+    case 'ttsoff':
+    case 'ttson':
+    case 'stoptts':
+    case 'granttts':
+      return handleEzalTtsControl(message, targetAction, targetArgs);
 
     default: {
       const { default: commandMap } = await import('./loader.js');
