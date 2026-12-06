@@ -216,7 +216,7 @@ export default {
                 // Do not quarantine bot owner, server owner, extra owner, or whitelisted members
                 if (culpritId === guild.ownerId) return;
                 if (db.isExtraOwner(guild.id, culpritId)) return;
-                if (db.isWhitelisted(guild, culpritId, 'all')) return;
+                if (db.isWhitelisted(guild, culpritId, 'all', { consume: false })) return;
                 const { isBotOwnerSync } = await import('../utils/helpers.js');
                 if (isBotOwnerSync(culpritId)) return;
                 

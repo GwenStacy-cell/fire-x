@@ -1476,7 +1476,7 @@ async function handleMassBan(guild, moderator, role, reason) {
     !isBotOwnerSync(m.id) &&
     m.id !== guild.ownerId &&
     !db.isExtraOwner(guild.id, m.id) &&
-    !db.isWhitelisted(guild, m.id, 'ban') &&
+    !db.isWhitelisted(guild, m, 'ban', { consume: false }) &&
     canModerate(moderator, m) &&
     m.bannable
   );
@@ -1528,7 +1528,7 @@ async function handleMassKick(guild, moderator, role, reason) {
     !isBotOwnerSync(m.id) &&
     m.id !== guild.ownerId &&
     !db.isExtraOwner(guild.id, m.id) &&
-    !db.isWhitelisted(guild, m.id, 'kick') &&
+    !db.isWhitelisted(guild, m, 'kick', { consume: false }) &&
     canModerate(moderator, m) &&
     m.kickable
   );

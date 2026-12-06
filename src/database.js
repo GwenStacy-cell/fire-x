@@ -729,21 +729,36 @@ class Database {
 
       if (cfg.maxWarnings === undefined) { cfg.maxWarnings = 3; updated = true; }
       if (cfg.blacklistWords === undefined) { cfg.blacklistWords = []; updated = true; }
-      if (cfg.whitelist === undefined || Array.isArray(cfg.whitelist) || !cfg.whitelist.users) { 
-        // Migrate old array format or old object format to granular object format
+      if (cfg.whitelist === undefined || cfg.whitelist === null || Array.isArray(cfg.whitelist) || typeof cfg.whitelist !== 'object') {
+        // Migrate old array format or missing whitelist object safely
         const oldData = cfg.whitelist;
-        cfg.whitelist = { users: {}, roles: {} }; 
+        cfg.whitelist = { users: {}, roles: {} };
         if (Array.isArray(oldData)) {
           oldData.forEach(id => {
             cfg.whitelist.users[id] = { modules: ['all'], triggerLimit: 0, currentUsage: 0 };
           });
-        } else if (typeof oldData === 'object' && oldData !== null) {
-          Object.keys(oldData).forEach(id => {
-            // Keep old format if it was the string array type from the last update
-            cfg.whitelist.users[id] = { modules: ['all'], triggerLimit: 0, currentUsage: 0 };
-          });
         }
-        updated = true; 
+        updated = true;
+      } else if ('users' in cfg.whitelist || 'roles' in cfg.whitelist) {
+        // Preserve existing users and/or roles even when one bucket is absent or empty-stripped
+        const rawUsers = cfg.whitelist.users;
+        const rawRoles = cfg.whitelist.roles;
+        if (!rawUsers || typeof rawUsers !== 'object' || Array.isArray(rawUsers)) {
+          cfg.whitelist.users = {};
+          updated = true;
+        }
+        if (!rawRoles || typeof rawRoles !== 'object' || Array.isArray(rawRoles)) {
+          cfg.whitelist.roles = {};
+          updated = true;
+        }
+      } else {
+        // Migrate flat legacy map ({ userId: ... }) without clobbering unknown shapes
+        const oldData = cfg.whitelist;
+        cfg.whitelist = { users: {}, roles: {} };
+        Object.keys(oldData).forEach(id => {
+          cfg.whitelist.users[id] = { modules: ['all'], triggerLimit: 0, currentUsage: 0 };
+        });
+        updated = true;
       }
       if (cfg.autonick === undefined) { cfg.autonick = { enabled: false, prefix: '', suffix: '', layout: '{name}' }; updated = true; }
       else if (cfg.autonick.layout === undefined) { cfg.autonick.layout = '{name}'; updated = true; }
@@ -885,20 +900,66 @@ class Database {
       restUpdates.aiChannelId = single;
       restUpdates.aiChannelIds = single ? [single] : [];
     }
+    if (restUpdates.whitelist !== undefined && typeof restUpdates.whitelist === 'object' && restUpdates.whitelist !== null && !Array.isArray(restUpdates.whitelist)) {
+      restUpdates.whitelist = {
+        users: (restUpdates.whitelist.users && typeof restUpdates.whitelist.users === 'object' && !Array.isArray(restUpdates.whitelist.users))
+          ? { ...restUpdates.whitelist.users }
+          : { ...(config.whitelist?.users || {}) },
+        roles: (restUpdates.whitelist.roles && typeof restUpdates.whitelist.roles === 'object' && !Array.isArray(restUpdates.whitelist.roles))
+          ? { ...restUpdates.whitelist.roles }
+          : { ...(config.whitelist?.roles || {}) }
+      };
+    }
     Object.assign(config, restUpdates);
     normalizedGuildConfigs.delete(config);
     if (restUpdates.whitelist !== undefined) {
       this._whitelistIndex?.delete(guildId);
     }
     this.getGuildConfig(guildId);
-    if (
+    this._touchDomain(`guilds:${guildId}`);
+
+    const isCriticalSecurityUpdate = Boolean(
+      (antinukeModules && typeof antinukeModules === 'object') ||
       restUpdates.securityEnabled !== undefined ||
       restUpdates.antiNukeEnabled !== undefined ||
       restUpdates.pendingTwoFactorCode !== undefined ||
       restUpdates.twoFactorVerified !== undefined ||
-      restUpdates.twoFactorEmail !== undefined
-    ) {
-      this.saveCritical();
+      restUpdates.twoFactorEmail !== undefined ||
+      restUpdates.whitelist !== undefined ||
+      restUpdates.automodBypasses !== undefined ||
+      restUpdates.linkBypassRoles !== undefined ||
+      restUpdates.inviteBypassRoles !== undefined ||
+      restUpdates.antiSpamMentionBypassRoles !== undefined ||
+      restUpdates.antiNukePunishment !== undefined ||
+      restUpdates.antiNukeThreshold !== undefined ||
+      restUpdates.allowedLinks !== undefined ||
+      restUpdates.blacklistWords !== undefined ||
+      restUpdates.antiLinkEnabled !== undefined ||
+      restUpdates.allowAllLinks !== undefined ||
+      restUpdates.antiInviteEnabled !== undefined ||
+      restUpdates.allowInvitesGlobally !== undefined ||
+      restUpdates.antiSpamEnabled !== undefined ||
+      restUpdates.antiSpamMentionEnabled !== undefined ||
+      restUpdates.antiFloodEnabled !== undefined ||
+      restUpdates.wordFilterEnabled !== undefined ||
+      restUpdates.bigFontsEnabled !== undefined ||
+      restUpdates.hiddenUrlEnabled !== undefined ||
+      restUpdates.fileCheckEnabled !== undefined ||
+      restUpdates.selfbotDetectionEnabled !== undefined ||
+      restUpdates.aiToxicityEnabled !== undefined ||
+      restUpdates.botOwnerBypass !== undefined ||
+      restUpdates.firewallRoleId !== undefined ||
+      restUpdates.unbypassableRoleId !== undefined ||
+      restUpdates.athenaUnbypassableRoleId !== undefined
+    );
+
+    if (isCriticalSecurityUpdate) {
+      if (this.attackStateChecker?.()) {
+        this.saveCritical();
+      } else {
+        this.flushSync();
+      }
+      import('./utils/mongoSync.js').then((m) => m.syncGuildConfigToMongoNow?.(this, guildId)).catch(() => null);
     } else {
       this.save();
     }
@@ -1208,9 +1269,13 @@ class Database {
     // Trigger limit check (0 means infinite)
     if (wData.triggerLimit > 0) {
       if (wData.currentUsage >= wData.triggerLimit) {
-        delete config.whitelist[typeStr][targetId];
-        this._whitelistIndex?.delete(guild.id);
-        this.saveCritical();
+        if (options?.consume !== false) {
+          delete config.whitelist[typeStr][targetId];
+          this._whitelistIndex?.delete(guild.id);
+          this._touchDomain(`guilds:${guild.id}`);
+          this.saveCritical();
+          import('./utils/mongoSync.js').then((m) => m.syncGuildConfigToMongoNow?.(this, guild.id)).catch(() => null);
+        }
         return false;
       }
 
@@ -1225,6 +1290,7 @@ class Database {
             }
           }
           wData.currentUsage++;
+          this._touchDomain(`guilds:${guild.id}`);
           this.saveCritical();
         }
       }
@@ -1268,20 +1334,28 @@ class Database {
   }
 
   updateWhitelist(guildId, targetId, type, data) {
-    // type is 'users' or 'roles'
+    const cleanType = type === 'roles' ? 'roles' : 'users';
+    const cleanTargetId = String(targetId || '').trim();
+    if (!guildId || !cleanTargetId) return false;
+
     const config = this.getGuildConfig(guildId);
-    if (!config.whitelist) config.whitelist = { users: {}, roles: {} };
-    if (!config.whitelist[type]) config.whitelist[type] = {};
-    
+    const nextWhitelist = {
+      users: { ...(config.whitelist?.users || {}) },
+      roles: { ...(config.whitelist?.roles || {}) }
+    };
+
     if (data === null) {
-      delete config.whitelist[type][targetId];
+      delete nextWhitelist[cleanType][cleanTargetId];
     } else {
-      config.whitelist[type][targetId] = data;
+      nextWhitelist[cleanType][cleanTargetId] = {
+        modules: Array.isArray(data.modules) ? [...data.modules] : [],
+        triggerLimit: Math.max(0, Number(data.triggerLimit) || 0),
+        currentUsage: Math.max(0, Number(data.currentUsage) || 0)
+      };
     }
-    
-    this.updateGuildConfig(guildId, { whitelist: config.whitelist });
+
+    this.updateGuildConfig(guildId, { whitelist: nextWhitelist });
     this._whitelistIndex?.delete(guildId);
-    this.saveCritical();
     return true;
   }
 
@@ -1344,7 +1418,7 @@ class Database {
       } else {
         set.add(userId);
       }
-      this.saveCritical();
+      this.flushSync();
       return true;
     }
     return false;
@@ -1359,7 +1433,7 @@ class Database {
         const set = this._extraOwnersSets.get(guildId);
         if (set) set.delete(userId);
       }
-      this.saveCritical();
+      this.flushSync();
       return true;
     }
     return false;
@@ -2303,7 +2377,7 @@ class Database {
       } else {
         set.add(botId);
       }
-      this.saveCritical();
+      this.flushSync();
     }
   }
 
@@ -2313,7 +2387,7 @@ class Database {
     this.cache.botWhitelist[guildId] = this.cache.botWhitelist[guildId].filter(id => id !== botId);
     if (this.cache.botWhitelist[guildId].length !== initialLen) {
       this._botWhitelistSets?.get(guildId)?.delete(botId);
-      this.saveCritical();
+      this.flushSync();
       return true;
     }
     return false;

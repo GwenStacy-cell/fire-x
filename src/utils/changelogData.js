@@ -15,6 +15,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
  */
 export const CHANGELOG_ENTRIES = [
   {
+    date: '07 December 2026',
+    version: 'v4.1.4',
+    headline: 'Durable Role Whitelist Persistence, Read-Only AutoMod Quota Checks & Conflict-Safe Cloud Sync',
+    summary: 'Fixed whitelisted role data erasing across restarts, AutoMod chat checks, and whitelist UI interactions by making AutoMod/quarantine whitelist checks non-consuming, preserving role whitelists when normalizing partial config objects, flushing security/whitelist/bypass changes synchronously with per-guild timestamps, and guarding MongoDB guild hydration/push with bidirectional conflict resolution.',
+    whatsNew: [
+      { title: 'Bulletproof Role Whitelist & Bypass Sync (src/database.js & mongoSync.js)', desc: 'updateWhitelist() and critical security/bypass keys in updateGuildConfig() (whitelist, automodBypasses, linkBypassRoles, inviteBypassRoles, antiSpamMentionBypassRoles, antinukeModules, security toggles) now stamp guilds:<guildId> timestamps, flushSync() synchronously, and serialize immediate cloud writes via syncGuildConfigToMongoNow() with quota retry and bidirectional hydration conflict protection.' },
+      { title: 'Non-Consuming Chat AutoMod & Exemption Checks (src/events/messageCreate.js, helpers.js, security.js, moderation.js)', desc: 'Added { consume: false } to AutoMod chat filter checks and read-only quarantine/mass-action checks so normal server messages no longer burn limited action quotas and auto-delete whitelisted roles.' }
+    ],
+    improvements: [
+      { title: 'Safe Whitelist Panel & Automod "all" Bypass Support (src/events/interactionCreate.js & security.js)', desc: 'Fixed handleWhitelistModal() dropping custom trigger limits before module selection, prevented wl_save from silently clearing unconfigured roles without warning, and enabled "all" automodBypasses support in both runtime checks and granular UI toggles.' }
+    ],
+    fixes: [
+      { title: 'Fixed cfg.whitelist normalization erasing cfg.whitelist.roles whenever cfg.whitelist.users was missing or stripped.' },
+      { title: 'Fixed stale MongoDB guild snapshots overwriting newly saved whitelisted roles or automod role bypasses on boot.' }
+    ]
+  },
+  {
     date: '06 December 2026',
     version: 'v4.1.3',
     headline: 'Atomic Counting Persistence, Concurrency Mutex & Timestamped Cloud Sync',

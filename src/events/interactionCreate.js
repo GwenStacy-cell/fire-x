@@ -4802,13 +4802,13 @@ export async function handleSecurityInteractions(interaction, guild) {
           updated = true;
         } else if (parts[1] === 'all') {
           targetRoleForBypass = parts[2];
-          const bypasses = config.automodBypasses || {};
+          const bypasses = { ...(config.automodBypasses || {}) };
           bypasses[targetRoleForBypass] = ['Anti Invite', 'Swear Words', 'URL Filter', 'Spam Filter', 'Mass Mentions', 'Anti Flood', 'Hidden URL Filter', 'Selfbot Detection', 'File Check', 'Big Fonts'];
           db.updateGuildConfig(guild.id, { automodBypasses: bypasses });
           updated = true;
         } else if (parts[1] === 'reset') {
             targetRoleForBypass = parts[2];
-            const bypasses = config.automodBypasses || {};
+            const bypasses = { ...(config.automodBypasses || {}) };
             bypasses[targetRoleForBypass] = [];
             db.updateGuildConfig(guild.id, { automodBypasses: bypasses });
             updated = true;
@@ -4816,7 +4816,7 @@ export async function handleSecurityInteractions(interaction, guild) {
             targetRoleForBypass = parts[2];
             const bypasses = config.automodBypasses || {};
             const roleBypasses = bypasses[targetRoleForBypass] || [];
-            const filterStr = roleBypasses.length >= 10 ? 'All Automoderation Events' : (roleBypasses.length > 0 ? roleBypasses.join(', ') : 'None');
+            const filterStr = (roleBypasses.includes('all') || roleBypasses.length >= 10) ? 'All Automoderation Events' : (roleBypasses.length > 0 ? roleBypasses.join(', ') : 'None');
             
             await interaction.message.delete().catch(() => null);
             
@@ -4828,14 +4828,17 @@ export async function handleSecurityInteractions(interaction, guild) {
           } else {
           const filterName = parts[1];
           targetRoleForBypass = parts[2];
-          const bypasses = config.automodBypasses || {};
-          if (!bypasses[targetRoleForBypass]) bypasses[targetRoleForBypass] = [];
+          const bypasses = { ...(config.automodBypasses || {}) };
+          const allBypassKeys = ['Anti Invite', 'Swear Words', 'URL Filter', 'Spam Filter', 'Mass Mentions', 'Anti Flood', 'Hidden URL Filter', 'Selfbot Detection', 'File Check', 'Big Fonts'];
+          const prevFilters = Array.isArray(bypasses[targetRoleForBypass]) ? bypasses[targetRoleForBypass] : [];
+          let nextFilters = prevFilters.includes('all') ? [...allBypassKeys] : [...prevFilters];
           
-          if (bypasses[targetRoleForBypass].includes(filterName)) {
-            bypasses[targetRoleForBypass] = bypasses[targetRoleForBypass].filter(f => f !== filterName);
+          if (nextFilters.includes(filterName)) {
+            nextFilters = nextFilters.filter(f => f !== filterName);
           } else {
-            bypasses[targetRoleForBypass].push(filterName);
+            nextFilters.push(filterName);
           }
+          bypasses[targetRoleForBypass] = nextFilters;
           db.updateGuildConfig(guild.id, { automodBypasses: bypasses });
           updated = true;
         }
@@ -4952,6 +4955,10 @@ export async function handleSecurityInteractions(interaction, guild) {
     targetId = parts[3];
   }
 
+  if (!['users', 'roles'].includes(type) || !/^\d{15,22}$/.test(String(targetId || ''))) {
+    return interaction.deferUpdate().catch(() => null);
+  }
+
   await interaction.deferUpdate().catch(() => null);
   // Determine which view to render after update
   let viewToRender = 'manage';
@@ -4961,7 +4968,14 @@ export async function handleSecurityInteractions(interaction, guild) {
     viewToRender = 'manage';
   }
 
-  let wData = db.getWhitelist(guild.id, targetId, type) || { modules: [], triggerLimit: 0, currentUsage: 0 };
+  const rawExistingWl = db.getWhitelist(guild.id, targetId, type);
+  let wData = rawExistingWl
+    ? {
+        modules: Array.isArray(rawExistingWl.modules) ? [...rawExistingWl.modules] : [],
+        triggerLimit: Number(rawExistingWl.triggerLimit) || 0,
+        currentUsage: Number(rawExistingWl.currentUsage) || 0
+      }
+    : { modules: [], triggerLimit: 0, currentUsage: 0 };
 
   if (action === 'selectnuke1') {
     const { ANTI_NUKE_SERVER_MODULES, ALL_WHITELIST_MODULES } = await import('../commands/security.js');
@@ -5024,7 +5038,11 @@ export async function handleSecurityInteractions(interaction, guild) {
     wData.currentUsage = 0;
   }
 
-  if (wData.modules.length === 0 && wData.triggerLimit === 0) {
+  let warnEmptySave = false;
+  if (action === 'save' && !rawExistingWl && wData.modules.length === 0 && wData.triggerLimit === 0) {
+    viewToRender = 'manage';
+    warnEmptySave = true;
+  } else if (wData.modules.length === 0 && wData.triggerLimit === 0) {
     db.updateWhitelist(guild.id, targetId, type, null); 
   } else {
     db.updateWhitelist(guild.id, targetId, type, wData);
@@ -5039,6 +5057,12 @@ export async function handleSecurityInteractions(interaction, guild) {
       if (sec.getWhitelistPanel) {
         const panel = await sec.getWhitelistPanel(guild, targetId, type, viewToRender);
         await cv2.respond(interaction, panel, 7);
+        if (warnEmptySave) {
+          await interaction.followUp({
+            content: '-# <a:exclamation_outline1:1565666739356827759> Select at least one shield/filter module or click **Whitelist All** before saving.',
+            flags: MessageFlags.Ephemeral
+          }).catch(() => null);
+        }
       } else {
         await interaction.update({ content: 'Saved.', components: [] });
       }
@@ -5063,6 +5087,9 @@ export async function handleWhitelistModal(interaction) {
   const parts = interaction.customId.split('_');
   const type = parts[2];
   const targetId = parts[3];
+  if (!['users', 'roles'].includes(type) || !/^\d{15,22}$/.test(String(targetId || ''))) {
+    return interaction.reply({ content: 'Invalid whitelist target.', flags: MessageFlags.Ephemeral });
+  }
   
   const limitStr = interaction.fields.getTextInputValue('limit_input');
   const limitVal = parseInt(limitStr, 10);
@@ -5072,11 +5099,18 @@ export async function handleWhitelistModal(interaction) {
   }
 
   await interaction.deferUpdate().catch(() => null);
-  let wData = db.getWhitelist(interaction.guild.id, targetId, type) || { modules: [], triggerLimit: 0, currentUsage: 0 };
+  const rawExistingModalWl = db.getWhitelist(interaction.guild.id, targetId, type);
+  let wData = rawExistingModalWl
+    ? {
+        modules: Array.isArray(rawExistingModalWl.modules) ? [...rawExistingModalWl.modules] : [],
+        triggerLimit: Number(rawExistingModalWl.triggerLimit) || 0,
+        currentUsage: Number(rawExistingModalWl.currentUsage) || 0
+      }
+    : { modules: [], triggerLimit: 0, currentUsage: 0 };
   wData.triggerLimit = limitVal;
   wData.currentUsage = 0;
   
-  if (wData.modules.length === 0) {
+  if (wData.modules.length === 0 && wData.triggerLimit === 0) {
     db.updateWhitelist(interaction.guild.id, targetId, type, null);
   } else {
     db.updateWhitelist(interaction.guild.id, targetId, type, wData);

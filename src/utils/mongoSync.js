@@ -304,6 +304,7 @@ export function snapshotCriticalLocalDomains(cache = {}) {
     tts: cloneDomainValue(safeCache.tts, { users: {}, autoTts: {}, autoVc: {} }),
     stickyMessages: cloneDomainValue(safeCache.stickyMessages, {}),
     counting: cloneDomainValue(safeCache.counting, {}),
+    guilds: cloneDomainValue(safeCache.guilds, {}),
     welcome: cloneDomainValue(safeCache.welcome, {}),
     leave: cloneDomainValue(safeCache.leave, {}),
     np: {
@@ -322,7 +323,7 @@ export function snapshotCriticalLocalDomains(cache = {}) {
  * Whenever local `data/db.json` carries a strictly newer `_domainUpdatedAt` timestamp than MongoDB,
  * preserves local state and returns the domain name in `domainsToPush` so cloud catches up immediately.
  */
-export function resolveCriticalDomainsWithPriority(db, localSnapshot, { coreDoc = null, stickyDocs = [], npDoc = null, setupDocs = null, countingDocs = null } = {}) {
+export function resolveCriticalDomainsWithPriority(db, localSnapshot, { coreDoc = null, stickyDocs = [], npDoc = null, setupDocs = null, countingDocs = null, guildDocs = null } = {}) {
   const cache = db?.cache || {};
   const localTs = localSnapshot?.domainUpdatedAt || {};
   const remoteCoreTs = (coreDoc?._domainUpdatedAt && typeof coreDoc._domainUpdatedAt === 'object')
@@ -495,6 +496,40 @@ export function resolveCriticalDomainsWithPriority(db, localSnapshot, { coreDoc 
     }
   }
 
+  // 4.7. Guild Security Configs, Whitelists & Role Bypasses (per-guild timestamp protection so restarts never erase role whitelists)
+  const guildMap = new Map();
+  if (Array.isArray(guildDocs)) {
+    for (const gDoc of guildDocs) {
+      if (gDoc?._id) guildMap.set(String(gDoc._id), gDoc);
+    }
+  }
+  const guildGids = new Set([
+    ...Object.keys(localSnapshot.guilds || {}),
+    ...Object.keys(cache.guilds || {}),
+    ...guildMap.keys()
+  ]);
+  if (!cache.guilds || typeof cache.guilds !== 'object') cache.guilds = {};
+  for (const gid of guildGids) {
+    const lTs = Number(localTs[`guilds:${gid}`] || 0);
+    const gDoc = guildMap.get(String(gid));
+    const mTs = Number(gDoc?.guildDomainUpdatedAt || remoteCoreTs[`guilds:${gid}`] || 0);
+    if (lTs > mTs) {
+      if (localSnapshot.guilds?.[gid] !== undefined) {
+        cache.guilds[gid] = cloneDomainValue(localSnapshot.guilds[gid], {});
+      }
+      domainsToPush.add(`guilds:${gid}`);
+    } else if (gDoc) {
+      const cleanGuildDoc = { ...gDoc };
+      delete cleanGuildDoc._id;
+      delete cleanGuildDoc.updatedAt;
+      delete cleanGuildDoc.guildDomainUpdatedAt;
+      cache.guilds[gid] = cleanGuildDoc;
+    }
+    if (gDoc?.guildDomainUpdatedAt) {
+      mergedTs[`guilds:${gid}`] = Math.max(Number(mergedTs[`guilds:${gid}`] || 0), Number(gDoc.guildDomainUpdatedAt));
+    }
+  }
+
   if (npDoc?.domainUpdatedAt) {
     mergedTs.np = Math.max(Number(mergedTs.np || 0), Number(npDoc.domainUpdatedAt || 0));
   }
@@ -574,6 +609,7 @@ export async function hydrateFromMongo(db, statsDB = null) {
         const cleanDoc = { ...doc };
         delete cleanDoc._id;
         delete cleanDoc.updatedAt;
+        delete cleanDoc.guildDomainUpdatedAt;
         db.cache.guilds[gid] = cleanDoc;
       }
 
@@ -865,12 +901,13 @@ export async function hydrateFromMongo(db, statsDB = null) {
         stickyDocs: allStickyDocs,
         npDoc,
         setupDocs: allSetupDocs,
-        countingDocs: allCountingDocs
+        countingDocs: allCountingDocs,
+        guildDocs: allGuildDocs
       });
 
       // 26. Fail-Safe Recovery from Latest Cloud Backup Snapshot if any non-critical essential cache is missing
       const PROTECTED_DOMAIN_KEYS = new Set([
-        'botOwners', 'stickyMessages', 'tts', 'counting', 'welcome', 'leave', '_domainUpdatedAt',
+        'botOwners', 'stickyMessages', 'tts', 'counting', 'guilds', 'welcome', 'leave', '_domainUpdatedAt',
         'npUsers', 'npServers', 'npManagers', 'npBannedUsers', 'npBannedCommands', 'npPaused',
         'backups', 'infraSnapshots', 'warnings'
       ]);
@@ -920,16 +957,21 @@ export async function hydrateFromMongo(db, statsDB = null) {
         }
         const wlGuildIds = new Set();
         const countingGuildIds = new Set();
+        const guildCfgIds = new Set();
         for (const dKey of domainsToPush) {
           if (dKey.startsWith('welcome:')) wlGuildIds.add(dKey.slice(8));
           if (dKey.startsWith('leave:')) wlGuildIds.add(dKey.slice(6));
           if (dKey.startsWith('counting:')) countingGuildIds.add(dKey.slice(9));
+          if (dKey.startsWith('guilds:')) guildCfgIds.add(dKey.slice(7));
         }
         for (const gid of wlGuildIds) {
           await syncWelcomeLeaveToMongoNow(db, gid).catch(() => false);
         }
         for (const gid of countingGuildIds) {
           await syncCountingToMongoNow(db, gid).catch(() => false);
+        }
+        for (const gid of guildCfgIds) {
+          await syncGuildConfigToMongoNow(db, gid).catch(() => false);
         }
       }
 
@@ -1150,6 +1192,36 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
         }
       }
     }
+    // Per-guild config/whitelist adoption: never let stale container guilds cache erase newer whitelisted roles or bypasses
+    const remoteGuildMeta = await guildsCol.find({}, { projection: { guildDomainUpdatedAt: 1 } }).toArray().catch(() => null);
+    if (Array.isArray(remoteGuildMeta)) {
+      const newerGuildIds = [];
+      for (const gMeta of remoteGuildMeta) {
+        const gid = String(gMeta._id);
+        const rGuildTs = Number(gMeta.guildDomainUpdatedAt || remoteTs[`guilds:${gid}`] || 0);
+        const lGuildTs = Number(localTs[`guilds:${gid}`] || 0);
+        if (rGuildTs > lGuildTs) {
+          newerGuildIds.push(gid);
+          remoteTs[`guilds:${gid}`] = rGuildTs;
+        }
+      }
+      if (newerGuildIds.length > 0) {
+        const newerGuildDocs = await guildsCol.find({ _id: { $in: newerGuildIds } }).toArray().catch(() => null);
+        if (Array.isArray(newerGuildDocs)) {
+          if (!cache.guilds || typeof cache.guilds !== 'object') cache.guilds = {};
+          for (const gDoc of newerGuildDocs) {
+            const gid = String(gDoc._id);
+            const cleanGuildDoc = { ...gDoc };
+            delete cleanGuildDoc._id;
+            delete cleanGuildDoc.updatedAt;
+            delete cleanGuildDoc.guildDomainUpdatedAt;
+            cache.guilds[gid] = cleanGuildDoc;
+            db._whitelistIndex?.delete?.(gid);
+            adoptedDomains.push(`guilds:${gid}`);
+          }
+        }
+      }
+    }
     if (adoptedDomains.length > 0) {
       const mergedTs = { ...localTs };
       delete mergedTs.welcome;
@@ -1201,7 +1273,13 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
       const guildOps = guildEntries.map(([gid, config]) => ({
         updateOne: {
           filter: { _id: String(gid) },
-          update: { $set: { ...config, updatedAt: timestamp } },
+          update: {
+            $set: {
+              ...config,
+              guildDomainUpdatedAt: Number(cache._domainUpdatedAt?.[`guilds:${gid}`] || 0),
+              updatedAt: timestamp
+            }
+          },
           upsert: true
         }
       }));
@@ -1843,25 +1921,65 @@ export function triggerMongoSave(db, statsDB = null) {
 /**
  * Immediately syncs a single guild's configuration to MongoDB (bypasses 4.5s debounce & full-cluster lock).
  */
+const guildSyncQueues = new Map();
+
+/**
+ * Serialized immediate per-guild sync for Guild Configuration / Whitelists / Bypass Roles.
+ * Prevents out-of-order concurrent UI saves or stale restarts from reverting whitelisted roles.
+ */
 export async function syncGuildConfigToMongoNow(db, guildId) {
-  if (!guildId) return false;
-  try {
-    if (!getMongoUri()) return false;
-    if (!isConnected && !(await connectMongo())) return false;
-    if (!mongoDb || !db?.cache) return false;
-    const gid = String(guildId);
-    const gCfg = db.cache.guilds?.[gid];
-    if (!gCfg) return false;
-    await mongoDb.collection('guilds').updateOne(
-      { _id: gid },
-      { $set: { ...gCfg, updatedAt: new Date() } },
-      { upsert: true }
-    );
-    return true;
-  } catch (err) {
-    console.warn('[MongoSync] Immediate guild config sync failed:', err?.message || err);
-    return false;
-  }
+  if (!guildId || !db?.cache) return false;
+  const gid = String(guildId).trim();
+  if (!/^\d{15,22}$/.test(gid)) return false;
+  const prev = guildSyncQueues.get(gid) || Promise.resolve(true);
+  const next = prev.catch(() => true).then(async () => {
+    try {
+      if (!getMongoUri()) return false;
+      if (!isConnected && !(await connectMongo())) return false;
+      if (!mongoDb || !db?.cache) return false;
+      const gCfg = db.cache.guilds?.[gid];
+      if (!gCfg) return false;
+
+      if (!db.cache._domainUpdatedAt || typeof db.cache._domainUpdatedAt !== 'object') {
+        db.cache._domainUpdatedAt = {};
+      }
+      const gKey = `guilds:${gid}`;
+      const gTs = Number(db.cache._domainUpdatedAt[gKey] || 0) || Date.now();
+      db.cache._domainUpdatedAt[gKey] = gTs;
+
+      const guildsCol = mongoDb.collection('guilds');
+      const coreCol = mongoDb.collection('core_cache');
+      await withMongoQuotaRetry('syncGuildConfigToMongoNow', async () => {
+        await guildsCol.updateOne(
+          { _id: gid },
+          {
+            $set: {
+              ...gCfg,
+              guildDomainUpdatedAt: gTs,
+              updatedAt: new Date()
+            }
+          },
+          { upsert: true }
+        );
+        await coreCol.updateOne(
+          { _id: 'global_state' },
+          {
+            $set: {
+              [`_domainUpdatedAt.${gKey}`]: gTs,
+              updatedAt: new Date()
+            }
+          },
+          { upsert: true }
+        ).catch(() => null);
+      });
+      return true;
+    } catch (err) {
+      console.warn('[MongoSync] Immediate guild config sync failed:', err?.message || err);
+      return false;
+    }
+  });
+  guildSyncQueues.set(gid, next);
+  return next;
 }
 
 /**
@@ -1907,6 +2025,12 @@ export async function flushMongoSyncNow(db, statsDB = null, reason = 'Shutdown F
       saveDebounceTimer = null;
     }
     hasPendingMongoSync = false;
+
+    // Settle any in-flight per-guild serialized writes before shutdown flush
+    await Promise.allSettled([
+      ...guildSyncQueues.values(),
+      ...countingSyncQueues.values()
+    ]);
 
     // Immediately persist tiny critical domains FIRST (~50-100ms) so shutdown/restart
     // never drops Bot Owners, Auto VC TTS, or No-Prefix changes even if full push is slow.

@@ -1052,9 +1052,9 @@ export default {
       message.member = await message.guild.members.fetch(message.author.id).catch(() => null);
     }
 
-    const hasAntiInviteImmunity = db.isWhitelisted(message.guild, userId, 'antiinvite');
-    const hasAntiLinkImmunity = db.isWhitelisted(message.guild, userId, 'antilink');
-    const hasAntiSpamImmunity = db.isWhitelisted(message.guild, userId, 'antispam');
+    const hasAntiInviteImmunity = db.isWhitelisted(message.guild, userId, 'antiinvite', { consume: false });
+    const hasAntiLinkImmunity = db.isWhitelisted(message.guild, userId, 'antilink', { consume: false });
+    const hasAntiSpamImmunity = db.isWhitelisted(message.guild, userId, 'antispam', { consume: false });
 
       // ==========================================
       // AUTOMATED MODERATION & SECURITY MATRIX
@@ -1097,11 +1097,11 @@ export default {
       const checkBypass = (filterName, hasImmunity = false) => {
         if (message.author.id === message.client.user.id || isBotOwner || isExtraOwner || isServerOwner || isAdmin || hasImmunity) return true;
         
-        // 1. Direct Whitelist Database Lookup (User or Roles)
+        // 1. Direct Whitelist Database Lookup (User or Roles — read-only so normal chat never burns trigger quotas)
         const mappedModule = filterToModuleMap[filterName] || filterName;
-        if (db.isWhitelisted(message.guild, message.member || message.author, mappedModule)) return true;
-        if (db.isWhitelisted(message.guild, message.member || message.author, filterName)) return true;
-        if (db.isWhitelisted(message.guild, message.member || message.author, 'all')) return true;
+        if (db.isWhitelisted(message.guild, message.member || message.author, mappedModule, { consume: false })) return true;
+        if (db.isWhitelisted(message.guild, message.member || message.author, filterName, { consume: false })) return true;
+        if (db.isWhitelisted(message.guild, message.member || message.author, 'all', { consume: false })) return true;
 
         // 2. Automod Bypasses in guild config
         const bypasses = dbConfig.automodBypasses || {};
@@ -1109,7 +1109,7 @@ export default {
         if (!memberRoles) return false;
         
         for (const [roleId, allowedFilters] of Object.entries(bypasses)) {
-          if (memberRoles.has(roleId) && (allowedFilters.includes(filterName) || allowedFilters.includes(mappedModule))) {
+          if (memberRoles.has(roleId) && Array.isArray(allowedFilters) && (allowedFilters.includes('all') || allowedFilters.includes(filterName) || allowedFilters.includes(mappedModule))) {
             return true;
           }
         }

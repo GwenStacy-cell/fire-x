@@ -6053,7 +6053,7 @@ async function handleMassQuarantine(guild, moderator, targetRole, reason) {
     if (isBotOwnerSync(member.id))                              return false; // Skip bot owner
     if (member.id === guild.ownerId)                            return false; // Skip server owner
     if (db.isExtraOwner(guild.id, member.id))                   return false; // Skip extra owners
-    if (db.isWhitelisted(guild, member.id, 'quarantine'))       return false; // Skip whitelisted
+    if (db.isWhitelisted(guild, member, 'quarantine', { consume: false }))       return false; // Skip whitelisted
     if (db.getQuarantine(guild.id, member.id))                  return false; // Skip already quarantined
     return true;
   });
@@ -6844,7 +6844,7 @@ export async function getAutoModPanel(guild) {
   } else {
     for (const rId of bypassedRolesKeys) {
       if (bypasses[rId] && bypasses[rId].length > 0) {
-          const displayStr = bypasses[rId].length >= 10 ? 'All Automoderation Events' : bypasses[rId].join(', ');
+          const displayStr = (bypasses[rId].includes('all') || bypasses[rId].length >= 10) ? 'All Automoderation Events' : bypasses[rId].join(', ');
           bypassText += `-# **| <@&${rId}> Bypasses:** ${displayStr}\n`;
         }
     }
@@ -6973,7 +6973,7 @@ export async function getGranularBypassPanel(guild, roleId) {
   const bypasses = config.automodBypasses || {};
   const roleBypasses = bypasses[roleId] || [];
 
-  const checkBypass = (key) => roleBypasses.includes(key);
+  const checkBypass = (key) => roleBypasses.includes('all') || roleBypasses.includes(key);
 
   const E_GREEN = '<:on:1533844867191406672>'; 
   const E_RED = '<:off:1533844858983157851>'; 
