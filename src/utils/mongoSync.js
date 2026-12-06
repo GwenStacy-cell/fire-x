@@ -389,37 +389,70 @@ export function resolveCriticalDomainsWithPriority(db, localSnapshot, { coreDoc 
     if (typeof npDoc.paused === 'boolean') cache.npPaused = npDoc.paused;
   }
 
-  // 4.5. Welcome & Leave Configs (preserve newer local edits over stale setup snapshots)
-  const localTsWelcome = Number(localTs.welcome || 0);
-  const mongoTsWelcome = Number(remoteCoreTs.welcome || 0);
-  if (localTsWelcome > mongoTsWelcome) {
-    cache.welcome = cloneDomainValue(localSnapshot.welcome, {});
-    domainsToPush.add('welcome');
-  } else if (Array.isArray(setupDocs)) {
-    if (!cache.welcome) cache.welcome = {};
+  // 4.5. Welcome & Leave Configs (per-guild timestamp resolution so editing Guild A never clobbers Guild B)
+  const setupMap = new Map();
+  if (Array.isArray(setupDocs)) {
     for (const doc of setupDocs) {
-      if (doc?.welcome) cache.welcome[doc._id] = doc.welcome;
+      if (doc?._id) setupMap.set(String(doc._id), doc);
+    }
+  }
+  const welcGids = new Set([
+    ...Object.keys(localSnapshot.welcome || {}),
+    ...Object.keys(cache.welcome || {}),
+    ...setupMap.keys()
+  ]);
+  if (!cache.welcome || typeof cache.welcome !== 'object') cache.welcome = {};
+  for (const gid of welcGids) {
+    const lTs = Number(localTs[`welcome:${gid}`] || 0);
+    const sDoc = setupMap.get(String(gid));
+    const mTs = Number(sDoc?.welcomeDomainUpdatedAt || remoteCoreTs[`welcome:${gid}`] || 0);
+    if (lTs > mTs) {
+      if (localSnapshot.welcome?.[gid] !== undefined) cache.welcome[gid] = cloneDomainValue(localSnapshot.welcome[gid], {});
+      else delete cache.welcome[gid];
+      domainsToPush.add(`welcome:${gid}`);
+    } else if (sDoc && sDoc.welcome !== undefined) {
+      if (sDoc.welcome) cache.welcome[gid] = sDoc.welcome;
+      else delete cache.welcome[gid];
     }
   }
 
-  const localTsLeave = Number(localTs.leave || 0);
-  const mongoTsLeave = Number(remoteCoreTs.leave || 0);
-  if (localTsLeave > mongoTsLeave) {
-    cache.leave = cloneDomainValue(localSnapshot.leave, {});
-    domainsToPush.add('leave');
-  } else if (Array.isArray(setupDocs)) {
-    if (!cache.leave) cache.leave = {};
-    for (const doc of setupDocs) {
-      if (doc?.leave) cache.leave[doc._id] = doc.leave;
+  const leaveGids = new Set([
+    ...Object.keys(localSnapshot.leave || {}),
+    ...Object.keys(cache.leave || {}),
+    ...setupMap.keys()
+  ]);
+  if (!cache.leave || typeof cache.leave !== 'object') cache.leave = {};
+  for (const gid of leaveGids) {
+    const lTs = Number(localTs[`leave:${gid}`] || 0);
+    const sDoc = setupMap.get(String(gid));
+    const mTs = Number(sDoc?.leaveDomainUpdatedAt || remoteCoreTs[`leave:${gid}`] || 0);
+    if (lTs > mTs) {
+      if (localSnapshot.leave?.[gid] !== undefined) cache.leave[gid] = cloneDomainValue(localSnapshot.leave[gid], {});
+      else delete cache.leave[gid];
+      domainsToPush.add(`leave:${gid}`);
+    } else if (sDoc && sDoc.leave !== undefined) {
+      if (sDoc.leave) cache.leave[gid] = sDoc.leave;
+      else delete cache.leave[gid];
     }
   }
 
-  // Merge domain timestamp map cleanly (preserve max timestamp per domain)
+  // Merge domain timestamp map cleanly (preserve max timestamp per domain, retiring unscoped welcome/leave)
   const mergedTs = { ...remoteCoreTs };
+  delete mergedTs.welcome;
+  delete mergedTs.leave;
   for (const [k, v] of Object.entries(localTs)) {
+    if (k === 'welcome' || k === 'leave') continue;
     const nLocal = Number(v || 0);
     const nPrev = Number(mergedTs[k] || 0);
     mergedTs[k] = Math.max(nLocal, nPrev);
+  }
+  for (const [gid, sDoc] of setupMap.entries()) {
+    if (sDoc?.welcomeDomainUpdatedAt) {
+      mergedTs[`welcome:${gid}`] = Math.max(Number(mergedTs[`welcome:${gid}`] || 0), Number(sDoc.welcomeDomainUpdatedAt));
+    }
+    if (sDoc?.leaveDomainUpdatedAt) {
+      mergedTs[`leave:${gid}`] = Math.max(Number(mergedTs[`leave:${gid}`] || 0), Number(sDoc.leaveDomainUpdatedAt));
+    }
   }
   if (npDoc?.domainUpdatedAt) {
     mergedTs.np = Math.max(Number(mergedTs.np || 0), Number(npDoc.domainUpdatedAt || 0));
@@ -789,7 +822,8 @@ export async function hydrateFromMongo(db, statsDB = null) {
       const domainsToPush = resolveCriticalDomainsWithPriority(db, localSnapshot, {
         coreDoc,
         stickyDocs: allStickyDocs,
-        npDoc
+        npDoc,
+        setupDocs: allSetupDocs
       });
 
       // 26. Fail-Safe Recovery from Latest Cloud Backup Snapshot if any non-critical essential cache is missing
@@ -842,15 +876,13 @@ export async function hydrateFromMongo(db, statsDB = null) {
             await syncStickyToMongoNow(db, gid).catch(() => false);
           }
         }
-        if (domainsToPush.has('welcome') || domainsToPush.has('leave')) {
-          const wlGuildIds = new Set([
-            ...Object.keys(db.cache.welcome || {}),
-            ...Object.keys(db.cache.leave || {}),
-            ...(allSetupDocs || []).map((d) => String(d._id))
-          ]);
-          for (const gid of wlGuildIds) {
-            await syncWelcomeLeaveToMongoNow(db, gid).catch(() => false);
-          }
+        const wlGuildIds = new Set();
+        for (const dKey of domainsToPush) {
+          if (dKey.startsWith('welcome:')) wlGuildIds.add(dKey.slice(8));
+          if (dKey.startsWith('leave:')) wlGuildIds.add(dKey.slice(6));
+        }
+        for (const gid of wlGuildIds) {
+          await syncWelcomeLeaveToMongoNow(db, gid).catch(() => false);
         }
       }
 
@@ -1024,29 +1056,47 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
         adoptedDomains.push('stickyMessages');
       }
     }
-    const pullWelcome = Number(remoteTs.welcome || 0) > Number(localTs.welcome || 0);
-    const pullLeave = Number(remoteTs.leave || 0) > Number(localTs.leave || 0);
-    if (pullWelcome || pullLeave) {
-      const remoteSetups = await setupsCol.find({}, { projection: { welcome: 1, leave: 1 } }).toArray().catch(() => null);
-      if (Array.isArray(remoteSetups)) {
-        if (pullWelcome) cache.welcome = {};
-        if (pullLeave) cache.leave = {};
-        for (const s of remoteSetups) {
-          if (pullWelcome && s.welcome) cache.welcome[s._id] = s.welcome;
-          if (pullLeave && s.leave) cache.leave[s._id] = s.leave;
+    // Per-guild welcome/leave adoption: never let updating Guild A overwrite a newer Guild B in Mongo
+    const remoteSetups = await setupsCol.find(
+      {},
+      { projection: { welcome: 1, leave: 1, welcomeDomainUpdatedAt: 1, leaveDomainUpdatedAt: 1 } }
+    ).toArray().catch(() => null);
+    if (Array.isArray(remoteSetups)) {
+      if (!cache.welcome || typeof cache.welcome !== 'object') cache.welcome = {};
+      if (!cache.leave || typeof cache.leave !== 'object') cache.leave = {};
+      for (const s of remoteSetups) {
+        const gid = String(s._id);
+        const rWelcTs = Number(s.welcomeDomainUpdatedAt || remoteTs[`welcome:${gid}`] || 0);
+        const lWelcTs = Number(localTs[`welcome:${gid}`] || 0);
+        if (rWelcTs > lWelcTs) {
+          if (s.welcome) cache.welcome[gid] = s.welcome;
+          else delete cache.welcome[gid];
+          adoptedDomains.push(`welcome:${gid}`);
+          remoteTs[`welcome:${gid}`] = rWelcTs;
         }
-        if (pullWelcome) adoptedDomains.push('welcome');
-        if (pullLeave) adoptedDomains.push('leave');
+        const rLeaveTs = Number(s.leaveDomainUpdatedAt || remoteTs[`leave:${gid}`] || 0);
+        const lLeaveTs = Number(localTs[`leave:${gid}`] || 0);
+        if (rLeaveTs > lLeaveTs) {
+          if (s.leave) cache.leave[gid] = s.leave;
+          else delete cache.leave[gid];
+          adoptedDomains.push(`leave:${gid}`);
+          remoteTs[`leave:${gid}`] = rLeaveTs;
+        }
       }
     }
     if (adoptedDomains.length > 0) {
       const mergedTs = { ...localTs };
+      delete mergedTs.welcome;
+      delete mergedTs.leave;
       for (const d of adoptedDomains) {
         mergedTs[d] = Math.max(Number(mergedTs[d] || 0), Number(remoteTs[d] || 0));
       }
       cache._domainUpdatedAt = mergedTs;
       try { fs.writeFileSync(DB_FILE, JSON.stringify(cache), 'utf8'); } catch {}
       console.log(chalk.cyan(`[MongoSync] pushToMongo adopted newer cloud state for [${adoptedDomains.join(', ')}] instead of overwriting.`));
+    } else if (cache._domainUpdatedAt && ('welcome' in cache._domainUpdatedAt || 'leave' in cache._domainUpdatedAt)) {
+      delete cache._domainUpdatedAt.welcome;
+      delete cache._domainUpdatedAt.leave;
     }
 
     // 1. Sync Core / Global Configs
@@ -1132,6 +1182,8 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
               $set: {
                 welcome: cache.welcome?.[gid] || null,
                 leave: cache.leave?.[gid] || null,
+                welcomeDomainUpdatedAt: Number(cache._domainUpdatedAt?.[`welcome:${gid}`] || 0),
+                leaveDomainUpdatedAt: Number(cache._domainUpdatedAt?.[`leave:${gid}`] || 0),
                 serverStats: cache.serverStats?.[gid] || null,
                 jtc: cache.jtc?.[gid] || null,
                 tickets: cache.tickets?.[gid] || null,
@@ -2186,7 +2238,8 @@ export async function syncStickyToMongoNow(db, guildId) {
 
 /**
  * Immediately persists a guild's welcome and leave configurations to MongoDB (`channel_setups`)
- * and stamps `_domainUpdatedAt.welcome`/`leave` in `core_cache` so restarts never revert media or config edits.
+ * and stamps per-guild timestamps (`welcome:<gid>`, `leave:<gid>`) in both `channel_setups` and `core_cache`
+ * so edits in Guild A can never revert newer media/config changes in Guild B.
  */
 export async function syncWelcomeLeaveToMongoNow(db, guildId) {
   if (!guildId) return false;
@@ -2200,10 +2253,14 @@ export async function syncWelcomeLeaveToMongoNow(db, guildId) {
       db.cache._domainUpdatedAt = {};
     }
     const nowTs = Date.now();
-    const wTs = Number(db.cache._domainUpdatedAt.welcome || 0) || nowTs;
-    const lTs = Number(db.cache._domainUpdatedAt.leave || 0) || nowTs;
-    db.cache._domainUpdatedAt.welcome = wTs;
-    db.cache._domainUpdatedAt.leave = lTs;
+    const wKey = `welcome:${gid}`;
+    const lKey = `leave:${gid}`;
+    const wTs = Number(db.cache._domainUpdatedAt[wKey] || 0) || nowTs;
+    const lTs = Number(db.cache._domainUpdatedAt[lKey] || 0) || nowTs;
+    db.cache._domainUpdatedAt[wKey] = wTs;
+    db.cache._domainUpdatedAt[lKey] = lTs;
+    delete db.cache._domainUpdatedAt.welcome;
+    delete db.cache._domainUpdatedAt.leave;
     const timestamp = new Date().toISOString();
 
     await withMongoQuotaRetry('syncWelcomeLeaveToMongoNow', async () => {
@@ -2213,6 +2270,8 @@ export async function syncWelcomeLeaveToMongoNow(db, guildId) {
           $set: {
             welcome: db.cache.welcome?.[gid] || null,
             leave: db.cache.leave?.[gid] || null,
+            welcomeDomainUpdatedAt: wTs,
+            leaveDomainUpdatedAt: lTs,
             updatedAt: timestamp
           }
         },
@@ -2222,9 +2281,13 @@ export async function syncWelcomeLeaveToMongoNow(db, guildId) {
         { _id: 'global_state' },
         {
           $set: {
-            '_domainUpdatedAt.welcome': wTs,
-            '_domainUpdatedAt.leave': lTs,
+            [`_domainUpdatedAt.${wKey}`]: wTs,
+            [`_domainUpdatedAt.${lKey}`]: lTs,
             updatedAt: new Date()
+          },
+          $unset: {
+            '_domainUpdatedAt.welcome': '',
+            '_domainUpdatedAt.leave': ''
           }
         },
         { upsert: true }
@@ -2233,6 +2296,57 @@ export async function syncWelcomeLeaveToMongoNow(db, guildId) {
     return true;
   } catch (err) {
     console.warn('[MongoSync] Error syncing welcome/leave state to MongoDB:', err?.message || err);
+    return false;
+  }
+}
+
+/**
+ * Checks whether MongoDB has a strictly newer per-guild welcome/leave config for `guildId`
+ * and adopts it into RAM + `data/db.json` cleanly before sending/testing.
+ */
+export async function syncGuildWelcomeFromMongoIfNewer(db, guildId) {
+  if (!guildId || !db?.cache) return false;
+  if (!isConnected && !getMongoUri()) return false;
+  if (!isConnected && !(await connectMongo())) return false;
+  if (!mongoDb) return false;
+  try {
+    const gid = String(guildId);
+    const setupsCol = mongoDb.collection('channel_setups');
+    const doc = await setupsCol.findOne(
+      { _id: gid },
+      { projection: { welcome: 1, leave: 1, welcomeDomainUpdatedAt: 1, leaveDomainUpdatedAt: 1 } }
+    );
+    if (!doc) return false;
+
+    if (!db.cache._domainUpdatedAt || typeof db.cache._domainUpdatedAt !== 'object') {
+      db.cache._domainUpdatedAt = {};
+    }
+    let updated = false;
+    const lWelc = Number(db.cache._domainUpdatedAt[`welcome:${gid}`] || 0);
+    const rWelc = Number(doc.welcomeDomainUpdatedAt || 0);
+    if (rWelc > lWelc) {
+      if (!db.cache.welcome || typeof db.cache.welcome !== 'object') db.cache.welcome = {};
+      if (doc.welcome) db.cache.welcome[gid] = doc.welcome;
+      else delete db.cache.welcome[gid];
+      db.cache._domainUpdatedAt[`welcome:${gid}`] = rWelc;
+      updated = true;
+    }
+
+    const lLeave = Number(db.cache._domainUpdatedAt[`leave:${gid}`] || 0);
+    const rLeave = Number(doc.leaveDomainUpdatedAt || 0);
+    if (rLeave > lLeave) {
+      if (!db.cache.leave || typeof db.cache.leave !== 'object') db.cache.leave = {};
+      if (doc.leave) db.cache.leave[gid] = doc.leave;
+      else delete db.cache.leave[gid];
+      db.cache._domainUpdatedAt[`leave:${gid}`] = rLeave;
+      updated = true;
+    }
+
+    if (updated && typeof db.save === 'function') {
+      db.save();
+    }
+    return updated;
+  } catch {
     return false;
   }
 }

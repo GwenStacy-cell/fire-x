@@ -2267,7 +2267,7 @@ class Database {
   setWelcomeConfig(guildId, config) {
     if (!this.cache.welcome) this.cache.welcome = {};
     this.cache.welcome[guildId] = config;
-    this._touchDomain('welcome');
+    this._touchDomain(`welcome:${guildId}`);
     this.flushSync();
   }
 
@@ -2278,7 +2278,7 @@ class Database {
   setLeaveConfig(guildId, config) {
     if (!this.cache.leave) this.cache.leave = {};
     this.cache.leave[guildId] = config;
-    this._touchDomain('leave');
+    this._touchDomain(`leave:${guildId}`);
     this.flushSync();
   }
 

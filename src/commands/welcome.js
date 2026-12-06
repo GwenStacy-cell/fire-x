@@ -6,7 +6,7 @@ import { convertMp4ToGif, uploadGifToDiscord } from '../utils/mediaConverter.js'
 import { isBotOwnerSync, isExtraOwnerOrHigher, cleanDisplayName, getSafeUserAvatar, getSafeGuildIcon, isValidImageUrl, formatChannelLink } from '../utils/helpers.js';
 import { resolveMediaUrl, isPinterestUrl } from '../utils/pinterest.js';
 import { resolveWelcomeConfigMedia, clearCachedWelcomeMediaFile } from '../utils/mediaRefresh.js';
-import { syncWelcomeLeaveToMongoNow } from '../utils/mongoSync.js';
+import { syncWelcomeLeaveToMongoNow, syncGuildWelcomeFromMongoIfNewer } from '../utils/mongoSync.js';
 
 // ============================================================
 // ORDINAL NUMBER HELPER (1st, 2nd, 3rd, 142nd...)
@@ -395,6 +395,7 @@ async function buildLiveWelcomePayload(guild, member, cfg, extraData = {}, { typ
 export async function sendWelcomeMessage(member) {
   const guild = member.guild;
   if (!guild) return;
+  await syncGuildWelcomeFromMongoIfNewer(db, guild.id).catch(() => false);
   const cfg = db.getWelcomeConfig(guild.id);
   if (!cfg?.enabled || !cfg?.channelId) return;
   const channel = guild.channels.cache.get(cfg.channelId) || await guild.channels.fetch(cfg.channelId).catch(() => null);
@@ -409,6 +410,7 @@ export async function sendWelcomeMessage(member) {
 export async function sendLeaveMessage(member) {
   const guild = member.guild;
   if (!guild) return;
+  await syncGuildWelcomeFromMongoIfNewer(db, guild.id).catch(() => false);
   const cfg = db.getLeaveConfig(guild.id);
   if (!cfg?.enabled || !cfg?.channelId) return;
   const channel = guild.channels.cache.get(cfg.channelId) || await guild.channels.fetch(cfg.channelId).catch(() => null);
@@ -512,6 +514,7 @@ export function getManagerPanel(guildId, type) {
 
 export async function executeWelcomeTest(guild, member, type = 'welcome') {
   const isWelcome = type === 'welcome';
+  await syncGuildWelcomeFromMongoIfNewer(db, guild.id).catch(() => false);
   const cfg = (isWelcome ? db.getWelcomeConfig(guild.id) : db.getLeaveConfig(guild.id)) || {};
   if (!cfg.channelId) {
     return { success: false, error: `Please select a ${type} channel from the dropdown first.` };

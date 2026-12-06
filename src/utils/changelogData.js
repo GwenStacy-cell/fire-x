@@ -16,6 +16,19 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '06 December 2026',
+    version: 'v4.0.99',
+    headline: 'Per-Guild Welcome/Leave Timestamp Isolation & On-Demand Cloud Sync',
+    summary: 'Replaced global welcome/leave domain timestamps with isolated per-guild timestamps (welcome:<guildId> and leave:<guildId>) across database.js and mongoSync.js so refreshing CDN links in one guild never causes periodic syncs to overwrite another guild with stale cache, and added syncGuildWelcomeFromMongoIfNewer() before welcome/leave dispatch and test previews.',
+    whatsNew: [
+      { title: 'Per-Guild Sync Conflict Isolation (src/database.js & src/utils/mongoSync.js)', desc: 'Scoped welcome/leave mutation timestamps per guild (welcome:<gid>, leave:<gid>, welcomeDomainUpdatedAt, leaveDomainUpdatedAt), retired legacy global welcome/leave timestamp keys cleanly, and added syncGuildWelcomeFromMongoIfNewer() in sendWelcomeMessage(), sendLeaveMessage(), and executeWelcomeTest().' }
+    ],
+    improvements: [],
+    fixes: [
+      { title: 'Fixed background CDN refresh in one server bumping a shared welcome timestamp and reverting another server\'s restored welcome banner.' }
+    ]
+  },
+  {
+    date: '06 December 2026',
     version: 'v4.0.98',
     headline: 'Bidirectional Timestamp Guard in pushToMongo & Boot Welcome Media Warm-Up',
     summary: 'Prevented periodic syncs and pre-exit flushes from overwriting newer MongoDB domain states (welcome, leave, botOwners, tts, np, stickyMessages) when MongoDB carries a newer _domainUpdatedAt timestamp, and scheduled non-blocking startup warmAllWelcomeMedia() caching and CDN URL refresh.',
