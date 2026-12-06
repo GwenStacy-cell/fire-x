@@ -8,7 +8,8 @@ import { TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI, BULLET_EMOJI } from '../utils/emoj
 import { cleanDisplayName, formatUserLink, logToSecurityChannel, BOT_OWNER_COMMANDS, SERVER_OWNER_COMMANDS } from '../utils/helpers.js';
 import { unsetStickyForChannel } from '../commands/sticky.js';
 import { invalidateChannelSticky, scheduleStickyRepost, sendStickyToChannel } from '../utils/stickyEngine.js';
-import { syncStickyToMongoNow } from '../utils/mongoSync.js';
+import { syncStickyToMongoNow, syncWelcomeLeaveToMongoNow } from '../utils/mongoSync.js';
+import { resolveWelcomeConfigMedia, clearCachedWelcomeMediaFile } from '../utils/mediaRefresh.js';
 import { getCommandDirectoryData } from '../utils/commandDirectory.js';
 import { getRawTlsLaneStatus } from '../utils/rawTlsBanLane.js';
 import {
@@ -1481,18 +1482,38 @@ export function registerDashboardRoutes(app, client) {
       nameFormat: ['mention', 'user_link', 'nick_link'].includes(body.nameFormat) ? body.nameFormat : (existing.nameFormat || 'mention'),
       timestamp: body.timestamp !== undefined ? Boolean(body.timestamp) : (existing.timestamp !== false)
     };
+    if (!patch.image || patch.image.toLowerCase() === 'none') {
+      delete patch.image;
+      clearCachedWelcomeMediaFile(guild.id, type, 'image');
+    }
+    if (!patch.thumbnailUrl || patch.thumbnailUrl.toLowerCase() === 'none') {
+      delete patch.thumbnailUrl;
+      clearCachedWelcomeMediaFile(guild.id, type, 'thumbnailUrl');
+    }
+
+    const { resolvedCfg, brokenFields } = await resolveWelcomeConfigMedia(guild.id, patch, { client, type });
+    for (const f of ['image', 'thumbnailUrl', 'fromIcon', 'footerIcon']) {
+      if (resolvedCfg[f] && !String(resolvedCfg[f]).startsWith('attachment://')) {
+        patch[f] = resolvedCfg[f];
+      }
+    }
+
     if (type === 'leave') {
       patch.showDetails = body.showDetails !== undefined ? Boolean(body.showDetails) : Boolean(existing.showDetails);
       db.setLeaveConfig(guild.id, patch);
     } else {
       db.setWelcomeConfig(guild.id, patch);
     }
+    await syncWelcomeLeaveToMongoNow(db, guild.id).catch(() => false);
 
     if (body.embedColor && /^#[0-9a-f]{6}$/i.test(String(body.embedColor).trim())) {
       db.updateGuildConfig(guild.id, { accentColor: String(body.embedColor).trim().toUpperCase() });
     }
 
-    res.json({ ok: true, message: `${type === 'leave' ? 'Leave' : 'Welcome'} config saved.` });
+    const warning = brokenFields?.length
+      ? `Warning: ${brokenFields.map(b => `${b.field} (HTTP ${b.status})`).join(', ')} could not be reached even after Discord CDN refresh.`
+      : null;
+    res.json({ ok: true, warning, message: warning || `${type === 'leave' ? 'Leave' : 'Welcome'} config saved.` });
   });
 
   // ---------------------------------------------------------------------------

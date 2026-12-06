@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '06 December 2026',
+    version: 'v4.0.97',
+    headline: 'Welcome & Leave Media Auto-Refresh, Attachment Fallback & Persistent Sync',
+    summary: 'Fixed blank/broken image placeholders in Welcome and Leave CV2 cards caused by expired Discord CDN attachment signatures (?ex=...) or reverted channel_setups entries by adding automatic Discord CDN URL refresh (/attachments/refresh-urls), local fallback attachment recovery (attachment:// via AttachmentBuilder), immediate syncWelcomeLeaveToMongoNow(), and timestamp-protected hydration.',
+    whatsNew: [
+      { title: 'Discord CDN Media Auto-Refresh & Fallback Cache (src/utils/mediaRefresh.js)', desc: 'Added resolveWelcomeConfigMedia() and refreshDiscordCdnUrls() to automatically renew expiring/expired cdn.discordapp.com and media.discordapp.net attachment links before dispatch, cache healthy images locally under data/welcome_media/, and automatically attach fallback files via AttachmentBuilder when an upstream upload returns HTTP 404.' }
+    ],
+    improvements: [
+      { title: 'Immediate Welcome/Leave Persistence & Validation (src/commands/welcome.js, web/api.js, database.js & mongoSync.js)', desc: 'Updated setWelcomeConfig/setLeaveConfig to stamp _domainUpdatedAt and flush synchronously, added syncWelcomeLeaveToMongoNow() + priority hydration protection, unified welcome/leave test dispatch through buildLiveWelcomePayload(), enabled attachment:// URL validation for embeds, and alerted admins immediately if a pasted image URL returns HTTP 404.' }
+    ],
+    fixes: [
+      { title: 'Fixed welcome message banner images failing to render after Discord attachment signatures expired or stale cloud setups overwrote media configs.' }
+    ]
+  },
+  {
+    date: '06 December 2026',
     version: 'v4.0.96',
     headline: 'Removed Duplicate Owner Tag DM Container',
     summary: 'Eliminated the redundant "You were tagged!" DM container sent alongside "Athena Notification" whenever a Bot Owner is mentioned, while preserving the owner ping message reaction and respecting Tag DM / server block preferences cleanly without early handler returns.',

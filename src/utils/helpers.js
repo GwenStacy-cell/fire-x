@@ -1333,11 +1333,14 @@ export function renderSleekProgressBar(current, total = 50, length = 12) {
 }
 
 /**
- * Validates that a string is a genuine, well-formed HTTP/HTTPS URL
+ * Validates that a string is a genuine, well-formed HTTP/HTTPS URL (or Discord `attachment://` when allowed).
  */
-export function isValidImageUrl(url) {
+export function isValidImageUrl(url, options = {}) {
   if (!url || typeof url !== 'string') return false;
   const trimmed = url.trim();
+  if (options?.allowAttachment && /^attachment:\/\/[^\s/?#]+\.[a-z0-9]{2,6}$/i.test(trimmed)) {
+    return true;
+  }
   if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return false;
   try {
     const parsed = new URL(trimmed);

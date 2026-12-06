@@ -303,6 +303,8 @@ export function snapshotCriticalLocalDomains(cache = {}) {
     botOwners: cloneDomainValue(safeCache.botOwners, {}),
     tts: cloneDomainValue(safeCache.tts, { users: {}, autoTts: {}, autoVc: {} }),
     stickyMessages: cloneDomainValue(safeCache.stickyMessages, {}),
+    welcome: cloneDomainValue(safeCache.welcome, {}),
+    leave: cloneDomainValue(safeCache.leave, {}),
     np: {
       npUsers: cloneDomainValue(safeCache.npUsers, {}),
       npServers: cloneDomainValue(safeCache.npServers, {}),
@@ -315,11 +317,11 @@ export function snapshotCriticalLocalDomains(cache = {}) {
 }
 
 /**
- * Conflict-safe merger for critical mutable domains (`botOwners`, `tts`, `np`, `stickyMessages`).
+ * Conflict-safe merger for critical mutable domains (`botOwners`, `tts`, `np`, `stickyMessages`, `welcome`, `leave`).
  * Whenever local `data/db.json` carries a strictly newer `_domainUpdatedAt` timestamp than MongoDB,
  * preserves local state and returns the domain name in `domainsToPush` so cloud catches up immediately.
  */
-export function resolveCriticalDomainsWithPriority(db, localSnapshot, { coreDoc = null, stickyDocs = [], npDoc = null } = {}) {
+export function resolveCriticalDomainsWithPriority(db, localSnapshot, { coreDoc = null, stickyDocs = [], npDoc = null, setupDocs = null } = {}) {
   const cache = db?.cache || {};
   const localTs = localSnapshot?.domainUpdatedAt || {};
   const remoteCoreTs = (coreDoc?._domainUpdatedAt && typeof coreDoc._domainUpdatedAt === 'object')
@@ -385,6 +387,31 @@ export function resolveCriticalDomainsWithPriority(db, localSnapshot, { coreDoc 
     if (Array.isArray(npDoc.bannedUsers)) cache.npBannedUsers = npDoc.bannedUsers;
     if (Array.isArray(npDoc.bannedCommands)) cache.npBannedCommands = npDoc.bannedCommands;
     if (typeof npDoc.paused === 'boolean') cache.npPaused = npDoc.paused;
+  }
+
+  // 4.5. Welcome & Leave Configs (preserve newer local edits over stale setup snapshots)
+  const localTsWelcome = Number(localTs.welcome || 0);
+  const mongoTsWelcome = Number(remoteCoreTs.welcome || 0);
+  if (localTsWelcome > mongoTsWelcome) {
+    cache.welcome = cloneDomainValue(localSnapshot.welcome, {});
+    domainsToPush.add('welcome');
+  } else if (Array.isArray(setupDocs)) {
+    if (!cache.welcome) cache.welcome = {};
+    for (const doc of setupDocs) {
+      if (doc?.welcome) cache.welcome[doc._id] = doc.welcome;
+    }
+  }
+
+  const localTsLeave = Number(localTs.leave || 0);
+  const mongoTsLeave = Number(remoteCoreTs.leave || 0);
+  if (localTsLeave > mongoTsLeave) {
+    cache.leave = cloneDomainValue(localSnapshot.leave, {});
+    domainsToPush.add('leave');
+  } else if (Array.isArray(setupDocs)) {
+    if (!cache.leave) cache.leave = {};
+    for (const doc of setupDocs) {
+      if (doc?.leave) cache.leave[doc._id] = doc.leave;
+    }
   }
 
   // Merge domain timestamp map cleanly (preserve max timestamp per domain)
@@ -767,7 +794,7 @@ export async function hydrateFromMongo(db, statsDB = null) {
 
       // 26. Fail-Safe Recovery from Latest Cloud Backup Snapshot if any non-critical essential cache is missing
       const PROTECTED_DOMAIN_KEYS = new Set([
-        'botOwners', 'stickyMessages', 'tts', '_domainUpdatedAt',
+        'botOwners', 'stickyMessages', 'tts', 'welcome', 'leave', '_domainUpdatedAt',
         'npUsers', 'npServers', 'npManagers', 'npBannedUsers', 'npBannedCommands', 'npPaused',
         'backups', 'infraSnapshots', 'warnings'
       ]);
@@ -813,6 +840,16 @@ export async function hydrateFromMongo(db, statsDB = null) {
           ]);
           for (const gid of stickyGuildIds) {
             await syncStickyToMongoNow(db, gid).catch(() => false);
+          }
+        }
+        if (domainsToPush.has('welcome') || domainsToPush.has('leave')) {
+          const wlGuildIds = new Set([
+            ...Object.keys(db.cache.welcome || {}),
+            ...Object.keys(db.cache.leave || {}),
+            ...(allSetupDocs || []).map((d) => String(d._id))
+          ]);
+          for (const gid of wlGuildIds) {
+            await syncWelcomeLeaveToMongoNow(db, gid).catch(() => false);
           }
         }
       }
@@ -2068,6 +2105,59 @@ export async function syncStickyToMongoNow(db, guildId) {
     return true;
   } catch (err) {
     console.warn('[MongoSync] Error syncing sticky state to MongoDB:', err.message);
+    return false;
+  }
+}
+
+/**
+ * Immediately persists a guild's welcome and leave configurations to MongoDB (`channel_setups`)
+ * and stamps `_domainUpdatedAt.welcome`/`leave` in `core_cache` so restarts never revert media or config edits.
+ */
+export async function syncWelcomeLeaveToMongoNow(db, guildId) {
+  if (!guildId) return false;
+  if (!isConnected && !(await connectMongo())) return false;
+  if (!mongoDb || !db?.cache) return false;
+  try {
+    const gid = String(guildId);
+    const setupsCol = mongoDb.collection('channel_setups');
+    const coreCol = mongoDb.collection('core_cache');
+    if (!db.cache._domainUpdatedAt || typeof db.cache._domainUpdatedAt !== 'object') {
+      db.cache._domainUpdatedAt = {};
+    }
+    const nowTs = Date.now();
+    const wTs = Number(db.cache._domainUpdatedAt.welcome || 0) || nowTs;
+    const lTs = Number(db.cache._domainUpdatedAt.leave || 0) || nowTs;
+    db.cache._domainUpdatedAt.welcome = wTs;
+    db.cache._domainUpdatedAt.leave = lTs;
+    const timestamp = new Date().toISOString();
+
+    await withMongoQuotaRetry('syncWelcomeLeaveToMongoNow', async () => {
+      await setupsCol.updateOne(
+        { _id: gid },
+        {
+          $set: {
+            welcome: db.cache.welcome?.[gid] || null,
+            leave: db.cache.leave?.[gid] || null,
+            updatedAt: timestamp
+          }
+        },
+        { upsert: true }
+      );
+      await coreCol.updateOne(
+        { _id: 'global_state' },
+        {
+          $set: {
+            '_domainUpdatedAt.welcome': wTs,
+            '_domainUpdatedAt.leave': lTs,
+            updatedAt: new Date()
+          }
+        },
+        { upsert: true }
+      ).catch(() => null);
+    });
+    return true;
+  } catch (err) {
+    console.warn('[MongoSync] Error syncing welcome/leave state to MongoDB:', err?.message || err);
     return false;
   }
 }
