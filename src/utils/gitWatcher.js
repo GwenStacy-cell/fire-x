@@ -10,6 +10,8 @@ const execPromise = util.promisify(exec);
 
 // Public mirror repository requiring zero authentication credentials
 const PUBLIC_REPO_URL = 'https://github.com/GwenStacy-cell/fire-x.git';
+const GITHUB_COMMITS_API_URL = 'https://api.github.com/repos/GwenStacy-cell/fire-x/commits?sha=main&per_page=1';
+const COMMIT_COUNT_CACHE_MS = 5 * 60 * 1000;
 
 // Non-interactive git environment: completely disables terminal prompts for username/password
 const GIT_ENV = {
@@ -28,13 +30,45 @@ let cachedCommitCount = null;
 let lastCountCheck = 0;
 
 /**
- * Get total number of commits in the git repository (cached for 60 seconds).
+ * Fetches exact total commit count from GitHub pagination `Link` header (~0 KB HEAD request)
+ * so `--depth 1` shallow container clones display the true repository history count instead of `1`.
+ */
+export async function fetchRemoteGitCommitCount(timeoutMs = 4500) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const headers = { 'User-Agent': 'AthenaPrimeBot/1.0' };
+    if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+
+    const res = await fetch(GITHUB_COMMITS_API_URL, { method: 'HEAD', headers, signal: controller.signal });
+    if (!res.ok) return null;
+
+    const link = res.headers.get('link') || '';
+    const match = link.match(/[?&]page=(\d+)[^>]*>;\s*rel="last"/i);
+    if (match) {
+      const n = parseInt(match[1], 10);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Get total number of commits in the repository (cached for 5 minutes).
+ * Resolves true remote count automatically when running inside a `--depth 1` shallow container.
  */
 export async function getGitCommitCount() {
   const now = Date.now();
-  if (cachedCommitCount && now - lastCountCheck < 60000) {
+  if (cachedCommitCount && now - lastCountCheck < COMMIT_COUNT_CACHE_MS) {
     return cachedCommitCount;
   }
+
+  let localCount = 0;
+  let isShallow = false;
   try {
     let stdout;
     try {
@@ -45,20 +79,30 @@ export async function getGitCommitCount() {
       const res = await runGit('git rev-list --count HEAD');
       stdout = res.stdout;
     }
+    localCount = parseInt(stdout.trim(), 10) || 0;
+    const shallowRes = await runGit('git rev-parse --is-shallow-repository').catch(() => ({ stdout: '' }));
+    isShallow = shallowRes.stdout?.trim() === 'true';
+  } catch {}
 
-    let num = parseInt(stdout.trim(), 10);
-    // Keep shallow clones compact — never unshallow full packfiles onto small containers
-    if (!isNaN(num) && num > 0) {
-      cachedCommitCount = num.toLocaleString('en-US');
-      lastCountCheck = now;
-      return cachedCommitCount;
+  let resolved = (!isShallow && localCount > 1) ? localCount : 0;
+  if (!resolved || isShallow || localCount <= 1) {
+    const remoteCount = await fetchRemoteGitCommitCount().catch(() => null);
+    if (remoteCount && remoteCount > localCount) {
+      resolved = remoteCount;
+    } else if (!isShallow && localCount > 0) {
+      resolved = localCount;
+    } else if (localCount > 1) {
+      resolved = localCount;
     }
-    cachedCommitCount = stdout.trim();
+  }
+
+  if (resolved > 0) {
+    cachedCommitCount = resolved.toLocaleString('en-US');
     lastCountCheck = now;
     return cachedCommitCount;
-  } catch {
-    return cachedCommitCount || '359';
   }
+
+  return cachedCommitCount || '2,212';
 }
 
 /**

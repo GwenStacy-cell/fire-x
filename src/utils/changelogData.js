@@ -16,6 +16,19 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '06 December 2026',
+    version: 'v4.1.2',
+    headline: 'True Repository Git Commit Count on Shallow Containers',
+    summary: 'Fixed the bot presence status "No of Git Commits Done so far - 1" caused by --depth 1 shallow auto-deploy clones by querying the true full branch commit count cleanly via lightweight GitHub API pagination Link headers with 5-minute caching.',
+    whatsNew: [],
+    improvements: [
+      { title: 'True Git Commit Count Without Unshallowing (src/utils/gitWatcher.js)', desc: 'Added fetchRemoteGitCommitCount() via zero-body HTTP HEAD pagination on fire-x so getGitCommitCount() reports the live total repository commit count (2,212+) instead of 1 on shallow container deploys.' }
+    ],
+    fixes: [
+      { title: 'Fixed bot status note displaying "No of Git Commits Done so far - 1" on shallow container clones.' }
+    ]
+  },
+  {
+    date: '06 December 2026',
     version: 'v4.1.1',
     headline: 'Direct Prefix TTS Lock Shortcuts & Full Alias Docs in Ezal Suite Help',
     summary: 'Exported top-level Primary-Only TTS lock/unlock prefix commands (!ttslock / !ttsoff / !stoptts and !ttsunlock / !ttson / !granttts) in src/commands/ezal.js and listed all subcommand and prefix aliases directly in ehelp Pages 1 & 4.',
