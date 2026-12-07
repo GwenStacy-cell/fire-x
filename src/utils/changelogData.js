@@ -16,6 +16,20 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '08 December 2026',
+    version: 'v4.1.15',
+    author: 'Dev Prince',
+    headline: 'Interactive Reaction Buttons on Every RP Card (Solo, @Athena & Targeted)',
+    summary: 'Enabled interactive counter buttons across all 86+ Roleplay & Social cards—including solo open-chat commands (!hi, !bye, !gm, !gn) and @Athena interactions—with 1-click-per-user chat reactions, 10-minute TTL expiry, and CV2 container-safe button stripping.',
+    whatsNew: [
+      { title: 'Open-Chat & @Athena RP Reaction Buttons (src/utils/roleplayEngine.js)', desc: 'Added open (rp_<action>_open_<authorId>) and bot (rp_<action>_bot_<authorId>) interaction buttons so chat members can respond directly to solo !hi / !bye / !gm cards or join in on @Athena RPs (1 click per user per card, 10m expiry, keeps open buttons active while clearing targeted RP rows cleanly inside CV2 containers).' }
+    ],
+    improvements: [],
+    fixes: [
+      { title: 'Fixed CV2 container button stripping on RP clicks', desc: 'Replaced bare { components: [] } updates (which broke/emptied wrapped CV2 containers) with stripButtonsFromMessage() preserving embeds, GIFs, and footers.' }
+    ]
+  },
+  {
+    date: '08 December 2026',
     version: 'v4.1.14',
     author: 'Dev Prince',
     headline: 'Complete Social & Roleplay Aliases + Bot-Owner No-Prefix Grant Policy in !help',

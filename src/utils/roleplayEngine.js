@@ -1,4 +1,4 @@
-import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'discord.js';
 import { Client as NekosBestClient } from 'nekos-best.js';
 import fetch from 'node-fetch';
 import db from '../database.js';
@@ -16,6 +16,69 @@ const nbClient = new NekosBestClient();
 // In-memory GIF cache and history tracker
 const gifCache = new Map();
 const recentGifs = new Set();
+
+// Bounded per-message click tracker for open-chat / bot roleplay reaction buttons (10-min TTL)
+export const OPEN_RP_TTL_MS = 10 * 60 * 1000;
+const openRpResponders = new Map(); // msgId -> { ts: number, users: Set<string> }
+
+function getMessageCreatedMs(msg) {
+  if (Number.isFinite(msg?.createdTimestamp) && msg.createdTimestamp > 0) return msg.createdTimestamp;
+  const id = String(msg?.id || '');
+  if (/^\d{17,20}$/.test(id)) {
+    try {
+      return Number((BigInt(id) >> 22n) + 1420070400000n);
+    } catch {}
+  }
+  return Date.now();
+}
+
+function hasOpenRpResponded(msgId, userId) {
+  if (!msgId || !userId) return false;
+  return Boolean(openRpResponders.get(msgId)?.users?.has(userId));
+}
+
+function markOpenRpResponded(msgId, userId) {
+  if (!msgId || !userId) return;
+  const now = Date.now();
+  if (openRpResponders.size > 2000) {
+    for (const [k, v] of openRpResponders.entries()) {
+      if (now - v.ts > OPEN_RP_TTL_MS || openRpResponders.size > 1800) {
+        openRpResponders.delete(k);
+      } else {
+        break;
+      }
+    }
+  }
+  let entry = openRpResponders.get(msgId);
+  if (!entry) {
+    entry = { ts: now, users: new Set() };
+    openRpResponders.set(msgId, entry);
+  }
+  entry.users.add(userId);
+}
+
+async function stripButtonsFromMessage(interaction) {
+  const rawComps = interaction?.message?.components;
+  if (!Array.isArray(rawComps) || rawComps.length === 0) {
+    return interaction.update({ components: [] }).catch(() => null);
+  }
+  const jsonComps = rawComps.map((c) => (typeof c?.toJSON === 'function' ? c.toJSON() : JSON.parse(JSON.stringify(c))));
+  const hasCv2Container = jsonComps.some((c) => c && (c.type === 17 || c.type === 9 || c.type === 14));
+  if (!hasCv2Container) {
+    return interaction.update({ components: [] }).catch(() => null);
+  }
+  const cleanedTop = jsonComps
+    .map((c) => {
+      if (c?.type === 17 && Array.isArray(c.components)) {
+        const noRows = c.components.filter((inner) => inner && inner.type !== 1);
+        const dedupedSeps = noRows.filter((inner, idx, arr) => !(inner.type === 14 && (idx === arr.length - 1 || arr[idx + 1]?.type === 14)));
+        return { ...c, components: dedupedSeps };
+      }
+      return c;
+    })
+    .filter((c) => c && c.type !== 1);
+  return interaction.update({ components: cleanedTop, flags: MessageFlags.IsComponentsV2 }).catch(() => null);
+}
 
 // =========================================================================
 // 1. CURATED ROLEPLAY ACTION REGISTRY (50+ Expressive Actions)
@@ -1950,22 +2013,25 @@ export async function buildRoleplayPayload(guild, authorUser, targetUser, action
     embed.setImage(gifUrl);
   }
 
-  // Interactive buttons for the target user
-  const components = [];
-  if (!isSelf && !isAthena && action.counters && action.counters.length > 0) {
-    const row = new ActionRowBuilder();
-    for (const c of action.counters.slice(0, 3)) {
-      row.addComponents(
-        new ButtonBuilder()
-          .setCustomId(`rp_${c.id}_${targetUser.id}_${authorUser.id}`)
-          .setLabel(c.label)
-          .setStyle(ButtonStyle.Secondary)
-      );
-    }
-    components.push(row);
+  // Interactive buttons for every RP card (targeted, solo/open-chat, and bot-targeted)
+  const counters = (Array.isArray(action.counters) && action.counters.length > 0)
+    ? action.counters
+    : [
+        { id: 'wave', label: 'Wave Back', style: ButtonStyle.Secondary },
+        { id: 'hug', label: 'Hug', style: ButtonStyle.Secondary }
+      ];
+  const targetModeId = isSelf ? 'open' : (isAthena ? 'bot' : targetUser.id);
+  const row = new ActionRowBuilder();
+  for (const c of counters.slice(0, 3)) {
+    row.addComponents(
+      new ButtonBuilder()
+        .setCustomId(`rp_${c.id}_${targetModeId}_${authorUser.id}`)
+        .setLabel(c.label)
+        .setStyle(ButtonStyle.Secondary)
+    );
   }
 
-  return { embeds: [embed], components };
+  return { embeds: [embed], components: [row] };
 }
 
 /**
@@ -2156,7 +2222,7 @@ export function buildCatalogPayload(categoryFilter = null) {
   }
 
   text += `-# **Usage:** \`!<action> @user\` (e.g. \`!hug @user\`) or \`!<action>\` for solo action.\n`;
-  text += `-# **Features:** Bidirectional counter buttons, duo affinity matrix, marriage registry, and top leaderboard!`;
+  text += `-# **Features:** Interactive counter buttons on **every** RP card (open chat multi-react on solo/\`@Athena\` + 1-click reply on \`@user\`), duo affinity matrix, marriage registry, and top leaderboard!`;
 
   const embed = new EmbedBuilder()
     .setColor(0x5865F2)
@@ -2221,8 +2287,8 @@ export async function handleRoleplayButton(interaction) {
 
     if (interaction.user.id !== targetId) {
       return interaction.reply({
-        content: `-# ${WARN_EMOJI} **This marriage proposal is strictly for <@${targetId}>!**`,
-        ephemeral: true
+        content: `-# ${WARN_EMOJI} **This marriage proposal is strictly for ${formatUserLink(targetId, interaction.guild)}!**`,
+        flags: MessageFlags.Ephemeral
       });
     }
 
@@ -2232,50 +2298,97 @@ export async function handleRoleplayButton(interaction) {
         .setColor(0xFF1493)
         .setTitle(`${getRandomHeadingGlyph()} Marriage Sealed in Harmony | ${TICK_EMOJI}`)
         .setDescription(
-          `💍 **<@${targetId}> has joyfully ACCEPTED the marriage proposal from <@${authorId}>!**\n\n` +
+          `💍 **${formatUserLink(targetId, interaction.guild)} has joyfully ACCEPTED the marriage proposal from ${formatUserLink(authorId, interaction.guild)}!**\n\n` +
           `${BULLET_EMOJI} **Ring:** \`${marriage.ringType}\`\n` +
           `${BULLET_EMOJI} **Vows:** *"${marriage.vows}"*\n\n` +
-          `May your roleplay bond endure forever across the Athena Defense Matrix! 🎉`
+          `May your roleplay bond endure forever across the Athena Defense Matrix!`
         )
         .setImage('https://nekos.best/api/v2/hug/09a0b73f-4a7d-49f2-a528-0b1c408d6c5e.gif')
         .setFooter({ text: 'Athena Roleplay & Affinity Matrix • V2.0' });
 
       // Disable buttons on the original proposal message
-      await interaction.update({ components: [] }).catch(() => null);
+      await stripButtonsFromMessage(interaction);
       return interaction.channel.send({ embeds: [embed] });
     } else {
       const embed = new EmbedBuilder()
         .setColor(0x6C757D)
         .setTitle(`${getRandomHeadingGlyph()} Proposal Declined | ${WRONG_EMOJI}`)
-        .setDescription(`💔 **<@${targetId}> has gently declined the proposal from <@${authorId}>.**`)
+        .setDescription(`💔 **${formatUserLink(targetId, interaction.guild)} has gently declined the proposal from ${formatUserLink(authorId, interaction.guild)}.**`)
         .setFooter({ text: 'Athena Roleplay & Affinity Matrix • V2.0' });
 
-      await interaction.update({ components: [] }).catch(() => null);
+      await stripButtonsFromMessage(interaction);
       return interaction.channel.send({ embeds: [embed] });
     }
   }
 
-  // Standard counter action: rp_<actionId>_<targetId>_<authorId>
+  // Action buttons: rp_<actionId>_<targetModeId>_<authorId>
+  // targetModeId: 'open' (solo chat RP), 'bot' (@Athena RP), or target user's snowflake ID
   const targetId = parts[2];
   const authorId = parts[3];
+  const isOpenChat = targetId === 'open';
+  const isBotTarget = targetId === 'bot';
+
+  if (isOpenChat || isBotTarget) {
+    const msgId = interaction.message?.id;
+    const msgCreatedMs = getMessageCreatedMs(interaction.message);
+    if (Date.now() - msgCreatedMs > OPEN_RP_TTL_MS) {
+      await stripButtonsFromMessage(interaction);
+      return interaction.followUp({
+        content: `-# ${WARN_EMOJI} **This open reaction card expired after 10 minutes.** Run a fresh RP command anytime!`,
+        flags: MessageFlags.Ephemeral
+      }).catch(() => null);
+    }
+
+    if (isOpenChat && interaction.user.id === authorId) {
+      return interaction.reply({
+        content: `-# ${WARN_EMOJI} **This open greeting is for others in chat to react back to you!**`,
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (msgId && hasOpenRpResponded(msgId, interaction.user.id)) {
+      return interaction.reply({
+        content: `-# ${WARN_EMOJI} **You have already reacted to this roleplay card!**`,
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    const reactorUser = interaction.user;
+    let payload = null;
+    if (isBotTarget) {
+      if (msgId) markOpenRpResponded(msgId, reactorUser.id);
+      await interaction.deferUpdate().catch(() => null);
+      payload = await buildRoleplayPayload(interaction.guild, reactorUser, interaction.client.user, action);
+    } else {
+      const originalAuthor = await interaction.client.users.fetch(authorId).catch(() => null);
+      if (!originalAuthor) {
+        return interaction.reply({ content: `-# ${WRONG_EMOJI} **Original user no longer available.**`, flags: MessageFlags.Ephemeral });
+      }
+      if (msgId) markOpenRpResponded(msgId, reactorUser.id);
+      await interaction.deferUpdate().catch(() => null);
+      payload = await buildRoleplayPayload(interaction.guild, reactorUser, originalAuthor, action);
+    }
+
+    return interaction.channel.send(payload);
+  }
 
   if (targetId && interaction.user.id !== targetId) {
     return interaction.reply({
-      content: `-# ${WARN_EMOJI} **Only <@${targetId}> can use these reaction buttons!**`,
-      ephemeral: true
+      content: `-# ${WARN_EMOJI} **Only ${formatUserLink(targetId, interaction.guild)} can use these reaction buttons!**`,
+      flags: MessageFlags.Ephemeral
     });
   }
 
-  // Execute the counter action: targetUser acts on authorUser
+  // Execute the targeted counter action: targetUser acts back on authorUser
   const targetUser = interaction.user;
   const originalAuthor = await interaction.client.users.fetch(authorId).catch(() => null);
 
   if (!originalAuthor) {
-    return interaction.reply({ content: `-# ${WRONG_EMOJI} **Original user no longer available.**`, ephemeral: true });
+    return interaction.reply({ content: `-# ${WRONG_EMOJI} **Original user no longer available.**`, flags: MessageFlags.Ephemeral });
   }
 
-  // Disable original message components to prevent double-clicking
-  await interaction.update({ components: [] }).catch(() => null);
+  // Strip buttons cleanly on targeted card so it can't be double-clicked
+  await stripButtonsFromMessage(interaction);
 
   const payload = await buildRoleplayPayload(interaction.guild, targetUser, originalAuthor, action);
   return interaction.channel.send(payload);

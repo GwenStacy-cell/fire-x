@@ -240,7 +240,7 @@ const masterRoleplayCommand = {
         `**__Quick Action Examples:__**\n` +
         `\`!hi\` (\`hello\`,\`hola\`) · \`!bye\` (\`cya\`,\`seeya\`,\`farewell\`) · \`!gm\` · \`!gn\` (\`goodnight\`) · \`!ty\` (\`thanks\`) · \`!sorry\` (\`oops\`) · \`!bow\` · \`!salute\` (\`o7\`) · \`!clap\` (\`gg\`) · \`!hug\` · \`!love\` (\`ily\`)\n\n` +
         `**__Clearance & No-Prefix Policy:__**\n` +
-        `${BULLET_EMOJI} **Public With Prefix:** All ${ROLEPLAY_ACTIONS.length}+ actions work for everyone without Extra Owner.\n` +
+        `${BULLET_EMOJI} **Public With Prefix:** All ${ROLEPLAY_ACTIONS.length}+ actions work for everyone without Extra Owner — and **every** RP card (solo, \`@Athena\`, & \`@user\`) includes interactive reaction buttons.\n` +
         `${BULLET_EMOJI} **No-Prefix Access (Bot Owner Only):** Only the **Bot Owner** can grant or revoke **no-prefix roleplay** (\`rpgrant\` / \`rpnp\`) for a **server** (\`rpgrant server\`), an **individual user** (\`rpgrant @user\`), or **globally** (\`rpgrant global\`).`
       )
       .setFooter({ text: 'Athena Roleplay & Affinity Matrix • V2.0' });
