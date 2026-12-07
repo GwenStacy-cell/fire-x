@@ -2,6 +2,7 @@ import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'disc
 import { Client as NekosBestClient } from 'nekos-best.js';
 import fetch from 'node-fetch';
 import db from '../database.js';
+import { formatUserLink } from './helpers.js';
 import { 
   TICK_EMOJI, 
   WRONG_EMOJI, 
@@ -744,7 +745,436 @@ export const ROLEPLAY_ACTIONS = [
     botVerb: 'matrix-dodges Athena\'s scan ray. Impressive reflexes!',
     counters: [
       { id: 'strike', label: 'Attack Again!', style: ButtonStyle.Danger },
-      { id: 'applause', label: 'Clap', style: ButtonStyle.Primary }
+      { id: 'clap', label: 'Clap', style: ButtonStyle.Primary }
+    ]
+  },
+
+  // --- Greetings, Farewells & Everyday Social Vibes ---
+  {
+    id: 'bye',
+    name: 'Bye',
+    category: 'social',
+    color: 0x00BBF9,
+    verb: 'waves a warm farewell and says goodbye to',
+    selfVerb: 'waves goodbye to everyone in chat! Catch you later',
+    botVerb: 'waves goodbye to Athena! Athena salutes softly and enters standby watch until you return.',
+    counters: [
+      { id: 'bye', label: 'Bye Back!', style: ButtonStyle.Primary },
+      { id: 'wave', label: 'Wave', style: ButtonStyle.Secondary },
+      { id: 'hug', label: 'Goodbye Hug', style: ButtonStyle.Success }
+    ]
+  },
+  {
+    id: 'gm',
+    name: 'Good Morning',
+    category: 'social',
+    color: 0xFFD166,
+    verb: 'brightly wishes a wonderful Good Morning to',
+    selfVerb: 'stretches joyfully and wishes everyone a bright Good Morning',
+    botVerb: 'wishes Athena Good Morning! Athena boots fresh daylight diagnostics and brews virtual coffee.',
+    counters: [
+      { id: 'gm', label: 'GM Back!', style: ButtonStyle.Success },
+      { id: 'coffee', label: 'Share Coffee', style: ButtonStyle.Primary },
+      { id: 'hug', label: 'Morning Hug', style: ButtonStyle.Secondary }
+    ]
+  },
+  {
+    id: 'gn',
+    name: 'Good Night',
+    category: 'social',
+    color: 0x3F37C9,
+    verb: 'tucks in warmly and wishes a peaceful Good Night to',
+    selfVerb: 'yawns softly and wishes everyone Good Night & sweet dreams',
+    botVerb: 'wishes Athena Good Night! Athena dims the neural array and guards chat overnight.',
+    counters: [
+      { id: 'gn', label: 'GN & Sweet Dreams', style: ButtonStyle.Primary },
+      { id: 'sleep', label: 'Sleep Tight', style: ButtonStyle.Secondary },
+      { id: 'pat', label: 'Goodnight Pat', style: ButtonStyle.Success }
+    ]
+  },
+  {
+    id: 'sup',
+    name: 'Sup',
+    category: 'social',
+    color: 0x4CC9F0,
+    verb: 'drops by with a chill nod and asks what’s up to',
+    selfVerb: 'chills into chat saying hey everyone, what’s good',
+    botVerb: 'greets Athena casually! Athena flashes a cool holographic peace sign.',
+    counters: [
+      { id: 'sup', label: 'Sup Back!', style: ButtonStyle.Primary },
+      { id: 'wave', label: 'Wave Hi', style: ButtonStyle.Secondary },
+      { id: 'fistbump', label: 'Fist Bump', style: ButtonStyle.Success }
+    ]
+  },
+  {
+    id: 'wb',
+    name: 'Welcome Back',
+    category: 'social',
+    color: 0x06D6A0,
+    verb: 'throws open the doors and warmly says welcome back to',
+    selfVerb: 'walks right back in — hey everyone, I’m back',
+    botVerb: 'welcomes Athena back online! Athena beams at 100% readiness.',
+    counters: [
+      { id: 'wave', label: 'Wave!', style: ButtonStyle.Primary },
+      { id: 'hug', label: 'Welcome Hug', style: ButtonStyle.Success }
+    ]
+  },
+  {
+    id: 'ty',
+    name: 'Thank You',
+    category: 'social',
+    color: 0x2EC4B6,
+    verb: 'bows warmly in heartfelt gratitude and thanks',
+    selfVerb: 'puts hands together in sincere gratitude for everyone',
+    botVerb: 'thanks Athena warmly! Athena chimes softly — always happy to help.',
+    counters: [
+      { id: 'yw', label: "You're Welcome!", style: ButtonStyle.Success },
+      { id: 'hug', label: 'Warm Hug', style: ButtonStyle.Primary },
+      { id: 'smile', label: 'Smile', style: ButtonStyle.Secondary }
+    ]
+  },
+  {
+    id: 'yw',
+    name: "You're Welcome",
+    category: 'social',
+    color: 0x06D6A0,
+    verb: 'smiles warmly and tells "you’re always welcome" to',
+    selfVerb: 'tips a friendly hat — anytime at all',
+    botVerb: 'reassures Athena with a kind smile.',
+    counters: [
+      { id: 'smile', label: 'Smile Back', style: ButtonStyle.Success },
+      { id: 'highfive', label: 'High Five', style: ButtonStyle.Primary }
+    ]
+  },
+  {
+    id: 'sorry',
+    name: 'Sorry',
+    category: 'social',
+    color: 0x90E0EF,
+    verb: 'looks up with puppy eyes and sincerely apologizes to',
+    selfVerb: 'clasps hands together and apologizes earnestly',
+    botVerb: 'apologizes to Athena. Athena resets any incident flags with a comforting pat!',
+    counters: [
+      { id: 'forgive', label: 'Forgive!', style: ButtonStyle.Success },
+      { id: 'pat', label: 'Comfort Pat', style: ButtonStyle.Primary },
+      { id: 'bonk', label: 'Hmph! Bonk', style: ButtonStyle.Secondary }
+    ]
+  },
+  {
+    id: 'forgive',
+    name: 'Forgive',
+    category: 'social',
+    color: 0x06D6A0,
+    verb: 'smiles gently, lets bygones be bygones, and forgives',
+    selfVerb: 'lets out a forgiving smile — all is well',
+    botVerb: 'forgives Athena completely! System harmony restored.',
+    counters: [
+      { id: 'hug', label: 'Relief Hug', style: ButtonStyle.Success },
+      { id: 'ty', label: 'Say Thanks', style: ButtonStyle.Primary }
+    ]
+  },
+  {
+    id: 'bow',
+    name: 'Bow',
+    category: 'social',
+    color: 0xE6AF2E,
+    verb: 'bows deeply with utmost honor and respect before',
+    selfVerb: 'takes a graceful, respectful anime bow',
+    botVerb: 'bows politely to Athena. Athena returns a regal royal bow!',
+    counters: [
+      { id: 'bow', label: 'Bow Back', style: ButtonStyle.Primary },
+      { id: 'salute', label: 'Salute o7', style: ButtonStyle.Secondary },
+      { id: 'praise', label: 'Praise', style: ButtonStyle.Success }
+    ]
+  },
+  {
+    id: 'salute',
+    name: 'Salute',
+    category: 'social',
+    color: 0x118AB2,
+    verb: 'snaps a crisp tactical salute o7 toward',
+    selfVerb: 'stands tall and snaps a sharp salute o7',
+    botVerb: 'salutes Athena! Athena snaps a crisp defense-matrix salute right back o7.',
+    counters: [
+      { id: 'salute', label: 'Salute Back o7', style: ButtonStyle.Primary },
+      { id: 'highfive', label: 'High Five', style: ButtonStyle.Success }
+    ]
+  },
+  {
+    id: 'clap',
+    name: 'Clap',
+    category: 'social',
+    color: 0xFEE440,
+    verb: 'gives a roaring standing ovation and claps for',
+    selfVerb: 'claps enthusiastically for that awesome moment',
+    botVerb: 'applauds Athena! Athena takes a proud holographic bow.',
+    counters: [
+      { id: 'bow', label: 'Take a Bow', style: ButtonStyle.Primary },
+      { id: 'cheer', label: 'Cheer!', style: ButtonStyle.Success },
+      { id: 'smile', label: 'Smile', style: ButtonStyle.Secondary }
+    ]
+  },
+  {
+    id: 'fistbump',
+    name: 'Fist Bump',
+    category: 'social',
+    color: 0xF77F00,
+    verb: 'knocks knuckles in an epic fist bump with',
+    selfVerb: 'holds out a fist waiting for an awesome bump',
+    botVerb: 'fist-bumps Athena! Kinetic sparks fly smoothly.',
+    counters: [
+      { id: 'fistbump', label: 'Bump Back!', style: ButtonStyle.Success },
+      { id: 'highfive', label: 'High Five', style: ButtonStyle.Primary }
+    ]
+  },
+  {
+    id: 'handshake',
+    name: 'Handshake',
+    category: 'social',
+    color: 0x2EC4B6,
+    verb: 'extends a firm, honorable handshake to seal the alliance with',
+    selfVerb: 'offers a friendly handshake to everyone nearby',
+    botVerb: 'shakes hands with Athena! Mutual alliance confirmed.',
+    counters: [
+      { id: 'handshake', label: 'Shake Hands', style: ButtonStyle.Success },
+      { id: 'nod', label: 'Nod', style: ButtonStyle.Primary }
+    ]
+  },
+  {
+    id: 'nod',
+    name: 'Nod',
+    category: 'social',
+    color: 0x48CAE4,
+    verb: 'nods emphatically in complete agreement with',
+    selfVerb: 'nods thoughtfully in silent agreement',
+    botVerb: 'nods in sync with Athena. Telemetry alignment: 100%.',
+    counters: [
+      { id: 'nod', label: 'Nod Together', style: ButtonStyle.Primary },
+      { id: 'thumbsup', label: 'Thumbs Up', style: ButtonStyle.Success }
+    ]
+  },
+  {
+    id: 'thumbsup',
+    name: 'Thumbs Up',
+    category: 'social',
+    color: 0x06D6A0,
+    verb: 'flashes a blazing anime thumbs-up of approval to',
+    selfVerb: 'gives two enthusiastic thumbs up',
+    botVerb: 'gives Athena a thumbs up! Morale index peaks at 100%.',
+    counters: [
+      { id: 'thumbsup', label: 'Thumbs Up Back', style: ButtonStyle.Success },
+      { id: 'smile', label: 'Smile', style: ButtonStyle.Primary }
+    ]
+  },
+  {
+    id: 'think',
+    name: 'Think',
+    category: 'reaction',
+    color: 0x9B5DE5,
+    verb: 'squints thoughtfully and ponders while glancing at',
+    selfVerb: 'taps chin and thinks deeply... hmm',
+    botVerb: 'thinks alongside Athena! Dual neural inference initiated.',
+    counters: [
+      { id: 'think', label: 'Think Too', style: ButtonStyle.Primary },
+      { id: 'poke', label: 'Snap Out Of It', style: ButtonStyle.Secondary }
+    ]
+  },
+  {
+    id: 'wow',
+    name: 'Wow',
+    category: 'reaction',
+    color: 0xFFD166,
+    verb: 'stares with giant starry anime eyes in total awe of',
+    selfVerb: 'gasps with sparkling eyes — whoa, amazing',
+    botVerb: 'gazes at Athena in starry-eyed awe!',
+    counters: [
+      { id: 'smile', label: 'Smile', style: ButtonStyle.Success },
+      { id: 'clap', label: 'Applaud', style: ButtonStyle.Primary }
+    ]
+  },
+  {
+    id: 'shock',
+    name: 'Shock',
+    category: 'reaction',
+    color: 0xE63946,
+    verb: 'freezes completely shook in sheer surprise at',
+    selfVerb: 'gasps dramatically in utter disbelief',
+    botVerb: 'is completely shook by Athena’s reaction speed!',
+    counters: [
+      { id: 'pat', label: 'Calm Down', style: ButtonStyle.Primary },
+      { id: 'laugh', label: 'Laugh', style: ButtonStyle.Secondary }
+    ]
+  },
+  {
+    id: 'sigh',
+    name: 'Sigh',
+    category: 'reaction',
+    color: 0x6C757D,
+    verb: 'lets out an exhausted anime sigh beside',
+    selfVerb: 'slumps back and lets out a long, tired sigh',
+    botVerb: 'sighs next to Athena. Athena dims ambient lights and brews warm tea.',
+    counters: [
+      { id: 'hug', label: 'Comfort Hug', style: ButtonStyle.Success },
+      { id: 'coffee', label: 'Offer Coffee', style: ButtonStyle.Primary },
+      { id: 'pat', label: 'Headpat', style: ButtonStyle.Secondary }
+    ]
+  },
+  {
+    id: 'coffee',
+    name: 'Coffee',
+    category: 'social',
+    color: 0xB07D62,
+    verb: 'hands over a steaming hot cup of comfort coffee to',
+    selfVerb: 'cozily enjoys a warm cup of coffee',
+    botVerb: 'shares fresh espresso with Athena! Clock speeds boost smoothly.',
+    counters: [
+      { id: 'sip', label: 'Sip Together', style: ButtonStyle.Primary },
+      { id: 'ty', label: 'Say Thanks', style: ButtonStyle.Success }
+    ]
+  },
+  {
+    id: 'cheers',
+    name: 'Cheers',
+    category: 'social',
+    color: 0xFEE440,
+    verb: 'raises a celebratory glass and toasts cheers with',
+    selfVerb: 'raises a toast — cheers to everyone in chat',
+    botVerb: 'clinks celebratory glasses with Athena! Kanpai!',
+    counters: [
+      { id: 'cheers', label: 'Kanpai Back!', style: ButtonStyle.Primary },
+      { id: 'celebrate', label: 'Celebrate', style: ButtonStyle.Success }
+    ]
+  },
+  {
+    id: 'celebrate',
+    name: 'Celebrate',
+    category: 'social',
+    color: 0xF15BB5,
+    verb: 'pops confetti cannons and celebrates wildly with',
+    selfVerb: 'throws confetti in the air and celebrates big time',
+    botVerb: 'celebrates with Athena! Athena launches holographic fireworks.',
+    counters: [
+      { id: 'dance', label: 'Dance', style: ButtonStyle.Primary },
+      { id: 'cheer', label: 'Cheer!', style: ButtonStyle.Success },
+      { id: 'cheers', label: 'Cheers!', style: ButtonStyle.Secondary }
+    ]
+  },
+  {
+    id: 'vibe',
+    name: 'Vibe',
+    category: 'social',
+    color: 0x7209B7,
+    verb: 'matches frequencies and vibes effortlessly with',
+    selfVerb: 'puts on headphones and is purely vibing right now',
+    botVerb: 'vibes smoothly to lo-fi waves alongside Athena.',
+    counters: [
+      { id: 'vibe', label: 'Vibe Together', style: ButtonStyle.Primary },
+      { id: 'dance', label: 'Dance', style: ButtonStyle.Success }
+    ]
+  },
+  {
+    id: 'sing',
+    name: 'Sing',
+    category: 'playful',
+    color: 0xFF70A6,
+    verb: 'belts out an enthusiastic anime duet alongside',
+    selfVerb: 'grabs a microphone and sings their heart out',
+    botVerb: 'sings a duet with Athena! Vocal synth harmonizes seamlessly.',
+    counters: [
+      { id: 'clap', label: 'Encore!', style: ButtonStyle.Primary },
+      { id: 'vibe', label: 'Vibe', style: ButtonStyle.Success }
+    ]
+  },
+  {
+    id: 'comfort',
+    name: 'Comfort',
+    category: 'affection',
+    color: 0x70D6FF,
+    verb: 'wraps in gentle reassurance and softly comforts',
+    selfVerb: 'takes a calming breath — everything is going to be okay',
+    botVerb: 'leans on Athena for comfort. Athena guards your peace quietly.',
+    counters: [
+      { id: 'hug', label: 'Hug Tight', style: ButtonStyle.Success },
+      { id: 'ty', label: 'Thank You', style: ButtonStyle.Primary }
+    ]
+  },
+  {
+    id: 'love',
+    name: 'Love',
+    category: 'affection',
+    color: 0xFF007F,
+    verb: 'sends overflowing hearts and warm affection straight to',
+    selfVerb: 'radiates pure warm hearts to everyone nearby',
+    botVerb: 'sends glowing hearts to Athena! Athena shields your heart eternally.',
+    counters: [
+      { id: 'love', label: 'Love Back!', style: ButtonStyle.Danger },
+      { id: 'hug', label: 'Hug', style: ButtonStyle.Success },
+      { id: 'kiss', label: 'Kiss', style: ButtonStyle.Primary }
+    ]
+  },
+  {
+    id: 'pray',
+    name: 'Pray',
+    category: 'social',
+    color: 0xFDFFB6,
+    verb: 'clasps hands tightly and pleads hopefully to',
+    selfVerb: 'folds hands and sends up a hopeful prayer',
+    botVerb: 'prays to Athena’s luck module. Good fortune subroutine engaged!',
+    counters: [
+      { id: 'nod', label: 'Grant Wish', style: ButtonStyle.Success },
+      { id: 'pat', label: 'Pat', style: ButtonStyle.Primary }
+    ]
+  },
+  {
+    id: 'flex',
+    name: 'Flex',
+    category: 'playful',
+    color: 0xFF5400,
+    verb: 'strikes an overwhelmingly powerful anime flex pose at',
+    selfVerb: 'strikes a dramatic aura-farming hero pose',
+    botVerb: 'flexes beside Athena! Pure main-character energy detected.',
+    counters: [
+      { id: 'flex', label: 'Flex Harder!', style: ButtonStyle.Primary },
+      { id: 'wow', label: 'So Cool!', style: ButtonStyle.Success }
+    ]
+  },
+  {
+    id: 'eyeroll',
+    name: 'Eye Roll',
+    category: 'reaction',
+    color: 0x6C757D,
+    verb: 'gives a deadpan, unimpressed eye-roll directly at',
+    selfVerb: 'rolls eyes dramatically at the sheer audacity in chat',
+    botVerb: 'gives Athena side-eye. Athena pretends nothing happened.',
+    counters: [
+      { id: 'pout', label: 'Pout', style: ButtonStyle.Secondary },
+      { id: 'smug', label: 'Smug', style: ButtonStyle.Primary }
+    ]
+  },
+  {
+    id: 'peck',
+    name: 'Peck',
+    category: 'affection',
+    color: 0xFF758F,
+    verb: 'gives a quick, sweet surprise cheek peck to',
+    selfVerb: 'blushes thinking about a sweet surprise peck',
+    botVerb: 'gives Athena a light cheek peck! Optical shimmer activated.',
+    counters: [
+      { id: 'blush', label: 'Blush', style: ButtonStyle.Secondary },
+      { id: 'peck', label: 'Peck Back', style: ButtonStyle.Primary }
+    ]
+  },
+  {
+    id: 'lurk',
+    name: 'Lurk',
+    category: 'social',
+    color: 0x3A0CA3,
+    verb: 'quietly peeks from behind the corner watching',
+    selfVerb: 'silently lurks in the shadows watching chat unfold',
+    botVerb: 'peeks around Athena’s corner. Stealth mode acknowledged.',
+    counters: [
+      { id: 'poke', label: 'Spot Them!', style: ButtonStyle.Primary },
+      { id: 'wave', label: 'Wave Over', style: ButtonStyle.Success }
     ]
   }
 ];
@@ -977,6 +1407,134 @@ const CURATED_GIFS = {
   dodge: [
     'https://nekos.best/api/v2/dance/05891395-5bb6-463e-9ec9-d5fe155a02e5.gif',
     'https://nekos.best/api/v2/yeet/01777d0a-9d90-4a87-8dfa-fe9c5225091c.gif'
+  ],
+  bye: [
+    'https://nekos.best/api/v2/wave/00732408-20d0-4a8b-aa5f-e22b1029c15e.gif',
+    'https://nekos.best/api/v2/wave/02194917-7a2e-4043-a609-b14a275211ce.gif'
+  ],
+  gm: [
+    'https://nekos.best/api/v2/smile/00938634-1188-4c07-b35f-36a56bb8972e.gif',
+    'https://nekos.best/api/v2/wave/00732408-20d0-4a8b-aa5f-e22b1029c15e.gif'
+  ],
+  gn: [
+    'https://nekos.best/api/v2/sleep/02220978-2df1-4c6e-8a2a-d97f2ef8c1d5.gif',
+    'https://nekos.best/api/v2/sleep/04586940-023a-4db3-a9d7-83d3ff697d21.gif'
+  ],
+  sup: [
+    'https://nekos.best/api/v2/wave/02194917-7a2e-4043-a609-b14a275211ce.gif',
+    'https://nekos.best/api/v2/wink/01620894-3f04-4f0e-be4c-7c0882e705b4.gif'
+  ],
+  wb: [
+    'https://nekos.best/api/v2/hug/09a0b73f-4a7d-49f2-a528-0b1c408d6c5e.gif',
+    'https://nekos.best/api/v2/wave/00732408-20d0-4a8b-aa5f-e22b1029c15e.gif'
+  ],
+  ty: [
+    'https://nekos.best/api/v2/smile/04456955-3e5f-474d-91b4-b4ec8b9cebbd.gif',
+    'https://nekos.best/api/v2/blush/00843640-5e5d-4f09-b4ec-fec2ae0e86b0.gif'
+  ],
+  yw: [
+    'https://nekos.best/api/v2/smile/00938634-1188-4c07-b35f-36a56bb8972e.gif',
+    'https://nekos.best/api/v2/wink/05307399-5283-4a11-893c-a9d0cbcf049e.gif'
+  ],
+  sorry: [
+    'https://nekos.best/api/v2/pout/00529517-56e6-4299-8084-250367eb74e9.gif',
+    'https://nekos.best/api/v2/cry/01550993-4a0b-4eb8-b99b-439ff0b85350.gif'
+  ],
+  forgive: [
+    'https://nekos.best/api/v2/pat/0a2ff911-3ee2-4919-8d76-588aa488cb1f.gif',
+    'https://nekos.best/api/v2/smile/00938634-1188-4c07-b35f-36a56bb8972e.gif'
+  ],
+  bow: [
+    'https://nekos.best/api/v2/smile/04456955-3e5f-474d-91b4-b4ec8b9cebbd.gif',
+    'https://nekos.best/api/v2/wave/00732408-20d0-4a8b-aa5f-e22b1029c15e.gif'
+  ],
+  salute: [
+    'https://nekos.best/api/v2/wink/01620894-3f04-4f0e-be4c-7c0882e705b4.gif',
+    'https://nekos.best/api/v2/wave/02194917-7a2e-4043-a609-b14a275211ce.gif'
+  ],
+  clap: [
+    'https://nekos.best/api/v2/highfive/06159672-1fc1-4e4b-b0b3-6e42b65ec2e4.gif',
+    'https://nekos.best/api/v2/smile/00938634-1188-4c07-b35f-36a56bb8972e.gif'
+  ],
+  fistbump: [
+    'https://nekos.best/api/v2/highfive/01633515-5655-4673-8bb9-7d0b33c5e888.gif',
+    'https://nekos.best/api/v2/highfive/06159672-1fc1-4e4b-b0b3-6e42b65ec2e4.gif'
+  ],
+  handshake: [
+    'https://nekos.best/api/v2/highfive/06159672-1fc1-4e4b-b0b3-6e42b65ec2e4.gif',
+    'https://nekos.best/api/v2/hug/2c898eb2-71a0-4cf2-a79c-176510764d80.gif'
+  ],
+  nod: [
+    'https://nekos.best/api/v2/smile/00938634-1188-4c07-b35f-36a56bb8972e.gif',
+    'https://nekos.best/api/v2/smile/04456955-3e5f-474d-91b4-b4ec8b9cebbd.gif'
+  ],
+  thumbsup: [
+    'https://nekos.best/api/v2/smile/04456955-3e5f-474d-91b4-b4ec8b9cebbd.gif',
+    'https://nekos.best/api/v2/wink/05307399-5283-4a11-893c-a9d0cbcf049e.gif'
+  ],
+  think: [
+    'https://nekos.best/api/v2/stare/00140283-0182-4467-bc12-fec84e314643.gif',
+    'https://nekos.best/api/v2/pout/05934571-0810-449e-ba60-31ec31dbdb41.gif'
+  ],
+  wow: [
+    'https://nekos.best/api/v2/smile/00938634-1188-4c07-b35f-36a56bb8972e.gif',
+    'https://nekos.best/api/v2/blush/01997380-60b5-4a6f-b2e1-456cb04c35a8.gif'
+  ],
+  shock: [
+    'https://nekos.best/api/v2/stare/02220978-2df1-4c6e-8a2a-d97f2ef8c1d5.gif',
+    'https://nekos.best/api/v2/cry/03692348-1e42-4e0d-b4b6-a94f6e3c0905.gif'
+  ],
+  sigh: [
+    'https://nekos.best/api/v2/sleep/02220978-2df1-4c6e-8a2a-d97f2ef8c1d5.gif',
+    'https://nekos.best/api/v2/pout/00529517-56e6-4299-8084-250367eb74e9.gif'
+  ],
+  coffee: [
+    'https://nekos.best/api/v2/feed/00416979-7f30-4e2b-b655-667746977993.gif',
+    'https://nekos.best/api/v2/smile/04456955-3e5f-474d-91b4-b4ec8b9cebbd.gif'
+  ],
+  cheers: [
+    'https://nekos.best/api/v2/laugh/00465228-a3be-4933-bf9c-ea9c5f0f37f3.gif',
+    'https://nekos.best/api/v2/dance/0088019e-e3cf-481d-ba20-94e82b3d6801.gif'
+  ],
+  celebrate: [
+    'https://nekos.best/api/v2/dance/05891395-5bb6-463e-9ec9-d5fe155a02e5.gif',
+    'https://nekos.best/api/v2/laugh/02319401-447e-4050-b85a-0639e7284b55.gif'
+  ],
+  vibe: [
+    'https://nekos.best/api/v2/dance/0088019e-e3cf-481d-ba20-94e82b3d6801.gif',
+    'https://nekos.best/api/v2/dance/05891395-5bb6-463e-9ec9-d5fe155a02e5.gif'
+  ],
+  sing: [
+    'https://nekos.best/api/v2/dance/05891395-5bb6-463e-9ec9-d5fe155a02e5.gif',
+    'https://nekos.best/api/v2/smile/00938634-1188-4c07-b35f-36a56bb8972e.gif'
+  ],
+  comfort: [
+    'https://nekos.best/api/v2/cuddle/0134f55e-26f6-4991-8869-ec45f2ec35ee.gif',
+    'https://nekos.best/api/v2/hug/08f7b7cf-a337-4d92-bf39-2e65005ea2cf.gif'
+  ],
+  love: [
+    'https://nekos.best/api/v2/hug/2c898eb2-71a0-4cf2-a79c-176510764d80.gif',
+    'https://nekos.best/api/v2/kiss/1a12a80d-a77b-4d43-a644-8dcf03d420f1.gif'
+  ],
+  pray: [
+    'https://nekos.best/api/v2/blush/00843640-5e5d-4f09-b4ec-fec2ae0e86b0.gif',
+    'https://nekos.best/api/v2/smile/00938634-1188-4c07-b35f-36a56bb8972e.gif'
+  ],
+  flex: [
+    'https://nekos.best/api/v2/smug/00450537-8ffc-40ea-9e79-58b2e59e5595.gif',
+    'https://nekos.best/api/v2/smug/02464197-0136-4bfb-a9ec-8e0a35bb9c1a.gif'
+  ],
+  eyeroll: [
+    'https://nekos.best/api/v2/stare/00140283-0182-4467-bc12-fec84e314643.gif',
+    'https://nekos.best/api/v2/pout/05934571-0810-449e-ba60-31ec31dbdb41.gif'
+  ],
+  peck: [
+    'https://nekos.best/api/v2/kiss/265e12ad-eaff-4309-bcba-e7ba8173e580.gif',
+    'https://nekos.best/api/v2/blush/01997380-60b5-4a6f-b2e1-456cb04c35a8.gif'
+  ],
+  lurk: [
+    'https://nekos.best/api/v2/stare/02220978-2df1-4c6e-8a2a-d97f2ef8c1d5.gif',
+    'https://nekos.best/api/v2/blush/00843640-5e5d-4f09-b4ec-fec2ae0e86b0.gif'
   ]
 };
 
@@ -1058,7 +1616,16 @@ async function fetchFromNekosBest(action) {
     glare: 'stare', strike: 'punch', push: 'slap',
     pull: 'hug', chase: 'run', nom: 'bite',
     tease: 'smug', yawn: 'sleep', confused: 'think',
-    dodge: 'dance'
+    dodge: 'dance', bye: 'wave', gm: 'happy',
+    gn: 'sleep', sup: 'wave', wb: 'wave',
+    ty: 'happy', yw: 'smile', sorry: 'cry',
+    forgive: 'smile', bow: 'smile', salute: 'wave',
+    clap: 'happy', fistbump: 'highfive', handshake: 'handhold',
+    wow: 'happy', shock: 'stare', sigh: 'bored',
+    coffee: 'feed', cheers: 'happy', celebrate: 'dance',
+    vibe: 'dance', sing: 'happy', comfort: 'hug',
+    love: 'hug', pray: 'blush', flex: 'smug',
+    eyeroll: 'stare', peck: 'peck', lurk: 'lurk'
   };
   const mapped = nekosBestMap[action] || action;
   try {
@@ -1107,7 +1674,11 @@ async function fetchFromOtakuGifs(action) {
     shrug: 'shrug', stare: 'stare', run: 'run', handhold: 'handhold', punch: 'punch',
     wink: 'wink', wave: 'wave', laugh: 'laugh', headpat: 'pat', smooch: 'kiss',
     snuggle: 'cuddle', glare: 'stare', strike: 'punch', boop: 'poke', tease: 'smug',
-    dodge: 'run', push: 'slap'
+    dodge: 'run', push: 'slap', bye: 'wave', gm: 'happy', gn: 'sleep',
+    sup: 'wave', wb: 'wave', ty: 'happy', yw: 'smile', clap: 'clap',
+    sorry: 'cry', forgive: 'smile', bow: 'smile', salute: 'wave',
+    sigh: 'sigh', shock: 'surprised', love: 'love', cheers: 'cheers',
+    celebrate: 'happy', vibe: 'dance', comfort: 'hug', lurk: 'peek'
   };
   const mapped = otakuMap[action] || action;
   try {
@@ -1347,12 +1918,14 @@ export async function buildRoleplayPayload(guild, authorUser, targetUser, action
   const isAthena = targetUser && targetUser.id === guild.client.user.id;
 
   let description = '';
+  const authorLink = formatUserLink(authorUser, guild);
+  const targetLink = targetUser ? formatUserLink(targetUser, guild) : '';
   if (isSelf) {
-    description = `**<@${authorUser.id}> ${action.selfVerb}!**`;
+    description = `**${authorLink} ${action.selfVerb}!**`;
   } else if (isAthena) {
-    description = `**<@${authorUser.id}> ${action.botVerb}**`;
+    description = `**${authorLink} ${action.botVerb}**`;
   } else {
-    description = `**<@${authorUser.id}> ${action.verb} <@${targetUser.id}>!**`;
+    description = `**${authorLink} ${action.verb} ${targetLink}!**`;
   }
 
   // Record affinity in database if acting on another member
@@ -1557,6 +2130,7 @@ export async function buildLeaderboardPayload(guild, type = 'overall') {
  */
 export function buildCatalogPayload(categoryFilter = null) {
   const categories = {
+    social: { name: 'Greetings, Farewells & Everyday Vibes', color: 0x00BBF9 },
     affection: { name: 'Affection & Romance', color: 0xFF85A2 },
     playful: { name: 'Playful & Friendly', color: 0x48CAE4 },
     combat: { name: 'Combat & Chaos', color: 0xE63946 },

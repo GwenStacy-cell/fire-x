@@ -8,7 +8,7 @@ import commandMap from '../commands/loader.js';
 import { executeQuarantine } from '../commands/security.js';
 import { handleEzal, handleBackup, activeEzalSessions } from '../commands/ezal.js';
 import statsDB from '../statsDB.js';
-import { canModerate, logToSecurityChannel, isAuthorized, isBotOwnerSync, getBotOwnerIds, getPresenceStatus, findClosestCommand, getUserTierName, cleanDisplayName, checkCommandClearance, formatUserLink, formatChannelLink } from '../utils/helpers.js';
+import { canModerate, logToSecurityChannel, isAuthorized, isBotOwnerSync, isPrimaryBotOwnerId, getPrimaryBotOwnerId, getBotOwnerIds, getPresenceStatus, findClosestCommand, getUserTierName, cleanDisplayName, checkCommandClearance, PUBLIC_COMMANDS, formatUserLink, formatChannelLink } from '../utils/helpers.js';
 import { logServerEvent } from '../utils/serverLogger.js';
 import { isBotAuthorized, rawDeleteWebhook, rawBan, condemn, isCondemned, setGuildUnderAttack, trackInFlightPunishment, waitForInFlightPunishments } from '../utils/antinuke.js';
 import { calculateLevel, getRandomXp, getRoleMultiplier, processLevelUp } from '../utils/xpEngine.js';
@@ -22,7 +22,7 @@ import { buildAutoReplyPreview } from '../commands/trigger.js';
 import { handleCountingMessage } from '../utils/countingEngine.js';
 import { scanForPhishing } from '../utils/phishingShield.js';
 import { scanToxicityAndSentiment } from '../utils/ai.js';
-import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WARN_EMOJI, UPTIME_EMOJI, NAV_EMOJI_IDS } from '../utils/emojis.js';
+import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI, UPTIME_EMOJI, NAV_EMOJI_IDS } from '../utils/emojis.js';
 import { recordCommandExecution } from '../utils/liveOpsMonitor.js';
 import { scheduleStickyRepost } from '../utils/stickyEngine.js';
 
@@ -56,6 +56,49 @@ export function buildBotMentionGreetingPayload(client, guild, author, prefix = '
     components: [container],
     flags: MessageFlags.IsComponentsV2
   });
+}
+
+const RP_PREFIXLESS_BLOCKED = new Set(['kick', 'hide', 'ban', 'mute']);
+const RP_PREFIXLESS_FREE_ARG_CMDS = new Set([
+  'roleplay', 'rp', 'rplay',
+  'marry', 'propose', 'divorce', 'breakup', 'unmarry',
+  'affinity', 'duo', 'bond', 'rpstats', 'rpprofile', 'rproutes', 'routes', 'gifroutes'
+]);
+
+/**
+ * Matches a bare (no-prefix) public roleplay trigger safely.
+ * Regular chat sentences starting with casual words like "lol no way" or "what is up"
+ * are ignored so granted users can chat naturally without accidental GIF spam.
+ */
+export function matchRoleplayNoPrefixTrigger(rawContent, cmdMap = commandMap) {
+  const trimmed = String(rawContent || '').trim();
+  if (!trimmed || trimmed.startsWith('/') || trimmed.startsWith('!')) return null;
+
+  const tokens = trimmed.split(/\s+/);
+  const rawFirst = tokens[0] || '';
+  const cleanFirst = rawFirst.replace(/[!?.~]+$/g, '').toLowerCase();
+  if (!cleanFirst || !PUBLIC_COMMANDS.has(cleanFirst)) return null;
+
+  const cmd = cmdMap?.get?.(cleanFirst);
+  if (!cmd || cmd.category !== 'roleplay' || RP_PREFIXLESS_BLOCKED.has(cmd.name)) return null;
+  if (!PUBLIC_COMMANDS.has(cmd.name)) return null;
+
+  const restTokens = tokens.slice(1);
+  if (RP_PREFIXLESS_FREE_ARG_CMDS.has(cmd.name) || RP_PREFIXLESS_FREE_ARG_CMDS.has(cleanFirst)) {
+    if (restTokens.length > 0 && rawFirst.toLowerCase() !== cleanFirst) return null;
+    return { commandName: cleanFirst, cmd, args: restTokens };
+  }
+
+  // Action emotes/greetings: only bare emote ("hi", "bye!") or targeted mention/ID ("hug @user", "bye @user")
+  if (restTokens.length === 0) {
+    return { commandName: cleanFirst, cmd, args: [] };
+  }
+
+  const allTargetsOrPunct = restTokens.every((t) => /^(?:<@!?\d{17,20}>|\d{17,20}|[!?.~]+)$/.test(t));
+  if (!allTargetsOrPunct) return null;
+
+  const cleanArgs = restTokens.filter((t) => !/^[!?.~]+$/.test(t));
+  return { commandName: cleanFirst, cmd, args: cleanArgs };
 }
 
 export function scheduleUnknownCommandDelete(client, sentMsg, delayMs = 10000) {
@@ -2093,6 +2136,34 @@ export default {
     }
 
     // ==========================================
+    // 4.85 PREFIX-LESS: RPGRANT / RPNP (Primary Owner Grant for Prefix-Less Public Roleplay)
+    // ==========================================
+    if (
+      msgCheck === 'rpgrant' || msgCheck.startsWith('rpgrant ') ||
+      msgCheck === 'rpnp' || msgCheck.startsWith('rpnp ') ||
+      msgCheck === 'rpnoprefix' || msgCheck.startsWith('rpnoprefix ') ||
+      msgCheck === 'grantrp' || msgCheck.startsWith('grantrp ')
+    ) {
+      if (isPrimaryBotOwnerId(message.author.id)) {
+        const rpGrantCmd = commandMap.get('rpgrant');
+        if (rpGrantCmd) {
+          try {
+            const rpGrantArgs = message.content.trim().split(/ +/).slice(1);
+            await rpGrantCmd.executePrefix(message, rpGrantArgs);
+          } catch (error) {
+            console.error('Error executing rpgrant:', error);
+          }
+        }
+      } else {
+        await message.reply(cv2.danger(
+          `Primary Owner Lock | ${WRONG_EMOJI}`,
+          `> ${BULLET_EMOJI} **Restricted Authority:** Only the **Primary Bot Owner** (${formatUserLink(getPrimaryBotOwnerId(), message.guild)}) can grant or revoke public prefix-less Roleplay access.`
+        )).catch(() => null);
+      }
+      return;
+    }
+
+    // ==========================================
     // 4.9 PREFIX-LESS: BOT GROWTH & ANALYTICS
     // ==========================================
     const growthCmds = ['bjoins', 'bjoin', 'botjoins', 'bleaves', 'bleave', 'botleaves', 'bsummary', 'bgrowth', 'bjoinssummary', 'bcmds', 'bcmd', 'botcmds', 'btopcmds', 'btop', 'bcmdusers', 'bservers', 'bmem', 'bping'];
@@ -2150,6 +2221,8 @@ export default {
 
     let usedPrefix = null;
     let isNpBypass = false;
+    let isRpNpBypass = false;
+    let preResolvedRpNp = null;
 
     if (message.content.startsWith(prefix)) usedPrefix = prefix;
     else if (message.content.startsWith(botMentionSpace)) usedPrefix = botMentionSpace;
@@ -2176,6 +2249,17 @@ export default {
             usedPrefix = '';
             isNpBypass = true;
           }
+        }
+      }
+
+      // --- PUBLIC PREFIX-LESS ROLEPLAY GRANT BYPASS ---
+      // Works strictly for Public Roleplay & Social commands when granted by Primary Bot Owner (no Extra Owner required).
+      if (usedPrefix === null && db.isRoleplayNoPrefixAllowed(message.author.id, message.guild.id)) {
+        const rpMatch = matchRoleplayNoPrefixTrigger(message.content, commandMap);
+        if (rpMatch) {
+          usedPrefix = '';
+          isRpNpBypass = true;
+          preResolvedRpNp = rpMatch;
         }
       }
     }
@@ -2228,13 +2312,13 @@ export default {
       return message.reply(greetingPayload).catch(() => null);
     }
 
-    const args = rawAfterPrefix.split(/ +/);
-    let commandName = (args.shift() || '').toLowerCase();
+    const args = preResolvedRpNp ? preResolvedRpNp.args : rawAfterPrefix.split(/ +/);
+    let commandName = preResolvedRpNp ? preResolvedRpNp.commandName : (args.shift() || '').toLowerCase();
     if (!commandName) return;
     
     const guildConfig = db.getGuildConfig(message.guild.id);
     const ccmds = guildConfig?.customCommands || {};
-    if (ccmds[commandName]) {
+    if (!preResolvedRpNp && ccmds[commandName]) {
       commandName = ccmds[commandName];
     }
     
@@ -2253,10 +2337,10 @@ export default {
     }
 
     // Find command by name (loader.js populates aliases directly in commandMap)
-    let cmd = commandMap.get(commandName);
+    let cmd = preResolvedRpNp ? preResolvedRpNp.cmd : commandMap.get(commandName);
 
     // --- SHORTCUTS TOGGLE SYSTEM ---
-    if (cmd && guildConfig.shortcutsEnabled === false) {
+    if (cmd && guildConfig.shortcutsEnabled === false && !isRpNpBypass) {
       if (cmd.name !== commandName && commandName !== 'sc' && commandName !== 'shortcuts') {
         return; // Silently block the alias from running
       }

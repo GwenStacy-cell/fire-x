@@ -82,7 +82,8 @@ export function isQuarantineStaffAuthorized(guild, userOrMember) {
 export const BOT_OWNER_COMMANDS = new Set([
   'db', 'database', 'botdb', 'dbbackup', 'dbrestore', 'dbexport', 'cloudbackup', 'cloudsync', 'dblist',
   'eval', 'exec', 'bl', 'unbl', 'bllist', 'botban', 'botunban', 'botblacklist', 'globalblacklist',
-  'noprefix', 'bcmds', 'bservers', 'remoteadmin', 'globalcontrols', 
+  'noprefix', 'bcmds', 'bservers', 'remoteadmin', 'globalcontrols',
+  'rpgrant', 'rpnp', 'rpnoprefix', 'grantrp',
   'enuke', 'fck', 'spam', 'botnick', 'botvoice', 'botgrowth',
   'givecoins', 'addcoins', 'ecoadd', 'spawncoins'
 ]);
@@ -140,11 +141,46 @@ export const PUBLIC_COMMANDS = new Set([
   'balance', 'daily', 'pay', 'coinflip', 'suggest',
   
   // Animated GIF Search & Klipy Expression Engine
-  'gif', 'findgif', 'searchgif', 'tenor', 'klipy',
+  'gif', 'gifs', 'g', 'findgif', 'searchgif', 'tenor', 'klipy',
 
-  // Roleplay Engine & Social Affinities
-  'rp', 'roleplay', 'marry', 'divorce', 'family', 'adopt', 'disown',
-  'hug', 'kiss', 'pat', 'cuddle', 'slap', 'poke', 'bite', 'bonk', 'tickle',
+  // Roleplay Engine, Social Greetings & Affinities (Public — no Extra Owner required; excludes moderation kick/hide)
+  'rp', 'roleplay', 'rplay', 'marry', 'propose', 'divorce', 'breakup', 'unmarry',
+  'affinity', 'duo', 'bond', 'rpstats', 'rpprofile', 'rproutes', 'routes', 'gifroutes',
+  'family', 'adopt', 'disown',
+  // Affection & Warmth
+  'hug', 'cuddleup', 'huggi', 'kiss', 'muah', 'kisses', 'pat', 'pet', 'patpat',
+  'cuddle', 'snuggleup', 'snuggle', 'cuddle2', 'holdhands', 'hh', 'nuzzle', 'snuggle2',
+  'feed', 'nomnom', 'praise', 'goodjob', 'smooch', 'smoochie', 'headpat', 'hp',
+  'comfort', 'soothe', 'cheerup', 'love', 'adore', 'heart', 'ily', 'luv',
+  'peck', 'cheek', 'sweetpeck', 'pull', 'drag', 'nom', 'munch',
+  // Playful & Friendly
+  'poke', 'nudge', 'tickle', 'tickli', 'boop', 'snootboop', 'bonk', 'hammer',
+  'highfive', 'h5', 'dance', 'boogie', 'wink', 'blink', 'wave', 'hello', 'hi', 'heyy', 'heya', 'hola', 'hii',
+  'spin', 'twirl', 'cheer', 'hurray', 'chase', 'tag', 'tease', 'taunt',
+  'sing', 'karaoke', 'hum', 'flex', 'pose', 'aura', 'chad', 'showoff',
+  // Greetings, Farewells & Everyday Social Vibes
+  'bye', 'cya', 'seeya', 'farewell', 'later', 'peaceout', 'ttyl',
+  'gm', 'mornin', 'risenshine', 'gn', 'night', 'goodnight', 'sweetdreams', 'nite',
+  'sup', 'hey', 'yo', 'howdy', 'hru', 'whatsgood', 'wb', 'imback', 'backnow',
+  'ty', 'thanks', 'thankyou', 'thx', 'appreciate', 'yw', 'anytime', 'mypleasure', 'noprob',
+  'sorry', 'apologize', 'oops', 'forgiveme', 'mybad', 'sowwy', 'forgive', 'itsokay', 'allgood',
+  'bow', 'respect', 'curtsy', 'salute', 'o7', 'respects', 'clap', 'applaud', 'applause', 'bravo', 'encore', 'gg',
+  'fistbump', 'dap', 'brofist', 'bumpfist', 'handshake', 'shakehands', 'deal', 'truce',
+  'nod', 'agree', 'yep', 'mhm', 'facts', 'thumbsup', 'approve', 'nice', 'lgtm',
+  'coffee', 'tea', 'boba', 'latte', 'espresso', 'cheers', 'toast', 'clink', 'kanpai',
+  'celebrate', 'party', 'woohoo', 'confetti', 'hype', 'vibe', 'vibing', 'jam', 'groove', 'chill',
+  'pray', 'beg', 'plead', 'manifest', 'amen', 'lurk', 'peek', 'watching', 'stealth',
+  // Combat & Chaos (safe roleplay actions only — kick/hide remain restricted)
+  'slap', 'smack', 'bite', 'chomp', 'punch', 'fist', 'yeet', 'throw', 'shoot', 'bang',
+  'bully', 'mean', 'tableflip', 'flip', 'glare', 'stare2', 'strike', 'hit', 'push', 'shove', 'dodge', 'evade',
+  // Expressive & Reactions
+  'cry', 'sob', 'tear', 'blush', 'shy', 'pout', 'grumpy', 'smug', 'heeh',
+  'sleep', 'nap', 'bedtime', 'sip', 'drink', 'stare', 'look', 'shrug', 'dunno',
+  'cringe', 'awkward', 'smile', 'grin', 'laugh', 'lol', 'haha', 'run', 'flee',
+  'facepalm', 'fp', 'dizzy', 'woozy', 'yawn', 'sleepy', 'confused', 'what',
+  'think', 'wonder', 'hmm', 'ponder', 'thonk', 'wow', 'amazed', 'sparkle', 'jawdrop', 'stareyes',
+  'shock', 'gasp', 'shook', 'stunned', 'oof', 'sigh', 'exhausted', 'tired', 'phew',
+  'eyeroll', 'judge', 'bruh', 'really',
 
   // Meme Lab, CV2 Arcade & Soundboard Suite
   'meme', 'memegen', 'caption', 'arcade', 'c4', 'connect4', 'ttt', 'tictactoe', 'minesweeper',

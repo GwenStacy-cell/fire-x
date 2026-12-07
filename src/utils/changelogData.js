@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '08 December 2026',
+    version: 'v4.1.12',
+    author: 'Dev Prince',
+    headline: '86+ Public Roleplay & Social Commands + Primary-Owner Prefix-Less RP Grants',
+    summary: 'Expanded the Roleplay & Social catalog with 32 new everyday actions (bye, gm, gn, sup, wb, ty, yw, sorry, forgive, bow, salute, clap, fistbump, handshake, nod, thumbsup, think, wow, shock, sigh, coffee, cheers, celebrate, vibe, sing, comfort, love, pray, flex, eyeroll, peck, lurk), moved all safe roleplay actions & aliases from Extra Owner clearance to Public, and added Primary-Owner-only rpgrant / rpnp controls to authorize public prefix-less roleplay execution without Extra Ownership or full global NP.',
+    whatsNew: [
+      { title: '32 New Social, Greeting & Farewell Commands (src/utils/roleplayEngine.js & roleplay.js)', desc: 'Added !bye (!cya/!seeya/!farewell), !gm, !gn (!goodnight), !sup (!hey/!yo), !wb, !ty (!thanks), !yw, !sorry (!oops), !forgive, !bow, !salute (!o7), !clap (!gg/!applause), !fistbump, !handshake, !nod, !thumbsup, !think, !wow, !shock, !sigh, !coffee (!tea), !cheers (!kanpai), !celebrate (!party), !vibe, !sing, !comfort, !love, !pray, !flex, !eyeroll, !peck, and !lurk with bidirectional counter buttons and curated GIF failover.' },
+      { title: 'Primary-Owner Prefix-Less Roleplay Grant Command (rpgrant / rpnp / ezal rpgrant)', desc: 'Allows the Primary Bot Owner to grant or revoke prefix-less public roleplay execution per user (rpgrant @user), per server (rpgrant server), or globally (rpgrant global), enabling members without Extra Ownership to run roleplay actions without ! while locking out non-roleplay commands and ignoring casual multi-word chat sentences.' }
+    ],
+    improvements: [
+      { title: 'Full Public Roleplay Clearance Without Extra Owner (src/utils/helpers.js & messageCreate.js)', desc: 'Moved all ~84 safe roleplay actions, standalone utilities (!affinity, !duo, !rpstats, !rproutes), and aliases (!hi, !hello, !bye, !kiss, !blush, !dance, etc.) into PUBLIC_COMMANDS while keeping colliding moderation commands (!kick, !hide) protected.' }
+    ],
+    fixes: [
+      { title: 'Fixed !dodge counter button pointing to applause instead of clap and updated roleplay cards to formatUserLink()', desc: 'Every roleplay interaction and rpgrant panel formats users via clickable nickname links and custom animated emojis.' }
+    ]
+  },
+  {
+    date: '08 December 2026',
     version: 'v4.1.11',
     author: 'Dev Prince',
     headline: 'Compact !help Session Expired CV2 Card',

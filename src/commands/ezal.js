@@ -981,6 +981,7 @@ export function getEhelpPagePayload(page = 1) {
           '`ezal tts stop [reason]` / `grant` - Stop or restore TTS for everyone except you *(you only)*\n' +
           '`ezal tts grant <@user|ID>` / `stop <@user|ID>` / `status` / `clear` - User overrides & status\n' +
           '> **TTS Aliases:** `!ttslock`, `!ttsoff`, `!stoptts`, `!ttsunlock`, `!ttson`, `!granttts`, `ezal ttsctl` *(sub: `lock`/`off`/`block` · `unlock`/`on`/`allow`)*\n' +
+          '`rpgrant <@user|server|global>` / `revoke` / `list` - Grant public prefix-less roleplay *(you only)*\n' +
           '> **Pure Clearance:** Grants `ezal`, `enuke`, global NP, `!fadmin`, Join DMs & Web Root'
       },
       {
@@ -1893,6 +1894,14 @@ export async function handleEzal(message) {
     case 'stoptts':
     case 'granttts':
       return handleEzalTtsControl(message, targetAction, targetArgs);
+
+    case 'rpgrant':
+    case 'rpnp':
+    case 'rpnoprefix':
+    case 'grantrp': {
+      const { rpGrantCommand } = await import('./roleplay.js');
+      return rpGrantCommand.executePrefix(message, targetArgs);
+    }
 
     default: {
       const { default: commandMap } = await import('./loader.js');

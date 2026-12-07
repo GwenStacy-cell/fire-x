@@ -1453,12 +1453,13 @@ export const commands = [
                     `> ${BULLET_EMOJI} \`${prefix}chess stop\` — Resign or terminate active match \`[Public]\`\n` +
                     `> ${BULLET_EMOJI} Move by simply typing standard algebraic (\`e4\`, \`Nf3\`), UCI (\`e7e5\`), or castling (\`O-O\`) in chat!`;
               } else if (targetCmd.name === "roleplay" || targetCmd.name === "rp" || targetCmd.name === "affinity") {
-                  descContent = `Complete Athena Roleplay, Expressive Actions & Affinity Matrix Engine featuring 54+ interactive actions, relationship meter, dynamic duos, and marriage registry.\n\n` +
-                    `> -# <a:uptime:1552608831060844575> **__54+ Expressive Roleplay Actions Catalog:__**\n` +
-                    `> ${BULLET_EMOJI} **Affection & Romance:** \`hug\`, \`kiss\`, \`pat\`, \`cuddle\`, \`snuggle\`, \`holdhands\`, \`nuzzle\`, \`feed\`, \`headpat\`, \`smooch\`, \`nom\`, \`pull\`.\n` +
-                    `> ${BULLET_EMOJI} **Playful & Friendly:** \`poke\`, \`tickle\`, \`boop\`, \`bonk\`, \`highfive\`, \`dance\`, \`wink\`, \`wave\`, \`spank\`, \`tease\`, \`chase\`.\n` +
-                    `> ${BULLET_EMOJI} **Combat & Chaos:** \`slap\`, \`bite\`, \`punch\`, \`kick\`, \`yeet\`, \`shoot\`, \`bully\`, \`tableflip\`, \`glare\`, \`push\`, \`dodge\`.\n` +
-                    `> ${BULLET_EMOJI} **Emotions & Reactions:** \`cry\`, \`blush\`, \`pout\`, \`smug\`, \`shrug\`, \`stare\`, \`cheer\`, \`sleep\`, \`nervous\`, \`confused\`, \`yawn\`, \`laugh\`, \`smile\`, \`bleh\`, \`sip\`, \`run\`.\n\n` +
+                  descContent = `Complete Athena Roleplay, Expressive Actions & Affinity Matrix Engine featuring 86+ public interactive actions, greetings, farewells, relationship meter, dynamic duos, and marriage registry.\n\n` +
+                    `> -# <a:uptime:1552608831060844575> **__86+ Public Roleplay & Social Actions Catalog:__**\n` +
+                    `> ${BULLET_EMOJI} **Greetings & Social Vibes:** \`hi\`/\`wave\`, \`bye\`, \`gm\`, \`gn\`, \`sup\`, \`wb\`, \`ty\`, \`yw\`, \`sorry\`, \`forgive\`, \`bow\`, \`salute\`, \`clap\`, \`fistbump\`, \`handshake\`, \`nod\`, \`thumbsup\`, \`coffee\`, \`cheers\`, \`celebrate\`, \`vibe\`, \`pray\`, \`lurk\`.\n` +
+                    `> ${BULLET_EMOJI} **Affection & Romance:** \`hug\`, \`kiss\`, \`pat\`, \`cuddle\`, \`snuggle\`, \`holdhands\`, \`nuzzle\`, \`feed\`, \`headpat\`, \`smooch\`, \`comfort\`, \`love\`, \`peck\`, \`nom\`, \`pull\`.\n` +
+                    `> ${BULLET_EMOJI} **Playful & Friendly:** \`poke\`, \`tickle\`, \`boop\`, \`bonk\`, \`highfive\`, \`dance\`, \`wink\`, \`spin\`, \`cheer\`, \`sing\`, \`flex\`, \`tease\`, \`chase\`.\n` +
+                    `> ${BULLET_EMOJI} **Combat & Chaos:** \`slap\`, \`bite\`, \`punch\`, \`yeet\`, \`shoot\`, \`bully\`, \`tableflip\`, \`glare\`, \`strike\`, \`push\`, \`dodge\`.\n` +
+                    `> ${BULLET_EMOJI} **Emotions & Reactions:** \`cry\`, \`blush\`, \`pout\`, \`smug\`, \`shrug\`, \`stare\`, \`sleep\`, \`think\`, \`wow\`, \`shock\`, \`sigh\`, \`eyeroll\`, \`confused\`, \`yawn\`, \`laugh\`, \`smile\`, \`sip\`, \`run\`, \`facepalm\`, \`dizzy\`, \`cringe\`.\n\n` +
                     `> -# **__Dynamic Duo Affinity Matrix (${prefix}rp duo @user):__**\n` +
                     `> ${BULLET_EMOJI} **Bond Level Progress Bar:** Visual progress meter tracking relationship milestones from Level 1 Acquaintances to Level 10 Eternal Soulmates 💍.\n` +
                     `> ${BULLET_EMOJI} **Relationship Dynamic Engine:** Categorizes bonds into *Sweethearts & Soulmates*, *Sparring Partners & Friendly Rivals*, *Chaotic Menace Duo*, or *Harmonious Buddies* based on interaction distribution.\n` +
@@ -2386,12 +2387,13 @@ export const commands = [
             `> ${BULLET_EMOJI} \`${prefix}morning add <thought>\` - Add a custom pleasant quote to your server's rotation.\n` +
             `> ${BULLET_EMOJI} \`${prefix}morning list\` - Display custom server quotes.`;
         } else if (targetCmd.name === "roleplay" || targetCmd.name === "rp" || targetCmd.name === "affinity") {
-          descContent = `Complete Athena Roleplay, Expressive Actions & Affinity Matrix Engine featuring 54+ interactive actions, relationship meter, dynamic duos, and marriage registry.\n\n` +
-            `> -# <a:uptime:1552608831060844575> **__54+ Expressive Roleplay Actions Catalog:__**\n` +
-            `> ${BULLET_EMOJI} **Affection & Romance:** \`hug\`, \`kiss\`, \`pat\`, \`cuddle\`, \`snuggle\`, \`holdhands\`, \`nuzzle\`, \`feed\`, \`headpat\`, \`smooch\`, \`nom\`, \`pull\`.\n` +
-            `> ${BULLET_EMOJI} **Playful & Friendly:** \`poke\`, \`tickle\`, \`boop\`, \`bonk\`, \`highfive\`, \`dance\`, \`wink\`, \`wave\`, \`spank\`, \`tease\`, \`chase\`.\n` +
-            `> ${BULLET_EMOJI} **Combat & Chaos:** \`slap\`, \`bite\`, \`punch\`, \`kick\`, \`yeet\`, \`shoot\`, \`bully\`, \`tableflip\`, \`glare\`, \`push\`, \`dodge\`.\n` +
-            `> ${BULLET_EMOJI} **Emotions & Reactions:** \`cry\`, \`blush\`, \`pout\`, \`smug\`, \`shrug\`, \`stare\`, \`cheer\`, \`sleep\`, \`nervous\`, \`confused\`, \`yawn\`, \`laugh\`, \`smile\`, \`bleh\`, \`sip\`, \`run\`.\n\n` +
+          descContent = `Complete Athena Roleplay, Expressive Actions & Affinity Matrix Engine featuring 86+ public interactive actions, greetings, farewells, relationship meter, dynamic duos, and marriage registry.\n\n` +
+            `> -# <a:uptime:1552608831060844575> **__86+ Public Roleplay & Social Actions Catalog:__**\n` +
+            `> ${BULLET_EMOJI} **Greetings & Social Vibes:** \`hi\`/\`wave\`, \`bye\`, \`gm\`, \`gn\`, \`sup\`, \`wb\`, \`ty\`, \`yw\`, \`sorry\`, \`forgive\`, \`bow\`, \`salute\`, \`clap\`, \`fistbump\`, \`handshake\`, \`nod\`, \`thumbsup\`, \`coffee\`, \`cheers\`, \`celebrate\`, \`vibe\`, \`pray\`, \`lurk\`.\n` +
+            `> ${BULLET_EMOJI} **Affection & Romance:** \`hug\`, \`kiss\`, \`pat\`, \`cuddle\`, \`snuggle\`, \`holdhands\`, \`nuzzle\`, \`feed\`, \`headpat\`, \`smooch\`, \`comfort\`, \`love\`, \`peck\`, \`nom\`, \`pull\`.\n` +
+            `> ${BULLET_EMOJI} **Playful & Friendly:** \`poke\`, \`tickle\`, \`boop\`, \`bonk\`, \`highfive\`, \`dance\`, \`wink\`, \`spin\`, \`cheer\`, \`sing\`, \`flex\`, \`tease\`, \`chase\`.\n` +
+            `> ${BULLET_EMOJI} **Combat & Chaos:** \`slap\`, \`bite\`, \`punch\`, \`yeet\`, \`shoot\`, \`bully\`, \`tableflip\`, \`glare\`, \`strike\`, \`push\`, \`dodge\`.\n` +
+            `> ${BULLET_EMOJI} **Emotions & Reactions:** \`cry\`, \`blush\`, \`pout\`, \`smug\`, \`shrug\`, \`stare\`, \`sleep\`, \`think\`, \`wow\`, \`shock\`, \`sigh\`, \`eyeroll\`, \`confused\`, \`yawn\`, \`laugh\`, \`smile\`, \`sip\`, \`run\`, \`facepalm\`, \`dizzy\`, \`cringe\`.\n\n` +
             `> -# **__Dynamic Duo Affinity Matrix (${prefix}rp duo @user):__**\n` +
             `> ${BULLET_EMOJI} **Bond Level Progress Bar:** Visual progress meter tracking relationship milestones from Level 1 Acquaintances to Level 10 Eternal Soulmates.\n` +
             `> ${BULLET_EMOJI} **Relationship Dynamic Engine:** Categorizes bonds into *Sweethearts & Soulmates*, *Sparring Partners & Friendly Rivals*, *Chaotic Menace Duo*, or *Harmonious Buddies* based on interaction distribution.\n` +
@@ -3705,8 +3707,8 @@ export const helpModules = [
     "`!app` - Manage Staff Application system `[Extra Owner]`"
   ] },
   { id: 'roleplay', category: 'ENTERTAINMENT & ARCADE', shortLabel: 'Roleplay', label: 'Roleplay & Affinity Matrix', emoji: 'roleplay', commands: [
-    "`!rp / !roleplay` - Complete Athena Roleplay & Affinity Engine (54+ actions, profiles, duo matrix, marriages) `[Public]`",
-    "`!rp actions [category]` - Catalog of all 54+ actions (Affection, Playful, Combat, Reactions) `[Public]`",
+    "`!rp / !roleplay` - Complete Athena Roleplay & Affinity Engine (86+ public actions, greetings, profiles, duo matrix, marriages) `[Public]`",
+    "`!rp actions [category]` - Catalog of all 86+ actions (Social, Affection, Playful, Combat, Reactions) `[Public]`",
     "`!rp profile [@user] / !rp stats` - Roleplay activity card, custom bio & top partner rankings `[Public]`",
     "`!rp duo <@user> / !affinity <@user>` - Interactive Duo Affinity Matrix, bond level progress bar & dynamics `[Public]`",
     "`!rp top / !rp leaderboard` - Server leaderboards for top duos and active roleplayers `[Public]`",
@@ -3715,16 +3717,19 @@ export const helpModules = [
     "`!rp divorce / !divorce` - Dissolve roleplay marriage `[Public]`",
     "`!rp routes / !gifroutes` - Inspect live status of all 8 federated GIF search and reaction providers `[Public]`",
     "`!gif / !findgif / !gifs / !tenor / !klipy / !g <request> [@user]` - Expressive user actions & animated GIF search in CV2 container `[Public]`",
-    "`!hug / !kiss / !pat / !cuddle / !snuggle / !holdhands / !nuzzle / !feed / !headpat / !smooch / !nom / !pull` - Affection & Romance `[Public]`",
-    "`!poke / !tickle / !boop / !bonk / !highfive / !dance / !wink / !wave / !spank / !tease / !chase` - Playful & Friendly `[Public]`",
-    "`!slap / !bite / !punch / !kick / !yeet / !shoot / !bully / !tableflip / !glare / !push / !dodge` - Combat & Chaos `[Public]`",
-    "`!cry / !blush / !pout / !smug / !shrug / !stare / !cheer / !sleep / !nervous / !confused / !yawn / !laugh` - Emotions & Reactions `[Public]`",
+    "`!hi / !wave / !bye / !gm / !gn / !sup / !wb / !ty / !yw / !sorry / !forgive / !bow / !salute / !clap` - Greetings & Social `[Public]`",
+    "`!fistbump / !handshake / !nod / !thumbsup / !coffee / !cheers / !celebrate / !vibe / !pray / !lurk` - Everyday Vibes `[Public]`",
+    "`!hug / !kiss / !pat / !cuddle / !snuggle / !holdhands / !nuzzle / !feed / !headpat / !smooch / !comfort / !love / !peck / !nom / !pull` - Affection `[Public]`",
+    "`!poke / !tickle / !boop / !bonk / !highfive / !dance / !wink / !spin / !cheer / !sing / !flex / !tease / !chase` - Playful `[Public]`",
+    "`!slap / !bite / !punch / !yeet / !shoot / !bully / !tableflip / !glare / !strike / !push / !dodge` - Combat & Chaos `[Public]`",
+    "`!cry / !blush / !pout / !smug / !shrug / !stare / !sleep / !think / !wow / !shock / !sigh / !eyeroll / !confused / !yawn / !laugh / !smile` - Reactions `[Public]`",
     "",
-    "-# **__54+ Expressive Roleplay Actions Catalog:__**",
-    "-# <a:target_blink:1565667466984554588> **__Affection & Romance:__** `hug`, `kiss`, `pat`, `cuddle`, `snuggle`, `holdhands`, `nuzzle`, `feed`, `headpat`, `smooch`, `nom`, `pull`.",
-    "-# <a:target_blink:1565667466984554588> **__Playful & Friendly:__** `poke`, `tickle`, `boop`, `bonk`, `highfive`, `dance`, `wink`, `wave`, `spank`, `tease`, `chase`.",
-    "-# <a:target_blink:1565667466984554588> **__Combat & Chaos:__** `slap`, `bite`, `punch`, `kick`, `yeet`, `shoot`, `bully`, `tableflip`, `glare`, `push`, `dodge`.",
-    "-# <a:target_blink:1565667466984554588> **__Emotions & Reactions:__** `cry`, `blush`, `pout`, `smug`, `shrug`, `stare`, `cheer`, `sleep`, `nervous`, `confused`, `yawn`, `laugh`, `smile`, `bleh`, `sip`, `run`.",
+    "-# **__86+ Public Expressive Roleplay & Social Actions Catalog:__**",
+    "-# <a:target_blink:1565667466984554588> **__Greetings & Social Vibes:__** `wave` (`hi`/`hello`), `bye` (`cya`/`seeya`), `gm`, `gn` (`goodnight`), `sup` (`hey`/`yo`), `wb`, `ty` (`thanks`), `yw`, `sorry` (`oops`), `forgive`, `bow`, `salute` (`o7`), `clap` (`gg`), `fistbump`, `handshake`, `nod`, `thumbsup`, `coffee` (`tea`), `cheers` (`kanpai`), `celebrate`, `vibe`, `pray`, `lurk`.",
+    "-# <a:target_blink:1565667466984554588> **__Affection & Romance:__** `hug`, `kiss`, `pat`, `cuddle`, `snuggle`, `holdhands`, `nuzzle`, `feed`, `headpat`, `smooch`, `comfort`, `love`, `peck`, `nom`, `pull`.",
+    "-# <a:target_blink:1565667466984554588> **__Playful & Friendly:__** `poke`, `tickle`, `boop`, `bonk`, `highfive`, `dance`, `wink`, `spin`, `cheer`, `sing`, `flex`, `tease`, `chase`.",
+    "-# <a:target_blink:1565667466984554588> **__Combat & Chaos:__** `slap`, `bite`, `punch`, `yeet`, `shoot`, `bully`, `tableflip`, `glare`, `strike`, `push`, `dodge`.",
+    "-# <a:target_blink:1565667466984554588> **__Emotions & Reactions:__** `cry`, `blush`, `pout`, `smug`, `shrug`, `stare`, `sleep`, `think`, `wow`, `shock`, `sigh`, `eyeroll`, `confused`, `yawn`, `laugh`, `smile`, `sip`, `run`, `facepalm`, `dizzy`, `cringe`.",
     "",
     "-# **__Dynamic Relationship Meter & Affinity Matrix (`!rp duo @user`):__**",
     "-# <a:target_blink:1565667466984554588> Calculates real-time affinity tiers (`Level 1 Acquaintances` to `Level 10 Eternal Soulmates`) with dynamic visual progress bar.",

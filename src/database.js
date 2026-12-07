@@ -188,6 +188,7 @@ const DEFAULT_SCHEMA = {
   roleplay: {},             // guildId -> { duoKey -> { users: [id1, id2], totalInteractions, actions: {}, firstInteractionAt, lastInteractionAt, lastAction } }
   roleplayUsers: {},        // guildId -> { userId -> { sentCount, receivedCount, actionsSent: {}, actionsReceived: {}, partners: {}, favoriteAction, customBio, lastActive } }
   roleplayMarriages: {},    // guildId -> { duoKey -> { users: [id1, id2], marriedAt, ringType, vows } }
+  roleplayAccess: { globalNoPrefix: false, users: {}, servers: {}, blockedUsers: [], updatedBy: null, updatedAt: null }, // Public prefix-less roleplay grants (managed by Primary Bot Owner)
   family: {},               // guildId -> { userId -> { parentId, children: [], siblings: [] } }
   arcadeStats: {},          // guildId -> { userId -> { tictactoe, connect4, trivia, blackjack, rps } }
   wiretaps: {},             // guildId -> [ { id, platform, target, channelId, lastId, createdAt } ]
@@ -5058,6 +5059,159 @@ class Database {
     delete this.cache.roleplayMarriages[guildId][marriage.key];
     this.save();
     return marriage;
+  }
+
+  // --- Public Prefix-Less Roleplay Access Grants (Primary Bot Owner) ---
+  getRoleplayAccess() {
+    if (!this.cache.roleplayAccess || typeof this.cache.roleplayAccess !== 'object') {
+      this.cache.roleplayAccess = {
+        globalNoPrefix: false,
+        users: {},
+        servers: {},
+        blockedUsers: [],
+        updatedBy: null,
+        updatedAt: null
+      };
+    }
+    const access = this.cache.roleplayAccess;
+    access.globalNoPrefix = Boolean(access.globalNoPrefix);
+    if (!access.users || typeof access.users !== 'object' || Array.isArray(access.users)) access.users = {};
+    if (!access.servers || typeof access.servers !== 'object' || Array.isArray(access.servers)) access.servers = {};
+    if (!Array.isArray(access.blockedUsers)) access.blockedUsers = [];
+
+    const now = Date.now();
+    let pruned = false;
+    for (const [uid, entry] of Object.entries(access.users)) {
+      if (entry?.expiresAt && now > entry.expiresAt) {
+        delete access.users[uid];
+        pruned = true;
+      }
+    }
+    for (const [gid, entry] of Object.entries(access.servers)) {
+      if (entry?.expiresAt && now > entry.expiresAt) {
+        delete access.servers[gid];
+        pruned = true;
+      }
+    }
+    if (pruned) {
+      this._touchDomain('roleplay');
+      this.flushSync();
+    }
+    return access;
+  }
+
+  isRoleplayNoPrefixAllowed(userId, guildId = null) {
+    const uid = String(userId || '').replace(/[<@!>]/g, '').trim();
+    if (!/^\d{17,20}$/.test(uid)) return false;
+    if (this.isUserBotBlacklisted?.(uid)) return false;
+
+    const access = this.getRoleplayAccess();
+    if (access.blockedUsers.includes(uid)) return false;
+    if (access.globalNoPrefix) return true;
+    const gid = guildId ? String(guildId).trim() : null;
+    if (gid && access.servers[gid]) return true;
+    if (access.users[uid]) return true;
+    return false;
+  }
+
+  grantRoleplayNoPrefixUser(userId, actorId = null, expiresAt = null) {
+    const uid = String(userId || '').replace(/[<@!>]/g, '').trim();
+    if (!/^\d{17,20}$/.test(uid)) return { ok: false, reason: 'invalid_id' };
+    const access = this.getRoleplayAccess();
+    const alreadyGranted = Boolean(access.users[uid]);
+    access.blockedUsers = access.blockedUsers.filter((id) => id !== uid);
+    access.users[uid] = {
+      expiresAt: expiresAt ?? null,
+      grantedBy: String(actorId || getPrimaryBotOwnerId()),
+      grantedAt: Date.now()
+    };
+    access.updatedBy = String(actorId || getPrimaryBotOwnerId());
+    access.updatedAt = Date.now();
+    this._touchDomain('roleplay');
+    this.flushSync();
+    return { ok: true, alreadyGranted, uid };
+  }
+
+  revokeRoleplayNoPrefixUser(userId, actorId = null) {
+    const uid = String(userId || '').replace(/[<@!>]/g, '').trim();
+    if (!/^\d{17,20}$/.test(uid)) return { ok: false, reason: 'invalid_id' };
+    const access = this.getRoleplayAccess();
+    const hadExplicitGrant = Boolean(access.users[uid]);
+    delete access.users[uid];
+    const shouldBlock = access.globalNoPrefix || Object.keys(access.servers).length > 0;
+    const wasBlocked = access.blockedUsers.includes(uid);
+    if (shouldBlock && !wasBlocked) {
+      access.blockedUsers.push(uid);
+    }
+    if (hadExplicitGrant || (shouldBlock && !wasBlocked)) {
+      access.updatedBy = String(actorId || getPrimaryBotOwnerId());
+      access.updatedAt = Date.now();
+      this._touchDomain('roleplay');
+      this.flushSync();
+    }
+    return { ok: true, removed: hadExplicitGrant, blocked: shouldBlock, uid };
+  }
+
+  grantRoleplayNoPrefixServer(guildId, actorId = null, expiresAt = null) {
+    const gid = String(guildId || '').replace(/[<@#>]/g, '').trim();
+    if (!/^\d{17,20}$/.test(gid)) return { ok: false, reason: 'invalid_id' };
+    const access = this.getRoleplayAccess();
+    const alreadyGranted = Boolean(access.servers[gid]);
+    access.servers[gid] = {
+      expiresAt: expiresAt ?? null,
+      grantedBy: String(actorId || getPrimaryBotOwnerId()),
+      grantedAt: Date.now()
+    };
+    access.updatedBy = String(actorId || getPrimaryBotOwnerId());
+    access.updatedAt = Date.now();
+    this._touchDomain('roleplay');
+    this.flushSync();
+    return { ok: true, alreadyGranted, gid };
+  }
+
+  revokeRoleplayNoPrefixServer(guildId, actorId = null) {
+    const gid = String(guildId || '').replace(/[<@#>]/g, '').trim();
+    if (!/^\d{17,20}$/.test(gid)) return { ok: false, reason: 'invalid_id' };
+    const access = this.getRoleplayAccess();
+    const removed = Boolean(access.servers[gid]);
+    if (removed) {
+      delete access.servers[gid];
+      access.updatedBy = String(actorId || getPrimaryBotOwnerId());
+      access.updatedAt = Date.now();
+      this._touchDomain('roleplay');
+      this.flushSync();
+    }
+    return { ok: true, removed, gid };
+  }
+
+  setRoleplayGlobalNoPrefix(enabled, actorId = null) {
+    const access = this.getRoleplayAccess();
+    access.globalNoPrefix = Boolean(enabled);
+    if (!access.globalNoPrefix && Object.keys(access.servers).length === 0) {
+      access.blockedUsers = [];
+    }
+    access.updatedBy = String(actorId || getPrimaryBotOwnerId());
+    access.updatedAt = Date.now();
+    this._touchDomain('roleplay');
+    this.flushSync();
+    return { ...access, users: { ...access.users }, servers: { ...access.servers }, blockedUsers: [...access.blockedUsers] };
+  }
+
+  clearRoleplayNoPrefixGrants(actorId = null) {
+    const access = this.getRoleplayAccess();
+    const usersCleared = Object.keys(access.users).length;
+    const serversCleared = Object.keys(access.servers).length;
+    const blockedCleared = access.blockedUsers.length;
+    const wasGlobal = access.globalNoPrefix;
+    access.globalNoPrefix = false;
+    access.users = {};
+    access.servers = {};
+    access.blockedUsers = [];
+    access.updatedBy = String(actorId || getPrimaryBotOwnerId());
+    access.updatedAt = Date.now();
+    this._touchDomain('roleplay');
+    this.flushSync();
+    return { usersCleared, serversCleared, blockedCleared, wasGlobal };
   }
 
   // --- Family & Kinship Registry ---
