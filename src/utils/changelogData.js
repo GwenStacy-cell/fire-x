@@ -16,6 +16,18 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '08 December 2026',
+    version: 'v4.1.14',
+    author: 'Dev Prince',
+    headline: 'Complete Social & Roleplay Aliases + Bot-Owner No-Prefix Grant Policy in !help',
+    summary: 'Updated the !help / /help Roleplay & Affinity Matrix module, individual command help cards (!help rp / !help bye / !help rpgrant), and !rp help output to list all 86+ actions with their aliases and clearly state that only the Bot Owner can grant or revoke no-prefix roleplay for a server or individual user.',
+    whatsNew: [],
+    improvements: [
+      { title: 'Full Alias Coverage & Clearance Policy in !help (src/commands/utility.js & roleplay.js)', desc: 'Listed every new Greeting/Farewell, Manners/Vibes, and Expressive alias (bye/cya/seeya, gm, gn, ty/thanks, sorry/oops, bow, salute/o7, clap/gg, love/ily, etc.) and documented Bot-Owner-only rpgrant server/individual/global no-prefix permissions.' }
+    ],
+    fixes: []
+  },
+  {
+    date: '08 December 2026',
     version: 'v4.1.13',
     author: 'Dev Prince',
     headline: 'Documented rpgrant / rpnp Prefix-Less Roleplay Controls in ehelp Pages 1 & 4',

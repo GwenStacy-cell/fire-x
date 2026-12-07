@@ -1452,14 +1452,21 @@ export const commands = [
                     `> ${BULLET_EMOJI} \`${prefix}chess theme\` — Select from 20 aesthetic board styles (Walnut, Glass, Neon, Retro, etc.) \`[Public]\`\n` +
                     `> ${BULLET_EMOJI} \`${prefix}chess stop\` — Resign or terminate active match \`[Public]\`\n` +
                     `> ${BULLET_EMOJI} Move by simply typing standard algebraic (\`e4\`, \`Nf3\`), UCI (\`e7e5\`), or castling (\`O-O\`) in chat!`;
-              } else if (targetCmd.name === "roleplay" || targetCmd.name === "rp" || targetCmd.name === "affinity") {
-                  descContent = `Complete Athena Roleplay, Expressive Actions & Affinity Matrix Engine featuring 86+ public interactive actions, greetings, farewells, relationship meter, dynamic duos, and marriage registry.\n\n` +
-                    `> -# <a:uptime:1552608831060844575> **__86+ Public Roleplay & Social Actions Catalog:__**\n` +
-                    `> ${BULLET_EMOJI} **Greetings & Social Vibes:** \`hi\`/\`wave\`, \`bye\`, \`gm\`, \`gn\`, \`sup\`, \`wb\`, \`ty\`, \`yw\`, \`sorry\`, \`forgive\`, \`bow\`, \`salute\`, \`clap\`, \`fistbump\`, \`handshake\`, \`nod\`, \`thumbsup\`, \`coffee\`, \`cheers\`, \`celebrate\`, \`vibe\`, \`pray\`, \`lurk\`.\n` +
-                    `> ${BULLET_EMOJI} **Affection & Romance:** \`hug\`, \`kiss\`, \`pat\`, \`cuddle\`, \`snuggle\`, \`holdhands\`, \`nuzzle\`, \`feed\`, \`headpat\`, \`smooch\`, \`comfort\`, \`love\`, \`peck\`, \`nom\`, \`pull\`.\n` +
-                    `> ${BULLET_EMOJI} **Playful & Friendly:** \`poke\`, \`tickle\`, \`boop\`, \`bonk\`, \`highfive\`, \`dance\`, \`wink\`, \`spin\`, \`cheer\`, \`sing\`, \`flex\`, \`tease\`, \`chase\`.\n` +
-                    `> ${BULLET_EMOJI} **Combat & Chaos:** \`slap\`, \`bite\`, \`punch\`, \`yeet\`, \`shoot\`, \`bully\`, \`tableflip\`, \`glare\`, \`strike\`, \`push\`, \`dodge\`.\n` +
-                    `> ${BULLET_EMOJI} **Emotions & Reactions:** \`cry\`, \`blush\`, \`pout\`, \`smug\`, \`shrug\`, \`stare\`, \`sleep\`, \`think\`, \`wow\`, \`shock\`, \`sigh\`, \`eyeroll\`, \`confused\`, \`yawn\`, \`laugh\`, \`smile\`, \`sip\`, \`run\`, \`facepalm\`, \`dizzy\`, \`cringe\`.\n\n` +
+              } else if (targetCmd.name === "rpgrant" || targetCmd.name === "rpnp" || targetCmd.name === "rpnoprefix" || targetCmd.name === "grantrp") {
+                  descContent = `Primary-Bot-Owner controller for granting or revoking **no-prefix public Roleplay & Social** access.\n\n` +
+                    `> -# <a:uptime:1552608831060844575> **__Bot Owner Grant Authority:__**\n` +
+                    `> ${BULLET_EMOJI} **Only the Bot Owner** can grant or revoke no-prefix roleplay for an **individual user** (\`rpgrant @user [duration]\`), an entire **server** (\`rpgrant server [guildId] [duration]\`), or **globally** (\`rpgrant global\`).\n` +
+                    `> ${BULLET_EMOJI} **Revoke / Clear:** Use \`rpgrant revoke <@user|server [id]|global>\`, \`rpgrant off\`, \`rpgrant clear\`, or \`rpgrant list\`.\n` +
+                    `> ${BULLET_EMOJI} **Safety Scope:** Grants allow prefix-less execution **strictly** for Public Roleplay & Social commands (never Extra Owner or moderation commands).`;
+              } else if (targetCmd.name === "roleplay" || targetCmd.name === "rp" || targetCmd.name === "affinity" || (targetCmd.category === "roleplay" && targetCmd.name !== "date" && targetCmd.name !== "gif")) {
+                  descContent = `Complete Athena Roleplay, Expressive Actions & Affinity Matrix Engine featuring 86+ **Public** interactive actions, greetings, farewells, relationship meter, dynamic duos, and marriage registry.\n\n` +
+                    `> -# <a:uptime:1552608831060844575> **__Clearance & No-Prefix Policy:__**\n` +
+                    `> ${BULLET_EMOJI} **Public With Prefix (\`${prefix}\`):** All 86+ Roleplay & Social commands work for everyone without Extra Ownership.\n` +
+                    `> ${BULLET_EMOJI} **No-Prefix Access (Bot Owner Only):** Only the **Bot Owner** can grant or revoke **no-prefix roleplay** (\`rpgrant\` / \`rpnp\`) for a **server** or **individual user**.\n\n` +
+                    `> -# <a:uptime:1552608831060844575> **__86+ Public Roleplay & Social Commands (+ Aliases):__**\n` +
+                    `> ${BULLET_EMOJI} **Greetings & Farewells:** \`wave\` (\`hi\`, \`hello\`, \`heyy\`, \`heya\`, \`hola\`, \`hii\`), \`bye\` (\`cya\`, \`seeya\`, \`farewell\`, \`later\`, \`peaceout\`, \`ttyl\`), \`gm\` (\`mornin\`, \`risenshine\`), \`gn\` (\`night\`, \`goodnight\`, \`sweetdreams\`, \`nite\`), \`sup\` (\`hey\`, \`yo\`, \`howdy\`, \`hru\`, \`whatsgood\`), \`wb\` (\`imback\`, \`backnow\`).\n` +
+                    `> ${BULLET_EMOJI} **Social Manners & Vibes:** \`ty\` (\`thanks\`, \`thankyou\`, \`thx\`, \`appreciate\`), \`yw\` (\`anytime\`, \`mypleasure\`, \`noprob\`), \`sorry\` (\`apologize\`, \`oops\`, \`forgiveme\`, \`mybad\`, \`sowwy\`), \`forgive\` (\`itsokay\`, \`allgood\`), \`bow\` (\`respect\`, \`curtsy\`), \`salute\` (\`o7\`, \`respects\`), \`clap\` (\`applaud\`, \`applause\`, \`bravo\`, \`encore\`, \`gg\`), \`fistbump\` (\`dap\`, \`brofist\`, \`bumpfist\`), \`handshake\` (\`shakehands\`, \`deal\`, \`truce\`), \`nod\` (\`agree\`, \`yep\`, \`mhm\`, \`facts\`), \`thumbsup\` (\`approve\`, \`nice\`, \`lgtm\`), \`coffee\` (\`tea\`, \`boba\`, \`latte\`, \`espresso\`), \`cheers\` (\`toast\`, \`clink\`, \`kanpai\`), \`celebrate\` (\`party\`, \`woohoo\`, \`confetti\`, \`hype\`), \`vibe\` (\`vibing\`, \`jam\`, \`groove\`, \`chill\`), \`pray\` (\`beg\`, \`plead\`, \`manifest\`, \`amen\`), \`lurk\` (\`peek\`, \`watching\`, \`stealth\`).\n` +
+                    `> ${BULLET_EMOJI} **Expressive & Affection:** \`think\` (\`wonder\`, \`hmm\`, \`ponder\`, \`thonk\`), \`wow\` (\`amazed\`, \`sparkle\`, \`jawdrop\`, \`stareyes\`), \`shock\` (\`gasp\`, \`shook\`, \`stunned\`, \`oof\`), \`sigh\` (\`exhausted\`, \`tired\`, \`phew\`), \`sing\` (\`karaoke\`, \`hum\`), \`comfort\` (\`soothe\`, \`cheerup\`), \`love\` (\`ily\`, \`adore\`, \`heart\`, \`luv\`), \`flex\` (\`pose\`, \`aura\`, \`chad\`, \`showoff\`), \`eyeroll\` (\`judge\`, \`bruh\`, \`really\`), \`peck\` (\`cheek\`, \`sweetpeck\`), plus \`hug\`, \`kiss\`, \`pat\`, \`cuddle\`, \`snuggle\`, \`holdhands\`, \`nuzzle\`, \`feed\`, \`headpat\`, \`smooch\`, \`poke\`, \`tickle\`, \`boop\`, \`bonk\`, \`highfive\`, \`dance\`, \`wink\`, \`slap\`, \`bite\`, \`punch\`, \`yeet\`, \`shoot\`, \`cry\`, \`blush\`, \`pout\`, \`smug\`, \`smile\`, \`laugh\`.\n\n` +
                     `> -# **__Dynamic Duo Affinity Matrix (${prefix}rp duo @user):__**\n` +
                     `> ${BULLET_EMOJI} **Bond Level Progress Bar:** Visual progress meter tracking relationship milestones from Level 1 Acquaintances to Level 10 Eternal Soulmates 💍.\n` +
                     `> ${BULLET_EMOJI} **Relationship Dynamic Engine:** Categorizes bonds into *Sweethearts & Soulmates*, *Sparring Partners & Friendly Rivals*, *Chaotic Menace Duo*, or *Harmonious Buddies* based on interaction distribution.\n` +
@@ -2386,14 +2393,21 @@ export const commands = [
             `> ${BULLET_EMOJI} \`${prefix}morning test\` - Dispatch an immediate test thought card to preview the output.\n` +
             `> ${BULLET_EMOJI} \`${prefix}morning add <thought>\` - Add a custom pleasant quote to your server's rotation.\n` +
             `> ${BULLET_EMOJI} \`${prefix}morning list\` - Display custom server quotes.`;
-        } else if (targetCmd.name === "roleplay" || targetCmd.name === "rp" || targetCmd.name === "affinity") {
-          descContent = `Complete Athena Roleplay, Expressive Actions & Affinity Matrix Engine featuring 86+ public interactive actions, greetings, farewells, relationship meter, dynamic duos, and marriage registry.\n\n` +
-            `> -# <a:uptime:1552608831060844575> **__86+ Public Roleplay & Social Actions Catalog:__**\n` +
-            `> ${BULLET_EMOJI} **Greetings & Social Vibes:** \`hi\`/\`wave\`, \`bye\`, \`gm\`, \`gn\`, \`sup\`, \`wb\`, \`ty\`, \`yw\`, \`sorry\`, \`forgive\`, \`bow\`, \`salute\`, \`clap\`, \`fistbump\`, \`handshake\`, \`nod\`, \`thumbsup\`, \`coffee\`, \`cheers\`, \`celebrate\`, \`vibe\`, \`pray\`, \`lurk\`.\n` +
-            `> ${BULLET_EMOJI} **Affection & Romance:** \`hug\`, \`kiss\`, \`pat\`, \`cuddle\`, \`snuggle\`, \`holdhands\`, \`nuzzle\`, \`feed\`, \`headpat\`, \`smooch\`, \`comfort\`, \`love\`, \`peck\`, \`nom\`, \`pull\`.\n` +
-            `> ${BULLET_EMOJI} **Playful & Friendly:** \`poke\`, \`tickle\`, \`boop\`, \`bonk\`, \`highfive\`, \`dance\`, \`wink\`, \`spin\`, \`cheer\`, \`sing\`, \`flex\`, \`tease\`, \`chase\`.\n` +
-            `> ${BULLET_EMOJI} **Combat & Chaos:** \`slap\`, \`bite\`, \`punch\`, \`yeet\`, \`shoot\`, \`bully\`, \`tableflip\`, \`glare\`, \`strike\`, \`push\`, \`dodge\`.\n` +
-            `> ${BULLET_EMOJI} **Emotions & Reactions:** \`cry\`, \`blush\`, \`pout\`, \`smug\`, \`shrug\`, \`stare\`, \`sleep\`, \`think\`, \`wow\`, \`shock\`, \`sigh\`, \`eyeroll\`, \`confused\`, \`yawn\`, \`laugh\`, \`smile\`, \`sip\`, \`run\`, \`facepalm\`, \`dizzy\`, \`cringe\`.\n\n` +
+        } else if (targetCmd.name === "rpgrant" || targetCmd.name === "rpnp" || targetCmd.name === "rpnoprefix" || targetCmd.name === "grantrp") {
+          descContent = `Primary-Bot-Owner controller for granting or revoking **no-prefix public Roleplay & Social** access.\n\n` +
+            `> -# <a:uptime:1552608831060844575> **__Bot Owner Grant Authority:__**\n` +
+            `> ${BULLET_EMOJI} **Only the Bot Owner** can grant or revoke no-prefix roleplay for an **individual user** (\`rpgrant @user [duration]\`), an entire **server** (\`rpgrant server [guildId] [duration]\`), or **globally** (\`rpgrant global\`).\n` +
+            `> ${BULLET_EMOJI} **Revoke / Clear:** Use \`rpgrant revoke <@user|server [id]|global>\`, \`rpgrant off\`, \`rpgrant clear\`, or \`rpgrant list\`.\n` +
+            `> ${BULLET_EMOJI} **Safety Scope:** Grants allow prefix-less execution **strictly** for Public Roleplay & Social commands (never Extra Owner or moderation commands).`;
+        } else if (targetCmd.name === "roleplay" || targetCmd.name === "rp" || targetCmd.name === "affinity" || (targetCmd.category === "roleplay" && targetCmd.name !== "date" && targetCmd.name !== "gif")) {
+          descContent = `Complete Athena Roleplay, Expressive Actions & Affinity Matrix Engine featuring 86+ **Public** interactive actions, greetings, farewells, relationship meter, dynamic duos, and marriage registry.\n\n` +
+            `> -# <a:uptime:1552608831060844575> **__Clearance & No-Prefix Policy:__**\n` +
+            `> ${BULLET_EMOJI} **Public With Prefix (\`${prefix}\`):** All 86+ Roleplay & Social commands work for everyone without Extra Ownership.\n` +
+            `> ${BULLET_EMOJI} **No-Prefix Access (Bot Owner Only):** Only the **Bot Owner** can grant or revoke **no-prefix roleplay** (\`rpgrant\` / \`rpnp\`) for a **server** or **individual user**.\n\n` +
+            `> -# <a:uptime:1552608831060844575> **__86+ Public Roleplay & Social Commands (+ Aliases):__**\n` +
+            `> ${BULLET_EMOJI} **Greetings & Farewells:** \`wave\` (\`hi\`, \`hello\`, \`heyy\`, \`heya\`, \`hola\`, \`hii\`), \`bye\` (\`cya\`, \`seeya\`, \`farewell\`, \`later\`, \`peaceout\`, \`ttyl\`), \`gm\` (\`mornin\`, \`risenshine\`), \`gn\` (\`night\`, \`goodnight\`, \`sweetdreams\`, \`nite\`), \`sup\` (\`hey\`, \`yo\`, \`howdy\`, \`hru\`, \`whatsgood\`), \`wb\` (\`imback\`, \`backnow\`).\n` +
+            `> ${BULLET_EMOJI} **Social Manners & Vibes:** \`ty\` (\`thanks\`, \`thankyou\`, \`thx\`, \`appreciate\`), \`yw\` (\`anytime\`, \`mypleasure\`, \`noprob\`), \`sorry\` (\`apologize\`, \`oops\`, \`forgiveme\`, \`mybad\`, \`sowwy\`), \`forgive\` (\`itsokay\`, \`allgood\`), \`bow\` (\`respect\`, \`curtsy\`), \`salute\` (\`o7\`, \`respects\`), \`clap\` (\`applaud\`, \`applause\`, \`bravo\`, \`encore\`, \`gg\`), \`fistbump\` (\`dap\`, \`brofist\`, \`bumpfist\`), \`handshake\` (\`shakehands\`, \`deal\`, \`truce\`), \`nod\` (\`agree\`, \`yep\`, \`mhm\`, \`facts\`), \`thumbsup\` (\`approve\`, \`nice\`, \`lgtm\`), \`coffee\` (\`tea\`, \`boba\`, \`latte\`, \`espresso\`), \`cheers\` (\`toast\`, \`clink\`, \`kanpai\`), \`celebrate\` (\`party\`, \`woohoo\`, \`confetti\`, \`hype\`), \`vibe\` (\`vibing\`, \`jam\`, \`groove\`, \`chill\`), \`pray\` (\`beg\`, \`plead\`, \`manifest\`, \`amen\`), \`lurk\` (\`peek\`, \`watching\`, \`stealth\`).\n` +
+            `> ${BULLET_EMOJI} **Expressive & Affection:** \`think\` (\`wonder\`, \`hmm\`, \`ponder\`, \`thonk\`), \`wow\` (\`amazed\`, \`sparkle\`, \`jawdrop\`, \`stareyes\`), \`shock\` (\`gasp\`, \`shook\`, \`stunned\`, \`oof\`), \`sigh\` (\`exhausted\`, \`tired\`, \`phew\`), \`sing\` (\`karaoke\`, \`hum\`), \`comfort\` (\`soothe\`, \`cheerup\`), \`love\` (\`ily\`, \`adore\`, \`heart\`, \`luv\`), \`flex\` (\`pose\`, \`aura\`, \`chad\`, \`showoff\`), \`eyeroll\` (\`judge\`, \`bruh\`, \`really\`), \`peck\` (\`cheek\`, \`sweetpeck\`), plus \`hug\`, \`kiss\`, \`pat\`, \`cuddle\`, \`snuggle\`, \`holdhands\`, \`nuzzle\`, \`feed\`, \`headpat\`, \`smooch\`, \`poke\`, \`tickle\`, \`boop\`, \`bonk\`, \`highfive\`, \`dance\`, \`wink\`, \`slap\`, \`bite\`, \`punch\`, \`yeet\`, \`shoot\`, \`cry\`, \`blush\`, \`pout\`, \`smug\`, \`smile\`, \`laugh\`.\n\n` +
             `> -# **__Dynamic Duo Affinity Matrix (${prefix}rp duo @user):__**\n` +
             `> ${BULLET_EMOJI} **Bond Level Progress Bar:** Visual progress meter tracking relationship milestones from Level 1 Acquaintances to Level 10 Eternal Soulmates.\n` +
             `> ${BULLET_EMOJI} **Relationship Dynamic Engine:** Categorizes bonds into *Sweethearts & Soulmates*, *Sparring Partners & Friendly Rivals*, *Chaotic Menace Duo*, or *Harmonious Buddies* based on interaction distribution.\n` +
@@ -3708,35 +3722,22 @@ export const helpModules = [
   ] },
   { id: 'roleplay', category: 'ENTERTAINMENT & ARCADE', shortLabel: 'Roleplay', label: 'Roleplay & Affinity Matrix', emoji: 'roleplay', commands: [
     "`!rp / !roleplay` - Complete Athena Roleplay & Affinity Engine (86+ public actions, greetings, profiles, duo matrix, marriages) `[Public]`",
-    "`!rp actions [category]` - Catalog of all 86+ actions (Social, Affection, Playful, Combat, Reactions) `[Public]`",
-    "`!rp profile [@user] / !rp stats` - Roleplay activity card, custom bio & top partner rankings `[Public]`",
-    "`!rp duo <@user> / !affinity <@user>` - Interactive Duo Affinity Matrix, bond level progress bar & dynamics `[Public]`",
-    "`!rp top / !rp leaderboard` - Server leaderboards for top duos and active roleplayers `[Public]`",
-    "`!rp bio <text>` - Personalize your public roleplay bio `[Public]`",
-    "`!rp marry <@user> / !marry <@user>` - Propose marriage with interactive [Accept] / [Decline] buttons `[Public]`",
-    "`!rp divorce / !divorce` - Dissolve roleplay marriage `[Public]`",
-    "`!rp routes / !gifroutes` - Inspect live status of all 8 federated GIF search and reaction providers `[Public]`",
-    "`!gif / !findgif / !gifs / !tenor / !klipy / !g <request> [@user]` - Expressive user actions & animated GIF search in CV2 container `[Public]`",
-    "`!hi / !wave / !bye / !gm / !gn / !sup / !wb / !ty / !yw / !sorry / !forgive / !bow / !salute / !clap` - Greetings & Social `[Public]`",
-    "`!fistbump / !handshake / !nod / !thumbsup / !coffee / !cheers / !celebrate / !vibe / !pray / !lurk` - Everyday Vibes `[Public]`",
-    "`!hug / !kiss / !pat / !cuddle / !snuggle / !holdhands / !nuzzle / !feed / !headpat / !smooch / !comfort / !love / !peck / !nom / !pull` - Affection `[Public]`",
-    "`!poke / !tickle / !boop / !bonk / !highfive / !dance / !wink / !spin / !cheer / !sing / !flex / !tease / !chase` - Playful `[Public]`",
-    "`!slap / !bite / !punch / !yeet / !shoot / !bully / !tableflip / !glare / !strike / !push / !dodge` - Combat & Chaos `[Public]`",
-    "`!cry / !blush / !pout / !smug / !shrug / !stare / !sleep / !think / !wow / !shock / !sigh / !eyeroll / !confused / !yawn / !laugh / !smile` - Reactions `[Public]`",
+    "`!rp actions [category]` - Browse all 86+ actions (`social`, `affection`, `playful`, `combat`, `reaction`) `[Public]`",
+    "`!rp profile [@user] / !rp stats / !rp bio <text>` - Roleplay profile card, bio & partner rankings `[Public]`",
+    "`!rp duo <@user> / !affinity <@user>` - Interactive Duo Affinity Matrix, bond meter & shared dynamics `[Public]`",
+    "`!rp top [overall|duos] / !rp marry @user / !rp divorce` - Leaderboards & marriage registry `[Public]`",
+    "`!rp routes / !gif <request> [@user]` - 8 federated GIF providers & animated GIF search `[Public]`",
+    "`!rpgrant / !rpnp <@user|server|global> [dur]` - Grant or revoke **no-prefix** public RP (individual, server, or global) `[Bot Owner]`",
     "",
-    "-# **__86+ Public Expressive Roleplay & Social Actions Catalog:__**",
-    "-# <a:target_blink:1565667466984554588> **__Greetings & Social Vibes:__** `wave` (`hi`/`hello`), `bye` (`cya`/`seeya`), `gm`, `gn` (`goodnight`), `sup` (`hey`/`yo`), `wb`, `ty` (`thanks`), `yw`, `sorry` (`oops`), `forgive`, `bow`, `salute` (`o7`), `clap` (`gg`), `fistbump`, `handshake`, `nod`, `thumbsup`, `coffee` (`tea`), `cheers` (`kanpai`), `celebrate`, `vibe`, `pray`, `lurk`.",
-    "-# <a:target_blink:1565667466984554588> **__Affection & Romance:__** `hug`, `kiss`, `pat`, `cuddle`, `snuggle`, `holdhands`, `nuzzle`, `feed`, `headpat`, `smooch`, `comfort`, `love`, `peck`, `nom`, `pull`.",
-    "-# <a:target_blink:1565667466984554588> **__Playful & Friendly:__** `poke`, `tickle`, `boop`, `bonk`, `highfive`, `dance`, `wink`, `spin`, `cheer`, `sing`, `flex`, `tease`, `chase`.",
-    "-# <a:target_blink:1565667466984554588> **__Combat & Chaos:__** `slap`, `bite`, `punch`, `yeet`, `shoot`, `bully`, `tableflip`, `glare`, `strike`, `push`, `dodge`.",
-    "-# <a:target_blink:1565667466984554588> **__Emotions & Reactions:__** `cry`, `blush`, `pout`, `smug`, `shrug`, `stare`, `sleep`, `think`, `wow`, `shock`, `sigh`, `eyeroll`, `confused`, `yawn`, `laugh`, `smile`, `sip`, `run`, `facepalm`, `dizzy`, `cringe`.",
+    "-# **__New Social, Greeting & Farewell Commands (+ All Aliases):__**",
+    "-# <a:target_blink:1565667466984554588> **__Greetings & Farewells:__** `wave` (`hi`, `hello`, `heyy`, `heya`, `hola`, `hii`), `bye` (`cya`, `seeya`, `farewell`, `later`, `peaceout`, `ttyl`), `gm` (`mornin`, `risenshine`), `gn` (`night`, `goodnight`, `sweetdreams`, `nite`), `sup` (`hey`, `yo`, `howdy`, `hru`, `whatsgood`), `wb` (`imback`, `backnow`).",
+    "-# <a:target_blink:1565667466984554588> **__Social Manners & Vibes:__** `ty` (`thanks`, `thankyou`, `thx`, `appreciate`), `yw` (`anytime`, `mypleasure`, `noprob`), `sorry` (`apologize`, `oops`, `forgiveme`, `mybad`, `sowwy`), `forgive` (`itsokay`, `allgood`), `bow` (`respect`, `curtsy`), `salute` (`o7`, `respects`), `clap` (`applaud`, `applause`, `bravo`, `encore`, `gg`), `fistbump` (`dap`, `brofist`, `bumpfist`), `handshake` (`shakehands`, `deal`, `truce`), `nod` (`agree`, `yep`, `mhm`, `facts`), `thumbsup` (`approve`, `nice`, `lgtm`), `coffee` (`tea`, `boba`, `latte`, `espresso`), `cheers` (`toast`, `clink`, `kanpai`), `celebrate` (`party`, `woohoo`, `confetti`, `hype`), `vibe` (`vibing`, `jam`, `groove`, `chill`), `pray` (`beg`, `plead`, `manifest`, `amen`), `lurk` (`peek`, `watching`, `stealth`).",
+    "-# <a:target_blink:1565667466984554588> **__Expressive & Affection:__** `think` (`wonder`, `hmm`, `ponder`, `thonk`), `wow` (`amazed`, `sparkle`, `jawdrop`, `stareyes`), `shock` (`gasp`, `shook`, `stunned`, `oof`), `sigh` (`exhausted`, `tired`, `phew`), `sing` (`karaoke`, `hum`), `comfort` (`soothe`, `cheerup`), `love` (`ily`, `adore`, `heart`, `luv`), `flex` (`pose`, `aura`, `chad`, `showoff`), `eyeroll` (`judge`, `bruh`, `really`), `peck` (`cheek`, `sweetpeck`).",
+    "-# <a:target_blink:1565667466984554588> **__Classic Roleplay & Combat:__** `hug`, `kiss`, `pat`, `cuddle`, `snuggle`, `holdhands`, `nuzzle`, `feed`, `headpat`, `smooch`, `nom`, `pull`, `poke`, `tickle`, `boop`, `bonk`, `highfive`, `dance`, `wink`, `spin`, `cheer`, `tease`, `chase`, `slap`, `bite`, `punch`, `yeet`, `shoot`, `bully`, `tableflip`, `glare`, `strike`, `push`, `dodge`, `cry`, `blush`, `pout`, `smug`, `shrug`, `stare`, `sleep`, `confused`, `yawn`, `laugh`, `smile`, `sip`, `run`, `facepalm`, `dizzy`, `cringe`.",
     "",
-    "-# **__Dynamic Relationship Meter & Affinity Matrix (`!rp duo @user`):__**",
-    "-# <a:target_blink:1565667466984554588> Calculates real-time affinity tiers (`Level 1 Acquaintances` to `Level 10 Eternal Soulmates`) with dynamic visual progress bar.",
-    "-# <a:target_blink:1565667466984554588> **Relationship Dynamic Engine:** Categorizes bonds into *Sweethearts & Soulmates*, *Sparring Partners*, *Chaotic Menace Duo*, or *Harmonious Buddies*.",
-    "",
-    "-# **__Federated GIF Route Pipeline (8 Redundant Bridges):__**",
-    "-# <a:target_blink:1565667466984554588> **KLIPY, Purrbot, OtakuGifs, Nekos.best, Waifu.pics & Nekos.life:** Multi-tier failover ensures 100% zero-failure rate."
+    "-# **__Clearance & No-Prefix Roleplay Access:__**",
+    "-# <a:target_blink:1565667466984554588> **Public Commands:** All 86+ Roleplay & Social commands are `[Public]` with prefix (`!hi`, `!bye`, `!gm`) — no Extra Owner required.",
+    "-# <a:target_blink:1565667466984554588> **No-Prefix Access (`Bot Owner Only`):** Only the **Bot Owner** can grant or revoke **no-prefix roleplay** (`rpgrant` / `rpnp`) for a **server** (`rpgrant server [id]`), an **individual user** (`rpgrant @user`), or **globally** (`rpgrant global`)."
   ] },
   { id: 'arcade', category: 'ENTERTAINMENT & ARCADE', shortLabel: 'Casino', label: 'Arcade & Casino Matrix', emoji: 'arcade', commands: [
     "`!tictactoe / !ttt @user` - Interactive 3x3 Tic-Tac-Toe battle with Components V2 buttons & move timers `[Public]`",

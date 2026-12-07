@@ -238,8 +238,10 @@ const masterRoleplayCommand = {
         `${BULLET_EMOJI} \`!rp marry @user\` — Propose marriage with interactive Accept/Decline buttons\n` +
         `${BULLET_EMOJI} \`!rp divorce\` — Part ways and dissolve marriage status\n\n` +
         `**__Quick Action Examples:__**\n` +
-        `\`!hi\` · \`!bye\` · \`!gm\` · \`!gn\` · \`!hug @user\` · \`!kiss @user\` · \`!pat @user\` · \`!ty @user\` · \`!clap\`\n` +
-        `*All Roleplay & Social commands are Public! Each targeted action includes interactive counter buttons.*`
+        `\`!hi\` (\`hello\`,\`hola\`) · \`!bye\` (\`cya\`,\`seeya\`,\`farewell\`) · \`!gm\` · \`!gn\` (\`goodnight\`) · \`!ty\` (\`thanks\`) · \`!sorry\` (\`oops\`) · \`!bow\` · \`!salute\` (\`o7\`) · \`!clap\` (\`gg\`) · \`!hug\` · \`!love\` (\`ily\`)\n\n` +
+        `**__Clearance & No-Prefix Policy:__**\n` +
+        `${BULLET_EMOJI} **Public With Prefix:** All ${ROLEPLAY_ACTIONS.length}+ actions work for everyone without Extra Owner.\n` +
+        `${BULLET_EMOJI} **No-Prefix Access (Bot Owner Only):** Only the **Bot Owner** can grant or revoke **no-prefix roleplay** (\`rpgrant\` / \`rpnp\`) for a **server** (\`rpgrant server\`), an **individual user** (\`rpgrant @user\`), or **globally** (\`rpgrant global\`).`
       )
       .setFooter({ text: 'Athena Roleplay & Affinity Matrix • V2.0' });
 
@@ -282,9 +284,9 @@ const masterRoleplayCommand = {
       .setColor(0x5865F2)
       .setTitle(`${getRandomHeadingGlyph()} Athena Roleplay & Affinity Engine | ${TICK_EMOJI}`)
       .setDescription(
-        `Welcome to the expanded **Athena Roleplay & Affinity Matrix**! Engage in 54+ interactive anime actions with automated bidirectional counter buttons, track relationship affinity, build roleplay profiles, and propose marriage.\n\n` +
-        `${BULLET_EMOJI} Use \`!rp actions\` to view all commands.\n` +
-        `${BULLET_EMOJI} Use \`!hug @user\` or \`!pat @user\` to start interacting!`
+        `Welcome to the expanded **Athena Roleplay & Affinity Matrix**! Engage in ${ROLEPLAY_ACTIONS.length}+ interactive anime actions with automated bidirectional counter buttons, track relationship affinity, build roleplay profiles, and propose marriage.\n\n` +
+        `${BULLET_EMOJI} Use \`!rp actions\` to view all ${ROLEPLAY_ACTIONS.length}+ commands (\`!bye\`, \`!hi\`, \`!gm\`, \`!gn\`, \`!ty\`, \`!sorry\`, \`!clap\`, etc.).\n` +
+        `${BULLET_EMOJI} **Clearance:** Public with prefix! Only the **Bot Owner** can grant or revoke **no-prefix roleplay** (\`rpgrant\`) for a **server** or **individual user**.`
       )
       .setFooter({ text: 'Athena Roleplay & Affinity Matrix • V2.0' });
 
