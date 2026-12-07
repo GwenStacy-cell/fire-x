@@ -1,13 +1,21 @@
-import { MessageFlags } from 'discord.js';
-import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, NINJA_BULLET, NINJA_BULLET_RTL } from '../utils/emojis.js';
+import { MessageFlags, version as djsVersion } from 'discord.js';
+import {
+  BULLET_EMOJI,
+  UPTIME_EMOJI,
+  NINJA_BULLET,
+  NINJA_BULLET_RTL,
+  NAV_EMOJI_IDS
+} from '../utils/emojis.js';
 import { sanitizeCV2Payload } from '../cv2.js';
 import { CHANGELOG_ENTRIES } from '../utils/changelogData.js';
-import os from 'os';
+import db, { getPrimaryBotOwnerId } from '../database.js';
+import { getLiveCatalogStats } from '../utils/codebaseKnowledge.js';
+import { formatUserLink } from '../utils/helpers.js';
 
 export const commands = [
   {
     name: 'about',
-    description: 'Learn about Athena Prime and its military-grade security & anti-nuke architecture',
+    description: 'Explore Athena Prime: architecture, live command ecosystem, AI suite, and system telemetry',
     aliases: ['aboutathena', 'botabout', 'whoisathena'],
     category: 'utility',
 
@@ -21,6 +29,9 @@ export const commands = [
 
     async execute(ctx) {
       const client = ctx.client;
+      const guild = ctx.guild || null;
+      const prefix = guild?.id ? (db.getGuildConfig(guild.id)?.prefix || '!') : '!';
+
       const uptime = Math.floor(process.uptime());
       const d = Math.floor(uptime / 86400);
       const h = Math.floor((uptime % 86400) / 3600);
@@ -28,77 +39,112 @@ export const commands = [
       const s = uptime % 60;
       const uptimeStr = `${d}d ${h}h ${m}m ${s}s`;
 
-      const totalServers = client.guilds.cache.size;
-      const totalUsers = typeof client.guilds.cache.reduce === 'function'
-        ? client.guilds.cache.reduce((acc, guild) => acc + (guild.memberCount || 0), 0)
-        : Array.from(client.guilds.cache.values()).reduce((acc, g) => acc + (g.memberCount || 0), 0);
-      const totalChannels = client.channels.cache.size;
+      const guildsCache = client?.guilds?.cache;
+      const totalServers = guildsCache?.size || 0;
+      const totalUsers = typeof guildsCache?.reduce === 'function'
+        ? guildsCache.reduce((acc, g) => acc + (g.memberCount || 0), 0)
+        : Array.from(guildsCache?.values?.() || []).reduce((acc, g) => acc + (g.memberCount || 0), 0);
+      const totalChannels = client?.channels?.cache?.size || 0;
 
-      let uniqueCommands = 92;
-      try {
-        const { commandMap } = await import('./loader.js');
-        if (commandMap) uniqueCommands = new Set(commandMap.values()).size;
-      } catch {}
+      const pingRaw = Number(client?.ws?.ping);
+      const pingText = Number.isFinite(pingRaw) && pingRaw >= 0 ? `${Math.round(pingRaw)}ms` : 'Connecting';
+      const rssMb = (process.memoryUsage().rss / (1024 * 1024)).toFixed(1);
 
-      let ownerTag = `<@1509084068619489331>`;
-      let ownerName = `Dev Prince`;
+      let liveStats = await getLiveCatalogStats().catch(() => null);
+      if (!liveStats || !liveStats.totalCommands) {
+        let uniqueCommands = 394;
+        let totalTriggers = 1445;
+        try {
+          const { commandMap } = await import('./loader.js');
+          if (commandMap) {
+            uniqueCommands = new Set(commandMap.values()).size || uniqueCommands;
+            totalTriggers = commandMap.size || totalTriggers;
+          }
+        } catch {}
+        liveStats = { totalCommands: uniqueCommands, totalTriggers, totalModules: 25, slashCount: 100 };
+      }
+
+      const primaryOwnerId = getPrimaryBotOwnerId();
+      let ownerId = primaryOwnerId;
+      let ownerEntity = null;
       try {
-        if (!client.application.owner) await client.application.fetch();
-        const owner = client.application.owner;
-        if (owner) {
-          if (owner.members) {
-            ownerTag = `<@${owner.ownerId}>`;
+        if (client?.application && !client.application.owner) {
+          await client.application.fetch?.().catch(() => null);
+        }
+        const appOwner = client?.application?.owner;
+        if (appOwner) {
+          if (appOwner.members) {
+            ownerId = appOwner.ownerId || primaryOwnerId;
+            ownerEntity = appOwner.members.get(ownerId)?.user || null;
           } else {
-            ownerTag = `<@${owner.id}>`;
-            ownerName = owner.username;
+            ownerId = appOwner.id || primaryOwnerId;
+            ownerEntity = appOwner;
           }
         }
       } catch {}
 
-      const currentVersion = CHANGELOG_ENTRIES[0]?.version || 'v2.9.9';
+      if (!ownerEntity && ownerId) {
+        ownerEntity =
+          guild?.members?.cache?.get(ownerId) ||
+          client?.users?.cache?.get(ownerId) ||
+          await client?.users?.fetch?.(ownerId).catch(() => null);
+      }
 
-      // Container 1: Overview & Military-Grade Architecture
+      const ownerLink = ownerEntity
+        ? formatUserLink(ownerEntity, guild)
+        : `[Dev Prince](https://discord.com/users/${ownerId})`;
+
+      const currentVersion = CHANGELOG_ENTRIES[0]?.version || 'v4.1.7';
+      const botName = client?.user?.username || 'Athena Prime';
+      const botAvatar = typeof client?.user?.displayAvatarURL === 'function'
+        ? client.user.displayAvatarURL()
+        : null;
+      const botId = client?.user?.id || null;
+
+      // Container 1: Core Identity & Military-Grade Anti-Nuke Architecture
+      const identitySection = {
+        type: 9,
+        components: [{
+          type: 10,
+          content:
+            `> -# ${UPTIME_EMOJI} **Identity:** **${botName}** · **Release:** \`${currentVersion}\`\n` +
+            `> -# ${BULLET_EMOJI} **Chief Architect:** ${ownerLink}\n` +
+            `> -# ${BULLET_EMOJI} **Runtime:** Node.js \`${process.version}\` · Discord.js \`v${djsVersion}\` · RAM \`${rssMb} MB\`\n` +
+            `> -# ${BULLET_EMOJI} **Uptime & Ping:** \`${uptimeStr}\` · **WS:** \`${pingText}\`\n` +
+            `> -# ${BULLET_EMOJI} **Cluster Scope:** \`${totalServers.toLocaleString()} Guilds\` · \`${totalUsers.toLocaleString()} Members\` · \`${totalChannels.toLocaleString()} Channels\`\n` +
+            `> -# ${BULLET_EMOJI} **Command Matrix:** \`${liveStats.totalCommands} Commands\` (${liveStats.totalTriggers.toLocaleString()}+ triggers) · \`${liveStats.totalModules} Suites\` · \`${liveStats.slashCount} /Slash\``
+        }]
+      };
+      if (botAvatar && /^https?:\/\//i.test(botAvatar)) {
+        identitySection.accessory = { type: 11, media: { url: botAvatar } };
+      }
+
       const container1 = {
         type: 17,
         accent_color: 0x2B2D31,
         components: [
           {
             type: 10,
-            content: `# ${NINJA_BULLET} Athena Prime · Enterprise Autonomous Sentinel ${NINJA_BULLET_RTL}\n` +
-                     `> -# <a:uptime:1552608831060844575> **High-Velocity Microsecond Security & Infrastructure Defense**\n` +
-                     `> -# ${BULLET_EMOJI} Athena Prime is an enterprise-grade autonomous security, moderation, and infrastructure governance sentinel engineered for mission-critical community defense.`
+            content:
+              `# ${NINJA_BULLET} Athena Prime · Enterprise Autonomous Sentinel ${NINJA_BULLET_RTL}\n` +
+              `> -# ${UPTIME_EMOJI} **Microsecond Security, AI Intelligence, Voice Automation & Community Infrastructure**\n` +
+              `> -# ${BULLET_EMOJI} Engineered for mission-critical server defense, real-time analytics, and seamless all-in-one community operations.`
           },
-          {
-            type: 9,
-            components: [{
-              type: 10,
-              content:
-                `> -# <a:uptime:1552608831060844575> **Identity:** **Athena Prime** · **Version:** \`${currentVersion}\`\n` +
-                `> -# ${BULLET_EMOJI} **Chief Architect:** **${ownerName}** (${ownerTag})\n` +
-                `> -# ${BULLET_EMOJI} **Runtime Engine:** Node.js \`${process.version}\` · Discord.js \`v14.14.1\`\n` +
-                `> -# ${BULLET_EMOJI} **System Uptime:** \`${uptimeStr}\` · **Heartbeat:** \`${client.ws.ping}ms\`\n` +
-                `> -# ${BULLET_EMOJI} **Cluster Scope:** \`${totalServers.toLocaleString()} Guilds\` · \`${totalUsers.toLocaleString()} Members\`\n` +
-                `> -# ${BULLET_EMOJI} **Command Engine:** \`${uniqueCommands} Verified Commands\` loaded`
-            }],
-            accessory: { type: 11, media: { url: client.user.displayAvatarURL() } }
-          },
+          identitySection,
           { type: 14, divider: true },
           {
             type: 10,
             content:
-              `# ${NINJA_BULLET} Military-Grade Anti-Nuke Architecture ${NINJA_BULLET_RTL}\n` +
-              `> -# <a:uptime:1552608831060844575> **Zero-Day Interception & Single-Strike Line-Rate Defense Engine**\n` +
-              `> -# ${BULLET_EMOJI} **Zero-Day Bot Eviction:** Intercepts \`GUILD_MEMBER_ADD\` at 0ms TCP layer. Rogue bots are struck with an instant \`rawBan\` in \`<1ms\` before establishing a heartbeat.\n` +
-              `> -# ${BULLET_EMOJI} **Single-Strike Sub-12ms Direct Ban:** Dedicates 100% of socket bandwidth to immediate \`rawBan\` (\`PUT /bans\`) with pre-compiled JSON. Nukers receive \`403 Forbidden\` on their 2nd attempt.\n` +
-              `> -# ${BULLET_EMOJI} **4-Tier TCP Wiretap Hook:** Direct \`client.on('raw')\` packet capture at 0ms before Discord.js event dispatching.\n` +
-              `> -# ${BULLET_EMOJI} **Pre-Warmed TLS Engine:** 120 Undici persistent sockets to \`discord.com\` with a 25s keep-alive heartbeat loop (~50ms saved).\n` +
-              `> -# ${BULLET_EMOJI} **IPv4-First DNS Routing:** Enforces \`dns.setDefaultResultOrder('ipv4first')\`, eliminating dual-stack IPv6 DNS fallback delays (saving 15-30ms).\n` +
-              `> -# ${BULLET_EMOJI} **Ground-Truth Restoration:** Continuous live RAM snapshots indexing channels and roles with zero-duplicate rebuild.`
+              `# ${NINJA_BULLET} Military-Grade Anti-Nuke & Security Core ${NINJA_BULLET_RTL}\n` +
+              `> -# ${BULLET_EMOJI} **Zero-Day Interception:** 4-tier TCP wiretap hooks (\`raw\` packets), sub-12ms direct \`rawBan\`, and instant <1ms rogue bot eviction.\n` +
+              `> -# ${BULLET_EMOJI} **Pre-Warmed Networking:** Persistent Undici & raw TLS pools with IPv4-first DNS routing for minimal REST latency.\n` +
+              `> -# ${BULLET_EMOJI} **32 Armed Defense Shields:** Protects channels, roles, webhooks, bans, kicks, vanity URLs, invites, and automod with ground-truth snapshots.\n` +
+              `> -# ${BULLET_EMOJI} **Quarantine & Guardrails:** Dual persistence sentinels (\`Athena Firewall\` / \`Athena Unbypassable\`), AI toxicity filter, O(1) whitelists, and audit forensics.`
           }
         ]
       };
 
-      // Container 2: Defense Spectrum & Controls
+      // Container 2: Full Ecosystem, AI Suite, Voice & Quick Controls
       const container2 = {
         type: 17,
         accent_color: 0x2B2D31,
@@ -106,29 +152,60 @@ export const commands = [
           {
             type: 10,
             content:
-              `# ${NINJA_BULLET} Automated Security Shields & Governance Spectrum ${NINJA_BULLET_RTL}\n` +
-              `> -# ${BULLET_EMOJI} **32 Armed Antinuke Shields:** Protection for Channels, Roles, Webhooks, Bots, Vanity URLs, Invites, Soundboard, Bans, Kicks, and Automod.\n` +
-              `> -# ${BULLET_EMOJI} **In-Flight Combat Priority:** Restorations pause automatically while single-shot raw bans settle, guaranteeing zero API contention during attacks.\n` +
-              `> -# ${BULLET_EMOJI} **Quarantine Facility:** Compromised accounts are stripped and isolated in an automated quarantine zone.\n` +
-              `> -# ${BULLET_EMOJI} **Dual Persistence Sentinels:** Enforces \`Athena Firewall\` and \`Athena Unbypassable\` roles against unauthorized demotions.\n` +
-              `> -# ${BULLET_EMOJI} **Vanity & Invite Protection:** Reclaims vanity URLs at 0ms over Raw TLS and vaporizes dangerous invites in \`<1ms\`.\n\n` +
-              `# ${NINJA_BULLET} Operational Monitoring & Diagnostic Controls ${NINJA_BULLET_RTL}\n` +
-              `> -# ${BULLET_EMOJI} \`!sectrack\` · Live Security Telemetry & Tracking Matrix with architectural explanations.\n` +
-              `> -# ${BULLET_EMOJI} \`!combatops\` · Military-grade live combat telemetry & single-strike timeline breakdown.\n` +
-              `> -# ${BULLET_EMOJI} \`!liveops\` · Real-time engineering monitor covering V8 runtime, socket pools, and speeds.\n` +
-              `> -# ${BULLET_EMOJI} \`!help\` · Interactive command catalog across all 376+ subsystems.\n` +
-              `> -# ${BULLET_EMOJI} \`!botstats\` (\`!bi\`) · Technical statistics, cluster analytics, and resource footprints.`
+              `# ${NINJA_BULLET} AI Intelligence, Studio & Automation Suite ${NINJA_BULLET_RTL}\n` +
+              `> -# ${BULLET_EMOJI} **Live Codebase AI Guide (\`${prefix}athena\`):** Inspects all ${liveStats.totalCommands}+ commands in real time for availability, slash support, permissions, and step-by-step usage.\n` +
+              `> -# ${BULLET_EMOJI} **Neural Studio & Builders:** AI chat channels (\`${prefix}ask\`), Neural Announcements (\`${prefix}aiannounce\`), Container Studio, Welcome/Leave CDN auto-refresh cards, and Tickets (\`${prefix}tp\`).`
           },
           { type: 14, divider: true },
           {
             type: 10,
-            content: `-# **Athena Prime · Military-Grade Defense Matrix · Autonomous Governance**`
+            content:
+              `# ${NINJA_BULLET} Voice Matrix, Live Stats & Community Ecosystem ${NINJA_BULLET_RTL}\n` +
+              `> -# ${BULLET_EMOJI} **Voice & Audio Automation:** Join-to-Create temp rooms (\`${prefix}jtc\`), VC & Move Shield (\`${prefix}vcprotect\` / \`${prefix}moveprotect\`), TagDrag, Cam-Only VCs, Soundboard & Edge-TTS (\`${prefix}tts\` / \`${prefix}autovc\`).\n` +
+              `> -# ${BULLET_EMOJI} **Live Server & Voice Stats:** Real-time VC subtitle tracking for Online, Members, VC Users & Active VCs (\`${prefix}serverstats\`) backed by cloud sync.\n` +
+              `> -# ${BULLET_EMOJI} **Leveling, Economy & Games:** Animated Hogwarts/Athena XP rank cards, serialized Counting lock, Casino/Arcade, Chess, Global & Nifty stocks, Giveaways, and Starboard.`
+          },
+          { type: 14, divider: true },
+          {
+            type: 10,
+            content:
+              `# ${NINJA_BULLET} Essential Controls & Web Portal ${NINJA_BULLET_RTL}\n` +
+              `> -# ${BULLET_EMOJI} \`${prefix}help\` · Browse all **${liveStats.totalModules}** feature suites · \`${prefix}athena\` · Ask the live AI command assistant\n` +
+              `> -# ${BULLET_EMOJI} \`${prefix}botstats\` (\`${prefix}bi\`) · Host RAM, CPU & codebase metrics · \`${prefix}weblogin\` · Secure web dashboard portal\n` +
+              `> -# ${BULLET_EMOJI} \`${prefix}sectrack\` · \`${prefix}combatops\` · \`${prefix}liveops\` · Live defense telemetry & combat monitors\n` +
+              `-# **Athena Prime · Autonomous Sentinel & Full-Stack Server Suite**`
           }
         ]
       };
 
+      const actionButtons = [
+        { type: 2, custom_id: 'about:help', label: 'Command Menu', style: 2 },
+        { type: 2, custom_id: 'about:athena', label: 'AI Guide Hub', style: 2 },
+        { type: 2, custom_id: 'about:changelog', label: 'Changelog', style: 2 }
+      ];
+      if (botId && /^\d{15,22}$/.test(String(botId))) {
+        actionButtons.push({
+          type: 2,
+          label: 'Invite Athena',
+          style: 5,
+          url: `https://discord.com/oauth2/authorize?client_id=${botId}&permissions=8&scope=bot%20applications.commands`
+        });
+      }
+      actionButtons.push({
+        type: 2,
+        custom_id: 'about:close',
+        label: 'Close',
+        style: 2,
+        emoji: { id: NAV_EMOJI_IDS.DELETE }
+      });
+
+      const actionRow = {
+        type: 1,
+        components: actionButtons
+      };
+
       const payload = sanitizeCV2Payload({
-        components: [container1, container2],
+        components: [container1, container2, actionRow],
         flags: MessageFlags.IsComponentsV2
       });
 

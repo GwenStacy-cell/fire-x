@@ -4414,10 +4414,41 @@ export async function handleSecurityInteractions(interaction, guild) {
         if (customId === 'about:close') {
           return await interaction.message.delete().catch(() => null);
         }
-        if (customId === 'about:combat' || customId === 'about:liveops') {
-          const { isExtraOwnerOrHigher } = await import('../utils/helpers.js');
+        if (customId === 'about:help') {
+          await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => null);
+          const { buildHelpPayload } = await import('../commands/utility.js');
+          const helpPayload = await buildHelpPayload(interaction.client, interaction.guild?.id, 'home');
+          return interaction.editReply(helpPayload).catch(() => null);
+        }
+        if (customId === 'about:athena') {
+          const prefix = interaction.guild?.id ? (db.getGuildConfig(interaction.guild.id)?.prefix || '!') : '!';
+          const { buildGuideHubContainer } = await import('../utils/botGuideKnowledge.js');
+          const hub = buildGuideHubContainer(interaction.guild, interaction.user, prefix);
+          return interaction.reply({
+            components: [hub],
+            flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
+          }).catch(() => null);
+        }
+        if (customId === 'about:changelog') {
           const { WRONG_EMOJI } = await import('../utils/emojis.js');
-          const cv2 = (await import('../cv2.js')).default;
+          if (!isExtraOwnerOrHigher(interaction.user.id, interaction.guild)) {
+            return interaction.reply({
+              ...cv2.danger(
+                `Access Denied | ${WRONG_EMOJI}`,
+                'Viewing the detailed Changelog is restricted to **Extra Owners** (or the Server Owner).'
+              ),
+              flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
+            }).catch(() => null);
+          }
+          const { buildChangelogPayload } = await import('../utils/changelogData.js');
+          const clPayload = buildChangelogPayload(1);
+          return interaction.reply({
+            ...clPayload,
+            flags: (clPayload.flags || MessageFlags.IsComponentsV2) | MessageFlags.Ephemeral
+          }).catch(() => null);
+        }
+        if (customId === 'about:combat' || customId === 'about:liveops') {
+          const { WRONG_EMOJI } = await import('../utils/emojis.js');
           if (!isExtraOwnerOrHigher(interaction.user.id, interaction.guild)) {
             return interaction.reply({
               ...cv2.danger(

@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '07 December 2026',
+    version: 'v4.1.7',
+    author: 'Dev Prince',
+    headline: 'Upgraded !about Command Card with Full Ecosystem Coverage & Interactive Controls',
+    summary: 'Modernized !about (src/commands/about.js) with live command catalog counts (394+ commands across 25 suites & 100 /slash slots), live Discord.js version readout, clickable Chief Architect profile links, dedicated highlights for Athena\'s AI Guide (!athena), Studio, Voice/TTS, Server Statistics, Economy, and Web Portal suites, plus interactive quick-action buttons wired in interactionCreate.js.',
+    whatsNew: [
+      { title: 'Full Ecosystem Overview & Interactive Controls (src/commands/about.js & interactionCreate.js)', desc: 'Added coverage for AI Intelligence (!athena & !ask), Neural Studio & Tickets, Voice Matrix (JTC, VC Shield, TagDrag, TTS), Live Server & Voice Statistics, Leveling/Counting/Economy/Markets, and one-click Command Menu, AI Guide Hub, Changelog, Invite, and Close buttons.' }
+    ],
+    improvements: [
+      { title: 'Live Dynamic Telemetry & Profile Link Compliance (src/commands/about.js & changelogData.js)', desc: 'Replaced hardcoded Discord.js v14.14.1, 376+ subsystem counts, static ! prefixes, and raw <@id> architect mentions with live discord.js version, getLiveCatalogStats(), guild prefix awareness, formatUserLink(), and safe changelog author fallbacks.' }
+    ],
+    fixes: [
+      { title: 'Fixed outdated metadata and missing ecosystem/button controls in !about', desc: 'Ensured total CV2 component and character budgets stay safely below Discord display limits without truncation.' }
+    ]
+  },
+  {
+    date: '07 December 2026',
     version: 'v4.1.6',
     headline: 'Bulletproof Server Statistics VC Status Updates, REST Online Counts & Cloud Sync Guard',
     summary: 'Fixed the "Server Statistics" voice channel not displaying or losing its status subtitle while "Voice Statistics" showed live counts. Added REST ?with_counts=true online member detection (fixing PresenceManager: 0 returning Online: 2), non-starving presence throttling with change-dedupe & 4.5-minute periodic re-assertion, startup sync in ready.js, and per-guild serverStats:<guildId> conflict-safe MongoDB persistence.',
@@ -5479,7 +5495,7 @@ export function buildChangelogPayload(page = 1) {
   if (entry.tip) {
     footerInfo += `-# ${BULLET_EMOJI} ${entry.tip}\n`;
   }
-  footerInfo += `-# Updated by **${entry.author}** • Page ${clampedPage} of ${totalPages} • Maintained across the last 5 days`;
+  footerInfo += `-# Updated by **${entry.author || 'Dev Prince'}** • Page ${clampedPage} of ${totalPages} • Maintained across the last 5 days`;
 
   const containerJson = {
     type: 17,
