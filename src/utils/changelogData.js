@@ -16,6 +16,18 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '08 December 2026',
+    version: 'v4.1.13',
+    author: 'Dev Prince',
+    headline: 'Documented rpgrant / rpnp Prefix-Less Roleplay Controls in ehelp Pages 1 & 4',
+    summary: 'Added Primary-Owner rpgrant / rpnp / ezal rpgrant syntax, aliases, and scopes directly to ehelp Pages 1 and 4 within CV2 character limits.',
+    whatsNew: [],
+    improvements: [
+      { title: 'Updated ehelp Pages 1 & 4 (src/commands/ezal.js)', desc: 'Listed rpgrant <@user|server|global> [dur], revoke, clear, list, and aliases (rpnp, rpnoprefix, grantrp, !rpgrant, ezal rpgrant) under Primary Owner controls.' }
+    ],
+    fixes: []
+  },
+  {
+    date: '08 December 2026',
     version: 'v4.1.12',
     author: 'Dev Prince',
     headline: '86+ Public Roleplay & Social Commands + Primary-Owner Prefix-Less RP Grants',

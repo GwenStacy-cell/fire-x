@@ -973,15 +973,16 @@ export function getEhelpPagePayload(page = 1) {
   if (page === 4) {
     const fields = [
       {
-        name: 'Bot Owner & Global TTS Control [Primary Owner Only]',
+        name: 'Bot Owner, TTS & RP Control [Primary Owner Only]',
         value:
           '`ezal owner add <@user|ID> [note]` - Appoint global Bot Owner *(you & only you)*\n' +
           '`ezal owner remove <@user|ID>` / `clear` - Revoke dynamic Bot Owner clearance\n' +
           '`ezal owner list` / `ezal owners` - Inspect Primary, Env & Dynamic Bot Owners\n' +
           '`ezal tts stop [reason]` / `grant` - Stop or restore TTS for everyone except you *(you only)*\n' +
           '`ezal tts grant <@user|ID>` / `stop <@user|ID>` / `status` / `clear` - User overrides & status\n' +
-          '> **TTS Aliases:** `!ttslock`, `!ttsoff`, `!stoptts`, `!ttsunlock`, `!ttson`, `!granttts`, `ezal ttsctl` *(sub: `lock`/`off`/`block` · `unlock`/`on`/`allow`)*\n' +
-          '`rpgrant <@user|server|global>` / `revoke` / `list` - Grant public prefix-less roleplay *(you only)*\n' +
+          '> **TTS Aliases:** `!ttslock`, `!ttsoff`, `!stoptts`, `!ttsunlock`, `!ttson`, `!granttts`, `ezal ttsctl`\n' +
+          '`rpgrant <@user|server|global> [dur]` / `revoke` / `clear` / `list` - Grant public prefix-less roleplay *(you only)*\n' +
+          '> **RP Aliases:** `rpnp`, `rpnoprefix`, `grantrp`, `!rpgrant`, `ezal rpgrant` *(no Extra Owner needed)*\n' +
           '> **Pure Clearance:** Grants `ezal`, `enuke`, global NP, `!fadmin`, Join DMs & Web Root'
       },
       {
@@ -1132,12 +1133,14 @@ export function getEhelpPagePayload(page = 1) {
   // PAGE 1: Core Operations - All original commands fully preserved
   const fields = [
     {
-      name: 'Bot Owner & TTS Lock Control [Primary Owner Only]',
+      name: 'Bot Owner, TTS & RP Control [Primary Owner Only]',
       value:
         '`ezal owner add <@user|ID> [note]` - Appoint global Bot Owner *(you only)*\n' +
         '`ezal owner remove <@user|ID>` / `list` - Revoke or list global Bot Owners\n' +
         '`ezal tts stop [reason]` / `grant [@user|ID]` / `status` - Lock or allow TTS *(you only)*\n' +
-        '> **TTS Aliases:** `!ttslock`, `!ttsoff`, `!stoptts`, `!ttsunlock`, `!ttson`, `!granttts`, `ezal ttsctl`'
+        '> **TTS Aliases:** `!ttslock`, `!ttsoff`, `!stoptts`, `!ttsunlock`, `!ttson`, `!granttts`, `ezal ttsctl`\n' +
+        '`rpgrant <@user|server|global> [dur]` / `revoke` / `list` - Grant public prefix-less roleplay *(you only)*\n' +
+        '> **RP Aliases:** `rpnp`, `rpnoprefix`, `grantrp`, `!rpgrant`, `ezal rpgrant`'
     },
     {
       name: 'Backup System & Remote Admin',
