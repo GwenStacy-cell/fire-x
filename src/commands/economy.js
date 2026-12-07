@@ -4,6 +4,7 @@ import db from '../database.js';
 import cv2 from '../cv2.js';
 import { isBotOwnerSync, isExtraOwnerOrHigher, formatUserLink } from '../utils/helpers.js';
 import { BUILTIN_SHOP_ITEMS, SHOP_CATEGORIES, getBuiltinItem, getAllShopItems, getItemEmoji, getItemSellPrice } from '../utils/shopCatalog.js';
+import { parseWagerAmount } from '../utils/casinoGamesEngine.js';
 
 // ==========================================
 // SHOP PANEL BUILDER (COMPONENTS V2)
@@ -281,7 +282,7 @@ export const commands = [
     name: 'balance',
     description: 'Check your wallet, bank, and total net worth in Athena coins.',
     category: 'community',
-    aliases: ['bal', 'coins', 'money'],
+    aliases: ['bal', 'coins', 'money', 'cash', 'cowoncy'],
     options: [
       {
         name: 'user',
@@ -799,35 +800,52 @@ export const commands = [
       }
     ],
     async executePrefix(message, args) {
-      const choice = (args[0] || '').toLowerCase();
-      const bet = parseInt(args[1]);
-
-      if (choice !== 'heads' && choice !== 'tails' && choice !== 'h' && choice !== 't') {
-        return message.reply({
-          components: [cv2.buildContainer('Coinflip Usage', 'Please specify `heads` or `tails` followed by your bet amount.\n\n-# **Example:** `!coinflip heads 50`\n\n-# 💡 **Use \`!shop\` to purchase Lucky Clovers (+12% win rate) or Mystery Crates!**')],
-          flags: MessageFlags.IsComponentsV2
-        });
-      }
-      if (isNaN(bet) || bet <= 0) {
-        return message.reply({
-          components: [cv2.buildContainer('Invalid Wager', 'Please enter a valid positive bet amount.')],
-          flags: MessageFlags.IsComponentsV2
-        });
-      }
-
+      if (!message.guild) return;
       const guildId = message.guild.id;
+      const ecoCheck = db.getUserEconomy(guildId, message.author.id);
+
+      let rawChoice = '';
+      let rawBet = '';
+      const first = (args[0] || '').toLowerCase();
+      const second = (args[1] || '').toLowerCase();
+      if (['heads', 'tails', 'h', 't'].includes(first)) {
+        rawChoice = first;
+        rawBet = args[1];
+      } else if (['heads', 'tails', 'h', 't'].includes(second)) {
+        rawChoice = second;
+        rawBet = args[0];
+      } else if (args[0]) {
+        rawChoice = 'heads';
+        rawBet = args[0];
+      }
+
+      if (!rawChoice) {
+        return message.reply({
+          components: [cv2.buildContainer('Coinflip Usage', 'Specify `heads` / `tails` & a wager, or just a wager (defaults to Heads):\n\n-# **Examples:** `!cf 100` · `!cf all` · `!cf tails half` · `!coinflip h 500`\n\n-# 💡 **Use `!shop` to purchase Lucky Clovers (+12% win rate) or Mystery Crates!**')],
+          flags: MessageFlags.IsComponentsV2
+        });
+      }
+
+      const parsed = parseWagerAmount(rawBet, ecoCheck.wallet, { allowFree: false, defaultBet: 0 });
+      if (!parsed.ok) {
+        return message.reply({
+          components: [cv2.buildContainer(parsed.reason === 'empty_wallet' ? 'Empty Wallet' : 'Invalid Wager', parsed.reason === 'empty_wallet' ? 'Your wallet is empty! Run `!daily`, `!hunt`, `!fish`, or `!work` first.' : 'Please enter a valid wager (`50`, `1k`, `half`, `all`).')],
+          flags: MessageFlags.IsComponentsV2
+        });
+      }
+
+      const bet = parsed.amount;
       const success = db.removeWallet(guildId, message.author.id, bet);
       if (!success) {
-        const eco = db.getUserEconomy(guildId, message.author.id);
         return message.reply({
           components: [
-            cv2.buildContainer('Insufficient Funds', `You need \`${bet}\` coins in your wallet. Current wallet: \`${eco.wallet || 0}\`.\n\n-# 💡 **Use \`!daily\` to collect coins or \`!shop\` to explore items!**`)
+            cv2.buildContainer('Insufficient Funds', `You need \`${bet.toLocaleString()}\` coins in your wallet. Current wallet: \`${(ecoCheck.wallet || 0).toLocaleString()}\`.\n\n-# 💡 **Use \`!daily\` to collect coins or \`!shop\` to explore items!**`)
           ],
           flags: MessageFlags.IsComponentsV2
         });
       }
 
-      const normalizedChoice = (choice === 'h' || choice === 'heads') ? 'heads' : 'tails';
+      const normalizedChoice = (rawChoice === 'h' || rawChoice === 'heads') ? 'heads' : 'tails';
       const hasClover = db.isUserBoosterActive(guildId, message.author.id, 'lucky_clover');
       const hasHorseshoe = db.isUserBoosterActive(guildId, message.author.id, 'golden_horseshoe');
       const hasCharm = db.isUserBoosterActive(guildId, message.author.id, 'gambler_charm');
@@ -849,7 +867,11 @@ export const commands = [
         winnings = Math.floor(bet * multiplier);
         if (hasMagnet) winnings += 35;
         db.addWallet(guildId, message.author.id, winnings);
+        db.recordArcadeGame(guildId, message.author.id, 'coinflip', 'win', winnings - bet);
+        db.recordMinigameResult(guildId, message.author.id, 'coinflip', true, bet, winnings);
       } else {
+        db.recordArcadeGame(guildId, message.author.id, 'coinflip', 'loss', -bet);
+        db.recordMinigameResult(guildId, message.author.id, 'coinflip', false, bet, 0);
         // Check Phoenix Feather salvage
         const featherCount = db.getUserItemCount(guildId, message.author.id, 'phoenix_feather');
         if (featherCount > 0) {
@@ -938,7 +960,11 @@ export const commands = [
         winnings = Math.floor(bet * multiplier);
         if (hasMagnet) winnings += 35;
         db.addWallet(guildId, interaction.user.id, winnings);
+        db.recordArcadeGame(guildId, interaction.user.id, 'coinflip', 'win', winnings - bet);
+        db.recordMinigameResult(guildId, interaction.user.id, 'coinflip', true, bet, winnings);
       } else {
+        db.recordArcadeGame(guildId, interaction.user.id, 'coinflip', 'loss', -bet);
+        db.recordMinigameResult(guildId, interaction.user.id, 'coinflip', false, bet, 0);
         const featherCount = db.getUserItemCount(guildId, interaction.user.id, 'phoenix_feather');
         if (featherCount > 0) {
           db.removeUserItem(guildId, interaction.user.id, 'phoenix_feather', 1);
@@ -1432,19 +1458,23 @@ export const commands = [
       }
     ],
     async executePrefix(message, args) {
-      const bet = parseInt(args[0]);
-      if (isNaN(bet) || bet <= 0) {
+      if (!message.guild) return;
+      const eco = db.getUserEconomy(message.guild.id, message.author.id);
+      const parsed = parseWagerAmount(args[0], eco.wallet, { allowFree: false, defaultBet: 0 });
+      if (!parsed.ok) {
         return message.reply({
           components: [
             cv2.buildContainer(
-              'Slots Usage',
-              'Please specify a positive coin wager:\n\n-# **Format:** `!slots <bet>` (or `!s <bet>`)\n-# **Example:** `!slots 100`\n\n-# 💡 **Active Lucky Clovers enhance match probabilities!**'
+              parsed.reason === 'empty_wallet' ? 'Empty Wallet' : 'Slots Usage',
+              parsed.reason === 'empty_wallet'
+                ? 'Your wallet is empty! Run `!daily`, `!hunt`, `!fish`, or `!work` first.'
+                : 'Specify a coin wager (`all`, `half`, `1k`, or number):\n\n-# **Format:** `!slots <bet>` (or `!slot <bet>`)\n-# **Example:** `!slots 100` · `!slots all`\n\n-# 💡 **Active Lucky Clovers enhance match probabilities!**'
             )
           ],
           flags: MessageFlags.IsComponentsV2
         });
       }
-      return runSlotsGame(message, message.author, bet);
+      return runSlotsGame(message, message.author, parsed.amount);
     },
     async executeSlash(interaction) {
       const bet = interaction.options.getInteger('bet');
@@ -2015,7 +2045,11 @@ async function runSlotsGame(ctx, user, bet) {
     totalPayout = rawWin;
     if (hasMagnet) totalPayout += 35;
     db.addWallet(guildId, user.id, totalPayout);
+    db.recordArcadeGame(guildId, user.id, 'slots', 'win', totalPayout - bet);
+    db.recordMinigameResult(guildId, user.id, 'slots', true, bet, totalPayout);
   } else {
+    db.recordArcadeGame(guildId, user.id, 'slots', 'loss', -bet);
+    db.recordMinigameResult(guildId, user.id, 'slots', false, bet, 0);
     const featherCount = db.getUserItemCount(guildId, user.id, 'phoenix_feather');
     if (featherCount > 0) {
       db.removeUserItem(guildId, user.id, 'phoenix_feather', 1);
@@ -2154,7 +2188,25 @@ async function runHuntGame(ctx, user) {
   let totalBounty = Math.floor(baseBounty * multiplier);
   if (hasMagnet) totalBounty += 35;
 
+  const HUNT_EMOJIS = {
+    'Dragon Wyrmling': '🐉',
+    'Golden Griffin': '🦅',
+    'Shadow Phoenix': '🔥',
+    'White Royal Stag': '🦌',
+    'Golden Eagle': '🦅',
+    'Shadow Panther': '🐆',
+    'Silver Dire Wolf': '🐺',
+    'Timber Wolf': '🐺',
+    'Grizzly Bear': '🐻',
+    'Silver Fox': '🦊',
+    'Forest Rabbit': '🐇',
+    'Wild Boar': '🐗',
+    'Woodland Deer': '🦌'
+  };
+  const preyEmoji = HUNT_EMOJIS[prey.name] || '🐾';
+
   db.addWallet(guildId, user.id, totalBounty);
+  db.recordZooCatch(guildId, user.id, prey.name, tier, baseBounty, preyEmoji);
   const eco = db.getUserEconomy(guildId, user.id);
 
   let gearNotes = [];
@@ -2175,7 +2227,7 @@ async function runHuntGame(ctx, user) {
         content:
           `### **${CMD_HUNT_EMOJI} Forest Hunt Successful | <a:03_tick_circle:1565665642084827206>**\n` +
           `-# **• Hunter:** ${hunterLink}\n` +
-          `-# **• Prey Captured:** **${prey.name}** (\`${tier}\`)\n` +
+          `-# **• Prey Captured:** ${preyEmoji} **${prey.name}** (\`${tier}\`) · Added to **\`!zoo\`**!\n` +
           `-# ${BULLET_EMOJI} **Bounty Claimed:** **\`+${totalBounty.toLocaleString()}\` Athena Coins**\n` +
           `-# ${BULLET_EMOJI} **Updated Wallet:** \`${(eco.wallet || 0).toLocaleString()}\` coins` +
           gearText
@@ -2183,7 +2235,7 @@ async function runHuntGame(ctx, user) {
       { type: 14, divider: true },
       {
         type: 10,
-        content: `-# 💡 **Use \`!fish\` to cast your rod, \`!mine\` to dig for ores, or \`!shop\` to upgrade gear.**`
+        content: `-# 💡 **Check \`!zoo\` or \`!battle\`, \`!fish\` to cast your rod, or \`!shop\` to upgrade gear.**`
       }
     ]
   };
@@ -2282,7 +2334,25 @@ async function runFishGame(ctx, user) {
   let totalBounty = Math.floor(baseBounty * multiplier);
   if (hasMagnet) totalBounty += 35;
 
+  const FISH_EMOJIS = {
+    'Abyssal Leviathan': '🐲',
+    'Phantom Kraken': '🐙',
+    'Elder Sea Dragon': '🐉',
+    'Great White Shark': '🦈',
+    'Sunken Pirate Chest': '🏴‍☠️',
+    'Mermaid Oyster Pearl': '🦪',
+    'Giant Blue Marlin': '🐟',
+    'Electric Eel': '⚡',
+    'Giant Squid': '🦑',
+    'Swordfish': '🗡️',
+    'Golden Carp': '🐠',
+    'Silver Trout': '🐟',
+    'Atlantic Salmon': '🐟'
+  };
+  const fishEmoji = FISH_EMOJIS[catchData.name] || '🐟';
+
   db.addWallet(guildId, user.id, totalBounty);
+  db.recordZooCatch(guildId, user.id, catchData.name, tier, baseBounty, fishEmoji);
   const eco = db.getUserEconomy(guildId, user.id);
 
   let gearNotes = [];
@@ -2308,7 +2378,7 @@ async function runFishGame(ctx, user) {
         content:
           `### **${CMD_FISH_EMOJI} Deep-Sea Catch Landed | <a:03_tick_circle:1565665642084827206>**\n` +
           `-# **• Angler:** ${anglerLink}\n` +
-          `-# **• Reeled In:** **${catchData.name}** (\`${tier}\`)\n` +
+          `-# **• Reeled In:** ${fishEmoji} **${catchData.name}** (\`${tier}\`) · Added to **\`!zoo\`**!\n` +
           `-# ${BULLET_EMOJI} **Bounty Paid:** **\`+${totalBounty.toLocaleString()}\` Athena Coins**\n` +
           `-# ${BULLET_EMOJI} **Updated Wallet:** \`${(eco.wallet || 0).toLocaleString()}\` coins` +
           bonusNote +

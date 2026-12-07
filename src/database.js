@@ -190,7 +190,9 @@ const DEFAULT_SCHEMA = {
   roleplayMarriages: {},    // guildId -> { duoKey -> { users: [id1, id2], marriedAt, ringType, vows } }
   roleplayAccess: { globalNoPrefix: false, users: {}, servers: {}, blockedUsers: [], updatedBy: null, updatedAt: null }, // Public prefix-less roleplay grants (managed by Primary Bot Owner)
   family: {},               // guildId -> { userId -> { parentId, children: [], siblings: [] } }
-  arcadeStats: {},          // guildId -> { userId -> { tictactoe, connect4, trivia, blackjack, rps } }
+  arcadeStats: {},          // guildId -> { userId -> { tictactoe, connect4, trivia, blackjack, rps, mines, battle, crash, highlow, dice, scratch, lottery } }
+  zoo: {},                  // guildId -> { userId -> { animals: { name -> { count, tier, value, emoji } }, points: 0, totalCaught: 0 } }
+  lottery: {},              // guildId -> { pot: 0, tickets: {}, draws: 0, lastWinnerId: null, lastPot: 0, lastDrawAt: null }
   wiretaps: {},             // guildId -> [ { id, platform, target, channelId, lastId, createdAt } ]
   guildPersonas: {},        // guildId -> { persona, customTone, updatedAt }
   serverSoundboard: {},     // guildId -> [ { name, url, addedBy, duration } ]
@@ -4281,14 +4283,20 @@ class Database {
     return this.cache.minigamesStats[guildId][userId];
   }
 
-  recordMinigameResult(guildId, userId, game, won, amount) {
+  recordMinigameResult(guildId, userId, game, won, amount, payout = null) {
     const stats = this.getMinigameStats(guildId, userId);
-    stats.totalWagered += Number(amount) || 0;
+    const wagered = Number(amount) || 0;
+    stats.totalWagered += wagered;
     if (won) {
-      stats.totalWon += Number(amount) || 0;
+      const wonAmt = payout !== null ? (Number(payout) || 0) : wagered;
+      stats.totalWon += wonAmt;
       if (game === 'blackjack') stats.blackjackWins = (stats.blackjackWins || 0) + 1;
       else if (game === 'roulette') stats.rouletteWins = (stats.rouletteWins || 0) + 1;
       else if (game === 'trivia') stats.triviaWins = (stats.triviaWins || 0) + 1;
+      else {
+        if (!stats.winsByGame || typeof stats.winsByGame !== 'object') stats.winsByGame = {};
+        stats.winsByGame[game] = (stats.winsByGame[game] || 0) + 1;
+      }
     }
     this.save();
     return stats;
@@ -5306,17 +5314,171 @@ class Database {
   recordArcadeGame(guildId, userId, game, result, earnings = 0) {
     if (!guildId || !userId || !game) return;
     const stats = this.getArcadeStats(guildId, userId);
-    if (!stats[game]) stats[game] = { wins: 0, losses: 0, ties: 0 };
+    if (!stats[game]) stats[game] = { wins: 0, losses: 0, ties: 0, profit: 0 };
 
     if (result === 'win') stats[game].wins = (stats[game].wins || 0) + 1;
     else if (result === 'loss') stats[game].losses = (stats[game].losses || 0) + 1;
     else if (result === 'tie') stats[game].ties = (stats[game].ties || 0) + 1;
 
-    if (game === 'blackjack') {
-      stats.blackjack.profit = (stats.blackjack.profit || 0) + earnings;
+    if (Number.isFinite(earnings) && earnings !== 0) {
+      stats[game].profit = (stats[game].profit || 0) + earnings;
     }
     this.save();
     return stats[game];
+  }
+
+  // --- OwO Zoo & Battle Squad Engine ---
+  getUserZoo(guildId, userId) {
+    const gid = String(guildId || '');
+    const uid = String(userId || '');
+    if (!gid || !uid) return { animals: {}, points: 0, totalCaught: 0 };
+    if (!this.cache.zoo || typeof this.cache.zoo !== 'object') this.cache.zoo = {};
+    if (!this.cache.zoo[gid] || typeof this.cache.zoo[gid] !== 'object') this.cache.zoo[gid] = {};
+    if (!this.cache.zoo[gid][uid] || typeof this.cache.zoo[gid][uid] !== 'object') {
+      this.cache.zoo[gid][uid] = { animals: {}, points: 0, totalCaught: 0 };
+    }
+    const z = this.cache.zoo[gid][uid];
+    if (!z.animals || typeof z.animals !== 'object') z.animals = {};
+    z.points = Number(z.points) || 0;
+    z.totalCaught = Number(z.totalCaught) || 0;
+    return z;
+  }
+
+  recordZooCatch(guildId, userId, name, tier = 'Common', value = 50, emoji = '🐾') {
+    if (!guildId || !userId || !name) return null;
+    const z = this.getUserZoo(guildId, userId);
+    const key = String(name).trim();
+    const prev = z.animals[key];
+    const pts = Math.max(10, Math.round((Number(value) || 50) / 10));
+    if (prev) {
+      prev.count = (prev.count || 0) + 1;
+      prev.tier = tier || prev.tier;
+      prev.value = Math.max(Number(value) || 50, prev.value || 0);
+      if (emoji) prev.emoji = emoji;
+    } else {
+      z.animals[key] = { count: 1, tier, value: Number(value) || 50, emoji: emoji || '🐾' };
+    }
+    z.totalCaught = (z.totalCaught || 0) + 1;
+    z.points = (z.points || 0) + pts;
+    this.flushSync();
+    return z.animals[key];
+  }
+
+  sellZooAnimals(guildId, userId, scope = 'common') {
+    const z = this.getUserZoo(guildId, userId);
+    let soldCount = 0;
+    let totalCoins = 0;
+    const isAll = scope === 'all';
+
+    for (const [name, entry] of Object.entries(z.animals)) {
+      const count = Number(entry?.count) || 0;
+      if (count <= 0) continue;
+      const tierLower = String(entry?.tier || '').toLowerCase();
+      const isCommonTier = tierLower.includes('common') && !tierLower.includes('rare') && !tierLower.includes('myth');
+      if (isAll || isCommonTier) {
+        const unitSell = Math.max(25, Math.floor((Number(entry?.value) || 60) * 0.45));
+        soldCount += count;
+        totalCoins += unitSell * count;
+        delete z.animals[name];
+      }
+    }
+
+    if (totalCoins > 0) {
+      this.addWallet(guildId, userId, totalCoins);
+    }
+    this.flushSync();
+    return { soldCount, totalCoins };
+  }
+
+  getZooBattleSquad(guildId, userId) {
+    const z = this.getUserZoo(guildId, userId);
+    const list = Object.entries(z.animals || {})
+      .filter(([, e]) => (e?.count || 0) > 0)
+      .map(([name, e]) => ({
+        name,
+        emoji: e.emoji || '🐾',
+        tier: e.tier || 'Common',
+        count: e.count,
+        power: Math.max(15, Math.min(240, Math.round(Math.sqrt(Number(e.value) || 80) * 2.2) + Math.min(30, (e.count - 1) * 4)))
+      }))
+      .sort((a, b) => b.power - a.power);
+
+    const squad = list.slice(0, 3);
+    const totalPower = squad.reduce((sum, p) => sum + p.power, 0);
+    return { squad, totalPower, zooPoints: z.points || 0 };
+  }
+
+  // --- OwO Server Lottery Pool ---
+  getGuildLottery(guildId) {
+    const gid = String(guildId || '');
+    if (!gid) return { pot: 0, tickets: {}, draws: 0, lastWinnerId: null, lastPot: 0, lastDrawAt: null };
+    if (!this.cache.lottery || typeof this.cache.lottery !== 'object') this.cache.lottery = {};
+    if (!this.cache.lottery[gid] || typeof this.cache.lottery[gid] !== 'object') {
+      this.cache.lottery[gid] = { pot: 0, tickets: {}, draws: 0, lastWinnerId: null, lastPot: 0, lastDrawAt: null };
+    }
+    const lot = this.cache.lottery[gid];
+    lot.pot = Math.max(0, Number(lot.pot) || 0);
+    if (!lot.tickets || typeof lot.tickets !== 'object' || Array.isArray(lot.tickets)) lot.tickets = {};
+    lot.draws = Number(lot.draws) || 0;
+    return lot;
+  }
+
+  buyLotteryTickets(guildId, userId, amount) {
+    const bet = Math.floor(Number(amount) || 0);
+    if (bet <= 0) return { ok: false, reason: 'invalid_amount' };
+    if (!this.removeWallet(guildId, userId, bet)) return { ok: false, reason: 'insufficient_funds' };
+    const lot = this.getGuildLottery(guildId);
+    const uid = String(userId);
+    lot.tickets[uid] = (Number(lot.tickets[uid]) || 0) + bet;
+    lot.pot += bet;
+    this.flushSync();
+    return { ok: true, pot: lot.pot, userTickets: lot.tickets[uid], totalTickets: Object.values(lot.tickets).reduce((a, b) => a + b, 0) };
+  }
+
+  drawGuildLottery(guildId) {
+    const lot = this.getGuildLottery(guildId);
+    const entries = Object.entries(lot.tickets).filter(([, t]) => t > 0);
+    if (entries.length === 0 || lot.pot <= 0) return { ok: false, reason: 'empty_pot' };
+
+    const totalWeight = entries.reduce((sum, [, t]) => sum + t, 0);
+    const houseBonus = Math.max(50, Math.floor(lot.pot * 0.25));
+    const totalPayout = lot.pot + houseBonus;
+
+    let winnerId = entries[0][0];
+    if (entries.length === 1) {
+      // Single-player instant lucky draw: 45% win jackpot (1.8x), else partial consolation or house sweep
+      const roll = Math.random();
+      const wonSolo = roll < 0.48;
+      const actualPay = wonSolo ? Math.floor(lot.pot * 1.8) + houseBonus : Math.floor(lot.pot * 0.35);
+      if (actualPay > 0) this.addWallet(guildId, winnerId, actualPay);
+      lot.lastWinnerId = wonSolo ? winnerId : null;
+      lot.lastPot = actualPay;
+      lot.lastDrawAt = Date.now();
+      lot.draws += 1;
+      lot.pot = 0;
+      lot.tickets = {};
+      this.flushSync();
+      return { ok: true, solo: true, won: wonSolo, winnerId, payout: actualPay, totalWeight };
+    }
+
+    let r = Math.random() * totalWeight;
+    for (const [uid, weight] of entries) {
+      r -= weight;
+      if (r <= 0) {
+        winnerId = uid;
+        break;
+      }
+    }
+
+    this.addWallet(guildId, winnerId, totalPayout);
+    lot.lastWinnerId = winnerId;
+    lot.lastPot = totalPayout;
+    lot.lastDrawAt = Date.now();
+    lot.draws += 1;
+    lot.pot = 0;
+    lot.tickets = {};
+    this.flushSync();
+    return { ok: true, solo: false, won: true, winnerId, payout: totalPayout, entrants: entries.length, totalWeight };
   }
 
   // --- Wiretap & Social Feeds ---

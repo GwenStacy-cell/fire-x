@@ -109,6 +109,7 @@ import { commands as imageCmds } from './image.js';
 import { commands as gifCmds } from './gif.js';
 import { commands as memeCmds } from './meme.js';
 import { commands as arcadeCmds } from './arcade.js';
+import { commands as casinoCmds } from './casino.js';
 import { commands as familyCmds } from './family.js';
 import { commands as soundboardCmds } from './soundboard.js';
 import { commands as wiretapCmds } from './wiretap.js';
@@ -158,6 +159,7 @@ export const allCommands = [
   ...gifCmds,
   ...memeCmds,
   ...arcadeCmds,
+  ...casinoCmds,
   ...familyCmds,
   ...soundboardCmds,
   ...wiretapCmds,

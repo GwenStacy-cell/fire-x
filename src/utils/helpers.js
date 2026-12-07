@@ -138,7 +138,8 @@ export const PUBLIC_COMMANDS = new Set([
   'ship', 'chatlb', 'voicelb', 'invitelb', 'top', 'profile', 'rank', 'leaderboard', 
   'bump', 'rate', 'rateleaderboard', 'chess', 'chessgame', 'counting', 'countlb', 
   'minigames', 'blackjack', 'roulette', 'trivia', 'gamestats', 
-  'balance', 'daily', 'pay', 'coinflip', 'suggest',
+  'balance', 'bal', 'coins', 'money', 'cash', 'cowoncy', 'daily', 'pay', 'coinflip', 'cf', 'slots', 'slot', 'hunt', 'fish', 'mine', 'dig', 'shop', 'inv', 'sell', 'open', 'use', 'suggest',
+  'casino', 'games', 'mines', 'minesweeper', 'minefield', 'bombmine', 'crash', 'rocket', 'multiplier', 'highlow', 'hilo', 'hl', 'scratch', 'scratchcard', 'scard', 'dice', 'roll', 'rolldice', 'zoo', 'pets', 'menagerie', 'battle', 'owobattle', 'arena', 'fight', 'lottery', 'lotto', 'lot', 'rps', 'rockpaperscissors', 'connect4', 'c4', 'arcadestats',
   
   // Animated GIF Search & Klipy Expression Engine
   'gif', 'gifs', 'g', 'findgif', 'searchgif', 'tenor', 'klipy',

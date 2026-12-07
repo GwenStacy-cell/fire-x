@@ -732,8 +732,8 @@ export const commands = [
                   usageText = `${prefix}rp [action|profile|duo|bio|marry|divorce|top|actions|routes] / ${prefix}roleplay / ${prefix}affinity <@user>`;
               } else if (targetCmd.name === "meme" || targetCmd.name === "memegen" || targetCmd.name === "caption" || targetCmd.name === "filter") {
                   usageText = `${prefix}meme <template> [top text] | [bottom text] / ${prefix}caption <text> / ${prefix}filter <name>`;
-              } else if (targetCmd.name === "arcade" || targetCmd.name === "tictactoe" || targetCmd.name === "ttt" || targetCmd.name === "arcadestats") {
-                  usageText = `${prefix}tictactoe @user / ${prefix}ttt @user / ${prefix}blackjack [bet] / ${prefix}trivia [category] / ${prefix}arcadestats [@user]`;
+              } else if (['arcade', 'casino', 'games', 'mines', 'crash', 'highlow', 'scratch', 'dice', 'zoo', 'battle', 'lottery', 'rps', 'connect4', 'tictactoe', 'ttt', 'arcadestats'].includes(targetCmd.name)) {
+                  usageText = `${prefix}casino / ${prefix}mines [bet|free] [bombs] / ${prefix}crash <bet> / ${prefix}highlow <bet> / ${prefix}scratch <bet> / ${prefix}zoo / ${prefix}battle [@user] [bet] / ${prefix}lottery [amt|draw] / ${prefix}dice [pick|@user] [bet] / ${prefix}rps [@user|bet] / ${prefix}c4 [@user] / ${prefix}ttt @user / ${prefix}arcadestats`;
               } else if (targetCmd.name === "family" || targetCmd.name === "tree" || targetCmd.name === "marry" || targetCmd.name === "adopt" || targetCmd.name === "disown" || targetCmd.name === "divorce") {
                   usageText = `${prefix}family [@user] / ${prefix}tree / ${prefix}marry @user [ring] / ${prefix}divorce / ${prefix}adopt @user / ${prefix}disown @user`;
               } else if (targetCmd.name === "soundboard" || targetCmd.name === "sfx" || targetCmd.name === "radio" || targetCmd.name === "uploadsound" || targetCmd.name === "stopsound") {
@@ -1503,18 +1503,17 @@ export const commands = [
                     `> ${BULLET_EMOJI} \`${prefix}meme list\` — Browse all 25+ available meme templates.\n` +
                     `> ${BULLET_EMOJI} \`${prefix}caption <text>\` — Add top caption to image attachment or mentioned user's avatar.\n` +
                     `> ${BULLET_EMOJI} \`${prefix}filter <deepfry|glitch|grayscale|sepia|invert|pixelate|polaroid>\` — Apply visual FX shader.`;
-              } else if (targetCmd.name === "arcade" || targetCmd.name === "tictactoe" || targetCmd.name === "ttt" || targetCmd.name === "arcadestats") {
-                  descContent = `Components V2 Arcade & Casino Matrix featuring interactive button-based mini-games, competitive leaderboards, and coin wagers.\n\n` +
-                    `> -# <a:uptime:1552608831060844575> **__Arcade Games Suite:__**\n` +
-                    `> ${BULLET_EMOJI} **Tic-Tac-Toe (${prefix}tictactoe @user / ${prefix}ttt):** Live 3x3 interactive button grid with move timers, win detection across rows/cols/diagonals, and draw resolution.\n` +
-                    `> ${BULLET_EMOJI} **Blackjack (${prefix}blackjack [bet] / ${prefix}bj):** Casino blackjack table against Athena dealer with Hit, Stand, Double Down, insurance, and 3:2 natural payouts.\n` +
-                    `> ${BULLET_EMOJI} **Multiplayer Trivia Arena (${prefix}trivia [category]):** 4-choice timed tournament across Anime, Gaming, Tech, Science & History with coin rewards.\n` +
-                    `> ${BULLET_EMOJI} **Arcade Stats HUD (${prefix}arcadestats [@user]):** Tracks total matches played, win streaks, win rates, and net coin profits.\n\n` +
-                    `> -# **__Usage Syntax:__**\n` +
-                    `> ${BULLET_EMOJI} \`${prefix}tictactoe @user\` (or \`${prefix}ttt\`) — Challenge another member to 3x3 Tic-Tac-Toe.\n` +
-                    `> ${BULLET_EMOJI} \`${prefix}blackjack [wager]\` — Play high-stakes casino blackjack against Athena.\n` +
-                    `> ${BULLET_EMOJI} \`${prefix}trivia [anime|gaming|tech|science]\` — Start timed trivia tournament.\n` +
-                    `> ${BULLET_EMOJI} \`${prefix}arcadestats [@user]\` — View detailed arcade and casino records.`;
+              } else if (['arcade', 'casino', 'games', 'mines', 'crash', 'highlow', 'scratch', 'dice', 'zoo', 'battle', 'lottery', 'rps', 'connect4', 'tictactoe', 'ttt', 'arcadestats'].includes(targetCmd.name)) {
+                  descContent = `Components V2 Arcade, Casino & OwO Adventure Matrix with interactive buttons, wager multipliers, crewed battles, and coin payouts.\n\n` +
+                    `> -# <a:uptime:1552608831060844575> **__Casino, Mines & OwO Suite:__**\n` +
+                    `> ${BULLET_EMOJI} **Minesweeper (${prefix}mines [bet|all|free] [bombs]):** 4x4 bomb grid (1-10 bombs), climbing multipliers & live Cash Out.\n` +
+                    `> ${BULLET_EMOJI} **Crash / High-Low / Scratch (${prefix}crash, ${prefix}highlow, ${prefix}scratch):** Stage rocket up to 20x, card streak 5x exact, & 3x3 instant tickets (supports \`all\`, \`half\`, \`1k\`).\n` +
+                    `> ${BULLET_EMOJI} **OwO Zoo, Battle & Lottery (${prefix}zoo, ${prefix}battle, ${prefix}lottery):** Catch creatures in \`${prefix}hunt\`/\`${prefix}fish\`, battle PvE Bosses or \`@user\` PvP, & enter the server jackpot.\n` +
+                    `> ${BULLET_EMOJI} **Table & Board Games (${prefix}dice, ${prefix}rps, ${prefix}c4, ${prefix}ttt, ${prefix}bj, ${prefix}roul, ${prefix}slots, ${prefix}cf):** Full AI & PvP multiplayer support plus **${prefix}arcadestats**.\n\n` +
+                    `> -# **__Quick Examples:__**\n` +
+                    `> ${BULLET_EMOJI} \`${prefix}casino\` — Open the one-click Quick-Launch hub.\n` +
+                    `> ${BULLET_EMOJI} \`${prefix}mines 250 4\` · \`${prefix}crash all\` · \`${prefix}highlow half\` · \`${prefix}scratch 500\`\n` +
+                    `> ${BULLET_EMOJI} \`${prefix}zoo\` · \`${prefix}battle [@user] [bet]\` · \`${prefix}lottery [amt|draw]\` · \`${prefix}dice [pick|@user] [bet]\``;
               } else if (targetCmd.name === "family" || targetCmd.name === "tree" || targetCmd.name === "marry" || targetCmd.name === "adopt" || targetCmd.name === "disown" || targetCmd.name === "divorce") {
                   descContent = `Family Tree & Kinship Dynasty Engine - Build, expand, and visualize server family lineages with marriages, adoptions, and generational trees.\n\n` +
                     `> -# <a:uptime:1552608831060844575> **__Kinship System Architecture:__**\n` +
@@ -1799,8 +1798,8 @@ export const commands = [
           usageText = `${prefix}rp [action|profile|duo|bio|marry|divorce|top|actions|routes] / ${prefix}roleplay / ${prefix}affinity <@user>`;
         } else if (targetCmd.name === "meme" || targetCmd.name === "memegen" || targetCmd.name === "caption" || targetCmd.name === "filter") {
           usageText = `${prefix}meme <template> [top text] | [bottom text] / ${prefix}caption <text> / ${prefix}filter <name>`;
-        } else if (targetCmd.name === "arcade" || targetCmd.name === "tictactoe" || targetCmd.name === "ttt" || targetCmd.name === "arcadestats") {
-          usageText = `${prefix}tictactoe @user / ${prefix}ttt @user / ${prefix}blackjack [bet] / ${prefix}trivia [category] / ${prefix}arcadestats [@user]`;
+        } else if (['arcade', 'casino', 'games', 'mines', 'crash', 'highlow', 'scratch', 'dice', 'zoo', 'battle', 'lottery', 'rps', 'connect4', 'tictactoe', 'ttt', 'arcadestats'].includes(targetCmd.name)) {
+          usageText = `${prefix}casino / ${prefix}mines [bet|free] [bombs] / ${prefix}crash <bet> / ${prefix}highlow <bet> / ${prefix}scratch <bet> / ${prefix}zoo / ${prefix}battle [@user] [bet] / ${prefix}lottery [amt|draw] / ${prefix}dice [pick|@user] [bet] / ${prefix}rps [@user|bet] / ${prefix}c4 [@user] / ${prefix}ttt @user / ${prefix}arcadestats`;
         } else if (targetCmd.name === "family" || targetCmd.name === "tree" || targetCmd.name === "marry" || targetCmd.name === "adopt" || targetCmd.name === "disown" || targetCmd.name === "divorce") {
           usageText = `${prefix}family [@user] / ${prefix}tree / ${prefix}marry @user [ring] / ${prefix}divorce / ${prefix}adopt @user / ${prefix}disown @user`;
         } else if (targetCmd.name === "soundboard" || targetCmd.name === "sfx" || targetCmd.name === "radio" || targetCmd.name === "uploadsound" || targetCmd.name === "stopsound") {
@@ -2444,18 +2443,17 @@ export const commands = [
             `> ${BULLET_EMOJI} \`${prefix}meme list\` — Browse all 25+ available meme templates.\n` +
             `> ${BULLET_EMOJI} \`${prefix}caption <text>\` — Add top caption to image attachment or mentioned user's avatar.\n` +
             `> ${BULLET_EMOJI} \`${prefix}filter <deepfry|glitch|grayscale|sepia|invert|pixelate|polaroid>\` — Apply visual FX shader.`;
-        } else if (targetCmd.name === "arcade" || targetCmd.name === "tictactoe" || targetCmd.name === "ttt" || targetCmd.name === "arcadestats") {
-          descContent = `Components V2 Arcade & Casino Matrix featuring interactive button-based mini-games, competitive leaderboards, and coin wagers.\n\n` +
-            `> -# <a:uptime:1552608831060844575> **__Arcade Games Suite:__**\n` +
-            `> ${BULLET_EMOJI} **Tic-Tac-Toe (${prefix}tictactoe @user / ${prefix}ttt):** Live 3x3 interactive button grid with move timers, win detection across rows/cols/diagonals, and draw resolution.\n` +
-            `> ${BULLET_EMOJI} **Blackjack (${prefix}blackjack [bet] / ${prefix}bj):** Casino blackjack table against Athena dealer with Hit, Stand, Double Down, insurance, and 3:2 natural payouts.\n` +
-            `> ${BULLET_EMOJI} **Multiplayer Trivia Arena (${prefix}trivia [category]):** 4-choice timed tournament across Anime, Gaming, Tech, Science & History with coin rewards.\n` +
-            `> ${BULLET_EMOJI} **Arcade Stats HUD (${prefix}arcadestats [@user]):** Tracks total matches played, win streaks, win rates, and net coin profits.\n\n` +
-            `> -# **__Usage Syntax:__**\n` +
-            `> ${BULLET_EMOJI} \`${prefix}tictactoe @user\` (or \`${prefix}ttt\`) — Challenge another member to 3x3 Tic-Tac-Toe.\n` +
-            `> ${BULLET_EMOJI} \`${prefix}blackjack [wager]\` — Play high-stakes casino blackjack against Athena.\n` +
-            `> ${BULLET_EMOJI} \`${prefix}trivia [anime|gaming|tech|science]\` — Start timed trivia tournament.\n` +
-            `> ${BULLET_EMOJI} \`${prefix}arcadestats [@user]\` — View detailed arcade and casino records.`;
+        } else if (['arcade', 'casino', 'games', 'mines', 'crash', 'highlow', 'scratch', 'dice', 'zoo', 'battle', 'lottery', 'rps', 'connect4', 'tictactoe', 'ttt', 'arcadestats'].includes(targetCmd.name)) {
+          descContent = `Components V2 Arcade, Casino & OwO Adventure Matrix with interactive buttons, wager multipliers, crewed battles, and coin payouts.\n\n` +
+            `> -# <a:uptime:1552608831060844575> **__Casino, Mines & OwO Suite:__**\n` +
+            `> ${BULLET_EMOJI} **Minesweeper (${prefix}mines [bet|all|free] [bombs]):** 4x4 bomb grid (1-10 bombs), climbing multipliers & live Cash Out.\n` +
+            `> ${BULLET_EMOJI} **Crash / High-Low / Scratch (${prefix}crash, ${prefix}highlow, ${prefix}scratch):** Stage rocket up to 20x, card streak 5x exact, & 3x3 instant tickets (supports \`all\`, \`half\`, \`1k\`).\n` +
+            `> ${BULLET_EMOJI} **OwO Zoo, Battle & Lottery (${prefix}zoo, ${prefix}battle, ${prefix}lottery):** Catch creatures in \`${prefix}hunt\`/\`${prefix}fish\`, battle PvE Bosses or \`@user\` PvP, & enter the server jackpot.\n` +
+            `> ${BULLET_EMOJI} **Table & Board Games (${prefix}dice, ${prefix}rps, ${prefix}c4, ${prefix}ttt, ${prefix}bj, ${prefix}roul, ${prefix}slots, ${prefix}cf):** Full AI & PvP multiplayer support plus **${prefix}arcadestats**.\n\n` +
+            `> -# **__Quick Examples:__**\n` +
+            `> ${BULLET_EMOJI} \`${prefix}casino\` — Open the one-click Quick-Launch hub.\n` +
+            `> ${BULLET_EMOJI} \`${prefix}mines 250 4\` · \`${prefix}crash all\` · \`${prefix}highlow half\` · \`${prefix}scratch 500\`\n` +
+            `> ${BULLET_EMOJI} \`${prefix}zoo\` · \`${prefix}battle [@user] [bet]\` · \`${prefix}lottery [amt|draw]\` · \`${prefix}dice [pick|@user] [bet]\``;
         } else if (targetCmd.name === "family" || targetCmd.name === "tree" || targetCmd.name === "marry" || targetCmd.name === "adopt" || targetCmd.name === "disown" || targetCmd.name === "divorce") {
           descContent = `Family Tree & Kinship Dynasty Engine - Build, expand, and visualize server family lineages with marriages, adoptions, and generational trees.\n\n` +
             `> -# <a:uptime:1552608831060844575> **__Kinship System Architecture:__**\n` +
@@ -3620,11 +3618,11 @@ export const helpModules = [
     "`!inv / !inventory [@user]` - Backpack tracker for crates, gear & active booster buffs `[Public]`",
     "`!open <crate>` - Unbox mystery crates & relic urns for jackpot coin drops `[Public]`",
     "`!use <booster>` - Consume luck clovers, charms, or cooldown hourglasses `[Public]`",
-    "`!slots <bet>` - High-stakes 3-reel animated casino slot machine `[Public]`",
-    "`!hunt / !h` - Track and capture wildlife for coin bounties `[Public]`",
-    "`!fish / !f` - Cast fishing line into ocean depths for rare catches `[Public]`",
-    "`!mine / !m` - Excavate subterranean shafts for gold and cut gemstones `[Public]`",
-    "`!coinflip <heads|tails> <bet>` - Double or nothing 50/50 coin wager `[Public]`",
+    "`!slots <bet|all|half>` - 3-reel OwO casino slot machine with Luck Charm buffs `[Public]`",
+    "`!hunt / !h` - Track wildlife for coin bounties & add catches to your `!zoo` `[Public]`",
+    "`!fish / !f` - Cast fishing line into ocean depths & capture species for `!zoo` `[Public]`",
+    "`!mine / !m` - Excavate subterranean shafts for gold & gems (`!mines` for Casino grid) `[Public]`",
+    "`!coinflip / !cf [h|t] <bet|all|half>` - Double or nothing OwO coin wager `[Public]`",
     "`!blackjack / !bj <bet>` - Interactive Blackjack with Components V2 buttons & 2.5x natural payouts `[Public]`",
     "`!roulette / !roul <bet> <space>` - European roulette wheel betting (Red, Black, Green, Even, Odd, 0-36) `[Public]`",
     "`!trivia / !quiz [wager]` - Interactive 4-choice knowledge tournament with coin rewards `[Public]`",
@@ -3721,32 +3719,38 @@ export const helpModules = [
     "`!app` - Manage Staff Application system `[Extra Owner]`"
   ] },
   { id: 'roleplay', category: 'ENTERTAINMENT & ARCADE', shortLabel: 'Roleplay', label: 'Roleplay & Affinity Matrix', emoji: 'roleplay', commands: [
-    "`!rp / !roleplay` - Complete Athena Roleplay & Affinity Engine (86+ public actions, greetings, profiles, duo matrix, marriages) `[Public]`",
-    "`!rp actions [category]` - Browse all 86+ actions (`social`, `affection`, `playful`, `combat`, `reaction`) `[Public]`",
-    "`!rp profile [@user] / !rp stats / !rp bio <text>` - Roleplay profile card, bio & partner rankings `[Public]`",
-    "`!rp duo <@user> / !affinity <@user>` - Interactive Duo Affinity Matrix, bond meter & shared dynamics `[Public]`",
-    "`!rp top [overall|duos] / !rp marry @user / !rp divorce` - Leaderboards & marriage registry `[Public]`",
-    "`!rp routes / !gif <request> [@user]` - 8 federated GIF providers & animated GIF search `[Public]`",
-    "`!rpgrant / !rpnp <@user|server|global> [dur]` - Grant or revoke **no-prefix** public RP (individual, server, or global) `[Bot Owner]`",
+    "`!rp / !roleplay` - 86+ public RP/social actions, profiles, duo matrix & marriages `[Public]`",
+    "`!rp actions [category]` - Browse actions (`social`, `affection`, `playful`, `combat`, `reaction`) `[Public]`",
+    "`!rp profile [@user] / !rp stats / !rp bio <text>` - RP profile card, bio & rankings `[Public]`",
+    "`!rp duo <@user> / !affinity <@user>` - Duo Affinity Matrix & bond meter `[Public]`",
+    "`!rp top / !rp marry @user / !rp divorce / !rp routes / !gif <q>` - Leaderboards, rings & GIFs `[Public]`",
+    "`!rpgrant / !rpnp <@user|server|global> [dur]` - Grant/revoke no-prefix public RP `[Bot Owner]`",
     "",
-    "-# **__New Social, Greeting & Farewell Commands (+ All Aliases):__**",
-    "-# <a:target_blink:1565667466984554588> **__Greetings & Farewells:__** `wave` (`hi`, `hello`, `heyy`, `heya`, `hola`, `hii`), `bye` (`cya`, `seeya`, `farewell`, `later`, `peaceout`, `ttyl`), `gm` (`mornin`, `risenshine`), `gn` (`night`, `goodnight`, `sweetdreams`, `nite`), `sup` (`hey`, `yo`, `howdy`, `hru`, `whatsgood`), `wb` (`imback`, `backnow`).",
-    "-# <a:target_blink:1565667466984554588> **__Social Manners & Vibes:__** `ty` (`thanks`, `thankyou`, `thx`, `appreciate`), `yw` (`anytime`, `mypleasure`, `noprob`), `sorry` (`apologize`, `oops`, `forgiveme`, `mybad`, `sowwy`), `forgive` (`itsokay`, `allgood`), `bow` (`respect`, `curtsy`), `salute` (`o7`, `respects`), `clap` (`applaud`, `applause`, `bravo`, `encore`, `gg`), `fistbump` (`dap`, `brofist`, `bumpfist`), `handshake` (`shakehands`, `deal`, `truce`), `nod` (`agree`, `yep`, `mhm`, `facts`), `thumbsup` (`approve`, `nice`, `lgtm`), `coffee` (`tea`, `boba`, `latte`, `espresso`), `cheers` (`toast`, `clink`, `kanpai`), `celebrate` (`party`, `woohoo`, `confetti`, `hype`), `vibe` (`vibing`, `jam`, `groove`, `chill`), `pray` (`beg`, `plead`, `manifest`, `amen`), `lurk` (`peek`, `watching`, `stealth`).",
-    "-# <a:target_blink:1565667466984554588> **__Expressive & Affection:__** `think` (`wonder`, `hmm`, `ponder`, `thonk`), `wow` (`amazed`, `sparkle`, `jawdrop`, `stareyes`), `shock` (`gasp`, `shook`, `stunned`, `oof`), `sigh` (`exhausted`, `tired`, `phew`), `sing` (`karaoke`, `hum`), `comfort` (`soothe`, `cheerup`), `love` (`ily`, `adore`, `heart`, `luv`), `flex` (`pose`, `aura`, `chad`, `showoff`), `eyeroll` (`judge`, `bruh`, `really`), `peck` (`cheek`, `sweetpeck`).",
-    "-# <a:target_blink:1565667466984554588> **__Classic Roleplay & Combat:__** `hug`, `kiss`, `pat`, `cuddle`, `snuggle`, `holdhands`, `nuzzle`, `feed`, `headpat`, `smooch`, `nom`, `pull`, `poke`, `tickle`, `boop`, `bonk`, `highfive`, `dance`, `wink`, `spin`, `cheer`, `tease`, `chase`, `slap`, `bite`, `punch`, `yeet`, `shoot`, `bully`, `tableflip`, `glare`, `strike`, `push`, `dodge`, `cry`, `blush`, `pout`, `smug`, `shrug`, `stare`, `sleep`, `confused`, `yawn`, `laugh`, `smile`, `sip`, `run`, `facepalm`, `dizzy`, `cringe`.",
+    "-# **__Social, Greetings & Aliases:__**",
+    "-# <a:target_blink:1565667466984554588> **Greetings:** `wave` (`hi`,`hello`,`heyy`,`heya`,`hola`,`hii`), `bye` (`cya`,`seeya`,`farewell`,`later`,`peaceout`,`ttyl`), `gm` (`mornin`,`risenshine`), `gn` (`night`,`goodnight`,`sweetdreams`,`nite`), `sup` (`hey`,`yo`,`howdy`,`hru`,`whatsgood`), `wb` (`imback`,`backnow`).",
+    "-# <a:target_blink:1565667466984554588> **Manners & Vibes:** `ty` (`thanks`,`thankyou`,`thx`,`appreciate`), `yw` (`anytime`,`mypleasure`,`noprob`), `sorry` (`apologize`,`oops`,`forgiveme`,`mybad`,`sowwy`), `forgive` (`itsokay`,`allgood`), `bow` (`respect`,`curtsy`), `salute` (`o7`,`respects`), `clap` (`applaud`,`applause`,`bravo`,`encore`,`gg`), `fistbump` (`dap`,`brofist`,`bumpfist`), `handshake` (`shakehands`,`deal`,`truce`), `nod` (`agree`,`yep`,`mhm`,`facts`), `thumbsup` (`approve`,`nice`,`lgtm`), `coffee` (`tea`,`boba`,`latte`,`espresso`), `cheers` (`toast`,`clink`,`kanpai`), `celebrate` (`party`,`woohoo`,`confetti`,`hype`), `vibe` (`vibing`,`jam`,`groove`,`chill`), `pray` (`beg`,`plead`,`manifest`,`amen`), `lurk` (`peek`,`watching`,`stealth`).",
+    "-# <a:target_blink:1565667466984554588> **Expressive:** `think` (`wonder`,`hmm`,`ponder`,`thonk`), `wow` (`amazed`,`sparkle`,`jawdrop`,`stareyes`), `shock` (`gasp`,`shook`,`stunned`,`oof`), `sigh` (`exhausted`,`tired`,`phew`), `sing` (`karaoke`,`hum`), `comfort` (`soothe`,`cheerup`), `love` (`ily`,`adore`,`heart`,`luv`), `flex` (`pose`,`aura`,`chad`,`showoff`), `eyeroll` (`judge`,`bruh`,`really`), `peck` (`cheek`,`sweetpeck`).",
+    "-# <a:target_blink:1565667466984554588> **Classic RP:** `hug`, `kiss`, `pat`, `cuddle`, `snuggle`, `holdhands`, `nuzzle`, `feed`, `headpat`, `smooch`, `nom`, `pull`, `poke`, `tickle`, `boop`, `bonk`, `highfive`, `dance`, `wink`, `spin`, `cheer`, `tease`, `chase`, `slap`, `bite`, `punch`, `yeet`, `shoot`, `bully`, `tableflip`, `glare`, `strike`, `push`, `dodge`, `cry`, `blush`, `pout`, `smug`, `shrug`, `stare`, `sleep`, `confused`, `yawn`, `laugh`, `smile`, `sip`, `run`, `facepalm`, `dizzy`, `cringe`.",
     "",
-    "-# **__Clearance & No-Prefix Roleplay Access:__**",
-    "-# <a:target_blink:1565667466984554588> **Public Commands:** All 86+ Roleplay & Social commands are `[Public]` with prefix (`!hi`, `!bye`, `!gm`) — no Extra Owner required.",
-    "-# <a:target_blink:1565667466984554588> **No-Prefix Access (`Bot Owner Only`):** Only the **Bot Owner** can grant or revoke **no-prefix roleplay** (`rpgrant` / `rpnp`) for a **server** (`rpgrant server [id]`), an **individual user** (`rpgrant @user`), or **globally** (`rpgrant global`)."
+    "-# <a:target_blink:1565667466984554588> **Public Clearance:** All 86+ RP commands are `[Public]` with prefix — no Extra Owner required.",
+    "-# <a:target_blink:1565667466984554588> **No-Prefix (`Bot Owner Only`):** Only the **Bot Owner** can grant or revoke **no-prefix roleplay** (`rpgrant` / `rpnp`) for a **server**, **individual** user, or **globally**."
   ] },
   { id: 'arcade', category: 'ENTERTAINMENT & ARCADE', shortLabel: 'Casino', label: 'Arcade & Casino Matrix', emoji: 'arcade', commands: [
-    "`!tictactoe / !ttt @user` - Interactive 3x3 Tic-Tac-Toe battle with Components V2 buttons & move timers `[Public]`",
-    "`!blackjack / !bj [bet]` - High-stakes casino Blackjack against Athena with Hit, Stand, Double Down & insurance `[Public]`",
-    "`!roulette / !roul <bet> <space>` - European roulette wheel betting (Red, Black, Green, Even, Odd, 0-36) `[Public]`",
-    "`!coinflip <heads|tails> <bet>` - Double-or-nothing coin wager with real-time flip animations `[Public]`",
-    "`!trivia / !quiz [category]` - 4-choice timed tournament across Anime, Gaming, Tech, Science & History `[Public]`",
-    "`!arcadestats [@user]` - Comprehensive arcade & casino records, win streaks, win rates and net coin profit `[Public]`",
-    "`!balance / !bal [@user]` - View wallet coins, vault reserves, and leaderboard ranking `[Public]`",
+    "`!casino / !games` - Quick-Launch hub for all interactive casino & OwO games `[Public]`",
+    "`!mines [bet|all|free] [bombs]` - 4x4 Minesweeper grid with multipliers & live Cash Out `[Public]`",
+    "`!crash / !rocket <bet|all|half>` - Rocket multiplier climb up to 20x with Cash Out `[Public]`",
+    "`!highlow / !hl <bet|all|half>` - Card streak table: Higher, Lower, or Exact Same (5x) `[Public]`",
+    "`!scratch / !scard <bet|all|half>` - 3x3 Casino Scratch-Off ticket up to 8x jackpot `[Public]`",
+    "`!slots <bet|all|half>` - 3-reel OwO casino slot machine with Luck Charm buffs `[Public]`",
+    "`!coinflip / !cf [h|t] <bet|all|half>` - OwO double-or-nothing coin wager (defaults Heads) `[Public]`",
+    "`!dice [1-6|hi|lo|ev|od|@user] [bet]` - Solo 1d6 casino roll (5x exact) or `@user` 2d6 duel `[Public]`",
+    "`!blackjack / !bj [bet]` & `!roulette / !roul <bet> <space>` - Casino table classics `[Public]`",
+    "`!zoo [@user]` & `!battle [@user] [bet]` - OwO Menagerie from `!hunt`/`!fish` & Squad Arena `[Public]`",
+    "`!lottery [amount|draw]` - Server-wide jackpot ticket pool & live winner draw `[Public]`",
+    "`!rps [@user|bet]`, `!connect4 / !c4 [@user]` & `!tictactoe / !ttt @user` - AI & PvP games `[Public]`",
+    "`!trivia / !quiz [category]` - 4-choice timed quiz across Anime, Gaming, Tech & Science `[Public]`",
+    "`!arcadestats [@user]` & `!gamestats [@user]` - Full win/loss, streaks & net coin profit `[Public]`",
+    "`!balance / !bal / !cash [@user]` - View wallet coins, vault reserves, and ranking `[Public]`",
     "`!daily` - Claim daily coin stipend with consecutive streak multipliers `[Public]`",
     "`!pay @user <amount>` - Direct peer-to-peer coin transfers `[Public]`",
     "",

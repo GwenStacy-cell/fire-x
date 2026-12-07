@@ -1,6 +1,7 @@
 import { MessageFlags } from 'discord.js';
 import cv2 from '../cv2.js';
 import db from '../database.js';
+import { formatUserLink } from '../utils/helpers.js';
 import { 
   TICK_EMOJI, 
   WRONG_EMOJI, 
@@ -188,46 +189,49 @@ export const commands = [
       { name: 'user', description: 'View arcade stats for another member', type: 6, required: false }
     ],
 
-    async executePrefix(message, args) {
+    async executePrefix(message) {
       const target = message.mentions.users.first() || message.author;
-      const stats = db.getArcadeStats(message.guild.id, target.id);
-
-      const ttt = stats?.tictactoe || { wins: 0, losses: 0, ties: 0 };
-      const bj = stats?.blackjack || { wins: 0, losses: 0, ties: 0, profit: 0 };
-      const trv = stats?.trivia || { wins: 0, correct: 0, total: 0 };
-
-      return message.reply(cv2.panel(
-        `Arcade Telemetry Matrix | ${TICK_EMOJI}`,
-        `Competitive gaming statistics for <@${target.id}>:\n\n` +
-        `**__Tic-Tac-Toe:__**\n` +
-        `${BULLET_EMOJI} **Wins:** \`${ttt.wins}\` \u00b7 **Losses:** \`${ttt.losses}\` \u00b7 **Draws:** \`${ttt.ties}\`\n\n` +
-        `**__Blackjack Casino:__**\n` +
-        `${BULLET_EMOJI} **Wins:** \`${bj.wins}\` \u00b7 **Losses:** \`${bj.losses}\` \u00b7 **Net Earnings:** \`${(bj.profit || 0).toLocaleString()} Coins\`\n\n` +
-        `**__Trivia Arena:__**\n` +
-        `${BULLET_EMOJI} **Correct Answers:** \`${trv.correct}\` questions nailed`
-      ));
+      return message.reply(buildArcadeStatsPayload(message.guild, target));
     },
 
     async executeSlash(interaction) {
       const target = interaction.options.getUser('user') || interaction.user;
-      const stats = db.getArcadeStats(interaction.guild.id, target.id);
-
-      const ttt = stats?.tictactoe || { wins: 0, losses: 0, ties: 0 };
-      const bj = stats?.blackjack || { wins: 0, losses: 0, ties: 0, profit: 0 };
-      const trv = stats?.trivia || { wins: 0, correct: 0, total: 0 };
-
-      return interaction.reply(cv2.panel(
-        `Arcade Telemetry Matrix | ${TICK_EMOJI}`,
-        `Competitive gaming statistics for <@${target.id}>:\n\n` +
-        `**__Tic-Tac-Toe:__**\n` +
-        `${BULLET_EMOJI} **Wins:** \`${ttt.wins}\` \u00b7 **Losses:** \`${ttt.losses}\` \u00b7 **Draws:** \`${ttt.ties}\`\n\n` +
-        `**__Blackjack Casino:__**\n` +
-        `${BULLET_EMOJI} **Wins:** \`${bj.wins}\` \u00b7 **Losses:** \`${bj.losses}\` \u00b7 **Net Earnings:** \`${(bj.profit || 0).toLocaleString()} Coins\`\n\n` +
-        `**__Trivia Arena:__**\n` +
-        `${BULLET_EMOJI} **Correct Answers:** \`${trv.correct}\` questions nailed`
-      ));
+      return interaction.reply(buildArcadeStatsPayload(interaction.guild, target));
     }
   }
 ];
+
+function buildArcadeStatsPayload(guild, target) {
+  const stats = db.getArcadeStats(guild.id, target.id) || {};
+  const zoo = db.getUserZoo(guild.id, target.id);
+  const g = (k) => stats[k] || { wins: 0, losses: 0, ties: 0, profit: 0 };
+  const ttt = g('tictactoe');
+  const bj = g('blackjack');
+  const trv = stats.trivia || { wins: 0, correct: 0, total: 0 };
+
+  const fmtRec = (label, key) => {
+    const s = g(key);
+    const prof = s.profit || 0;
+    const pTxt = prof !== 0 ? ` (${prof >= 0 ? '+' : ''}${prof.toLocaleString()})` : '';
+    return `${BULLET_EMOJI} **${label}:** \`${s.wins || 0}W / ${s.losses || 0}L\`${pTxt}`;
+  };
+
+  return cv2.panel(
+    `Arcade & Casino Telemetry | ${TICK_EMOJI}`,
+    `Competitive records for ${formatUserLink(target, guild)}:\n\n` +
+    `**__Casino & Risk Suite:__**\n` +
+    `${fmtRec('Mines', 'mines')}\n` +
+    `${fmtRec('Crash', 'crash')}\n` +
+    `${fmtRec('High-Low', 'highlow')}\n` +
+    `${fmtRec('Scratch-Off', 'scratch')}\n` +
+    `${fmtRec('Coinflip', 'coinflip')} · **Slots:** \`${g('slots').wins || 0}W / ${g('slots').losses || 0}L\`\n` +
+    `${fmtRec('Blackjack', 'blackjack')} · **Dice:** \`${g('dice').wins || 0}W / ${g('dice').losses || 0}L\`\n\n` +
+    `**__OwO & Arena Modes:__**\n` +
+    `${fmtRec('Battle Arena', 'battle')}\n` +
+    `${fmtRec('Connect 4', 'connect4')} · **RPS:** \`${g('rps').wins || 0}W / ${g('rps').losses || 0}L\`\n` +
+    `${BULLET_EMOJI} **Tic-Tac-Toe:** \`${ttt.wins || 0}W / ${ttt.losses || 0}L / ${ttt.ties || 0}T\`\n` +
+    `${BULLET_EMOJI} **Trivia:** \`${trv.correct || 0}\` correct · **OwO Zoo:** \`${zoo.totalCaught || 0}\` caught (\`${(zoo.points || 0).toLocaleString()}\` pts)`
+  );
+}
 
 export default { commands };

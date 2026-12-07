@@ -4027,6 +4027,20 @@ export async function handleSecurityInteractions(interaction, guild) {
       }
     }
 
+    // Casino, Minesweeper & OwO Interactive Buttons (`cas:*`)
+    if (customId && customId.startsWith('cas:')) {
+      try {
+        const { handleCasinoInteraction } = await import('../utils/casinoGamesEngine.js');
+        const handled = await handleCasinoInteraction(interaction);
+        if (handled !== false) return;
+      } catch (err) {
+        console.error('[CasinoInteraction Error]', err);
+        if (!interaction.replied && !interaction.deferred) {
+          return interaction.reply({ content: '-# <a:exclamation_outline1:1565666739356827759> An error occurred in that casino action.', flags: MessageFlags.Ephemeral }).catch(() => null);
+        }
+      }
+    }
+
     // Arcade & Casino Games Interactive Buttons
     if (customId && customId.startsWith('arc:')) {
       try {

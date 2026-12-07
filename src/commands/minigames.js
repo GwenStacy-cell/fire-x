@@ -7,6 +7,8 @@ import {
 } from 'discord.js';
 import db from '../database.js';
 import cv2 from '../cv2.js';
+import { formatUserLink } from '../utils/helpers.js';
+import { BULLET_EMOJI, TICK_EMOJI } from '../utils/emojis.js';
 
 // ==========================================
 // BLACKJACK ENGINE
@@ -644,20 +646,22 @@ async function handleTrivia(ctx, user, wager = 0) {
 
 async function displayGameStats(ctx, user) {
   const stats = db.getMinigameStats(ctx.guild.id, user.id);
+  const zoo = db.getUserZoo(ctx.guild.id, user.id);
   const eco = db.getUserEconomy(ctx.guild.id, user.id);
   const netEarnings = (stats.totalWon || 0) - (stats.totalWagered || 0);
+  const wbg = stats.winsByGame || {};
 
   const container = cv2.info(
-    `Casino & Minigames Ledger`,
-    `Performance and tournament records for **${user.tag}**.\n\n` +
-    `-# \u2022 **Blackjack Victories:** \`${stats.blackjackWins || 0}\` wins\n` +
-    `-# \u2022 **Roulette Hits:** \`${stats.rouletteWins || 0}\` wins\n` +
-    `-# \u2022 **Trivia Trophies:** \`${stats.triviaWins || 0}\` tournament points\n\n` +
+    `Casino & Minigames Ledger | ${TICK_EMOJI}`,
+    `Performance and tournament records for ${formatUserLink(user, ctx.guild)}.\n\n` +
+    `-# ${BULLET_EMOJI} **Blackjack:** \`${stats.blackjackWins || 0}\` \u00b7 **Roulette:** \`${stats.rouletteWins || 0}\` \u00b7 **Trivia:** \`${stats.triviaWins || 0}\` wins\n` +
+    `-# ${BULLET_EMOJI} **Mines:** \`${wbg.mines || 0}\` \u00b7 **Crash:** \`${wbg.crash || 0}\` \u00b7 **High-Low:** \`${wbg.highlow || 0}\` \u00b7 **Scratch:** \`${wbg.scratch || 0}\` wins\n` +
+    `-# ${BULLET_EMOJI} **Coinflip:** \`${wbg.coinflip || 0}\` \u00b7 **Slots:** \`${wbg.slots || 0}\` \u00b7 **Dice:** \`${wbg.dice || 0}\` \u00b7 **Zoo Caught:** \`${zoo.totalCaught || 0}\`\n\n` +
     `**Financial Telemetry:**\n` +
-    `-# \u2022 **Total Wagered:** \`${(stats.totalWagered || 0).toLocaleString()}\` coins\n` +
-    `-# \u2022 **Total Won:** \`${(stats.totalWon || 0).toLocaleString()}\` coins\n` +
-    `-# \u2022 **Net Performance:** \`${netEarnings >= 0 ? `+${netEarnings.toLocaleString()}` : netEarnings.toLocaleString()}\` coins\n` +
-    `-# \u2022 **Active Balance:** \`${(eco.wallet || 0).toLocaleString()}\` in wallet`
+    `-# ${BULLET_EMOJI} **Total Wagered:** \`${(stats.totalWagered || 0).toLocaleString()}\` coins\n` +
+    `-# ${BULLET_EMOJI} **Total Won:** \`${(stats.totalWon || 0).toLocaleString()}\` coins\n` +
+    `-# ${BULLET_EMOJI} **Net Performance:** \`${netEarnings >= 0 ? `+${netEarnings.toLocaleString()}` : netEarnings.toLocaleString()}\` coins\n` +
+    `-# ${BULLET_EMOJI} **Active Balance:** \`${(eco.wallet || 0).toLocaleString()}\` coins`
   );
 
   return sendResponse(ctx, container);

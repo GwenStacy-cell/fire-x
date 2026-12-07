@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '08 December 2026',
+    version: 'v4.1.16',
+    author: 'Dev Prince',
+    headline: 'Casino Minesweeper, OwO Zoo, Battle Arena, Crash, High-Low & Arcade Expansion',
+    summary: 'Launched interactive 4x4 Minesweeper (!mines), Crash (!crash), High-Low (!highlow), Scratch-Off (!scratch), Solo/PvP Dice (!dice), Connect 4 (!c4), RPS (!rps), Server Lottery (!lottery), and full OwO progression connecting !hunt / !fish catches directly to !zoo and turn-based !battle — plus all/half/k wager parsing across !cf and !slots.',
+    whatsNew: [
+      { title: 'Casino Minesweeper & Table Suite (src/commands/casino.js & src/utils/casinoGamesEngine.js)', desc: 'Added !mines (4x4 button grid with 1-10 bombs, multiplier climb & live Cash Out), !crash (up to 20x stages), !highlow (streak card predictions & 5x exact Same), !scratch (3x3 interactive ticket up to 8x), !dice (solo 1-6/high/low/even/odd or @user 2d6 duel), !rps, !connect4 / !c4, and !casino launcher hub.' },
+      { title: 'OwO Zoo, Battle Arena & Lottery (src/database.js & economy.js)', desc: 'Recorded every !hunt & !fish capture into persistent !zoo menageries (with Sell Common / Sell All Zoo buttons), added PvE Boss & @user PvP turn-based !battle using your strongest creatures + shop gear, added !lottery ticket jackpots, and upgraded !cf / !slots / !bal with all/half/k bets & !cash/!cowoncy aliases.' }
+    ],
+    improvements: [
+      { title: 'Arcade Stats & Help Matrix Expansion (arcade.js, minigames.js, utility.js, helpers.js)', desc: 'Expanded Public command clearance, !arcadestats / !gamestats tracking across all new games, and updated !help Arcade & Casino Matrix and command explainers.' }
+    ],
+    fixes: []
+  },
+  {
+    date: '08 December 2026',
     version: 'v4.1.15',
     author: 'Dev Prince',
     headline: 'Interactive Reaction Buttons on Every RP Card (Solo, @Athena & Targeted)',
