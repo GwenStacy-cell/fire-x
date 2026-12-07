@@ -4154,7 +4154,6 @@ export function clearHelpSessionTimeout(messageId) {
 export function buildHelpSessionExpiredPayload(client, guildId, user, prefix = '!') {
   const guild = guildId ? (client?.guilds?.cache?.get(guildId) || null) : null;
   const userLink = formatUserLink(user, guild);
-  const version = CHANGELOG_ENTRIES[0]?.version || 'v4.1.9';
 
   const container = {
     type: 17,
@@ -4162,21 +4161,9 @@ export function buildHelpSessionExpiredPayload(client, guildId, user, prefix = '
       {
         type: 10,
         content:
-          `# ${NINJA_BULLET} Help Session Expired | ${WARN_EMOJI}\n` +
-          `> -# ${UPTIME_EMOJI} Hey ${userLink}, your interactive **Athena Prime Help Menu** was closed automatically after **1 minute of inactivity**.`
-      },
-      { type: 14, divider: true },
-      {
-        type: 10,
-        content:
-          `> -# ${BULLET_EMOJI} **Session Status:** Navigation buttons and category menus were closed to clear inactive controls.\n` +
-          `> -# ${BULLET_EMOJI} **Re-Open Menu:** Run \`${prefix}help\` (or \`/help\`) anytime to browse all **${helpModules.length} feature suites**.\n` +
-          `> -# ${BULLET_EMOJI} **Command Lookup & AI Guide:** Use \`${prefix}help <command>\` for syntax/aliases, or \`${prefix}athena <question>\` for instant interactive help.`
-      },
-      { type: 14, divider: true },
-      {
-        type: 10,
-        content: `-# **Athena Prime ${version} · Inactive Help Session Closed**`
+          `### ${getRandomHeadingGlyph()} Help Session Expired | ${WARN_EMOJI}\n` +
+          `> -# ${UPTIME_EMOJI} Hey ${userLink}, this menu was closed after **1 minute of inactivity**.\n` +
+          `> -# ${BULLET_EMOJI} Run \`${prefix}help\` or \`/help\` anytime to re-open the menu.`
       }
     ]
   };

@@ -16,6 +16,20 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '08 December 2026',
+    version: 'v4.1.11',
+    author: 'Dev Prince',
+    headline: 'Compact !help Session Expired CV2 Card',
+    summary: 'Condensed buildHelpSessionExpiredPayload() in src/commands/utility.js into a single compact CV2 card with a single-line ### heading, user notification, and !help / /help re-open hint (no dividers, footers, or AI guide text).',
+    whatsNew: [],
+    improvements: [
+      { title: 'Streamlined !help Expiry Notice (src/commands/utility.js)', desc: 'Replaced multi-section expiry text, dividers, and AI guide lines in buildHelpSessionExpiredPayload() with one concise 3-line CV2 container that keeps heading + warning emoji on a single line.' }
+    ],
+    fixes: [
+      { title: 'Prevented Help Session Expired heading wrap and vertical card bloat', desc: 'Switched from H1 (#) to compact H3 (###) and removed verbose bullets and version footer.' }
+    ]
+  },
+  {
+    date: '08 December 2026',
     version: 'v4.1.10',
     author: 'Dev Prince',
     headline: 'Compact & Clean @Athena Mention Greeting Card',
