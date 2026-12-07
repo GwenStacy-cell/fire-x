@@ -16,6 +16,20 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '08 December 2026',
+    version: 'v4.1.10',
+    author: 'Dev Prince',
+    headline: 'Compact & Clean @Athena Mention Greeting Card',
+    summary: 'Streamlined the bare @Athena mention card in src/events/messageCreate.js into a smaller, concise single-container CV2 reply showing only the user greeting, server prefix, !help / !about shortcuts, and compact Help Menu + Close buttons without AI details or heavy text blocks.',
+    whatsNew: [],
+    improvements: [
+      { title: 'Minimal Bare Mention Card (src/events/messageCreate.js)', desc: 'Removed verbose bullet sections, thumbnail wrapping, and AI assistant links from buildBotMentionGreetingPayload(), keeping one compact CV2 card with Help Menu and Close buttons.' }
+    ],
+    fixes: [
+      { title: 'Fixed oversized multi-row @Athena ping card wrapping cleanly across desktop & mobile views', desc: 'Condensed greeting text to two clean subtext lines with two single-row buttons.' }
+    ]
+  },
+  {
+    date: '08 December 2026',
     version: 'v4.1.9',
     author: 'Dev Prince',
     headline: 'Ptero-Primary Safe Persistence, Real Discord DB Backup Files, Helpful @Athena Intro, 1m !help Session Expiry & 10s Unknown-Command Cleanup',

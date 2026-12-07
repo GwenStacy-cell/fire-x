@@ -22,7 +22,7 @@ import { buildAutoReplyPreview } from '../commands/trigger.js';
 import { handleCountingMessage } from '../utils/countingEngine.js';
 import { scanForPhishing } from '../utils/phishingShield.js';
 import { scanToxicityAndSentiment } from '../utils/ai.js';
-import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WARN_EMOJI, UPTIME_EMOJI, NINJA_BULLET, NINJA_BULLET_RTL, NAV_EMOJI_IDS } from '../utils/emojis.js';
+import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WARN_EMOJI, UPTIME_EMOJI, NAV_EMOJI_IDS } from '../utils/emojis.js';
 import { recordCommandExecution } from '../utils/liveOpsMonitor.js';
 import { scheduleStickyRepost } from '../utils/stickyEngine.js';
 
@@ -30,50 +30,30 @@ export function buildBotMentionGreetingPayload(client, guild, author, prefix = '
   const userLink = formatUserLink(author, guild);
   const botName = client?.user?.username || 'Athena Prime';
   const uniqueCmdCount = commandMap ? (new Set(commandMap.values()).size || 394) : 394;
-  const avatarUrl = typeof client?.user?.displayAvatarURL === 'function'
-    ? client.user.displayAvatarURL({ extension: 'png', size: 128 })
-    : null;
-
-  const introSection = {
-    type: 9,
-    components: [{
-      type: 10,
-      content:
-        `# ${NINJA_BULLET} ${botName} · Quick-Start Guide | ${TICK_EMOJI}\n` +
-        `> -# ${UPTIME_EMOJI} Hi ${userLink}! I'm **Athena Prime**, running **${uniqueCmdCount}+ commands** for security, AI guidance, voice automation, and community management.`
-    }]
-  };
-  if (avatarUrl && /^https?:\/\//i.test(avatarUrl)) {
-    introSection.accessory = { type: 11, media: { url: avatarUrl } };
-  }
 
   const container = {
     type: 17,
     components: [
-      introSection,
-      { type: 14, divider: true },
       {
         type: 10,
         content:
-          `> -# ${BULLET_EMOJI} **Browse Commands:** \`${prefix}help\` (or \`/help\`) — Interactive menu across all suites.\n` +
-          `> -# ${BULLET_EMOJI} **Ask AI Assistant:** \`${prefix}athena <question>\` — Check availability & easy step-by-step usage.\n` +
-          `> -# ${BULLET_EMOJI} **Info & Telemetry:** \`${prefix}about\` · \`${prefix}botstats\` · \`${prefix}ping\`\n` +
-          `> -# ${BULLET_EMOJI} **Server Prefix:** \`${prefix}\` — Admins can explore \`${prefix}security\`, \`${prefix}automod\`, \`${prefix}welcome\`, and \`${prefix}serverstats\`.`
+          `### ${getRandomHeadingGlyph()} ${botName} | ${TICK_EMOJI}\n` +
+          `> -# ${UPTIME_EMOJI} Hi ${userLink}! My prefix in this server is \`${prefix}\` (${uniqueCmdCount}+ commands ready).\n` +
+          `> -# ${BULLET_EMOJI} Use \`${prefix}help\` (or \`/help\`) to browse commands, or \`${prefix}about\` for bot info.`
+      },
+      { type: 14, divider: true },
+      {
+        type: 1,
+        components: [
+          { type: 2, custom_id: 'about:help', label: 'Help Menu', style: 2 },
+          { type: 2, custom_id: 'about:close', label: 'Close', style: 2, emoji: { id: NAV_EMOJI_IDS.DELETE } }
+        ]
       }
     ]
   };
 
-  const actionRow = {
-    type: 1,
-    components: [
-      { type: 2, custom_id: 'about:help', label: 'Command Menu', style: 2 },
-      { type: 2, custom_id: 'about:athena', label: 'AI Guide Hub', style: 2 },
-      { type: 2, custom_id: 'about:close', label: 'Close', style: 2, emoji: { id: NAV_EMOJI_IDS.DELETE } }
-    ]
-  };
-
   return cv2.sanitizeCV2Payload({
-    components: [container, actionRow],
+    components: [container],
     flags: MessageFlags.IsComponentsV2
   });
 }
