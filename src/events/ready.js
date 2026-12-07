@@ -567,18 +567,20 @@ export default {
       }
     }, 180000); // Check every 3 minutes
 
-    // Server Stats auto-update loop (runs every 6 minutes to stay under Discord rate limits)
-    setInterval(async () => {
+    // Server Stats auto-update loop (initial sync 15s after boot + 6-minute forced refresh to prevent status expiry)
+    const runServerStatsSync = async () => {
       for (const [guildId, guild] of client.guilds.cache) {
         try {
           const stats = db.getServerStats(guildId);
           if (!stats) continue;
-          await updateServerStatsChannels(guild, stats);
-        } catch (e) {
+          await updateServerStatsChannels(guild, stats, { force: true });
+        } catch {
           // Ignore API errors
         }
       }
-    }, 6 * 60 * 1000); // 6 minutes
+    };
+    setTimeout(() => runServerStatsSync().catch(() => null), 15000).unref?.();
+    setInterval(() => runServerStatsSync().catch(() => null), 6 * 60 * 1000);
 
     // JTC Lobby Voice Status Sync + Empty Temp-Room Sweeper Watchdog
     const runJtcEmptyRoomSweeper = async () => {

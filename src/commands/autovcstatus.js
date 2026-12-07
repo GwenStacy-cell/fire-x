@@ -54,7 +54,7 @@ function isProtectedVoiceChannel(vc, guildId, cfg, botVcId, serverStats) {
   if (vc.id === cfg?.homeVcId || vc.id === botVcId) return true;
   if (vc.name && vc.name.toLowerCase().includes('home')) return true;
   if (db.isJtcInfrastructure(guildId, vc.id)) return true;
-  if (serverStats?.mode === 'status' && (vc.id === serverStats.serverStatsId || vc.id === serverStats.voiceStatsId)) {
+  if (serverStats && [serverStats.serverStatsId, serverStats.voiceStatsId, serverStats.humansId, serverStats.botsId, serverStats.boosterId, serverStats.totalId].includes(vc.id)) {
     return true;
   }
   return false;

@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '07 December 2026',
+    version: 'v4.1.6',
+    headline: 'Bulletproof Server Statistics VC Status Updates, REST Online Counts & Cloud Sync Guard',
+    summary: 'Fixed the "Server Statistics" voice channel not displaying or losing its status subtitle while "Voice Statistics" showed live counts. Added REST ?with_counts=true online member detection (fixing PresenceManager: 0 returning Online: 2), non-starving presence throttling with change-dedupe & 4.5-minute periodic re-assertion, startup sync in ready.js, and per-guild serverStats:<guildId> conflict-safe MongoDB persistence.',
+    whatsNew: [
+      { title: 'Reliable Server & Voice Statistics Channels (src/commands/serverstats.js & ready.js)', desc: 'Replaced presence-cache-only online detection (which undercounted to 2 when PresenceManager is 0) with 20s-cached REST ?with_counts=true approximate counts, fixed infinite clearTimeout debounce starvation on presenceUpdate bursts, skipped duplicate identical REST PUTs within 4.5m while periodically force-refreshing on boot and every 6m, and added partial channel error reporting.' },
+      { title: 'Conflict-Safe Per-Guild Server Stats Persistence (src/database.js & mongoSync.js)', desc: 'db.saveServerStats() and db.deleteServerStats() now stamp serverStats:<guildId> timestamps, flush synchronously via flushSync(), and persist immediately via serialized syncServerStatsToMongoNow() with bidirectional timestamp conflict protection in hydrateFromMongo() and pushToMongo().' }
+    ],
+    improvements: [
+      { title: 'Protected All Configured Stats VCs (src/commands/autovcstatus.js)', desc: 'autovcstatus now excludes all configured serverStats channels regardless of mode metadata.' }
+    ],
+    fixes: [
+      { title: 'Fixed Server Statistics channel status reverting to old deleted classic channel IDs or going blank due to PresenceManager: 0 / rate-limit starvation.' }
+    ]
+  },
+  {
+    date: '07 December 2026',
     version: 'v4.1.5',
     headline: 'Live 394+ Command & Feature Introspection for !athena Guide Matrix',
     summary: 'Overhauled !athena (src/commands/athena.js, botGuideKnowledge.js, codebaseKnowledge.js) to replace static 250/254/257+ command counts with live registry stats (394+ unique commands & 1,445+ triggers across 25 suites), merge all dynamically loaded commands & factory roleplay commands, fix 133 false /slash availability claims against Discord\'s 100-slot global cap, check live runtime clearance and global disable state, and answer "available or not" & easy-usage queries cleanly without artificial sleep delays.',

@@ -1113,14 +1113,20 @@ class Database {
   }
 
   saveServerStats(guildId, data) {
+    if (!this.cache.serverStats) this.cache.serverStats = {};
     this.cache.serverStats[guildId] = data;
-    this.save();
+    this._touchDomain(`serverStats:${guildId}`);
+    this.flushSync();
+    import('./utils/mongoSync.js').then((m) => m.syncServerStatsToMongoNow?.(this, guildId)).catch(() => null);
+    return data;
   }
 
   deleteServerStats(guildId) {
-    if (this.cache.serverStats[guildId]) {
+    if (this.cache.serverStats && this.cache.serverStats[guildId]) {
       delete this.cache.serverStats[guildId];
-      this.save();
+      this._touchDomain(`serverStats:${guildId}`);
+      this.flushSync();
+      import('./utils/mongoSync.js').then((m) => m.syncServerStatsToMongoNow?.(this, guildId)).catch(() => null);
     }
   }
 

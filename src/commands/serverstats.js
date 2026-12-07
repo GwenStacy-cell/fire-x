@@ -71,27 +71,69 @@ export function toSansBold(text) {
   });
 }
 
-/**
- * Fetch and calculate 100% accurate live server statistics metrics.
- * Ensures presence cache is populated with withPresences: true,
- * combines real-time voice channel participants, and eliminates "Online: 0".
- */
-export async function getLiveStatsMetrics(guild) {
-  if (!guild) return { total: 0, bots: 0, humans: 0, boosters: 0, online: 1, vcUsers: 0, activeVcs: 0 };
+const restCountsCache = new Map(); // guildId -> { total, online, fetchedAt }
+const lastAppliedStatus = new Map(); // channelId -> { text, at }
+const lastRunAtByGuild = new Map(); // guildId -> ms timestamp
+const pendingUpdates = new Map(); // guildId -> { guild, timer }
+const REST_COUNTS_TTL_MS = 20 * 1000;
+const FORCE_REASSERT_MS = 4.5 * 60 * 1000;
 
-  // Fetch with presences if cache has fewer than 5 members
-  if (typeof guild.members?.fetch === 'function' && (!guild.presences?.cache?.size || guild.presences.cache.size < 5)) {
-    await guild.members.fetch({ withPresences: true }).catch(() => null);
+async function fetchGuildApproxCounts(guild) {
+  if (!guild?.id) return null;
+  const cached = restCountsCache.get(guild.id);
+  if (cached && (Date.now() - cached.fetchedAt) < REST_COUNTS_TTL_MS) {
+    return cached;
   }
 
-  const total = guild.memberCount || guild.members?.cache?.size || 0;
+  let approxTotal = 0;
+  let approxOnline = 0;
+  try {
+    if (typeof guild.client?.rest?.get === 'function') {
+      const raw = await guild.client.rest.get(`/guilds/${guild.id}?with_counts=true`).catch(() => null);
+      if (raw) {
+        approxTotal = Number(raw.approximate_member_count) || 0;
+        approxOnline = Number(raw.approximate_presence_count) || 0;
+      }
+    } else if (typeof guild.fetch === 'function') {
+      const fetched = await guild.fetch({ withCounts: true }).catch(() => null);
+      if (fetched) {
+        approxTotal = Number(fetched.approximateMemberCount) || 0;
+        approxOnline = Number(fetched.approximatePresenceCount) || 0;
+      }
+    }
+  } catch {}
+
+  if (approxTotal > 0 || approxOnline > 0) {
+    const entry = { total: approxTotal, online: approxOnline, fetchedAt: Date.now() };
+    restCountsCache.set(guild.id, entry);
+    return entry;
+  }
+  return cached || null;
+}
+
+/**
+ * Fetch and calculate accurate live server statistics metrics.
+ * Uses Discord REST `?with_counts=true` (avoiding broken PresenceManager: 0 cache sweeps)
+ * and combines voice channel state metrics without triggering Opcode 8 chunk storms.
+ */
+export async function getLiveStatsMetrics(guild, options = {}) {
+  if (!guild) return { total: 0, bots: 0, humans: 0, boosters: 0, online: 1, vcUsers: 0, activeVcs: 0 };
+
+  const includeMemberBreakdown = Boolean(options?.includeMemberBreakdown);
+  if (includeMemberBreakdown && typeof guild.members?.fetch === 'function' && ((guild.members?.cache?.size || 0) < Math.min(guild.memberCount || 0, 10))) {
+    await guild.members.fetch().catch(() => null);
+  }
+
+  const approx = await fetchGuildApproxCounts(guild);
+  const cachedMemberSize = guild.members?.cache?.size || 0;
+  const total = Math.max(guild.memberCount || 0, approx?.total || 0, cachedMemberSize);
   const bots = guild.members?.cache?.filter
     ? guild.members.cache.filter(member => member.user?.bot).size
     : Array.from(guild.members?.cache?.values() || []).filter(m => m?.user?.bot).length;
   const humans = Math.max(0, total - bots);
   const boosters = guild.premiumSubscriptionCount || 0;
 
-  // Accurate Online Count
+  // Accurate Online & Voice Counts
   const voiceCache = guild.voiceStates?.cache;
   const voiceMembers = new Set(
     voiceCache?.filter
@@ -103,21 +145,21 @@ export async function getLiveStatsMetrics(guild) {
     ? presenceCache.filter(p => p.status && p.status !== 'offline').size
     : Array.from(presenceCache?.values() || []).filter(p => p.status && p.status !== 'offline').length;
 
-  let online = onlineFromPresences;
+  let cacheOnline = onlineFromPresences;
   for (const vmId of voiceMembers) {
     const p = guild.presences?.cache?.get(vmId);
     if (!p || p.status === 'offline') {
-      online++;
+      cacheOnline++;
     }
   }
-
-  // Fallback: if online count is somehow 0, check cached members with presence, or ensure at least the voice count + bot (1)
-  if (online <= 0) {
-    const cachedOnline = guild.members?.cache?.filter
+  if (cacheOnline <= 0) {
+    const cachedPresenceMembers = guild.members?.cache?.filter
       ? guild.members.cache.filter(m => m.presence && m.presence.status !== 'offline').size
       : Array.from(guild.members?.cache?.values() || []).filter(m => m.presence && m.presence.status !== 'offline').length;
-    online = cachedOnline > 0 ? cachedOnline : Math.max(1, voiceMembers.size);
+    cacheOnline = Math.max(cachedPresenceMembers, voiceMembers.size);
   }
+
+  const online = Math.max(approx?.online || 0, cacheOnline, voiceMembers.size, 1);
 
   const vcUsers = voiceMembers.size;
   const activeVcs = new Set(
@@ -129,54 +171,85 @@ export async function getLiveStatsMetrics(guild) {
   return { total, bots, humans, boosters, online, vcUsers, activeVcs };
 }
 
-const updateTimers = new Map();
-
 /**
- * Schedule a debounced background server stats update for a guild.
- * Batch multiple event triggers (voice joins, presence shifts, member leaves)
- * into a single high-efficiency update 3 seconds later.
+ * Non-starving throttled background server stats scheduler.
+ * Coalesces rapid presenceUpdate bursts instead of indefinitely cancelling timers,
+ * and always reads fresh DB config when executing.
  */
 export function scheduleServerStatsUpdate(guild, reason = 'event') {
   if (!guild?.id) return;
   const stats = db.getServerStats(guild.id);
   if (!stats) return;
 
-  const existingTimer = updateTimers.get(guild.id);
-  if (existingTimer) clearTimeout(existingTimer);
+  const existing = pendingUpdates.get(guild.id);
+  if (existing) {
+    existing.guild = guild; // Refresh guild object without resetting timer (prevents starvation)
+    return;
+  }
+
+  const now = Date.now();
+  const lastRunAt = lastRunAtByGuild.get(guild.id) || 0;
+  const minCooldownMs = reason === 'presenceUpdate' ? 20000 : 3500;
+  const delayMs = Math.max(2500, Math.min(20000, (lastRunAt + minCooldownMs) - now));
 
   const timer = setTimeout(async () => {
-    updateTimers.delete(guild.id);
+    const entry = pendingUpdates.get(guild.id);
+    pendingUpdates.delete(guild.id);
+    const targetGuild = entry?.guild || guild;
+    const latestStats = db.getServerStats(targetGuild.id);
+    if (!latestStats) return;
+    lastRunAtByGuild.set(targetGuild.id, Date.now());
     try {
-      await updateServerStatsChannels(guild, stats);
-    } catch (err) {
-      // ignore
-    }
-  }, 3000); // 3 second debounce window
+      await updateServerStatsChannels(targetGuild, latestStats, { force: false });
+    } catch {}
+  }, delayMs);
 
-  updateTimers.set(guild.id, timer);
+  pendingUpdates.set(guild.id, { guild, timer });
 }
 
-export async function updateServerStatsChannels(guild, stats) {
-  if (!guild) return;
+export async function updateServerStatsChannels(guild, stats, options = {}) {
+  if (!guild) return { ok: false, skipped: true };
   if (!stats) stats = db.getServerStats(guild.id);
-  if (!stats) return;
+  if (!stats) return { ok: false, skipped: true };
 
-  const { total, bots, humans, boosters, online, vcUsers, activeVcs } = await getLiveStatsMetrics(guild);
+  const force = Boolean(options?.force);
+  const mode = stats.mode || (stats.serverStatsId || stats.voiceStatsId ? 'status' : 'classic');
+  const { total, bots, humans, boosters, online, vcUsers, activeVcs } = await getLiveStatsMetrics(guild, {
+    includeMemberBreakdown: mode !== 'status'
+  });
 
-  const mode = stats.mode || (stats.serverStatsId ? 'status' : 'classic');
+  lastRunAtByGuild.set(guild.id, Date.now());
 
   if (mode === 'status') {
-    // Exact bold formatting matching Image 1
     const serverStatus = `${BOUNCING_HEART} ${toSansBold('Online: ' + online)}  ${BOUNCING_HEART} ${toSansBold('Members: ' + total)}`;
     const voiceStatus = `${BOUNCING_HEART} ${toSansBold('VC Users: ' + vcUsers)}  ${BOUNCING_HEART} ${toSansBold('Active VC: ' + activeVcs)}`;
+    const now = Date.now();
 
-    if (stats.serverStatsId) {
-      await setVoiceChannelStatus(guild.client, stats.serverStatsId, serverStatus).catch(() => null);
-    }
-    if (stats.voiceStatsId) {
-      await setVoiceChannelStatus(guild.client, stats.voiceStatsId, voiceStatus).catch(() => null);
-    }
-    return;
+    const applyStatusIfDue = async (channelId, text, label) => {
+      if (!channelId) return false;
+      const ch = guild.channels?.cache?.get(channelId) || await guild.channels?.fetch?.(channelId).catch(() => null);
+      if (!ch) {
+        console.warn(`[ServerStats] Missing ${label} channel ${channelId} in guild ${guild.id}`);
+        return false;
+      }
+      const prev = lastAppliedStatus.get(channelId);
+      const staleDue = !prev || (now - prev.at >= FORCE_REASSERT_MS);
+      if (!force && prev && prev.text === text && !staleDue) {
+        return true;
+      }
+      const ok = await setVoiceChannelStatus(guild.client, channelId, text).catch(() => false);
+      if (ok) {
+        lastAppliedStatus.set(channelId, { text, at: Date.now() });
+      } else {
+        console.warn(`[ServerStats] Failed updating ${label} (${channelId}) in guild ${guild.id}`);
+      }
+      return ok;
+    };
+
+    const serverOk = stats.serverStatsId ? await applyStatusIfDue(stats.serverStatsId, serverStatus, 'Server Statistics') : false;
+    const voiceOk = stats.voiceStatsId ? await applyStatusIfDue(stats.voiceStatsId, voiceStatus, 'Voice Statistics') : false;
+
+    return { ok: Boolean(serverOk && voiceOk), serverOk, voiceOk };
   }
 
   // Classic Mode (Renamed channels)
@@ -338,8 +411,10 @@ export async function setupServerStatsChannels(guild, requestedMode = 'status', 
       const serverStatus = `${BOUNCING_HEART} ${toSansBold('Online: ' + online)}  ${BOUNCING_HEART} ${toSansBold('Members: ' + total)}`;
       const voiceStatus = `${BOUNCING_HEART} ${toSansBold('VC Users: ' + vcUsers)}  ${BOUNCING_HEART} ${toSansBold('Active VC: ' + activeVcs)}`;
 
-      await setVoiceChannelStatus(guild.client, serverStatsCh.id, serverStatus);
-      await setVoiceChannelStatus(guild.client, voiceStatsCh.id, voiceStatus);
+      const srvOk = await setVoiceChannelStatus(guild.client, serverStatsCh.id, serverStatus).catch(() => false);
+      const vcOk = await setVoiceChannelStatus(guild.client, voiceStatsCh.id, voiceStatus).catch(() => false);
+      if (srvOk) lastAppliedStatus.set(serverStatsCh.id, { text: serverStatus, at: Date.now() });
+      if (vcOk) lastAppliedStatus.set(voiceStatsCh.id, { text: voiceStatus, at: Date.now() });
 
       savedData = {
         mode: 'status',
@@ -452,7 +527,8 @@ export function buildServerStatsPanel(guild, stats, note = null) {
     )
   );
 
-  const total = guild.memberCount || guild.members.cache.size || 0;
+  const cachedApprox = restCountsCache.get(guild.id);
+  const total = Math.max(guild.memberCount || 0, cachedApprox?.total || 0, guild.members.cache.size || 0);
   const bots = guild.members.cache.filter(member => member.user?.bot).size;
   const humans = Math.max(0, total - bots);
   const boosters = guild.premiumSubscriptionCount || 0;
@@ -460,12 +536,12 @@ export function buildServerStatsPanel(guild, stats, note = null) {
   const onlinePresences = guild.presences?.cache 
     ? guild.presences.cache.filter(p => p.status && p.status !== 'offline').size 
     : (guild.members.cache.filter(m => m.presence && m.presence.status !== 'offline').size || 0);
-  let online = onlinePresences;
+  let cacheOnline = onlinePresences;
   for (const vmId of voiceMembers) {
     const p = guild.presences?.cache?.get(vmId);
-    if (!p || p.status === 'offline') online++;
+    if (!p || p.status === 'offline') cacheOnline++;
   }
-  if (online <= 0) online = Math.max(1, voiceMembers.size);
+  const online = Math.max(cachedApprox?.online || 0, cacheOnline, voiceMembers.size, 1);
   const vcUsers = voiceMembers.size;
   const activeVcs = new Set(guild.voiceStates.cache.map(vs => vs.channelId).filter(Boolean)).size;
 
@@ -576,7 +652,10 @@ export async function handleServerStatsInteraction(interaction) {
         stats = setupRes.savedData;
         note = 'Channels created and initialized to live member counts!';
       } else {
-        await updateServerStatsChannels(guild, stats);
+        const res = await updateServerStatsChannels(guild, stats, { force: true });
+        if (res && res.ok === false && (stats.mode === 'status' || stats.serverStatsId)) {
+          note = `Status sync partial: ${res.serverOk ? 'Server OK' : 'Server Statistics failed (missing/perms — run !serverstats setup)'} • ${res.voiceOk ? 'Voice OK' : 'Voice Statistics failed'}.`;
+        }
         stats.lastSyncedAt = Date.now();
         db.saveServerStats(guild.id, stats);
       }
@@ -785,7 +864,10 @@ export const commands = [
 
         let note = 'Channels refreshed with live server telemetry!';
         try {
-          await updateServerStatsChannels(message.guild, stats);
+          const res = await updateServerStatsChannels(message.guild, stats, { force: true });
+          if (res && res.ok === false && (stats.mode === 'status' || stats.serverStatsId)) {
+            note = `Status sync partial: ${res.serverOk ? 'Server OK' : 'Server Statistics failed (check channel or run !serverstats setup)'} • ${res.voiceOk ? 'Voice OK' : 'Voice Statistics failed'}.`;
+          }
         } catch (err) {
           note = 'Live counts verified! Note: Discord limits channel renames to 2 per 10 mins; pending updates apply on schedule.';
         }
@@ -920,7 +1002,10 @@ export const commands = [
 
         let note = 'Channels refreshed with live server telemetry!';
         try {
-          await updateServerStatsChannels(interaction.guild, stats);
+          const res = await updateServerStatsChannels(interaction.guild, stats, { force: true });
+          if (res && res.ok === false && (stats.mode === 'status' || stats.serverStatsId)) {
+            note = `Status sync partial: ${res.serverOk ? 'Server OK' : 'Server Statistics failed (check channel or run /serverstats setup)'} • ${res.voiceOk ? 'Voice OK' : 'Voice Statistics failed'}.`;
+          }
         } catch (err) {
           note = 'Live counts verified! Note: Discord limits channel renames to 2 per 10 mins; pending updates apply on schedule.';
         }

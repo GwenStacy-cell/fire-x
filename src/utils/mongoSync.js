@@ -305,6 +305,7 @@ export function snapshotCriticalLocalDomains(cache = {}) {
     stickyMessages: cloneDomainValue(safeCache.stickyMessages, {}),
     counting: cloneDomainValue(safeCache.counting, {}),
     guilds: cloneDomainValue(safeCache.guilds, {}),
+    serverStats: cloneDomainValue(safeCache.serverStats, {}),
     welcome: cloneDomainValue(safeCache.welcome, {}),
     leave: cloneDomainValue(safeCache.leave, {}),
     np: {
@@ -443,6 +444,29 @@ export function resolveCriticalDomainsWithPriority(db, localSnapshot, { coreDoc 
     }
   }
 
+  const serverStatsGids = new Set([
+    ...Object.keys(localSnapshot.serverStats || {}),
+    ...Object.keys(cache.serverStats || {}),
+    ...setupMap.keys()
+  ]);
+  if (!cache.serverStats || typeof cache.serverStats !== 'object') cache.serverStats = {};
+  for (const gid of serverStatsGids) {
+    const lTs = Number(localTs[`serverStats:${gid}`] || 0);
+    const sDoc = setupMap.get(String(gid));
+    const mTs = Number(sDoc?.serverStatsDomainUpdatedAt || remoteCoreTs[`serverStats:${gid}`] || 0);
+    if (lTs > mTs) {
+      if (localSnapshot.serverStats?.[gid] !== undefined) {
+        cache.serverStats[gid] = cloneDomainValue(localSnapshot.serverStats[gid], {});
+      } else {
+        delete cache.serverStats[gid];
+      }
+      domainsToPush.add(`serverStats:${gid}`);
+    } else if (sDoc && sDoc.serverStats !== undefined) {
+      if (sDoc.serverStats) cache.serverStats[gid] = cloneDomainValue(sDoc.serverStats, {});
+      else delete cache.serverStats[gid];
+    }
+  }
+
   // Merge domain timestamp map cleanly (preserve max timestamp per domain, retiring unscoped welcome/leave)
   const mergedTs = { ...remoteCoreTs };
   delete mergedTs.welcome;
@@ -459,6 +483,9 @@ export function resolveCriticalDomainsWithPriority(db, localSnapshot, { coreDoc 
     }
     if (sDoc?.leaveDomainUpdatedAt) {
       mergedTs[`leave:${gid}`] = Math.max(Number(mergedTs[`leave:${gid}`] || 0), Number(sDoc.leaveDomainUpdatedAt));
+    }
+    if (sDoc?.serverStatsDomainUpdatedAt) {
+      mergedTs[`serverStats:${gid}`] = Math.max(Number(mergedTs[`serverStats:${gid}`] || 0), Number(sDoc.serverStatsDomainUpdatedAt));
     }
   }
 
@@ -907,7 +934,7 @@ export async function hydrateFromMongo(db, statsDB = null) {
 
       // 26. Fail-Safe Recovery from Latest Cloud Backup Snapshot if any non-critical essential cache is missing
       const PROTECTED_DOMAIN_KEYS = new Set([
-        'botOwners', 'stickyMessages', 'tts', 'counting', 'guilds', 'welcome', 'leave', '_domainUpdatedAt',
+        'botOwners', 'stickyMessages', 'tts', 'counting', 'guilds', 'serverStats', 'welcome', 'leave', '_domainUpdatedAt',
         'npUsers', 'npServers', 'npManagers', 'npBannedUsers', 'npBannedCommands', 'npPaused',
         'backups', 'infraSnapshots', 'warnings'
       ]);
@@ -958,11 +985,13 @@ export async function hydrateFromMongo(db, statsDB = null) {
         const wlGuildIds = new Set();
         const countingGuildIds = new Set();
         const guildCfgIds = new Set();
+        const serverStatsGuildIds = new Set();
         for (const dKey of domainsToPush) {
           if (dKey.startsWith('welcome:')) wlGuildIds.add(dKey.slice(8));
           if (dKey.startsWith('leave:')) wlGuildIds.add(dKey.slice(6));
           if (dKey.startsWith('counting:')) countingGuildIds.add(dKey.slice(9));
           if (dKey.startsWith('guilds:')) guildCfgIds.add(dKey.slice(7));
+          if (dKey.startsWith('serverStats:')) serverStatsGuildIds.add(dKey.slice(12));
         }
         for (const gid of wlGuildIds) {
           await syncWelcomeLeaveToMongoNow(db, gid).catch(() => false);
@@ -972,6 +1001,9 @@ export async function hydrateFromMongo(db, statsDB = null) {
         }
         for (const gid of guildCfgIds) {
           await syncGuildConfigToMongoNow(db, gid).catch(() => false);
+        }
+        for (const gid of serverStatsGuildIds) {
+          await syncServerStatsToMongoNow(db, gid).catch(() => false);
         }
       }
 
@@ -1145,14 +1177,15 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
         adoptedDomains.push('stickyMessages');
       }
     }
-    // Per-guild welcome/leave adoption: never let updating Guild A overwrite a newer Guild B in Mongo
+    // Per-guild welcome/leave/serverStats adoption: never let updating Guild A overwrite a newer Guild B in Mongo
     const remoteSetups = await setupsCol.find(
       {},
-      { projection: { welcome: 1, leave: 1, welcomeDomainUpdatedAt: 1, leaveDomainUpdatedAt: 1 } }
+      { projection: { welcome: 1, leave: 1, serverStats: 1, welcomeDomainUpdatedAt: 1, leaveDomainUpdatedAt: 1, serverStatsDomainUpdatedAt: 1 } }
     ).toArray().catch(() => null);
     if (Array.isArray(remoteSetups)) {
       if (!cache.welcome || typeof cache.welcome !== 'object') cache.welcome = {};
       if (!cache.leave || typeof cache.leave !== 'object') cache.leave = {};
+      if (!cache.serverStats || typeof cache.serverStats !== 'object') cache.serverStats = {};
       for (const s of remoteSetups) {
         const gid = String(s._id);
         const rWelcTs = Number(s.welcomeDomainUpdatedAt || remoteTs[`welcome:${gid}`] || 0);
@@ -1170,6 +1203,14 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
           else delete cache.leave[gid];
           adoptedDomains.push(`leave:${gid}`);
           remoteTs[`leave:${gid}`] = rLeaveTs;
+        }
+        const rStatsTs = Number(s.serverStatsDomainUpdatedAt || remoteTs[`serverStats:${gid}`] || 0);
+        const lStatsTs = Number(localTs[`serverStats:${gid}`] || 0);
+        if (rStatsTs > lStatsTs) {
+          if (s.serverStats) cache.serverStats[gid] = s.serverStats;
+          else delete cache.serverStats[gid];
+          adoptedDomains.push(`serverStats:${gid}`);
+          remoteTs[`serverStats:${gid}`] = rStatsTs;
         }
       }
     }
@@ -1335,6 +1376,7 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
                 welcomeDomainUpdatedAt: Number(cache._domainUpdatedAt?.[`welcome:${gid}`] || 0),
                 leaveDomainUpdatedAt: Number(cache._domainUpdatedAt?.[`leave:${gid}`] || 0),
                 serverStats: cache.serverStats?.[gid] || null,
+                serverStatsDomainUpdatedAt: Number(cache._domainUpdatedAt?.[`serverStats:${gid}`] || 0),
                 jtc: cache.jtc?.[gid] || null,
                 tickets: cache.tickets?.[gid] || null,
                 verification: cache.verification?.[gid] || null,
@@ -2029,7 +2071,8 @@ export async function flushMongoSyncNow(db, statsDB = null, reason = 'Shutdown F
     // Settle any in-flight per-guild serialized writes before shutdown flush
     await Promise.allSettled([
       ...guildSyncQueues.values(),
-      ...countingSyncQueues.values()
+      ...countingSyncQueues.values(),
+      ...serverStatsSyncQueues.values()
     ]);
 
     // Immediately persist tiny critical domains FIRST (~50-100ms) so shutdown/restart
@@ -2545,6 +2588,65 @@ export async function syncGuildWelcomeFromMongoIfNewer(db, guildId) {
   } catch {
     return false;
   }
+}
+
+const serverStatsSyncQueues = new Map();
+
+/**
+ * Serialized immediate per-guild sync for Server Stats channels to MongoDB (`channel_setups` + `core_cache`).
+ * Prevents reboots or concurrent syncs from rolling back status-mode `serverStatsId`/`voiceStatsId` IDs.
+ */
+export async function syncServerStatsToMongoNow(db, guildId) {
+  if (!guildId || !db?.cache) return false;
+  const gid = String(guildId).trim();
+  if (!/^\d{15,22}$/.test(gid)) return false;
+  const prev = serverStatsSyncQueues.get(gid) || Promise.resolve(true);
+  const next = prev.catch(() => true).then(async () => {
+    try {
+      if (!getMongoUri()) return false;
+      if (!isConnected && !(await connectMongo())) return false;
+      if (!mongoDb || !db?.cache) return false;
+      const setupsCol = mongoDb.collection('channel_setups');
+      const coreCol = mongoDb.collection('core_cache');
+
+      if (!db.cache._domainUpdatedAt || typeof db.cache._domainUpdatedAt !== 'object') {
+        db.cache._domainUpdatedAt = {};
+      }
+      const sKey = `serverStats:${gid}`;
+      const sTs = Number(db.cache._domainUpdatedAt[sKey] || 0) || Date.now();
+      db.cache._domainUpdatedAt[sKey] = sTs;
+
+      await withMongoQuotaRetry('syncServerStatsToMongoNow', async () => {
+        await setupsCol.updateOne(
+          { _id: gid },
+          {
+            $set: {
+              serverStats: db.cache.serverStats?.[gid] || null,
+              serverStatsDomainUpdatedAt: sTs,
+              updatedAt: new Date().toISOString()
+            }
+          },
+          { upsert: true }
+        );
+        await coreCol.updateOne(
+          { _id: 'global_state' },
+          {
+            $set: {
+              [`_domainUpdatedAt.${sKey}`]: sTs,
+              updatedAt: new Date()
+            }
+          },
+          { upsert: true }
+        ).catch(() => null);
+      });
+      return true;
+    } catch (err) {
+      console.warn('[MongoSync] Error syncing serverStats state to MongoDB:', err?.message || err);
+      return false;
+    }
+  });
+  serverStatsSyncQueues.set(gid, next);
+  return next;
 }
 
 const countingSyncQueues = new Map();
