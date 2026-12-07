@@ -3,7 +3,7 @@ import { initRawTlsLane } from './src/utils/rawTlsBanLane.js';
 import { isBotOwnerSync } from './src/utils/helpers.js';
 import { checkAndInstallDependencies } from './src/autoInstall.js';
 checkAndInstallDependencies();
-import { Client, GatewayIntentBits, Partials, Collection, Options, Sweepers } from 'discord.js';
+import { Client, GatewayIntentBits, Partials, Collection, Options, Sweepers, ActivityType } from 'discord.js';
 
 import { CommandInteraction, MessageComponentInteraction, ModalSubmitInteraction } from 'discord.js';
 
@@ -24,6 +24,7 @@ import chalk from 'chalk';
 import path from 'path';
 import fs from 'fs';
 import db from './src/database.js';
+import { CHANGELOG_ENTRIES } from './src/utils/changelogData.js';
 import { Shoukaku, Connectors } from 'shoukaku';
 import { initConsoleRingBuffer, attachRuntimeDiagnosticsHooks } from './src/utils/pteroRuntime.js';
 
@@ -44,8 +45,20 @@ if (!token || token === 'YOUR_BOT_TOKEN_HERE') {
   process.exit(1);
 }
 
+const initialBootVersion = CHANGELOG_ENTRIES[0]?.version || 'v4.1.8';
+
 // Construct Client with proper Privileged Intents and Partials + Lightweight Memory Management
 const client = new Client({
+  presence: {
+    status: 'online',
+    activities: [
+      {
+        name: 'Custom Status',
+        type: ActivityType.Custom,
+        state: `Athena ${initialBootVersion} is now rolling out..`
+      }
+    ]
+  },
   intents: [
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMembers,        // Privileged Intent

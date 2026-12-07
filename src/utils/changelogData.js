@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '07 December 2026',
+    version: 'v4.1.8',
+    author: 'Dev Prince',
+    headline: 'Instant Custom Status Note Presence, Canonical Type-4 Payload & Shard Reconnect Recovery',
+    summary: 'Fixed Athena Prime\'s rotating custom status notes not appearing on Discord during/after restarts and MongoDB hydration by injecting initial ActivityType.Custom presence directly into the Gateway IDENTIFY handshake (index.js), starting startPresenceRotation() immediately in clientReady before slow 40s+ MongoDB hydration, switching to canonical name: "Custom Status", guarding {users} against unavailable guilds, adding 2.5s timeout protection on {commits}, and auto-restoring presence on shardReady and shardResume.',
+    whatsNew: [
+      { title: 'Zero-Delay Custom Status Presence & Reconnect Guard (index.js & src/events/ready.js)', desc: 'Added initial Gateway IDENTIFY presence in index.js and extracted startPresenceRotation() / applyPresenceNow() at the start of clientReady with shardReady and shardResume listeners so status notes never vanish during reboots, 15.65 MB MongoDB hydrations, or WebSocket reconnects.' }
+    ],
+    improvements: [
+      { title: 'Canonical ActivityType.Custom Schema & Non-Blocking Placeholders (src/events/ready.js)', desc: 'Unified Custom Status emission under name: "Custom Status" across rotation and ezal presence overrides, pre-warmed git commit counts with a 2.5s timeout fallback, prevented NaN in {users}, and isolated per-guild startup loops with try/catch.' }
+    ],
+    fixes: [
+      { title: 'Fixed Athena Prime custom status notes disappearing for 40-60s+ on boot or after shard reconnects', desc: 'Boot hydration latency, unattached shardResume listeners, and silent presence rejections no longer clear the bot profile note bubble.' }
+    ]
+  },
+  {
+    date: '07 December 2026',
     version: 'v4.1.7',
     author: 'Dev Prince',
     headline: 'Upgraded !about Command Card with Full Ecosystem Coverage & Interactive Controls',

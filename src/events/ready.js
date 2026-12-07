@@ -35,6 +35,134 @@ import { prewarmCanvasWorker } from '../utils/canvasWorkerHost.js';
 
 let runtimePresenceOverride = null; // { status, text, activityType, updatedAt }
 
+const CUSTOM_STATUS_TEMPLATES = [
+  'Athena {version} is now rolling out..',
+  'Word filter command renamed from !blacklist to !wordfilter / !wf',
+  'No of Git Commits Done so far - {commits}',
+  'Fully Armed !',
+  "Fortified by Athena's Firewall !",
+  'Truly Unbypassable',
+  'Athena Prime by, Dev Prince',
+  'Made in India | Challenging the World !',
+  'Use !help, to learn more',
+  'Trusted by {users} Users in {servers} Servers',
+  'Secured by | Zero Trust Architecture !',
+  "Will You Still Love Me When I'm No Longer, Young & Beautiful ?"
+];
+
+let statusIndex = 0;
+let cachedCommitsFallback = '2,216';
+let presenceRotationTimer = null;
+let activePresenceClient = null;
+let isApplyingPresence = false;
+const attachedPresenceClients = new WeakSet();
+
+function buildActivityPayload(text, activityType = ActivityType.Custom) {
+  const cleanText = String(text || '').trim().slice(0, 128);
+  if (!cleanText) return [];
+  if (activityType === ActivityType.Custom) {
+    return [{ name: 'Custom Status', type: ActivityType.Custom, state: cleanText }];
+  }
+  return [{ name: cleanText, type: activityType }];
+}
+
+async function resolveCustomStatusText(client, template) {
+  let stateStr = String(template || '');
+  if (stateStr.includes('{version}')) {
+    const currentVersion = CHANGELOG_ENTRIES[0]?.version || 'v4.1.8';
+    stateStr = stateStr.replaceAll('{version}', currentVersion);
+  }
+  if (stateStr.includes('{commits}')) {
+    const commits = await Promise.race([
+      getGitCommitCount().then((c) => {
+        if (c) cachedCommitsFallback = String(c);
+        return c || cachedCommitsFallback;
+      }).catch(() => cachedCommitsFallback),
+      new Promise((resolve) => setTimeout(() => resolve(cachedCommitsFallback), 2500))
+    ]);
+    stateStr = stateStr.replaceAll('{commits}', String(commits || cachedCommitsFallback));
+  }
+  if (stateStr.includes('{users}')) {
+    let totalUsers = 0;
+    const guilds = client?.guilds?.cache;
+    if (guilds && typeof guilds.values === 'function') {
+      for (const guild of guilds.values()) {
+        totalUsers += Number(guild?.memberCount) || 0;
+      }
+    }
+    stateStr = stateStr.replaceAll('{users}', totalUsers.toLocaleString('en-US'));
+  }
+  if (stateStr.includes('{servers}')) {
+    const count = Number(client?.guilds?.cache?.size) || 0;
+    stateStr = stateStr.replaceAll('{servers}', count.toLocaleString('en-US'));
+  }
+  return stateStr.trim().slice(0, 128);
+}
+
+export async function applyPresenceNow(client, { advance = false } = {}) {
+  if (!client?.user?.setPresence || isApplyingPresence) return false;
+  isApplyingPresence = true;
+  try {
+    if (advance) {
+      statusIndex = (statusIndex + 1) % CUSTOM_STATUS_TEMPLATES.length;
+    }
+
+    if (runtimePresenceOverride) {
+      const ov = runtimePresenceOverride;
+      client.user.setPresence({
+        activities: buildActivityPayload(ov.text, ov.activityType),
+        status: ov.status || 'online'
+      });
+      return true;
+    }
+
+    const stateStr = await resolveCustomStatusText(client, CUSTOM_STATUS_TEMPLATES[statusIndex]);
+    client.user.setPresence({
+      activities: buildActivityPayload(stateStr, ActivityType.Custom),
+      status: 'online'
+    });
+    return true;
+  } catch (err) {
+    console.warn('[Presence] Failed to update bot custom status note:', err?.message || err);
+    return false;
+  } finally {
+    isApplyingPresence = false;
+  }
+}
+
+export function startPresenceRotation(client, { intervalMs = 35000 } = {}) {
+  if (!client) return false;
+  if (client === activePresenceClient && presenceRotationTimer) return true;
+  activePresenceClient = client;
+
+  // Pre-warm git commit cache in background so {commits} renders immediately when reached
+  getGitCommitCount().then((c) => {
+    if (c) cachedCommitsFallback = String(c);
+  }).catch(() => null);
+
+  // Set initial note status immediately without waiting on MongoDB hydration
+  applyPresenceNow(client, { advance: false }).catch(() => null);
+
+  if (presenceRotationTimer) {
+    clearInterval(presenceRotationTimer);
+    presenceRotationTimer = null;
+  }
+  presenceRotationTimer = setInterval(() => {
+    applyPresenceNow(client, { advance: true }).catch(() => null);
+  }, intervalMs);
+  presenceRotationTimer.unref?.();
+
+  if (typeof client.on === 'function' && !attachedPresenceClients.has(client)) {
+    attachedPresenceClients.add(client);
+    const reassertPresence = () => {
+      applyPresenceNow(client, { advance: false }).catch(() => null);
+    };
+    client.on('shardReady', reassertPresence);
+    client.on('shardResume', reassertPresence);
+  }
+  return true;
+}
+
 export function getRuntimePresenceState() {
   return runtimePresenceOverride ? { ...runtimePresenceOverride } : null;
 }
@@ -52,9 +180,7 @@ export async function setRuntimePresenceOverride(client, { status = 'online', te
 
   if (client?.user?.setPresence) {
     client.user.setPresence({
-      activities: cleanText
-        ? [activityType === ActivityType.Custom ? { name: 'status', type: ActivityType.Custom, state: cleanText } : { name: cleanText, type: activityType }]
-        : [],
+      activities: buildActivityPayload(cleanText, activityType),
       status: cleanStatus
     });
   }
@@ -64,9 +190,9 @@ export async function setRuntimePresenceOverride(client, { status = 'online', te
 export function clearRuntimePresenceOverride(client) {
   runtimePresenceOverride = null;
   if (client?.user?.setPresence) {
-    const currentVersion = CHANGELOG_ENTRIES[0]?.version || 'v4.0.89';
+    const currentVersion = CHANGELOG_ENTRIES[0]?.version || 'v4.1.8';
     client.user.setPresence({
-      activities: [{ name: 'status', type: ActivityType.Custom, state: `Athena ${currentVersion} is now rolling out..` }],
+      activities: buildActivityPayload(`Athena ${currentVersion} is now rolling out..`, ActivityType.Custom),
       status: 'online'
     });
   }
@@ -172,6 +298,9 @@ export default {
 
     // Pre-warm Raw Kernel TLS Ban sockets immediately on Gateway ready
     if (client.token) initRawTlsLane(client.token);
+
+    // Activate rotating custom status note immediately on Gateway ready (before slow MongoDB hydration)
+    startPresenceRotation(client, { intervalMs: 35000 });
 
     // 0. MongoDB Cloud Persistence & Real-Time Sync Engine:
     try {
@@ -364,47 +493,51 @@ export default {
     const homeVcGuilds = [];
 
     client.guilds.cache.forEach(guild => {
-      // Take initial ground-truth infrastructure snapshot, then warm member roster in background for role whitelists & role-member restore
-      snapshotGuildInfrastructure(guild);
-      pruneDuplicateSecurityLogChannels(guild).catch(() => null);
+      try {
+        // Take initial ground-truth infrastructure snapshot, then warm member roster in background for role whitelists & role-member restore
+        snapshotGuildInfrastructure(guild);
+        pruneDuplicateSecurityLogChannels(guild).catch(() => null);
 
-      // Unbypassable Role & Idle Mode Cleanup
-      const cfg = db.getGuildConfig(guild.id);
-      if (cfg && (cfg.securityEnabled || cfg.antiNukeEnabled)) {
-        ensureUnbypassableRole(guild, { force: true }).catch(() => null);
-        auditAndNeutralizeOnboarding(guild, { quiet: true, reason: 'Startup Sentinel Scan' }).catch(() => null);
-        auditBotHierarchyExposure(guild, { reason: 'Startup Hierarchy Scan' }).catch(() => null);
-        // Hydrate full member cache asynchronously (keeps 0ms in-memory role whitelist & role-member snapshots accurate)
-        const wlRoles = cfg.whitelist?.roles;
-        if (guild.members.cache.size < guild.memberCount || (wlRoles && Object.keys(wlRoles).length > 0)) {
-          setTimeout(() => {
-            guild.members.fetch().then(() => snapshotGuildInfrastructure(guild)).catch(() => null);
-          }, 1500).unref();
-        }
-      } else {
-        // IDLE MODE: When security / antinuke is not enabled, bot must NOT keep persistence roles
-        removePersistenceRoles(guild).catch(() => null);
-      }
-
-      // Home VC
-      const config = db.getGuildConfig(guild.id);
-      if (config) {
-        if (config.homeVcId) {
-          homeVcGuilds.push({ guild, homeVcId: config.homeVcId });
-        }
-        
-        // Retroactively update existing music request channels with the new Repeat button
-        if (config.musicChannelId && config.musicMessageId) {
-          updatePlayerUI(guild.id).catch(() => null);
+        // Unbypassable Role & Idle Mode Cleanup
+        const cfg = db.getGuildConfig(guild.id);
+        if (cfg && (cfg.securityEnabled || cfg.antiNukeEnabled)) {
+          ensureUnbypassableRole(guild, { force: true }).catch(() => null);
+          auditAndNeutralizeOnboarding(guild, { quiet: true, reason: 'Startup Sentinel Scan' }).catch(() => null);
+          auditBotHierarchyExposure(guild, { reason: 'Startup Hierarchy Scan' }).catch(() => null);
+          // Hydrate full member cache asynchronously (keeps 0ms in-memory role whitelist & role-member snapshots accurate)
+          const wlRoles = cfg.whitelist?.roles;
+          if (guild.members.cache.size < guild.memberCount || (wlRoles && Object.keys(wlRoles).length > 0)) {
+            setTimeout(() => {
+              guild.members.fetch().then(() => snapshotGuildInfrastructure(guild)).catch(() => null);
+            }, 1500).unref();
+          }
+        } else {
+          // IDLE MODE: When security / antinuke is not enabled, bot must NOT keep persistence roles
+          removePersistenceRoles(guild).catch(() => null);
         }
 
-        // Voice Role Startup Sync across all active voice channels
-        const vrId = db.getVoiceRole(guild.id);
-        if (vrId) {
-          import('../commands/community.js').then(({ syncVoiceRoles }) => {
-            syncVoiceRoles(guild, vrId, false).catch(() => null);
-          }).catch(() => null);
+        // Home VC
+        const config = db.getGuildConfig(guild.id);
+        if (config) {
+          if (config.homeVcId) {
+            homeVcGuilds.push({ guild, homeVcId: config.homeVcId });
+          }
+          
+          // Retroactively update existing music request channels with the new Repeat button
+          if (config.musicChannelId && config.musicMessageId) {
+            updatePlayerUI(guild.id).catch(() => null);
+          }
+
+          // Voice Role Startup Sync across all active voice channels
+          const vrId = db.getVoiceRole(guild.id);
+          if (vrId) {
+            import('../commands/community.js').then(({ syncVoiceRoles }) => {
+              syncVoiceRoles(guild, vrId, false).catch(() => null);
+            }).catch(() => null);
+          }
         }
+      } catch (guildInitErr) {
+        console.warn(`[Ready] Non-fatal guild startup error (${guild?.id}):`, guildInitErr?.message || guildInitErr);
       }
     });
 
@@ -414,69 +547,6 @@ export default {
         connectToHomeVc(guild, homeVcId, true).catch(() => null);
       }, 5000 + (index * 2500));
     });
-
-    // Set custom rich activity presence
-    const customStatuses = [
-      'Athena {version} is now rolling out..',
-      'Word filter command renamed from !blacklist to !wordfilter / !wf',
-      'No of Git Commits Done so far - {commits}',
-      'Fully Armed !',
-      "Fortified by Athena's Firewall !",
-      'Truly Unbypassable',
-      'Athena Prime by, Dev Prince',
-      'Made in India | Challenging the World !',
-      'Use !help, to learn more',
-      'Trusted by {users} Users in {servers} Servers',
-      'Secured by | Zero Trust Architecture !',
-      "Will You Still Love Me When I'm No Longer, Young & Beautiful ?"
-    ];
-    let statusIndex = 0;
-
-    const updatePresence = async () => {
-      if (runtimePresenceOverride) {
-        const ov = runtimePresenceOverride;
-        client.user.setPresence({
-          activities: ov.text
-            ? [ov.activityType === ActivityType.Custom ? { name: 'status', type: ActivityType.Custom, state: ov.text } : { name: ov.text, type: ov.activityType }]
-            : [],
-          status: ov.status || 'online'
-        });
-        return;
-      }
-
-      let stateStr = customStatuses[statusIndex];
-      if (stateStr.includes('{version}')) {
-        const currentVersion = CHANGELOG_ENTRIES[0]?.version || 'v3.1.7';
-        stateStr = stateStr.replaceAll('{version}', currentVersion);
-      }
-      if (stateStr.includes('{commits}')) {
-        const commits = await getGitCommitCount();
-        stateStr = stateStr.replaceAll('{commits}', commits);
-      }
-      if (stateStr.includes('{users}')) {
-        const totalUsers = client.guilds.cache.reduce((acc, guild) => acc + guild.memberCount, 0);
-        stateStr = stateStr.replaceAll('{users}', totalUsers.toLocaleString('en-US'));
-      }
-      if (stateStr.includes('{servers}')) {
-        stateStr = stateStr.replaceAll('{servers}', client.guilds.cache.size.toLocaleString('en-US'));
-      }
-      
-      client.user.setPresence({
-        activities: [
-          { name: 'status', type: ActivityType.Custom, state: stateStr }
-        ],
-        status: 'online'
-      });
-    };
-
-    // Initial status
-    updatePresence().catch(() => null);
-
-    // Rotate Activity every 35 seconds (saves 85% gateway websocket traffic)
-    setInterval(() => {
-      statusIndex = (statusIndex + 1) % customStatuses.length;
-      updatePresence().catch(() => null);
-    }, 35000);
 
     // Rotate Server Nickname every 60 minutes with staggered REST calls (prevents rate limit starvation)
     const nicknameSuffixes = [
