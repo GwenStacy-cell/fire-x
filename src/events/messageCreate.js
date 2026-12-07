@@ -22,9 +22,71 @@ import { buildAutoReplyPreview } from '../commands/trigger.js';
 import { handleCountingMessage } from '../utils/countingEngine.js';
 import { scanForPhishing } from '../utils/phishingShield.js';
 import { scanToxicityAndSentiment } from '../utils/ai.js';
-import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI } from '../utils/emojis.js';
+import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WARN_EMOJI, UPTIME_EMOJI, NINJA_BULLET, NINJA_BULLET_RTL, NAV_EMOJI_IDS } from '../utils/emojis.js';
 import { recordCommandExecution } from '../utils/liveOpsMonitor.js';
 import { scheduleStickyRepost } from '../utils/stickyEngine.js';
+
+export function buildBotMentionGreetingPayload(client, guild, author, prefix = '!') {
+  const userLink = formatUserLink(author, guild);
+  const botName = client?.user?.username || 'Athena Prime';
+  const uniqueCmdCount = commandMap ? (new Set(commandMap.values()).size || 394) : 394;
+  const avatarUrl = typeof client?.user?.displayAvatarURL === 'function'
+    ? client.user.displayAvatarURL({ extension: 'png', size: 128 })
+    : null;
+
+  const introSection = {
+    type: 9,
+    components: [{
+      type: 10,
+      content:
+        `# ${NINJA_BULLET} ${botName} · Quick-Start Guide | ${TICK_EMOJI}\n` +
+        `> -# ${UPTIME_EMOJI} Hi ${userLink}! I'm **Athena Prime**, running **${uniqueCmdCount}+ commands** for security, AI guidance, voice automation, and community management.`
+    }]
+  };
+  if (avatarUrl && /^https?:\/\//i.test(avatarUrl)) {
+    introSection.accessory = { type: 11, media: { url: avatarUrl } };
+  }
+
+  const container = {
+    type: 17,
+    components: [
+      introSection,
+      { type: 14, divider: true },
+      {
+        type: 10,
+        content:
+          `> -# ${BULLET_EMOJI} **Browse Commands:** \`${prefix}help\` (or \`/help\`) — Interactive menu across all suites.\n` +
+          `> -# ${BULLET_EMOJI} **Ask AI Assistant:** \`${prefix}athena <question>\` — Check availability & easy step-by-step usage.\n` +
+          `> -# ${BULLET_EMOJI} **Info & Telemetry:** \`${prefix}about\` · \`${prefix}botstats\` · \`${prefix}ping\`\n` +
+          `> -# ${BULLET_EMOJI} **Server Prefix:** \`${prefix}\` — Admins can explore \`${prefix}security\`, \`${prefix}automod\`, \`${prefix}welcome\`, and \`${prefix}serverstats\`.`
+      }
+    ]
+  };
+
+  const actionRow = {
+    type: 1,
+    components: [
+      { type: 2, custom_id: 'about:help', label: 'Command Menu', style: 2 },
+      { type: 2, custom_id: 'about:athena', label: 'AI Guide Hub', style: 2 },
+      { type: 2, custom_id: 'about:close', label: 'Close', style: 2, emoji: { id: NAV_EMOJI_IDS.DELETE } }
+    ]
+  };
+
+  return cv2.sanitizeCV2Payload({
+    components: [container, actionRow],
+    flags: MessageFlags.IsComponentsV2
+  });
+}
+
+export function scheduleUnknownCommandDelete(client, sentMsg, delayMs = 10000) {
+  if (!sentMsg || typeof sentMsg.delete !== 'function') return null;
+  const timer = setTimeout(() => {
+    if (sentMsg.id) markIgnoredDelete(client, sentMsg.id);
+    sentMsg.delete().catch(() => null);
+  }, delayMs);
+  timer.unref?.();
+  return timer;
+}
 
 function markIgnoredDelete(client, messageId) {
   if (!client || !messageId) return;
@@ -2172,19 +2234,23 @@ export default {
       }
     }
 
-    if (usedPrefix === botMention || usedPrefix === botMentionNick) {
-      if (dbConfig.aiModeEnabled && dbConfig.aiMentionEnabled !== false && !message.author.bot) {
-        import('../commands/ask.js')
-          .then(({ respondConversationalMessage }) => respondConversationalMessage(message, 'Hey Athena!'))
-          .catch(() => null);
-        return;
-      }
-    }
-
     if (usedPrefix === null) return;
 
-    const args = message.content.slice(usedPrefix.length).trim().split(/ +/);
-    let commandName = args.shift().toLowerCase();
+    const rawAfterPrefix = message.content.slice(usedPrefix.length).trim();
+    const isAnyBotMentionPrefix = (
+      usedPrefix === botMention ||
+      usedPrefix === botMentionNick ||
+      usedPrefix === botMentionSpace ||
+      usedPrefix === botMentionNickSpace
+    );
+    if (isAnyBotMentionPrefix && !rawAfterPrefix && !message.author.bot) {
+      const greetingPayload = buildBotMentionGreetingPayload(message.client, message.guild, message.author, prefix);
+      return message.reply(greetingPayload).catch(() => null);
+    }
+
+    const args = rawAfterPrefix.split(/ +/);
+    let commandName = (args.shift() || '').toLowerCase();
+    if (!commandName) return;
     
     const guildConfig = db.getGuildConfig(message.guild.id);
     const ccmds = guildConfig?.customCommands || {};
@@ -2245,22 +2311,27 @@ export default {
         return;
       }
 
-      const closest = findClosestCommand(commandName, getCommandKeys());
-      const triggerUsed = usedPrefix === '' ? '' : (usedPrefix === prefix ? prefix : `@${message.client.user.username} `);
-      
-      if (closest) {
-        const suggestEmbed = cv2.warn(
-          'Unknown Command | <a:exclamation_outline1:1565666739356827759>',
-          `${message.author}  Command \`${triggerUsed}${commandName}\` not found.\n\n Did you mean: \`${prefix}${closest}\`?\n\nUse \`${prefix}help\` for all commands.`
-        );
-        return message.reply(suggestEmbed).catch(() => null);
-      } else {
-        const notFoundEmbed = cv2.warn(
-          'Unknown Command | <a:exclamation_outline1:1565666739356827759>',
-          `${message.author}  Command \`${triggerUsed}${commandName}\` does not exist.\n\nUse \`${prefix}help\` for all available commands.`
-        );
-        return message.reply(notFoundEmbed).catch(() => null);
+      if (new RegExp(`^<@!?${message.client.user.id}>$`).test(commandName)) {
+        const greetingPayload = buildBotMentionGreetingPayload(message.client, message.guild, message.author, prefix);
+        return message.reply(greetingPayload).catch(() => null);
       }
+
+      const closest = findClosestCommand(commandName, getCommandKeys());
+      const triggerUsed = usedPrefix === ''
+        ? ''
+        : ((usedPrefix === botMentionSpace || usedPrefix === botMentionNickSpace || usedPrefix === botMention || usedPrefix === botMentionNick)
+          ? `@${message.client.user.username} `
+          : usedPrefix);
+      const userLink = formatUserLink(message.author, message.guild);
+
+      const briefText = closest
+        ? `> -# ${BULLET_EMOJI} ${userLink} \`${triggerUsed}${commandName}\` not found — did you mean \`${prefix}${closest}\`? Use \`${prefix}help\`.\n> -# *Auto-deletes in 10s.*`
+        : `> -# ${BULLET_EMOJI} ${userLink} Unknown command \`${triggerUsed}${commandName}\` — use \`${prefix}help\` or \`${prefix}athena\`.\n> -# *Auto-deletes in 10s.*`;
+
+      const briefPayload = cv2.warn(`Unknown Command | ${WARN_EMOJI}`, briefText);
+      const errReply = await message.reply(briefPayload).catch(() => null);
+      scheduleUnknownCommandDelete(message.client, errReply, 10000);
+      return errReply;
     }
 
     // --- ABSOLUTE GATE FOR GLOBALLY BLACKLISTED USERS ---

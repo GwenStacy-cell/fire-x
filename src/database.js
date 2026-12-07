@@ -212,34 +212,47 @@ class Database {
     this._botWhitelistSets = new Map();
     this.load();
 
-    // Periodic lightweight background snapshot (every 15 minutes, non-blocking)
+    // Periodic lightweight background snapshot on Ptero server (every 10 minutes, non-blocking)
     setInterval(() => {
       this.createLocalSnapshot().catch(() => {});
-    }, 15 * 60 * 1000).unref();
+    }, 10 * 60 * 1000).unref();
+  }
+
+  _tryLoadSnapshotFiles() {
+    for (let i = 1; i <= 5; i++) {
+      const snapPath = path.join(BACKUPS_DIR, `db_backup_${i}.json`);
+      if (!fs.existsSync(snapPath)) continue;
+      try {
+        const raw = fs.readFileSync(snapPath, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && parsed.guilds && Object.keys(parsed.guilds).length > 0) {
+          this.cache = parsed;
+          const tmpFile = `${DB_FILE}.tmp`;
+          fs.writeFileSync(tmpFile, raw, 'utf8');
+          try { fs.renameSync(tmpFile, DB_FILE); } catch { fs.writeFileSync(DB_FILE, raw, 'utf8'); }
+          console.log(`[Database] Recovered local Ptero database from snapshot #${i} (${Object.keys(parsed.guilds).length} guilds).`);
+          return true;
+        }
+      } catch {}
+    }
+    return false;
   }
 
   load() {
     try {
       if (fs.existsSync(DB_FILE)) {
-        let data;
         try {
-          data = fs.readFileSync(DB_FILE, 'utf8');
-          this.cache = JSON.parse(data);
-        } catch (parseErr) {
-          console.warn('[Database] db.json could not be parsed. Checking local rotating snapshots...');
-          const b1 = path.join(BACKUPS_DIR, 'db_backup_1.json');
-          const b2 = path.join(BACKUPS_DIR, 'db_backup_2.json');
-          if (fs.existsSync(b1)) {
-            data = fs.readFileSync(b1, 'utf8');
-            this.cache = JSON.parse(data);
-            fs.writeFileSync(DB_FILE, data, 'utf8');
-            console.log('[Database] Successfully recovered from local snapshot #1.');
-          } else if (fs.existsSync(b2)) {
-            data = fs.readFileSync(b2, 'utf8');
-            this.cache = JSON.parse(data);
-            fs.writeFileSync(DB_FILE, data, 'utf8');
-            console.log('[Database] Successfully recovered from local snapshot #2.');
+          const data = fs.readFileSync(DB_FILE, 'utf8');
+          const parsed = JSON.parse(data);
+          // If db.json got wiped to 0 guilds on disk while a non-empty snapshot exists, recover from Ptero snapshot!
+          if ((!parsed?.guilds || Object.keys(parsed.guilds).length === 0) && this._tryLoadSnapshotFiles()) {
+            // Recovered richer Ptero snapshot into this.cache
           } else {
+            this.cache = parsed;
+          }
+        } catch (parseErr) {
+          console.warn('[Database] db.json could not be parsed. Checking Ptero local snapshots 1-5...');
+          if (!this._tryLoadSnapshotFiles()) {
             throw parseErr;
           }
         }
@@ -376,7 +389,9 @@ class Database {
       }
     } catch (error) {
       console.error('Error loading database:', error);
-      this.cache = DEFAULT_SCHEMA;
+      if (!this._tryLoadSnapshotFiles()) {
+        this.cache = DEFAULT_SCHEMA;
+      }
       this._botBlacklistSet = new Set();
       this._spamPermittedSet = new Set();
       this._bannedServersSet = new Set();
@@ -388,13 +403,25 @@ class Database {
 
   async createLocalSnapshot() {
     try {
-      const b1 = path.join(BACKUPS_DIR, 'db_backup_1.json');
-      const b2 = path.join(BACKUPS_DIR, 'db_backup_2.json');
-      const b3 = path.join(BACKUPS_DIR, 'db_backup_3.json');
-      if (fs.existsSync(b2)) await fs.promises.copyFile(b2, b3).catch(() => {});
-      if (fs.existsSync(b1)) await fs.promises.copyFile(b1, b2).catch(() => {});
-      if (fs.existsSync(DB_FILE)) await fs.promises.copyFile(DB_FILE, b1).catch(() => {});
-    } catch {}
+      if (!fs.existsSync(DB_FILE)) return false;
+      const raw = await fs.promises.readFile(DB_FILE, 'utf8').catch(() => '');
+      if (!raw || raw.length < 100) return false;
+      let parsed = null;
+      try { parsed = JSON.parse(raw); } catch { return false; }
+      if (!parsed || typeof parsed !== 'object' || !parsed.guilds || Object.keys(parsed.guilds).length === 0) {
+        // Never rotate out healthy Ptero snapshots with an empty database
+        return false;
+      }
+      for (let i = 4; i >= 1; i--) {
+        const src = path.join(BACKUPS_DIR, `db_backup_${i}.json`);
+        const dst = path.join(BACKUPS_DIR, `db_backup_${i + 1}.json`);
+        if (fs.existsSync(src)) await fs.promises.copyFile(src, dst).catch(() => {});
+      }
+      await fs.promises.writeFile(path.join(BACKUPS_DIR, 'db_backup_1.json'), raw, 'utf8').catch(() => {});
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   setAttackStateChecker(fn) {
@@ -4004,14 +4031,18 @@ class Database {
   updateUserEconomy(guildId, userId, data) {
     const eco = this.getUserEconomy(guildId, userId);
     this.cache.economy[guildId][userId] = { ...eco, ...data };
-    this.save();
+    this._touchDomain(`economy:${guildId}`);
+    if (this.attackStateChecker?.()) this.saveCritical();
+    else this.flushSync();
     return this.cache.economy[guildId][userId];
   }
 
   addWallet(guildId, userId, amount) {
     const eco = this.getUserEconomy(guildId, userId);
     eco.wallet = Math.max(0, (eco.wallet || 0) + Number(amount));
-    this.save();
+    this._touchDomain(`economy:${guildId}`);
+    if (this.attackStateChecker?.()) this.saveCritical();
+    else this.flushSync();
     return eco.wallet;
   }
 
@@ -4019,7 +4050,9 @@ class Database {
     const eco = this.getUserEconomy(guildId, userId);
     if ((eco.wallet || 0) < amount) return false;
     eco.wallet -= Number(amount);
-    this.save();
+    this._touchDomain(`economy:${guildId}`);
+    if (this.attackStateChecker?.()) this.saveCritical();
+    else this.flushSync();
     return true;
   }
 
@@ -4034,7 +4067,7 @@ class Database {
     const id = 'item_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 5);
     const newItem = { id, name, price: Number(price), roleId, description: description || '' };
     items.push(newItem);
-    this.save();
+    this.saveCritical();
     return newItem;
   }
 
@@ -4043,7 +4076,7 @@ class Database {
     const idx = items.findIndex(it => it.id === itemId);
     if (idx === -1) return false;
     items.splice(idx, 1);
-    this.save();
+    this.saveCritical();
     return true;
   }
 
@@ -4068,7 +4101,7 @@ class Database {
   addUserItem(guildId, userId, itemId, count = 1) {
     const inv = this.getUserInventory(guildId, userId);
     inv.items[itemId] = (inv.items[itemId] || 0) + Number(count);
-    this.save();
+    this.saveCritical();
     return inv.items[itemId];
   }
 
@@ -4078,7 +4111,7 @@ class Database {
     if (current < count) return false;
     inv.items[itemId] = current - Number(count);
     if (inv.items[itemId] <= 0) delete inv.items[itemId];
-    this.save();
+    this.saveCritical();
     return true;
   }
 
@@ -4093,7 +4126,7 @@ class Database {
     const current = inv.activeBoosters[boosterId] || 0;
     const base = current > now ? current : now;
     inv.activeBoosters[boosterId] = base + durationMs;
-    this.save();
+    this.saveCritical();
     return inv.activeBoosters[boosterId];
   }
 

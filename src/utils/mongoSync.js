@@ -65,11 +65,21 @@ export function getMongoUri() {
 }
 
 /**
+ * MongoDB Atlas free-tier M0 storage hits space quota (~512MB) and caused partial writes / data loss.
+ * Remote MongoDB writes stay disabled by default; Ptero local disk + Discord DB Backups are primary.
+ * Set ENABLE_MONGO_SYNC=true in .env only if you intentionally use an upgraded MongoDB cluster.
+ */
+export function isMongoWriteEnabled() {
+  return String(process.env.ENABLE_MONGO_SYNC || '').toLowerCase() === 'true';
+}
+
+/**
  * Returns connection health status and stats
  */
 export function getMongoHealth() {
   return {
     configured: Boolean(getMongoUri()),
+    writeEnabled: isMongoWriteEnabled(),
     connected: isConnected,
     isSyncing,
     lastSyncTimestamp,
@@ -84,7 +94,7 @@ export function getMongoHealth() {
  */
 export async function getMongoDetailedAudit() {
   const uri = getMongoUri();
-  if (!isConnected && !(await connectMongo())) {
+  if (!isConnected && !(await connectMongo({ allowReadBootstrap: true }))) {
     return {
       connected: false,
       configured: Boolean(uri),
@@ -159,7 +169,11 @@ export async function getMongoDetailedAudit() {
 /**
  * Connects to MongoDB Atlas / remote cloud instance.
  */
-export async function connectMongo() {
+export async function connectMongo(options = {}) {
+  if (!isMongoWriteEnabled() && !options?.allowReadBootstrap) {
+    lastSyncStatus = 'Disabled (Ptero Local + Discord Backups Primary)';
+    return false;
+  }
   const uri = getMongoUri();
   if (!uri) {
     console.log(chalk.gray('[MongoSync] No MONGODB_URI found in .env. Running on local disk persistence.'));
@@ -569,8 +583,15 @@ export function resolveCriticalDomainsWithPriority(db, localSnapshot, { coreDoc 
  * Hydrates local in-memory database and statsDB from MongoDB on startup or manual command.
  * If MongoDB is empty, seeds MongoDB from local files!
  */
-export async function hydrateFromMongo(db, statsDB = null) {
-  if (!isConnected && !(await connectMongo())) return { success: false, reason: 'Disconnected' };
+export async function hydrateFromMongo(db, statsDB = null, options = {}) {
+  const localGuildCountPre = Object.keys(db?.cache?.guilds || {}).length;
+  if (localGuildCountPre > 0 && !options?.force && !isMongoWriteEnabled()) {
+    lastSyncStatus = `Preserved Ptero local DB (${localGuildCountPre} guilds)`;
+    return { success: false, skipped: true, reason: 'Local Ptero database already populated; skipping MongoDB overwrite' };
+  }
+  if (!isConnected && !(await connectMongo({ allowReadBootstrap: Boolean(options?.allowReadBootstrap) }))) {
+    return { success: false, reason: 'Disconnected' };
+  }
 
   if (!statsDB) {
     try {
@@ -967,8 +988,8 @@ export async function hydrateFromMongo(db, statsDB = null) {
         db.load();
       }
 
-      // Push any newer local domain mutations back up to MongoDB immediately so cloud catches up
-      if (domainsToPush.size > 0) {
+      // Push any newer local domain mutations back up to MongoDB immediately only if MongoDB writes are explicitly opted in
+      if (domainsToPush.size > 0 && isMongoWriteEnabled()) {
         console.log(chalk.yellow(`[MongoSync] Preserved newer local state for [${Array.from(domainsToPush).join(', ')}]; syncing upward to MongoDB...`));
         if (domainsToPush.has('botOwners')) await syncBotOwnersToMongoNow(db).catch(() => false);
         if (domainsToPush.has('tts')) await syncTtsToMongoNow(db).catch(() => false);
@@ -1058,8 +1079,11 @@ export async function hydrateFromMongo(db, statsDB = null) {
       };
     }
 
-    // Case 2: MongoDB is empty, but Local has live data -> Perform Initial Cloud Seed!
+    // Case 2: MongoDB is empty, but Local has live data -> Perform Initial Cloud Seed ONLY if writes enabled
     if (mongoGuildCount === 0 && localGuildCount > 0) {
+      if (!isMongoWriteEnabled()) {
+        return { success: true, skipped: true, guildCount: localGuildCount };
+      }
       console.log(chalk.yellow.bold(`[MongoSync] MongoDB is empty. Seeding MongoDB with ${localGuildCount} guilds from local storage...`));
       await pushToMongo(db, statsDB, 'Initial Cloud Seed');
       return { success: true, seeded: true, guildCount: localGuildCount };
@@ -1074,10 +1098,10 @@ export async function hydrateFromMongo(db, statsDB = null) {
 
 /**
  * Pushes entire in-memory database and SQLite stats up to MongoDB.
- * Explicitly mirrors: counting, rate edit bound channels, tickets, media downloader,
- * auto-react, autoresponders/triggers, !burn rooms, quotes, and full backups.
+ * Disabled by default unless ENABLE_MONGO_SYNC=true to prevent saving into quota-limited storage.
  */
 export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
+  if (!isMongoWriteEnabled()) return { success: false, skipped: true, reason: 'MongoDB writes disabled' };
   if (!isConnected && !(await connectMongo())) return { success: false, reason: 'Disconnected' };
   if (isSyncing) {
     hasPendingMongoSync = true;
@@ -1948,6 +1972,7 @@ export async function pushToMongo(db, statsDB = null, reason = 'Routine Sync') {
  * Debounced trigger for database changes. Batches rapid writes cleanly without dropping updates during active syncs.
  */
 export function triggerMongoSave(db, statsDB = null) {
+  if (!isMongoWriteEnabled()) return;
   if (!isConnected && !getMongoUri()) return;
   hasPendingMongoSync = true;
   pendingSyncDb = db || pendingSyncDb;
@@ -1970,6 +1995,7 @@ const guildSyncQueues = new Map();
  * Prevents out-of-order concurrent UI saves or stale restarts from reverting whitelisted roles.
  */
 export async function syncGuildConfigToMongoNow(db, guildId) {
+  if (!isMongoWriteEnabled()) return false;
   if (!guildId || !db?.cache) return false;
   const gid = String(guildId).trim();
   if (!/^\d{15,22}$/.test(gid)) return false;
@@ -2028,6 +2054,7 @@ export async function syncGuildConfigToMongoNow(db, guildId) {
  * Immediately syncs a guild's Verification configuration to MongoDB (bypasses 4.5s debounce & full-cluster lock).
  */
 export async function syncVerificationToMongoNow(db, guildId) {
+  if (!isMongoWriteEnabled()) return false;
   if (!guildId) return false;
   try {
     if (!getMongoUri()) return false;
@@ -2061,6 +2088,7 @@ export async function syncVerificationToMongoNow(db, guildId) {
  */
 export async function flushMongoSyncNow(db, statsDB = null, reason = 'Shutdown Flush', timeoutMs = 10000) {
   try {
+    if (!isMongoWriteEnabled()) return { success: false, skipped: true, reason: 'MongoDB writes disabled' };
     if (!getMongoUri()) return { success: false, reason: 'No URI' };
     if (saveDebounceTimer) {
       clearTimeout(saveDebounceTimer);
@@ -2104,6 +2132,7 @@ export async function flushMongoSyncNow(db, statsDB = null, reason = 'Shutdown F
  * Immediately syncs Dynamic Bot Owners to MongoDB (`core_cache`) with automatic quota recovery.
  */
 export async function syncBotOwnersToMongoNow(db) {
+  if (!isMongoWriteEnabled()) return false;
   try {
     if (!isConnected && !(await connectMongo())) return false;
     if (!mongoDb || !db?.cache) return false;
@@ -2139,6 +2168,7 @@ export async function syncBotOwnersToMongoNow(db) {
  * Immediately syncs TTS / Auto VC TTS state to MongoDB (`core_cache`) with automatic quota recovery.
  */
 export async function syncTtsToMongoNow(db) {
+  if (!isMongoWriteEnabled()) return false;
   try {
     if (!isConnected && !(await connectMongo())) return false;
     if (!mongoDb || !db?.cache) return false;
@@ -2174,6 +2204,7 @@ export async function syncTtsToMongoNow(db) {
  * Immediately syncs No-Prefix access state to MongoDB (bypasses 4.5s debounce & full-cluster lock).
  */
 export async function syncNpToMongoNow(db) {
+  if (!isMongoWriteEnabled()) return false;
   try {
     if (!isConnected && !(await connectMongo())) return false;
     if (!mongoDb || !db?.cache) return false;
@@ -2219,12 +2250,17 @@ export async function syncNpToMongoNow(db) {
  * Starts the periodic background sync scheduler (every 5 minutes).
  */
 export function startMongoSyncScheduler(db, statsDB = null, intervalMinutes = 5) {
-  if (periodicSyncTimer) clearInterval(periodicSyncTimer);
+  if (periodicSyncTimer) {
+    clearInterval(periodicSyncTimer);
+    periodicSyncTimer = null;
+  }
+  if (!isMongoWriteEnabled()) return false;
   const ms = intervalMinutes * 60 * 1000;
 
   periodicSyncTimer = setInterval(() => {
     pushToMongo(db, statsDB, `Periodic ${intervalMinutes}m Cycle`).catch(() => {});
   }, ms).unref();
+  return true;
 }
 
 /**
@@ -2404,6 +2440,7 @@ async function hydrateStatsFromMongo(statsDB) {
  * Instantly obliterates an individual burn room from MongoDB cloud collection.
  */
 export async function deleteBurnRoomFromMongo(channelId) {
+  if (!isMongoWriteEnabled()) return;
   if (!channelId) return;
   if (!isConnected && !(await connectMongo())) return;
   if (!mongoDb) return;
@@ -2424,6 +2461,7 @@ export async function deleteBurnRoomFromMongo(channelId) {
  * so restarts/deploys never resurrect freshly unset stickies.
  */
 export async function syncStickyToMongoNow(db, guildId) {
+  if (!isMongoWriteEnabled()) return false;
   if (!guildId) return false;
   if (!isConnected && !(await connectMongo())) return false;
   if (!mongoDb) return false;
@@ -2481,6 +2519,7 @@ export async function syncStickyToMongoNow(db, guildId) {
  * so edits in Guild A can never revert newer media/config changes in Guild B.
  */
 export async function syncWelcomeLeaveToMongoNow(db, guildId) {
+  if (!isMongoWriteEnabled()) return false;
   if (!guildId) return false;
   if (!isConnected && !(await connectMongo())) return false;
   if (!mongoDb || !db?.cache) return false;
@@ -2597,6 +2636,7 @@ const serverStatsSyncQueues = new Map();
  * Prevents reboots or concurrent syncs from rolling back status-mode `serverStatsId`/`voiceStatsId` IDs.
  */
 export async function syncServerStatsToMongoNow(db, guildId) {
+  if (!isMongoWriteEnabled()) return false;
   if (!guildId || !db?.cache) return false;
   const gid = String(guildId).trim();
   if (!/^\d{15,22}$/.test(gid)) return false;
@@ -2656,6 +2696,7 @@ const countingSyncQueues = new Map();
  * Serialization prevents out-of-order concurrent count writes from ever reverting a newer count.
  */
 export async function syncCountingToMongoNow(db, guildId) {
+  if (!isMongoWriteEnabled()) return false;
   if (!guildId || !db?.cache) return false;
   const gid = String(guildId).trim();
   if (!/^\d{17,20}$/.test(gid)) return false;

@@ -26,7 +26,7 @@ import { restoreActiveVcDrags } from '../commands/vcdrag.js';
 
 import { startYouTubeNotifier } from '../utils/youtubeNotifier.js';
 import { checkAndAutoRestore, startCloudBackupScheduler } from '../utils/cloudSync.js';
-import { connectMongo, hydrateFromMongo, startMongoSyncScheduler } from '../utils/mongoSync.js';
+import { connectMongo, hydrateFromMongo, startMongoSyncScheduler, isMongoWriteEnabled } from '../utils/mongoSync.js';
 import { warmAllWelcomeMedia } from '../utils/mediaRefresh.js';
 import { snapshotGuildInfrastructure } from '../utils/antinuke.js';
 import { initRawTlsLane } from '../utils/rawTlsBanLane.js';
@@ -302,43 +302,54 @@ export default {
     // Activate rotating custom status note immediately on Gateway ready (before slow MongoDB hydration)
     startPresenceRotation(client, { intervalMs: 35000 });
 
-    // 0. MongoDB Cloud Persistence & Real-Time Sync Engine:
-    try {
-      if (process.env.MONGODB_URI || process.env.MONGO_URI) {
-        console.log(chalk.cyan(' Connecting to MongoDB Cloud cluster...'));
-        const mongoConnected = await connectMongo();
-        if (mongoConnected) {
-          const hydrateResult = await hydrateFromMongo(db, statsDB);
-          if (hydrateResult.success && hydrateResult.source === 'mongodb') {
-            console.log(chalk.green.bold(`[MongoSync] Boot hydration complete! Restored ${hydrateResult.guildCount} guilds from MongoDB Cloud.`));
-          } else if (hydrateResult.seeded) {
-            console.log(chalk.green.bold(`[MongoSync] Initial cloud seed complete: Synced ${hydrateResult.guildCount} guilds to MongoDB!`));
-          }
-          // Start 5-minute periodic continuous background sync
-          startMongoSyncScheduler(db, statsDB, 5);
-          // Warm local cache & proactively refresh expiring Discord CDN welcome/leave media
-          setTimeout(() => {
-            warmAllWelcomeMedia(db, client).catch(() => null);
-          }, 5000).unref?.();
-        }
-      }
-    } catch (mongoErr) {
-      console.error(chalk.red('[MongoSync] Boot initialization error:'), mongoErr);
-    }
+    // 0. Primary Storage Architecture: Ptero Local Disk + Discord DB Backups (zero writes to quota-limited MongoDB by default)
+    const initialLocalGuilds = Object.keys(db.cache?.guilds || {}).length;
+    console.log(chalk.cyan(` Checking Ptero local database & Discord cloud backups (Local guilds: ${initialLocalGuilds})...`));
 
-    // 0.1 Cloud Migration & Auto-Restore Check:
-    // If running on a new hosting server (empty/fresh db.json), automatically pull and restore latest backup from Discord!
     try {
-      console.log(chalk.cyan(' Checking database cloud sync state...'));
       const restoreStatus = await checkAndAutoRestore(client);
       if (restoreStatus.restored) {
-        console.log(chalk.green.bold('[CloudSync] Successfully auto-restored database from Discord Cloud on new hosting!'));
+        console.log(chalk.green.bold('[CloudSync] Successfully auto-restored full database from Discord #athena-db-backups onto Ptero!'));
       }
     } catch (err) {
       console.error(chalk.red('[CloudSync] Boot auto-restore check error:'), err);
     }
 
-    // Auto-prune excessive snapshots to keep database lean and prevent storage/upload bloat
+    // Emergency one-time read-only seed ONLY if BOTH Ptero local disk AND Discord backup attachments are empty
+    const postCloudGuilds = Object.keys(db.cache?.guilds || {}).length;
+    if (isMongoWriteEnabled() || (postCloudGuilds === 0 && (process.env.MONGODB_URI || process.env.MONGO_URI))) {
+      try {
+        console.log(chalk.cyan(postCloudGuilds === 0
+          ? ' Local & Discord backups empty — running one-time read-only emergency bootstrap...'
+          : ' ENABLE_MONGO_SYNC=true — syncing with MongoDB cluster...'));
+        const allowReadBootstrap = postCloudGuilds === 0;
+        const mongoConnected = await connectMongo({ allowReadBootstrap });
+        if (mongoConnected) {
+          const hydrateResult = await hydrateFromMongo(db, statsDB, { allowReadBootstrap });
+          if (hydrateResult.success && hydrateResult.source === 'mongodb') {
+            console.log(chalk.green.bold(`[MongoSync] Boot hydration complete! Restored ${hydrateResult.guildCount} guilds.`));
+            db.flushSync();
+            await db.createLocalSnapshot?.().catch(() => null);
+          } else if (hydrateResult.seeded) {
+            console.log(chalk.green.bold(`[MongoSync] Initial cloud seed complete: Synced ${hydrateResult.guildCount} guilds.`));
+          }
+          if (isMongoWriteEnabled()) {
+            startMongoSyncScheduler(db, statsDB, 5);
+          }
+        }
+      } catch (mongoErr) {
+        console.error(chalk.red('[MongoSync] Boot initialization error:'), mongoErr);
+      }
+    } else {
+      console.log(chalk.green(`[Persistence] Using Ptero local disk (${postCloudGuilds} guilds) + Discord #athena-db-backups (MongoDB writes disabled to prevent quota loss).`));
+    }
+
+    // Warm local cache & proactively refresh expiring Discord CDN welcome/leave media
+    setTimeout(() => {
+      warmAllWelcomeMedia(db, client).catch(() => null);
+    }, 5000).unref?.();
+
+    // Auto-prune excessive snapshots to keep database lean and prevent Discord 40005 bloat
     try {
       const pruned = db.pruneSnapshots(10);
       if (pruned > 0) {
@@ -346,8 +357,8 @@ export default {
       }
     } catch {}
 
-    // Start background automated cloud backup scheduler (every 20 minutes)
-    startCloudBackupScheduler(client, 20);
+    // Start background automated Discord DB backup scheduler (every 10 minutes + initial post-boot snapshot)
+    startCloudBackupScheduler(client, 10);
 
     // Immediate startup scan for today's birthdays (in case bot restarted during the day)
     console.log(chalk.magenta(' Performing startup birthday scan (IST)...'));

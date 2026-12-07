@@ -593,7 +593,18 @@ export const commands = [
               const matchingModule = findHelpModule(cmdName);
               if (matchingModule) {
                 const payload = await buildHelpPayload(message.client, message.guild?.id, matchingModule.id);
-                return message.reply(payload);
+                const sent = await message.reply(payload);
+                const pfx = db.getGuildConfig(message.guild?.id)?.prefix || '!';
+                if (sent) {
+                  registerHelpSessionTimeout({
+                    client: message.client,
+                    messageRef: sent,
+                    guildId: message.guild?.id,
+                    user: message.author,
+                    prefix: pfx
+                  });
+                }
+                return sent;
               }
               const { default: commandMap } = await import('./loader.js');
               let targetCmd = commandMap.get(cmdName);
@@ -1630,7 +1641,17 @@ export const commands = [
           }
 
           const payload = await buildHelpPayload(message.client, message.guild?.id, 'home');
-          await message.reply(payload);
+          const sent = await message.reply(payload);
+          const pfx = message.guild?.id ? (db.getGuildConfig(message.guild.id)?.prefix || '!') : '!';
+          if (sent) {
+            registerHelpSessionTimeout({
+              client: message.client,
+              messageRef: sent,
+              guildId: message.guild?.id,
+              user: message.author,
+              prefix: pfx
+            });
+          }
         } catch (e) {
           console.error('[Help] Prefix error:', e);
           return;
@@ -1651,7 +1672,20 @@ export const commands = [
         const matchingModule = findHelpModule(cmdName);
         if (matchingModule) {
           const payload = await buildHelpPayload(interaction.client, interaction.guild?.id, matchingModule.id);
-          return interaction.reply(payload);
+          await interaction.reply(payload);
+          const sent = await interaction.fetchReply?.().catch(() => null);
+          const pfx = interaction.guild?.id ? (db.getGuildConfig(interaction.guild.id)?.prefix || '!') : '!';
+          if (sent) {
+            registerHelpSessionTimeout({
+              client: interaction.client,
+              messageRef: sent,
+              interactionRef: interaction,
+              guildId: interaction.guild?.id,
+              user: interaction.user,
+              prefix: pfx
+            });
+          }
+          return sent;
         }
         const { default: commandMap } = await import('./loader.js');
         let targetCmd = commandMap.get(cmdName);
@@ -2540,10 +2574,21 @@ export const commands = [
       }
 
       const payload = await buildHelpPayload(interaction.client, interaction.guild?.id, 'home');
-      
-      let reply;
+      const pfx = interaction.guild?.id ? (db.getGuildConfig(interaction.guild.id)?.prefix || '!') : '!';
+
       try {
         await interaction.reply(payload);
+        const sent = await interaction.fetchReply?.().catch(() => null);
+        if (sent) {
+          registerHelpSessionTimeout({
+            client: interaction.client,
+            messageRef: sent,
+            interactionRef: interaction,
+            guildId: interaction.guild?.id,
+            user: interaction.user,
+            prefix: pfx
+          });
+        }
       } catch (e) {
         console.error('[Help] Slash error:', e);
         return;
@@ -4094,6 +4139,111 @@ export async function buildHelpPayload(client, guildId, moduleId = 'home') {
   };
 }
 
+export const HELP_INACTIVITY_MS = 60_000;
+const activeHelpSessions = new Map(); // messageId -> { timer, user, guildId, prefix, client, messageRef, interactionRef }
+
+export function clearHelpSessionTimeout(messageId) {
+  if (!messageId) return false;
+  const entry = activeHelpSessions.get(messageId);
+  if (!entry) return false;
+  if (entry.timer) clearTimeout(entry.timer);
+  activeHelpSessions.delete(messageId);
+  return true;
+}
+
+export function buildHelpSessionExpiredPayload(client, guildId, user, prefix = '!') {
+  const guild = guildId ? (client?.guilds?.cache?.get(guildId) || null) : null;
+  const userLink = formatUserLink(user, guild);
+  const version = CHANGELOG_ENTRIES[0]?.version || 'v4.1.9';
+
+  const container = {
+    type: 17,
+    components: [
+      {
+        type: 10,
+        content:
+          `# ${NINJA_BULLET} Help Session Expired | ${WARN_EMOJI}\n` +
+          `> -# ${UPTIME_EMOJI} Hey ${userLink}, your interactive **Athena Prime Help Menu** was closed automatically after **1 minute of inactivity**.`
+      },
+      { type: 14, divider: true },
+      {
+        type: 10,
+        content:
+          `> -# ${BULLET_EMOJI} **Session Status:** Navigation buttons and category menus were closed to clear inactive controls.\n` +
+          `> -# ${BULLET_EMOJI} **Re-Open Menu:** Run \`${prefix}help\` (or \`/help\`) anytime to browse all **${helpModules.length} feature suites**.\n` +
+          `> -# ${BULLET_EMOJI} **Command Lookup & AI Guide:** Use \`${prefix}help <command>\` for syntax/aliases, or \`${prefix}athena <question>\` for instant interactive help.`
+      },
+      { type: 14, divider: true },
+      {
+        type: 10,
+        content: `-# **Athena Prime ${version} · Inactive Help Session Closed**`
+      }
+    ]
+  };
+
+  return cv2.sanitizeCV2Payload({
+    components: [container],
+    files: [],
+    attachments: [],
+    flags: MessageFlags.IsComponentsV2
+  });
+}
+
+export function registerHelpSessionTimeout({
+  client,
+  messageRef,
+  interactionRef = null,
+  guildId = null,
+  user = null,
+  prefix = '!',
+  timeoutMs = HELP_INACTIVITY_MS
+} = {}) {
+  const msgId = messageRef?.id;
+  if (!msgId) return null;
+
+  clearHelpSessionTimeout(msgId);
+
+  const timer = setTimeout(async () => {
+    const existing = activeHelpSessions.get(msgId);
+    if (!existing || existing.timer !== timer) return;
+    activeHelpSessions.delete(msgId);
+
+    const expiredPayload = buildHelpSessionExpiredPayload(
+      client || existing.client,
+      guildId || existing.guildId,
+      user || existing.user,
+      prefix || existing.prefix || '!'
+    );
+
+    try {
+      if (typeof messageRef?.edit === 'function') {
+        await messageRef.edit(expiredPayload);
+        return;
+      }
+    } catch {}
+
+    try {
+      if (typeof interactionRef?.editReply === 'function') {
+        await interactionRef.editReply(expiredPayload);
+      }
+    } catch {}
+  }, timeoutMs);
+
+  timer.unref?.();
+
+  activeHelpSessions.set(msgId, {
+    timer,
+    user,
+    guildId,
+    prefix,
+    client,
+    messageRef,
+    interactionRef
+  });
+
+  return timer;
+}
+
 /**
  * Global persistent interaction handler for Athena's Help Dashboard.
  * Ensures the help menu responds instantly across bot restarts, timeouts, and channel reloads.
@@ -4104,6 +4254,7 @@ export async function handleHelpInteraction(interaction) {
 
   try {
     if (interaction.customId === 'help_delete') {
+      clearHelpSessionTimeout(interaction.message?.id);
       await interaction.message.delete().catch(() => null);
       return true;
     }
@@ -4137,6 +4288,9 @@ export async function handleHelpInteraction(interaction) {
     }
 
     const payload = await buildHelpPayload(interaction.client, interaction.guild?.id, targetModuleId);
+    const existingSession = interaction.message?.id ? activeHelpSessions.get(interaction.message.id) : null;
+    const prefix = interaction.guild?.id ? (db.getGuildConfig(interaction.guild.id)?.prefix || '!') : '!';
+
     await interaction.update(payload).catch(async (err) => {
       if (err.code === 10062) return;
       console.warn('[Help] Update failed:', err.message);
@@ -4144,6 +4298,17 @@ export async function handleHelpInteraction(interaction) {
         await interaction.deferUpdate().catch(() => null);
       }
     });
+
+    if (interaction.message?.id) {
+      registerHelpSessionTimeout({
+        client: interaction.client,
+        messageRef: interaction.message,
+        interactionRef: existingSession?.interactionRef || interaction,
+        guildId: interaction.guild?.id,
+        user: existingSession?.user || interaction.user,
+        prefix
+      });
+    }
     return true;
   } catch (err) {
     console.error('[Help] Error handling interaction:', err);

@@ -306,7 +306,7 @@ export const commands = [
             type: 10,
             content:
               `### **Financial Portfolio** | <a:03_tick_circle:1565665642084827206>\n` +
-              `-# **• Account Holder:** <@${targetUser.id}> \`(${targetUser.id})\`\n\n` +
+              `-# **• Account Holder:** ${formatUserLink(targetUser, message.guild)} \`(${targetUser.id})\`\n\n` +
               `-# **• Wallet Balance:** \`${wallet.toLocaleString()}\` coins\n` +
               `-# **• Vault Reserve:** \`${bank.toLocaleString()}\` coins\n` +
               `-# ${BULLET_EMOJI} **Net Worth:** **\`${netWorth.toLocaleString()}\` Athena Coins**\n` +
@@ -336,7 +336,7 @@ export const commands = [
             type: 10,
             content:
               `### **Financial Portfolio** | <a:03_tick_circle:1565665642084827206>\n` +
-              `-# **• Account Holder:** <@${targetUser.id}> \`(${targetUser.id})\`\n\n` +
+              `-# **• Account Holder:** ${formatUserLink(targetUser, interaction.guild)} \`(${targetUser.id})\`\n\n` +
               `-# **• Wallet Balance:** \`${wallet.toLocaleString()}\` coins\n` +
               `-# **• Vault Reserve:** \`${bank.toLocaleString()}\` coins\n` +
               `-# ${BULLET_EMOJI} **Net Worth:** **\`${netWorth.toLocaleString()}\` Athena Coins**\n` +

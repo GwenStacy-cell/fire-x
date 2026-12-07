@@ -10,6 +10,7 @@ import chalk from 'chalk';
 import db from '../database.js';
 import cv2 from '../cv2.js';
 import statsDB from '../statsDB.js';
+import { formatChannelLink } from './helpers.js';
 
 const DATA_DIR = path.resolve('data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
@@ -444,6 +445,10 @@ export function getDatabaseMetrics(client = null) {
     npManagers: (cache.npManagers || []).length,
 
     economyUsers: Object.values(cache.economy || {}).reduce((acc, g) => acc + Object.keys(g || {}).length, 0),
+    economyCoinsTotal: Object.values(cache.economy || {}).reduce(
+      (acc, g) => acc + Object.values(g || {}).reduce((uAcc, u) => uAcc + (Number(u?.wallet) || 0) + (Number(u?.bank) || 0), 0),
+      0
+    ),
     shopItemsCount: Object.values(cache.shopItems || {}).reduce((acc, g) => acc + (Array.isArray(g) ? g.length : 0), 0),
     shopGuilds: Object.keys(cache.shopItems || {}).filter(k => (cache.shopItems[k] || []).length > 0).length,
     aiModeServers: guilds.filter(g => g && g.aiModeEnabled).length,
@@ -550,67 +555,27 @@ export function formatDatabaseMetrics(m, options = {}) {
 
   let text = '';
   if (prefixText) text += `${prefixText}\n\n`;
-  if (channelId) text += `> -# **__Backup Channel:__** <#${channelId}>\n\n`;
+  if (channelId) text += `> -# **__Backup Channel:__** ${formatChannelLink(channelId)}\n\n`;
   if (fileName) text += `> -# **__Restored Snapshot:__** \`${fileName}\`\n\n`;
 
-  text += 
-    `-# **__Server Profiles & Configurations:__**\n` +
-    `> -# Guilds: \`${m.guilds}\` | Prefixes: \`${m.customPrefixes}\` | Auto-Nicks: \`${m.autoNicks}\` | Colors: \`${m.accentColors}\` (${m.accentManagerRoles || 0} mgrs) | Dashboards: \`${m.dashboardChannels}\` | 2FA: \`${m.twoFactorServers || 0}\`\n` +
-    `> -# Cmds & Responses: \`Custom: ${m.customCommandsTotal || 0} (${m.customCommandsServers || 0}g) | Auto-Replies (!ar): ${m.autoRepliesCount || 0} | Triggers: ${m.triggersOnlyCount || 0} (${m.triggersGuilds || 0}g) | Ignored: ${m.ignoredChannelsCount || 0} chs | Execs: ${m.botCommandsRun || 0}\`\n\n` +
+  text +=
+    `-# **__Servers & Core Configs:__**\n` +
+    `> -# Guilds: \`${m.guilds}\` | Prefixes: \`${m.customPrefixes}\` | Auto-Nicks: \`${m.autoNicks}\` | Colors: \`${m.accentColors}\` (${m.accentManagerRoles || 0}m) | Dashboards: \`${m.dashboardChannels}\` | 2FA: \`${m.twoFactorServers || 0}\`\n` +
+    `> -# Cmds: \`Custom: ${m.customCommandsTotal || 0} (${m.customCommandsServers || 0}g) | AR: ${m.autoRepliesCount || 0} | Triggers: ${m.triggersOnlyCount || 0} (${m.triggersGuilds || 0}g) | Ignored: ${m.ignoredChannelsCount || 0} chs | Execs: ${m.botCommandsRun || 0}\`\n` +
+    `> -# Setups: \`Welcome: ${m.welcomeActive} chs | Leave: ${m.leaveActive} chs | Stats: ${m.serverStats || 0} | Verify: ${m.verification} | RR: ${m.reactionRoles} (${m.reactionRolesMappingsCount || 0}) | Chess: ${m.chessEnginesCount || 0} | Stock: ${m.stockChannels || 0} | Quotes: ${m.quoteChannels} | Rate: ${m.rateChannels || 0} | Media: ${m.mediaChannels || 0}\`\n\n` +
 
-    `-# **__Server Channel Setups & Grandmaster Chess Matrix:__**\n` +
-    `> -# Chess Engine: \`${m.chessEnginesCount || 0} engines | ${m.chessThemesCount || 0} themes | ${m.chessGamesActive || 0} active games\`\n` +
-    `> -# Channel Setups: \`Stock: ${m.stockChannels || 0} chs (${m.dailyStockEnabled || 0} briefs) | Quotes: ${m.quoteChannels} chs | Rate: ${m.rateChannels || 0} chs | Media: ${m.mediaChannels || 0} chs\`\n` +
-    `> -# Greetings: \`Welcome: ${m.welcomeActive} chs (${m.welcomeMessages} txt, ${m.welcomeEmbeds} emb, ${m.welcomeGifs} gif) | Leave: ${m.leaveActive} chs\`\n` +
-    `> -# Bindings: \`Stats: ${m.serverStats || 0} counters | Suggestions: ${m.suggestionChannels || 0} chs | Starboard: ${m.starboardChannels || 0} chs | Voice Roles: ${m.voiceRolesCount || 0} | Verification: ${m.verification} gates (${m.captchaVerification || 0} cap) | Reaction Roles: ${m.reactionRoles} menus (${m.reactionRolesMappingsCount || 0} map)\`\n\n` +
+    `-# **__Security, Anti-Nuke & AutoMod:__**\n` +
+    `> -# Defense: \`Shields: ${m.securityServers} armed | Honeypots: ${m.honeypotCanaries || m.honeypots || 0} | Raid: ${m.raidModeServers} | GhostPing: ${m.antiGhostPingServers || 0} | Unbypassable: ${m.unbypassableRolesCount || 0}, FW: ${m.firewallRolesCount || 0}\`\n` +
+    `> -# Incidents & Gates: \`Incidents: ${m.incidentReportsCount || m.securityLiveTotal || 0} | Panic: ${m.panicHistoryTotal || 0} | Locks: ${m.channelLockSnapshotsCount || 0} ch/${m.lockdownSnapshots || 0}t | Time-Machine: ${m.timeMachineSnapshotsCount || 0} | Entry: ${m.entryActive || 0}/${m.entryServers || 0}g\`\n` +
+    `> -# AutoMod & WL: \`AutoMod: ${m.automodServers} | WF: ${m.wordFilterServers} (${m.blacklistedWordsCount}w) | ExtraOwners: ${m.extraOwners} (${m.extraOwnersTotal}u) | WL Roles: ${m.whitelistedRoles}, Users: ${m.whitelistedUsers}, Bots: ${m.botWhitelist} | GBan: ${m.botBlacklistUsers} | Warn/TB: ${m.warnings}/${m.tempBans} | Quar: ${m.quarantines}\`\n\n` +
 
-    `-# **__Security & Anti-Nuke Engine:__**\n` +
-    `> -# Shields: \`${m.securityServers} armed\` | Honeypots: \`${m.honeypotCanaries || m.honeypots || 0}\` | Raid Mode: \`${m.raidModeServers}\` | Thresholds: \`${m.antiNukeThresholds}\` | GhostPing: \`${m.antiGhostPingServers || 0}\`\n` +
-    `> -# 32 Modules: \`Roles: ${m.antiRoleModulesServers}, Chs: ${m.antiChannelModulesServers}, Webhooks: ${m.antiWebhookServers}, Bots: ${m.antiBotAddServers}, Linked: ${m.antiLinkedRoleServers || 0}\`\n` +
-    `> -# Persistence: \`Unbypassable: ${m.unbypassableRolesCount || 0}, FW: ${m.firewallRolesCount || 0} | Incidents: ${m.incidentReportsCount || m.securityLiveTotal || 0} | Panic: ${m.panicHistoryTotal || 0} | Emergencies: ${m.emergencySnapshots || 0} | Locks: ${m.channelLockSnapshotsCount || 0} chs, ${m.lockdownSnapshots || 0} tiers\`\n\n` +
+    `-# **__Economy, Coins, XP & Community:__**\n` +
+    `> -# Economy & Coins: \`Ledgers: ${m.economyUsers || 0} users | Available Coins: ${(m.economyCoinsTotal || 0).toLocaleString()} coins | Shop: ${m.shopItemsCount || 0} items (${m.shopGuilds || 0}g) | Minigames: ${m.minigamesUsers || 0} (${m.minigamesWagered || 0} chips)\`\n` +
+    `> -# Engagement: \`XP: ${m.xpSystems}g (${m.xpUsers}u) | Counting: ${m.countingActive || 0} chs (Peak: ${m.countingPeakRecord || 0}) | Tickets: ${m.ticketSetups || 0} (${m.ticketsActive || 0}/${m.ticketsTotalCreated || 0}) | Giveaways: ${m.giveaways} | Sticky: ${m.stickyChannels || 0} | RSS/YT: ${m.newsFeedsCount || 0}/${m.youtubeNotifierFeeds || 0} | Music VCs: ${m.musicChannels || 0}\`\n\n` +
 
-    `-# **__Advanced Defense & Telemetry Suite:__**\n` +
-    `> -# Telemetry: \`Incidents: ${m.incidentReportsCount || 0} recorded | Staff Pulse: ${m.staffPulseTrackedUsers || 0} moderators tracked | Time-Machine: ${m.timeMachineSnapshotsCount || 0} snapshots\`\n` +
-    `> -# Sentry Sentinels: \`Honeypots: ${m.honeypotCanaries || 0} canaries | Gatekeeper: ${m.gatekeeperServers || 0} perimeters | Anomaly Sentry: ${m.anomalySentryServers || 0} servers | Dual-Key: ${m.dualKeyServers || 0} servers (${m.pendingDualKeyCount || 0} pending) | Burn Rooms: ${m.burnRoomsActive || 0} active\`\n\n` +
-
-    `-# **__Server Join Gatekeeper (!entry / !gate):__**\n` +
-    `> -# Screening: \`${m.entryActive || 0} active (${m.entryServers || 0} cfg) | Gates: ${m.entryGateChannels || 0} chs, Logs: ${m.entryLogChannels || 0} chs | Verified: ${m.entryVerifiedRoles || 0} roles, Holding: ${m.entryHoldingRoles || 0} roles\`\n` +
-    `> -# Applications: \`Pending: ${m.entryPendingTotal || 0} submissions | Bot Owner Remote DMs: ${m.botOwnerEntryRemote ? 'ENABLED' : 'DISABLED'}\`\n\n` +
-
-    `-# **__Stock Telemetry, Threat Autopsy & Defense Flaws (!stock / !learn):__**\n` +
-    `> -# Stock Market: \`Dynamic Symbols: ${m.dynamicStockSymbolsCount || 0} tickers | Briefings: ${m.dailyStockEnabled || 0} guilds | Alerts: ${m.stockChannels || 0} chs\`\n` +
-    `> -# AI Heuristics & Flaws: \`${m.baselineProfiles || 0} baselines (${m.staffBaselinedCount || 0} staff) | Anomaly Sigs: ${m.nukeSignaturesCount || 0} | Tiers: ${m.authTierServers || 0} (${m.authTierRolesCount || 0} roles) | Exploit Taints: ${m.exploitTaintsCount || 0}\`\n\n` +
-
-    `-# **__Automod Protection Matrix:__**\n` +
-    `> -# Filter Shields: \`${m.automodServers} active\` | Word Filter: \`${m.wordFilterServers}\` (${m.blacklistedWordsCount} words) | Bypasses: \`${m.allowedLinksCount} links, ${m.inviteBypassChannels} invite chs, ${m.automodBypassRolesCount || 0} roles\`\n` +
-    `> -# Active Modules: \`Spam: ${m.antiSpamServers}, Invite: ${m.antiInviteServers}, Flood: ${m.antiFloodServers}, Mention: ${m.antiMentionServers}, Link: ${m.antiLinkServers}, Toxicity: ${m.aiToxicityServers || 0}\`\n\n` +
-
-    `-# **__AutoRole, Vanity, Media & Feeds:__**\n` +
-    `> -# AutoRoles: \`${m.autoroleHumanServers || 0} human, ${m.autoroleBotServers || 0} bot (${m.totalAutoroleBindings || 0} roles) | Vanity: ${m.vanityRewardServers || 0} guilds | Mass Roles: ${m.massRolesCount || 0}\`\n` +
-    `> -# Media & Feeds: \`Feeds: ${m.youtubeNotifierFeeds || 0} YT, ${m.newsFeedsCount || 0} RSS (${m.newsChannels} chs) | Modmail: ${m.modmailServers || 0} chs | Music: ${m.musicChannels || 0} VCs (${m.likedSongsTotal || 0} liked across ${m.likedSongsUsers || 0} users)\`\n\n` +
-
-    `-# **__Moderation, Enforcement, Sanctions & Clearances:__**\n` +
-    `> -# Sanctions: \`${m.warnings} warnings, ${m.tempBans} tempbans, ${m.maxWarningsSet} strike limits | Quarantined: ${m.quarantines} users (${m.quarantineRolesCount} roles, ${m.quarantineChannelsCount} chs, ${m.quarantineVcsCount || 0} VCs)\`\n` +
-    `> -# Whitelists: \`Extra Owners: ${m.extraOwners} (${m.extraOwnersTotal} users) | Roles: ${m.whitelistedRoles}, Users: ${m.whitelistedUsers} | Bot WL: ${m.botWhitelist} | Spam Permits: ${m.spamPermittedUsers || 0} | Blacklisted: ${m.botBlacklistUsers} | Banned Servers: ${m.bannedServersCount || 0}\`\n` +
-    (m.botBlacklistUsers > 0 && Array.isArray(m.botBlacklistList) && m.botBlacklistList.length > 0
-      ? `> -# Globally Banned: ${m.botBlacklistList.slice(0, 3).map(id => `<@${id}>`).join(', ')}${m.botBlacklistList.length > 3 ? ` +${m.botBlacklistList.length - 3} more` : ''}`
-      : '') +
-    (m.bannedServersCount > 0 && Array.isArray(m.bannedServersList) && m.bannedServersList.length > 0
-      ? ` | Banned Servers: ${m.bannedServersList.slice(0, 3).map(id => `\`${id}\``).join(', ')}${m.bannedServersList.length > 3 ? ` +${m.bannedServersList.length - 3} more` : ''}\n\n`
-      : `\n\n`) +
-
-    `-# **__Community Engagement, Social & Gaming:__**\n` +
-    `> -# Engagement: \`Auto-React: ${m.autoReactChannels} chs (${m.autoReactEmojisCount || 0} emojis) | Tickets: ${m.ticketSetups || 0} (${m.ticketsActive || 0} active, ${m.ticketsTotalCreated || 0} total) | Giveaways: ${m.giveaways} | Sticky: ${m.stickyChannels || 0} chs | Bump Reminders: ${m.bumpReminderGuilds || 0} guilds\`\n` +
-    `> -# Social & Apps: \`Staff Apps: ${m.appsActive || 0} active (${m.appsServers || 0}g) | Birthdays: ${m.birthdayChannels || 0} chs (${m.birthdayUsers || 0} users) | Adel: ${m.adelChannelsCount || 0} chs (${m.adelUsersCount || 0} users)\`\n` +
-    `> -# Economy & Gaming: \`Bank: ${m.economyUsers || 0} | Shop: ${m.shopItemsCount || 0} items (${m.shopGuilds || 0}g) | Themes: ${m.customThemesCount || 0} (${m.rankRewardsCount || 0} rew) | Minigames: ${m.minigamesUsers || 0} players (${m.minigamesWagered || 0} chips) | XP: ${m.xpSystems} guilds (${m.xpUsers} users) | Counting: ${m.countingActive || 0} chs (Peak: ${m.countingPeakRecord || 0}) | AFK: ${m.afkUsers || 0} | Ping Blocks: ${m.pingAlertBlockedUsers || 0}\`\n\n` +
-
-    `-# **__Voice Grid, Studio Presets & Telemetry:__**\n` +
-    `> -# Voice Grid: \`Home: ${m.homeVc}, Theater: ${m.theaterModeVcs}, JTC: ${m.jtc} hubs (${m.jtcChannels} temp, ${m.jtcChimesCount || 0} chimes) | Status: ${m.autoVcStatusServers || 0} (${m.customVcStatusesCount || 0} custom) | Studio: ${m.studioTemplates || 0} presets\`\n` +
-    `> -# Protection & Sentry: \`Protected: ${m.vcProtectedTotal || 0} VC, ${m.moveProtectedTotal || 0} Move | Drags: ${m.activeVcDragsCount || 0} | Auto-TTS: ${m.autoTtsChannels || 0} VCs (${m.ttsUsers || 0} users)\`\n` +
-    `> -# Audit Logs: \`Server Logs: ${m.serverLogsCount} (${m.msgDeleteLogChannels || 0} del, ${m.msgEditLogChannels || 0} edit) | Mod Audit: ${m.logChannelsCount} | Voice Logs: ${m.voiceLogs || 0} | Voice Analytics: ${m.voiceAnalyticsServers || 0} guilds\`\n\n` +
-
-    `-# **__Administration, Backups & No-Prefix (NP) Network:__**\n` +
-    `> -# NP Network: \`${m.npUsers} users, ${m.npServers} servers (${m.npManagers} managers) | Server Snapshots: ${m.serverBackups} | AI Mode: ${m.aiModeServers || 0} guilds (${m.aiDedicatedChannels || 0} chs) | SQLite WAL: ACTIVE\`\n`;
+    `-# **__Voice, Logs, NP & Ptero Persistence:__**\n` +
+    `> -# Voice Grid: \`Home: ${m.homeVc} | JTC: ${m.jtc} (${m.jtcChannels} temp) | AutoVC: ${m.autoVcStatusServers || 0} | VC/Move Protect: ${m.vcProtectedTotal || 0}/${m.moveProtectedTotal || 0} | Auto-TTS: ${m.autoTtsChannels || 0} VCs (${m.ttsUsers || 0}u)\`\n` +
+    `> -# Admin & Storage: \`ServerLogs: ${m.serverLogsCount} | ModLogs: ${m.logChannelsCount} | NP: ${m.npUsers}u/${m.npServers}s (${m.npManagers}m) | AI: ${m.aiModeServers || 0}g (${m.aiDedicatedChannels || 0}ch) | Storage: Ptero + Discord DB Backups\`\n`;
 
   if (sizeKb !== undefined) text += `> -# **__Snapshot Size:__** \`${sizeKb} KB\`\n`;
   if (timestamp) {
@@ -647,7 +612,7 @@ export async function getBackupChannel(client) {
     const ch = guild.channels.cache.find(c => c.name === 'athena-db-backups' && c.isTextBased());
     if (ch) {
       db.cache.dbBackupChannelId = ch.id;
-      db.save();
+      db.flushSync?.() || db.save();
       return ch;
     }
   }
@@ -657,7 +622,7 @@ export async function getBackupChannel(client) {
     const ch = guild.channels.cache.find(c => c.topic && (c.topic.includes('athena-db-backups') || c.topic.includes('database cloud snapshots')) && c.isTextBased());
     if (ch) {
       db.cache.dbBackupChannelId = ch.id;
-      db.save();
+      db.flushSync?.() || db.save();
       return ch;
     }
   }
@@ -673,7 +638,7 @@ export async function getBackupChannel(client) {
         const msgs = await ch.messages.fetch({ limit: 10 }).catch(() => null);
         if (msgs && msgs.some(m => m.attachments.some(a => a.name?.startsWith('athena_db_')))) {
           db.cache.dbBackupChannelId = ch.id;
-          db.save();
+          db.flushSync?.() || db.save();
           console.log(chalk.cyan(`[CloudSync] Discovered previous cloud backup channel #${ch.name} in ${guild.name} (${ch.id})`));
           return ch;
         }
@@ -703,7 +668,7 @@ export async function getBackupChannel(client) {
         });
         if (newCh) {
           db.cache.dbBackupChannelId = newCh.id;
-          db.save();
+          db.flushSync?.() || db.save();
           console.log(chalk.green(`[CloudSync] Auto-created private cloud backup channel in ${guild.name} (${newCh.id})`));
           return newCh;
         }
@@ -838,10 +803,13 @@ export async function createCloudBackup(client, reason = 'Automated Schedule') {
       db.pruneSnapshots(10);
     } catch {}
 
-    // 1. Flush any pending memory changes to disk synchronously
+    // 1. Flush any pending memory changes to Ptero disk synchronously + rotate local Ptero backup snapshots
     if (db.needsSave || db.saveTimeout) {
       db.flushSync();
+    } else {
+      db.flushSync();
     }
+    await db.createLocalSnapshot?.().catch(() => null);
 
     // 2. Checkpoint SQLite WAL mode so all pending transactions are written to stats.db
     statsDB.checkpoint();
@@ -858,22 +826,30 @@ export async function createCloudBackup(client, reason = 'Automated Schedule') {
     const timestamp = Date.now();
     const rawDbBuffer = await fs.promises.readFile(DB_FILE);
     const compressedDbBuffer = await gzipAsync(rawDbBuffer);
-    const dbAttachment = new AttachmentBuilder(compressedDbBuffer, { name: `athena_db_${timestamp}.json.gz` });
+    const dbFileName = `athena_db_${timestamp}.json.gz`;
+    const dbAttachment = new AttachmentBuilder(compressedDbBuffer, { name: dbFileName });
     const files = [dbAttachment];
+    const extraStatsFiles = [];
 
     if (fs.existsSync(STATS_FILE)) {
       try {
         const rawStats = await fs.promises.readFile(STATS_FILE);
         if (rawStats.length > 0) {
           const compressedStats = await gzipAsync(rawStats);
-          files.push(new AttachmentBuilder(compressedStats, { name: `stats_${timestamp}.db.gz` }));
+          const statsFileName = `stats_${timestamp}.db.gz`;
+          const statsAtt = new AttachmentBuilder(compressedStats, { name: statsFileName });
+          // Respect Discord's ~9.5MB non-boosted upload safety cap per message
+          if ((compressedDbBuffer.length + compressedStats.length) <= 9.2 * 1024 * 1024) {
+            files.push(statsAtt);
+          } else {
+            extraStatsFiles.push(statsAtt);
+          }
         }
       } catch {}
     }
 
     const rawSizeKb = (rawDbBuffer.length / 1024).toFixed(1);
     const compressedSizeKb = (compressedDbBuffer.length / 1024).toFixed(1);
-    const sizeKb = compressedSizeKb;
     const m = getDatabaseMetrics(client);
 
     let formattedText = formatDatabaseMetrics(m, {
@@ -882,11 +858,11 @@ export async function createCloudBackup(client, reason = 'Automated Schedule') {
       timestamp,
       reason
     });
-    if (formattedText.length > 3900) {
-      formattedText = formattedText.slice(0, 3800) + '\n> -# **__[Snapshot manifest truncated for Discord display limits]__**';
+    if (formattedText.length > 3500) {
+      formattedText = formattedText.slice(0, 3450) + '\n> -# **__[Snapshot manifest trimmed cleanly to preserve file components]__**';
     }
 
-    // 1. Send the signature Accent Borderless CV2 manifest container WITH backup file attachments
+    // 1. Send CV2 manifest container WITH explicit Type 13 File components so Discord CV2 retains all .gz files!
     const cv2Payload = cv2.info(
       `Database Cloud Backup | <a:03_tick_circle:1565665642084827206>`,
       formattedText,
@@ -894,7 +870,35 @@ export async function createCloudBackup(client, reason = 'Automated Schedule') {
       'Athena Bulletproof Defense Matrix • V1.0.0',
       0x5865F2
     );
+    const mainContainer = cv2Payload?.components?.[0];
+    if (mainContainer && Array.isArray(mainContainer.components)) {
+      const fileComps = files.map((f) => ({
+        type: 13,
+        file: { url: `attachment://${f.name}` }
+      }));
+      // Insert file attachments right before footer divider/text
+      const insertAt = Math.max(1, mainContainer.components.length - 2);
+      mainContainer.components.splice(insertAt, 0, { type: 14, divider: true }, ...fileComps);
+    }
     const sentMsg = await channel.send({ ...cv2Payload, files });
+    if (extraStatsFiles.length > 0) {
+      const statsPayload = cv2.info(
+        `Database Stats Snapshot | <a:03_tick_circle:1565665642084827206>`,
+        `-# Compressed SQLite telemetry database (\`stats.db.gz\`) paired with backup \`${timestamp}\`.`,
+        [],
+        'Athena Bulletproof Defense Matrix • V1.0.0',
+        0x5865F2
+      );
+      if (statsPayload?.components?.[0]?.components) {
+        statsPayload.components[0].components.splice(
+          Math.max(1, statsPayload.components[0].components.length - 2),
+          0,
+          { type: 14, divider: true },
+          ...extraStatsFiles.map((f) => ({ type: 13, file: { url: `attachment://${f.name}` } }))
+        );
+      }
+      await channel.send({ ...statsPayload, files: extraStatsFiles }).catch(() => null);
+    }
 
     // Save metadata
     db.cache.lastCloudBackup = timestamp;
@@ -1152,18 +1156,19 @@ export async function manualRestore(jsonContent) {
 /**
  * Starts the periodic automated cloud backup timer.
  */
-export function startCloudBackupScheduler(client, intervalMinutes = 20) {
+export function startCloudBackupScheduler(client, intervalMinutes = 10) {
   if (backupInterval) clearInterval(backupInterval);
 
   const ms = intervalMinutes * 60 * 1000;
   console.log(chalk.cyan(`[CloudSync] Automated Discord cloud backup scheduler active (Interval: ${intervalMinutes}m)`));
 
-  // Initial backup 30 seconds after boot to ensure latest state is synced
+  // Initial backup 15 seconds after boot so Discord backup channel always has fresh .gz files
   setTimeout(() => {
     createCloudBackup(client, 'Post-Boot Sync').catch(() => null);
-  }, 30000);
+  }, 15000).unref?.();
 
   backupInterval = setInterval(() => {
     createCloudBackup(client, `Periodic ${intervalMinutes}m Schedule`).catch(() => null);
   }, ms);
+  backupInterval.unref?.();
 }

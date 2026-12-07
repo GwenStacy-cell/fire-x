@@ -639,6 +639,7 @@ async function handleShutdown(signal) {
   if (typeof db?.flushSync === 'function') {
     console.log(chalk.yellow('[System] Flushing database to disk...'));
     const success = db.flushSync();
+    await db.createLocalSnapshot?.().catch(() => null);
     if (success) {
       console.log(chalk.green('[System] Database saved successfully.'));
     }

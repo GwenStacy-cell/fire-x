@@ -182,11 +182,12 @@ export async function startGitWatcher(intervalMs = 30000) {
         console.log(chalk.yellow.bold(`[AutoDeploy] Flushing DB and restarting to apply update...`));
         console.log(chalk.yellow.bold(`======================================================\n`));
 
-        // Flush DB to disk and MongoDB before pulling/exiting
+        // Flush DB to Ptero disk + rolling local snapshot before pulling/exiting
         try {
           if (typeof db?.flushSync === 'function') {
             db.flushSync();
           }
+          await db?.createLocalSnapshot?.().catch(() => null);
           await flushMongoSyncNow(db, null, 'AutoDeploy Pre-Exit Flush', 10000).catch(() => null);
         } catch {}
 

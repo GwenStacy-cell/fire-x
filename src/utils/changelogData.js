@@ -15,6 +15,24 @@ import { sanitizeCV2Payload } from '../cv2.js';
  */
 export const CHANGELOG_ENTRIES = [
   {
+    date: '08 December 2026',
+    version: 'v4.1.9',
+    author: 'Dev Prince',
+    headline: 'Ptero-Primary Safe Persistence, Real Discord DB Backup Files, Helpful @Athena Intro, 1m !help Session Expiry & 10s Unknown-Command Cleanup',
+    summary: 'Stopped saving data into quota-limited MongoDB storage (preventing partial overwrites and coin/data erasure), made Ptero local disk (data/db.json + 5 rolling validated backups) and Discord DB Backups (#athena-db-backups) authoritative primary persistence with proper CV2 Type 13 File attachments, replaced "Unknown Command" on bare @Athena pings with a detailed Quick-Start CV2 card, added automatic 1-minute inactivity expiry to !help / /help tagging the user, and made all unknown command replies brief with 10-second auto-deletion.',
+    whatsNew: [
+      { title: 'Ptero + Discord DB Backup Primary Storage (src/utils/cloudSync.js, database.js, mongoSync.js, ready.js)', desc: 'Disabled MongoDB writes by default (isMongoWriteEnabled() === false) so quota-full clusters never drop saves or overwrite Ptero data on boot, embedded explicit Discord CV2 Type 13 File components in createCloudBackup() so .json.gz & .db.gz backups upload cleanly every 10 minutes with Economy coin totals visible, added 5 rolling validated snapshots with crash recovery, and flushed coin/shop/inventory changes immediately.' },
+      { title: 'Helpful @Athena Mention Greeting, 1m !help Timeout & 10s Unknown Command Delete (src/events/messageCreate.js & utility.js)', desc: 'Bare @Athena tags now reply with a detailed CV2 Quick-Start card and one-click Command Menu / AI Guide buttons; !help & /help automatically close after 60s of inactivity with a detailed CV2 expiration container tagging the user; unknown command replies are brief and auto-delete after 10 seconds.' }
+    ],
+    improvements: [
+      { title: 'Non-Truncated Backup Telemetry & Coin Ledger Tracking (src/utils/cloudSync.js & economy.js)', desc: 'Added total available coins across all ledgers directly in Database Cloud Backup summaries under Discord\'s CV2 length cap and switched !bal user display to formatUserLink().' }
+    ],
+    fixes: [
+      { title: 'Fixed Discord Cloud Backup cards uploading zero file attachments (atts: []) in CV2 mode', desc: 'Added Type 13 attachment:// file components to Database Cloud Backup containers so compressed database snapshots attach reliably for automatic restoration.' },
+      { title: 'Fixed bare @Athena mentions and !dhdjddj unknown commands leaving permanent error clutter', desc: 'Treated bare bot mentions as Quick-Start greetings and scheduled 10-second automatic cleanup on every unknown command notice.' }
+    ]
+  },
+  {
     date: '07 December 2026',
     version: 'v4.1.8',
     author: 'Dev Prince',
