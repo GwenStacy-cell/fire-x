@@ -16,7 +16,9 @@ import {
   getDatabaseMetrics,
   formatDatabaseMetrics,
   extractMessageFiles,
-  parseBackupMessageStats
+  parseBackupMessageStats,
+  fetchBackupMessagesUnified,
+  fetchSingleBackupMessageUnified
 } from '../utils/cloudSync.js';
 import { 
   getMongoHealth, 
@@ -148,12 +150,12 @@ export const commands = [
           return sendReply(cv2.warn('Backup Channel Not Found', 'No cloud backup channel is configured or accessible. Use `!db setchannel #channel` to configure one.'));
         }
 
-        const messages = await channel.messages.fetch({ limit: 100 }).catch(() => null);
-        const backupEntries = messages
-          ? [...messages.values()]
+        const messages = await fetchBackupMessagesUnified(context.client, channel, 100);
+        const backupEntries = Array.isArray(messages)
+          ? messages
               .map(m => parseBackupMessageStats(m))
               .filter(s => Boolean(s.dbFile))
-              .sort((a, b) => b.msg.createdTimestamp - a.msg.createdTimestamp)
+              .sort((a, b) => (b.msg.createdTimestamp || 0) - (a.msg.createdTimestamp || 0))
           : [];
 
         if (backupEntries.length === 0) {
@@ -262,11 +264,11 @@ export const commands = [
 
         // Replied-to message files (checks both attachments & CV2 Type 13 File components)
         if (!attachment && context.reference?.messageId) {
-          let refMsg = await context.channel?.messages?.fetch(context.reference.messageId).catch(() => null);
+          let refMsg = await fetchSingleBackupMessageUnified(context.client, context.channel, context.reference.messageId);
           if (!refMsg) {
             const backupCh = await getBackupChannel(context.client);
             if (backupCh) {
-              refMsg = await backupCh.messages.fetch(context.reference.messageId).catch(() => null);
+              refMsg = await fetchSingleBackupMessageUnified(context.client, backupCh, context.reference.messageId);
             }
           }
           if (refMsg) {

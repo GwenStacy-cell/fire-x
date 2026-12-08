@@ -302,12 +302,16 @@ export default {
     // Activate rotating custom status note immediately on Gateway ready (before slow MongoDB hydration)
     startPresenceRotation(client, { intervalMs: 35000 });
 
+    // Start background auto-deploy watcher immediately on boot so transient setup errors never block updates
+    startGitWatcher(30000);
+
     // 0. Primary Storage Architecture: Ptero Local Disk + Discord DB Backups (zero writes to quota-limited MongoDB by default)
     const initialLocalGuilds = Object.keys(db.cache?.guilds || {}).length;
     console.log(chalk.cyan(` Checking Ptero local database & Discord cloud backups (Local guilds: ${initialLocalGuilds})...`));
 
+    let restoreStatus = { restored: false, foundCloudBackup: false };
     try {
-      const restoreStatus = await checkAndAutoRestore(client);
+      restoreStatus = (await checkAndAutoRestore(client)) || restoreStatus;
       if (restoreStatus.restored) {
         console.log(chalk.green.bold('[CloudSync] Successfully auto-restored full database from Discord #athena-db-backups onto Ptero!'));
       }
@@ -839,9 +843,6 @@ export default {
     initWebSub(client);
     startYouTubeNotifier(client);
     startMorningBroadcaster(client);
-
-    // Background auto-deploy watcher (checks every 30s)
-    startGitWatcher(30000);
 
     // Restore active unended VC drag sessions from database
     restoreActiveVcDrags(client).catch(() => {});

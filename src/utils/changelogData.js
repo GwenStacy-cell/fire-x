@@ -15,6 +15,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
  */
 export const CHANGELOG_ENTRIES = [
   {
+    date: '09 December 2026',
+    version: 'v4.1.18',
+    author: 'Dev Prince',
+    headline: 'Bulletproof Cloud Recovery: Direct REST CV2 Parsing, Boot Scope Fix & Early Git Watcher',
+    summary: 'Fixed a critical boot ReferenceError in ready.js and discord.js v14 FileComponent URL extraction so Ptero hosts automatically detect, download, and restore regressed setups (Security, Welcome, Leave, and server configs) from #athena-db-backups via raw Discord REST + Component.toJSON() parsing.',
+    whatsNew: [
+      { title: 'Unified Raw REST + CV2 File Extraction (src/utils/cloudSync.js & databaseadmin.js)', desc: 'Added fetchBackupMessagesUnified() and fetchSingleBackupMessageUnified() using Discord REST API v10 with channel.messages.fetch fallback, and updated extractMessageFiles() / extractMessageText() to unwrap discord.js FileComponent.file / .toJSON() payloads reliably.' }
+    ],
+    improvements: [
+      { title: 'Early Auto-Deploy Watcher & Tighter Regression Auto-Heal (ready.js & cloudSync.js)', desc: 'Moved startGitWatcher() to the top of Gateway ready so transient startup errors can never halt future deployments, expanded additive recovery merges across Zoo/XP/triggers, and added hasCloudRegression() guards across both boot auto-restore and 10m cloud backup uploads.' }
+    ],
+    fixes: [
+      { title: 'Fixed ready.js restoreStatus Boot ReferenceError & Stale Mongo Welcome Overwrites', desc: 'Fixed block-scoped restoreStatus in src/events/ready.js so Post-Boot Sync and Cloud Backup schedulers always start cleanly, and guarded syncGuildWelcomeFromMongoIfNewer() in mongoSync.js when ENABLE_MONGO_SYNC is disabled.' }
+    ]
+  },
+  {
     date: '08 December 2026',
     version: 'v4.1.17',
     author: 'Dev Prince',

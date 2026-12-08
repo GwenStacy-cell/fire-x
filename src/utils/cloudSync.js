@@ -4,7 +4,7 @@ import zlib from 'zlib';
 import util from 'util';
 const gzipAsync = util.promisify(zlib.gzip);
 const gunzipAsync = util.promisify(zlib.gunzip);
-import { AttachmentBuilder, ChannelType, PermissionFlagsBits, EmbedBuilder } from 'discord.js';
+import { AttachmentBuilder, ChannelType, PermissionFlagsBits, EmbedBuilder, Routes } from 'discord.js';
 import fetch from 'node-fetch';
 import chalk from 'chalk';
 import db from '../database.js';
@@ -635,8 +635,8 @@ export async function getBackupChannel(client) {
     );
     for (const ch of candidateChannels.values()) {
       try {
-        const msgs = await ch.messages.fetch({ limit: 10 }).catch(() => null);
-        if (msgs && msgs.some(m => m.attachments.some(a => a.name?.startsWith('athena_db_')))) {
+        const msgs = await fetchBackupMessagesUnified(client, ch, 10);
+        if (msgs && msgs.some(m => extractMessageFiles(m).some(a => a.name?.startsWith('athena_db_')))) {
           db.cache.dbBackupChannelId = ch.id;
           db.flushSync?.() || db.save();
           console.log(chalk.cyan(`[CloudSync] Discovered previous cloud backup channel #${ch.name} in ${guild.name} (${ch.id})`));
@@ -819,14 +819,30 @@ export function extractMessageFiles(msg) {
       return;
     }
     if (typeof node === 'object') {
-      const data = node.data && typeof node.data === 'object' ? node.data : node;
-      if ((data.type === 13 || node.type === 13) && data.file?.url) {
-        const sizeVal = data.size || data.file?.size || node.size || 0;
-        const nameVal = data.name || node.name || '';
-        pushFile(data.file.url, nameVal, sizeVal);
+      const raw = (typeof node.toJSON === 'function')
+        ? (() => { try { return node.toJSON(); } catch { return null; } })()
+        : null;
+      const data = (raw && typeof raw === 'object')
+        ? raw
+        : (node.data && typeof node.data === 'object' ? node.data : node);
+      const compType = data?.type ?? node?.type;
+      const fileUrl =
+        data?.file?.url ||
+        data?.file?.data?.url ||
+        node?.file?.url ||
+        node?.file?.data?.url ||
+        data?.url ||
+        node?.url ||
+        '';
+
+      if (compType === 13 && fileUrl) {
+        const sizeVal = data?.size ?? data?.file?.size ?? node?.size ?? node?.data?.size ?? 0;
+        const nameVal = data?.name ?? data?.file?.name ?? node?.name ?? node?.data?.name ?? '';
+        pushFile(fileUrl, nameVal, sizeVal);
       }
-      if (Array.isArray(data.components)) walkComponents(data.components);
-      if (Array.isArray(node.components) && node.components !== data.components) walkComponents(node.components);
+
+      if (Array.isArray(data?.components)) walkComponents(data.components);
+      if (Array.isArray(node?.components) && node.components !== data?.components) walkComponents(node.components);
     }
   };
   walkComponents(msg?.components);
@@ -853,16 +869,79 @@ export function extractMessageText(msg) {
       return;
     }
     if (typeof node === 'object') {
-      const data = node.data && typeof node.data === 'object' ? node.data : node;
-      if ((data.type === 10 || node.type === 10) && (data.content || node.content)) {
-        parts.push(data.content || node.content);
+      const raw = (typeof node.toJSON === 'function')
+        ? (() => { try { return node.toJSON(); } catch { return null; } })()
+        : null;
+      const data = (raw && typeof raw === 'object')
+        ? raw
+        : (node.data && typeof node.data === 'object' ? node.data : node);
+      const compType = data?.type ?? node?.type;
+      if (compType === 10 && (data?.content || node?.content)) {
+        parts.push(data?.content || node?.content);
       }
-      if (Array.isArray(data.components)) walkText(data.components);
-      if (Array.isArray(node.components) && node.components !== data.components) walkText(node.components);
+      if (Array.isArray(data?.components)) walkText(data.components);
+      if (Array.isArray(node?.components) && node.components !== data?.components) walkText(node.components);
     }
   };
   walkText(msg?.components);
   return parts.join('\n');
+}
+
+function normalizeRestMessage(raw) {
+  if (!raw || typeof raw !== 'object') return raw;
+  const tsMs = raw.createdTimestamp || (raw.timestamp ? Date.parse(raw.timestamp) : 0) || 0;
+  return {
+    ...raw,
+    createdTimestamp: tsMs
+  };
+}
+
+/**
+ * Fetches channel messages via raw Discord REST API first (preserving all CV2 File/Container fields
+ * regardless of discord.js wrapper version), falling back cleanly to `channel.messages.fetch`.
+ */
+export async function fetchBackupMessagesUnified(client, channel, limit = 100) {
+  if (!channel) return [];
+  const safeLimit = Math.max(1, Math.min(100, Number(limit) || 100));
+
+  if (client?.rest && typeof client.rest.get === 'function' && channel.id) {
+    try {
+      const rawList = await client.rest.get(Routes.channelMessages(channel.id), {
+        query: new URLSearchParams({ limit: String(safeLimit) })
+      });
+      if (Array.isArray(rawList)) {
+        return rawList.map(normalizeRestMessage);
+      }
+    } catch {}
+  }
+
+  if (channel?.messages && typeof channel.messages.fetch === 'function') {
+    const fetched = await channel.messages.fetch({ limit: safeLimit }).catch(() => null);
+    if (fetched) {
+      return typeof fetched.values === 'function'
+        ? [...fetched.values()]
+        : (Array.isArray(fetched) ? fetched : []);
+    }
+  }
+
+  return [];
+}
+
+/**
+ * Fetches a single message via raw REST API first with `channel.messages.fetch(id)` fallback.
+ */
+export async function fetchSingleBackupMessageUnified(client, channel, messageId) {
+  if (!channel || !messageId) return null;
+  if (client?.rest && typeof client.rest.get === 'function' && channel.id) {
+    try {
+      const raw = await client.rest.get(Routes.channelMessage(channel.id, String(messageId)));
+      if (raw && raw.id) return normalizeRestMessage(raw);
+    } catch {}
+  }
+  if (channel?.messages && typeof channel.messages.fetch === 'function') {
+    return await channel.messages.fetch(String(messageId)).catch(() => null);
+  }
+  return null;
 }
 
 export function parseBackupMessageStats(msg) {
@@ -882,6 +961,24 @@ export function parseBackupMessageStats(msg) {
   return { msg, dbFile, files, guilds, shields, welcome, leave, sizeBytes, score };
 }
 
+export function hasCloudRegression(cloudStats, localMetrics, localBytes = 0) {
+  if (!cloudStats || !localMetrics) return false;
+  const localScore =
+    (localMetrics.guilds * 10) +
+    (localMetrics.securityServers * 250) +
+    (localMetrics.welcomeActive * 220) +
+    (localMetrics.leaveActive * 200) +
+    Math.round((Number(localBytes) || 0) / 4096);
+
+  return Boolean(
+    (cloudStats.guilds >= localMetrics.guilds + 5) ||
+    (cloudStats.shields >= localMetrics.securityServers + 3) ||
+    (cloudStats.welcome >= localMetrics.welcomeActive + 3) ||
+    (cloudStats.leave >= localMetrics.leaveActive + 2) ||
+    (cloudStats.shields > localMetrics.securityServers && cloudStats.welcome > localMetrics.welcomeActive && cloudStats.score >= Math.round(localScore * 1.08))
+  );
+}
+
 function mergeAdditiveRecoveryState(restoredParsed, liveCurrent) {
   if (!liveCurrent || typeof liveCurrent !== 'object') return restoredParsed;
   const merged = restoredParsed;
@@ -896,13 +993,24 @@ function mergeAdditiveRecoveryState(restoredParsed, liveCurrent) {
     }
   }
 
-  // Merge missing welcome/leave setups from current if restored didn't have them
+  // Merge missing setups/ownership registries from current if restored didn't have them
   for (const key of ['welcome', 'leave']) {
     if (liveCurrent[key] && typeof liveCurrent[key] === 'object') {
       if (!merged[key]) merged[key] = {};
       for (const [gid, val] of Object.entries(liveCurrent[key])) {
         if (!merged[key][gid] && val && (val.channelId || val.enabled)) {
           merged[key][gid] = JSON.parse(JSON.stringify(val));
+        }
+      }
+    }
+  }
+
+  for (const mapKey of ['extraOwners', 'triggers', 'xpSystems']) {
+    if (liveCurrent[mapKey] && typeof liveCurrent[mapKey] === 'object') {
+      if (!merged[mapKey]) merged[mapKey] = {};
+      for (const [gid, val] of Object.entries(liveCurrent[mapKey])) {
+        if (!merged[mapKey][gid] && val) {
+          merged[mapKey][gid] = JSON.parse(JSON.stringify(val));
         }
       }
     }
@@ -933,7 +1041,7 @@ function mergeAdditiveRecoveryState(restoredParsed, liveCurrent) {
     }
   }
 
-  // Merge higher counting records & zoo additions
+  // Merge higher counting records
   if (liveCurrent.counting && typeof liveCurrent.counting === 'object') {
     if (!merged.counting) merged.counting = {};
     for (const [gid, cCur] of Object.entries(liveCurrent.counting)) {
@@ -943,6 +1051,23 @@ function mergeAdditiveRecoveryState(restoredParsed, liveCurrent) {
         cRes.count = cCur.count;
         cRes.lastUserId = cCur.lastUserId || cRes.lastUserId;
         if ((Number(cCur?.highest) || 0) > (Number(cRes?.highest) || 0)) cRes.highest = cCur.highest;
+      }
+    }
+  }
+
+  // Preserve zoo profiles created on live if absent in restored
+  if (liveCurrent.zoo && typeof liveCurrent.zoo === 'object') {
+    if (!merged.zoo) merged.zoo = {};
+    for (const [gid, users] of Object.entries(liveCurrent.zoo)) {
+      if (!users || typeof users !== 'object') continue;
+      if (!merged.zoo[gid]) {
+        merged.zoo[gid] = JSON.parse(JSON.stringify(users));
+        continue;
+      }
+      for (const [uid, zCur] of Object.entries(users)) {
+        if (!merged.zoo[gid][uid] && zCur) {
+          merged.zoo[gid][uid] = JSON.parse(JSON.stringify(zCur));
+        }
       }
     }
   }
@@ -1013,26 +1138,22 @@ export async function createCloudBackup(client, reason = 'Automated Schedule') {
     const m = getDatabaseMetrics(client);
 
     // Inspect existing backups in channel to detect mass shrinkage / prevent pruning good anchors
-    let recentChannelMsgs = null;
+    let recentChannelMsgs = [];
     let isRegressedBackup = false;
     let bestExistingAnchorId = null;
     try {
-      recentChannelMsgs = await channel.messages.fetch({ limit: 100 }).catch(() => null);
-      if (recentChannelMsgs && recentChannelMsgs.size > 0) {
-        const parsedStats = [...recentChannelMsgs.values()]
+      recentChannelMsgs = await fetchBackupMessagesUnified(client, channel, 100);
+      if (Array.isArray(recentChannelMsgs) && recentChannelMsgs.length > 0) {
+        const parsedStats = recentChannelMsgs
           .map(msg => parseBackupMessageStats(msg))
           .filter(s => s.dbFile);
         if (parsedStats.length > 0) {
           parsedStats.sort((a, b) => b.score - a.score);
           const bestAnchor = parsedStats[0];
           bestExistingAnchorId = bestAnchor.msg.id;
-          const curHealth = { guilds: m.guilds, shields: m.securityServers, welcome: m.welcomeActive };
-          if (
-            (bestAnchor.guilds >= curHealth.guilds + 10) ||
-            (bestAnchor.shields >= curHealth.shields + 4 && bestAnchor.welcome >= curHealth.welcome + 4)
-          ) {
+          if (hasCloudRegression(bestAnchor, m, rawDbBuffer.length)) {
             isRegressedBackup = true;
-            console.warn(chalk.yellow(`[CloudSync] Regression shield active: current (${curHealth.guilds}g/${curHealth.shields}s/${curHealth.welcome}w) < channel best (${bestAnchor.guilds}g/${bestAnchor.shields}s/${bestAnchor.welcome}w). Skipping backup overwrite/pruning.`));
+            console.warn(chalk.yellow(`[CloudSync] Regression shield active: current (${m.guilds}g/${m.securityServers}s/${m.welcomeActive}w/${m.leaveActive}l) < channel best (${bestAnchor.guilds}g/${bestAnchor.shields}s/${bestAnchor.welcome}w/${bestAnchor.leave}l). Skipping backup overwrite/pruning.`));
             return { success: false, skipped: true, reason: 'Regression shield protected existing healthy cloud backups' };
           }
         }
@@ -1093,14 +1214,20 @@ export async function createCloudBackup(client, reason = 'Automated Schedule') {
     // Rotate and prune old backup messages (keep latest 30 AND always keep the top healthy Gold Anchor untouched)
     if (!isRegressedBackup) {
       try {
-        const messages = await channel.messages.fetch({ limit: 100 }).catch(() => recentChannelMsgs);
-        if (messages) {
-          const botBackupMsgs = [...messages.values()]
-            .filter(msg => msg.author.id === client.user.id)
-            .sort((a, b) => b.createdTimestamp - a.createdTimestamp);
+        const messages = await fetchBackupMessagesUnified(client, channel, 100).catch(() => recentChannelMsgs);
+        if (Array.isArray(messages) && messages.length > 0) {
+          const botBackupMsgs = messages
+            .filter(msg => msg?.author?.id === client.user?.id)
+            .sort((a, b) => (b.createdTimestamp || 0) - (a.createdTimestamp || 0));
           const toDelete = botBackupMsgs.slice(30).filter(msg => msg.id !== bestExistingAnchorId && !msg.pinned);
           for (const msg of toDelete) {
-            await msg.delete().catch(() => null);
+            if (typeof msg.delete === 'function') {
+              await msg.delete().catch(() => null);
+            } else if (client?.rest?.delete) {
+              await client.rest.delete(Routes.channelMessage(channel.id, msg.id)).catch(() => null);
+            } else {
+              await channel.messages?.delete?.(msg.id).catch(() => null);
+            }
           }
         }
       } catch {}
@@ -1126,16 +1253,16 @@ export async function restoreFromCloud(client, target = null, options = {}) {
     return { success: false, reason: 'No cloud backup channel found or configured.' };
   }
 
-  const messages = await channel.messages.fetch({ limit: 100 }).catch(() => null);
-  if (!messages || messages.size === 0) {
+  const messages = await fetchBackupMessagesUnified(client, channel, 100);
+  if (!messages || messages.length === 0) {
     return { success: false, reason: 'Backup channel has no messages.' };
   }
 
-  // Extract backups from BOTH m.attachments AND CV2 Type 13 m.components
-  const backupStats = [...messages.values()]
+  // Extract backups from BOTH m.attachments AND CV2 Type 13 m.components (via raw REST + DJS fallback)
+  const backupStats = messages
     .map(m => parseBackupMessageStats(m))
     .filter(s => Boolean(s.dbFile))
-    .sort((a, b) => b.msg.createdTimestamp - a.msg.createdTimestamp);
+    .sort((a, b) => (b.msg.createdTimestamp || 0) - (a.msg.createdTimestamp || 0));
 
   if (!backupStats || backupStats.length === 0) {
     return { success: false, reason: 'No database backup attachment found in recent channel messages.' };
@@ -1150,7 +1277,7 @@ export async function restoreFromCloud(client, target = null, options = {}) {
     if (targetId) {
       selected = backupStats.find(s => s.msg.id === targetId);
       if (!selected) {
-        const fetched = await channel.messages.fetch(targetId).catch(() => null);
+        const fetched = await fetchSingleBackupMessageUnified(client, channel, targetId);
         if (fetched) selected = parseBackupMessageStats(fetched);
       }
     } else if (/^\d+$/.test(rawTarget)) {
@@ -1265,9 +1392,9 @@ export async function checkAndAutoRestore(client) {
     let bestCloud = null;
     const channel = await getBackupChannel(client).catch(() => null);
     if (channel) {
-      const msgs = await channel.messages.fetch({ limit: 100 }).catch(() => null);
-      if (msgs && msgs.size > 0) {
-        const list = [...msgs.values()]
+      const msgs = await fetchBackupMessagesUnified(client, channel, 100);
+      if (Array.isArray(msgs) && msgs.length > 0) {
+        const list = msgs
           .map(m => parseBackupMessageStats(m))
           .filter(s => Boolean(s.dbFile))
           .sort((a, b) => b.score - a.score);
@@ -1275,12 +1402,14 @@ export async function checkAndAutoRestore(client) {
       }
     }
 
+    let localSizeBytes = 0;
+    try {
+      if (fs.existsSync(DB_FILE)) localSizeBytes = fs.statSync(DB_FILE).size || 0;
+    } catch {}
+
     const foundCloudBackup = Boolean(bestCloud);
     const isMassRegression = Boolean(
-      bestCloud && (
-        (bestCloud.guilds >= localMetrics.guilds + 10) ||
-        (bestCloud.shields >= localMetrics.securityServers + 4 && bestCloud.welcome >= localMetrics.welcomeActive + 4)
-      )
+      bestCloud && hasCloudRegression(bestCloud, localMetrics, localSizeBytes)
     );
 
     if (guildCount > 0 && !forceRestore && !isMassRegression) {

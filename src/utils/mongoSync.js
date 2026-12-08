@@ -2583,6 +2583,7 @@ export async function syncWelcomeLeaveToMongoNow(db, guildId) {
  * and adopts it into RAM + `data/db.json` cleanly before sending/testing.
  */
 export async function syncGuildWelcomeFromMongoIfNewer(db, guildId) {
+  if (!isMongoWriteEnabled()) return false;
   if (!guildId || !db?.cache) return false;
   if (!isConnected && !getMongoUri()) return false;
   if (!isConnected && !(await connectMongo())) return false;
