@@ -1,6 +1,14 @@
 import fs from 'fs';
 import path from 'path';
 import { triggerMongoSave, syncVerificationToMongoNow } from './utils/mongoSync.js';
+import {
+  getZooSpeciesByName,
+  findZooSpecies,
+  findZooCrate,
+  rollZooCrateAnimal,
+  computePetPower,
+  inferTierKey
+} from './utils/zooCatalog.js';
 
 const DB_DIR = path.resolve('data');
 const DB_FILE = path.join(DB_DIR, 'db.json');
@@ -206,10 +214,12 @@ const DEFAULT_SCHEMA = {
 
 class Database {
   constructor() {
-    this.cache = DEFAULT_SCHEMA;
+    this.cache = structuredClone(DEFAULT_SCHEMA);
     this.saveTimeout = null;
     this.isSaving = false;
     this.needsSave = false;
+    this._writeSeq = 0;
+    this._flushEpoch = 0;
     this._wlConsumedKeys = new Set();
     this._whitelistIndex = new Map();
     this._botWhitelistSets = new Map();
@@ -221,22 +231,48 @@ class Database {
     }, 10 * 60 * 1000).unref();
   }
 
+  _scoreDbMetrics(parsed) {
+    if (!parsed || typeof parsed !== 'object') return { guilds: 0, sec: 0, wel: 0, lv: 0, eco: 0 };
+    const guilds = Object.values(parsed.guilds || {});
+    const sec = guilds.filter(g => g && (g.securityEnabled || g.antiNukeEnabled)).length;
+    const wel = Object.values(parsed.welcome || {}).filter(w => w && (w.channelId || w.enabled)).length;
+    const lv = Object.values(parsed.leave || {}).filter(l => l && (l.channelId || l.enabled)).length;
+    const eco = Object.keys(parsed.economy || {}).length;
+    return { guilds: guilds.length, sec, wel, lv, eco };
+  }
+
   _tryLoadSnapshotFiles() {
+    let bestSnap = null;
+    let bestRaw = '';
+    let bestIdx = -1;
+    let bestScore = -1;
+
     for (let i = 1; i <= 5; i++) {
       const snapPath = path.join(BACKUPS_DIR, `db_backup_${i}.json`);
       if (!fs.existsSync(snapPath)) continue;
       try {
         const raw = fs.readFileSync(snapPath, 'utf8');
         const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object' && parsed.guilds && Object.keys(parsed.guilds).length > 0) {
-          this.cache = parsed;
-          const tmpFile = `${DB_FILE}.tmp`;
-          fs.writeFileSync(tmpFile, raw, 'utf8');
-          try { fs.renameSync(tmpFile, DB_FILE); } catch { fs.writeFileSync(DB_FILE, raw, 'utf8'); }
-          console.log(`[Database] Recovered local Ptero database from snapshot #${i} (${Object.keys(parsed.guilds).length} guilds).`);
-          return true;
+        const m = this._scoreDbMetrics(parsed);
+        if (m.guilds > 0) {
+          const score = (m.guilds * 10) + (m.sec * 40) + (m.wel * 30) + (m.lv * 30) + (m.eco * 20);
+          if (score > bestScore) {
+            bestScore = score;
+            bestSnap = parsed;
+            bestRaw = raw;
+            bestIdx = i;
+          }
         }
       } catch {}
+    }
+
+    if (bestSnap) {
+      this.cache = bestSnap;
+      const tmpFile = `${DB_FILE}.${process.pid}.${++this._writeSeq}.tmp`;
+      fs.writeFileSync(tmpFile, bestRaw, 'utf8');
+      try { fs.renameSync(tmpFile, DB_FILE); } catch { fs.writeFileSync(DB_FILE, bestRaw, 'utf8'); try { fs.unlinkSync(tmpFile); } catch {} }
+      console.log(`[Database] Recovered local Ptero database from snapshot #${bestIdx} (${Object.keys(bestSnap.guilds).length} guilds).`);
+      return true;
     }
     return false;
   }
@@ -247,10 +283,30 @@ class Database {
         try {
           const data = fs.readFileSync(DB_FILE, 'utf8');
           const parsed = JSON.parse(data);
-          // If db.json got wiped to 0 guilds on disk while a non-empty snapshot exists, recover from Ptero snapshot!
-          if ((!parsed?.guilds || Object.keys(parsed.guilds).length === 0) && this._tryLoadSnapshotFiles()) {
-            // Recovered richer Ptero snapshot into this.cache
+          const curMetrics = this._scoreDbMetrics(parsed);
+
+          // Check whether db.json got wiped or suffered a catastrophic mass-regression vs Ptero local snapshots
+          let recoveredFromSnap = false;
+          if (curMetrics.guilds === 0) {
+            recoveredFromSnap = this._tryLoadSnapshotFiles();
           } else {
+            const snap1Path = path.join(BACKUPS_DIR, 'db_backup_1.json');
+            if (fs.existsSync(snap1Path)) {
+              try {
+                const snap1Parsed = JSON.parse(fs.readFileSync(snap1Path, 'utf8'));
+                const s1 = this._scoreDbMetrics(snap1Parsed);
+                const lostGuilds = s1.guilds - curMetrics.guilds;
+                const lostSec = s1.sec - curMetrics.sec;
+                const lostWel = s1.wel - curMetrics.wel;
+                if (lostGuilds >= 15 || (lostSec >= 5 && lostWel >= 4)) {
+                  console.warn(`[Database] Regression detected in db.json (guilds: ${curMetrics.guilds} vs snap1: ${s1.guilds}, sec: ${curMetrics.sec} vs ${s1.sec}, wel: ${curMetrics.wel} vs ${s1.wel}). Recovering from Ptero snapshot!`);
+                  recoveredFromSnap = this._tryLoadSnapshotFiles();
+                }
+              } catch {}
+            }
+          }
+
+          if (!recoveredFromSnap) {
             this.cache = parsed;
           }
         } catch (parseErr) {
@@ -393,7 +449,7 @@ class Database {
     } catch (error) {
       console.error('Error loading database:', error);
       if (!this._tryLoadSnapshotFiles()) {
-        this.cache = DEFAULT_SCHEMA;
+        this.cache = structuredClone(DEFAULT_SCHEMA);
       }
       this._botBlacklistSet = new Set();
       this._spamPermittedSet = new Set();
@@ -411,10 +467,25 @@ class Database {
       if (!raw || raw.length < 100) return false;
       let parsed = null;
       try { parsed = JSON.parse(raw); } catch { return false; }
-      if (!parsed || typeof parsed !== 'object' || !parsed.guilds || Object.keys(parsed.guilds).length === 0) {
+      const m = this._scoreDbMetrics(parsed);
+      if (m.guilds === 0) {
         // Never rotate out healthy Ptero snapshots with an empty database
         return false;
       }
+
+      // Guard against overwriting healthy db_backup_1..5 snapshots if db.json suffered a sudden regression
+      const snap1Path = path.join(BACKUPS_DIR, 'db_backup_1.json');
+      if (fs.existsSync(snap1Path)) {
+        try {
+          const snap1Raw = await fs.promises.readFile(snap1Path, 'utf8').catch(() => '');
+          const s1 = this._scoreDbMetrics(JSON.parse(snap1Raw));
+          if ((s1.guilds - m.guilds) >= 10 || ((s1.sec - m.sec) >= 4 && (s1.wel - m.wel) >= 4)) {
+            console.warn(`[Database] Refused to rotate healthy Ptero snapshots with shrunk db.json (${m.guilds}g/${m.sec}s/${m.wel}w vs snap1 ${s1.guilds}g/${s1.sec}s/${s1.wel}w).`);
+            return false;
+          }
+        } catch {}
+      }
+
       for (let i = 4; i >= 1; i--) {
         const src = path.join(BACKUPS_DIR, `db_backup_${i}.json`);
         const dst = path.join(BACKUPS_DIR, `db_backup_${i + 1}.json`);
@@ -460,6 +531,7 @@ class Database {
 
       this.isSaving = true;
       this.needsSave = false;
+      const startFlushEpoch = this._flushEpoch;
 
       try {
         // Native C++ JSON.stringify first (~3x faster than callback replacer), replacer fallback only for BigInts/circulars
@@ -474,12 +546,18 @@ class Database {
           };
           dataStr = JSON.stringify(this.cache, replacer);
         }
-        const tmpFile = `${DB_FILE}.tmp`;
+        const tmpFile = `${DB_FILE}.${process.pid}.${++this._writeSeq}.tmp`;
         await fs.promises.writeFile(tmpFile, dataStr, 'utf8');
+        if (this._flushEpoch !== startFlushEpoch) {
+          // A newer synchronous flushSync() happened while async stringify/write was running; discard stale write
+          await fs.promises.unlink(tmpFile).catch(() => {});
+          return;
+        }
         try {
           await fs.promises.rename(tmpFile, DB_FILE);
         } catch {
           await fs.promises.writeFile(DB_FILE, dataStr, 'utf8');
+          await fs.promises.unlink(tmpFile).catch(() => {});
         }
         // Continuously stream updates to MongoDB Cloud
         triggerMongoSave(this);
@@ -534,6 +612,7 @@ class Database {
     }
     this._fastSaveRequested = false;
     this.needsSave = false;
+    this._flushEpoch += 1;
     try {
       const replacer = (key, value) => {
         if (typeof value === 'bigint') return value.toString();
@@ -541,12 +620,13 @@ class Database {
         return value;
       };
       const dataStr = JSON.stringify(this.cache, replacer);
-      const tmpFile = `${DB_FILE}.tmp`;
+      const tmpFile = `${DB_FILE}.${process.pid}.${++this._writeSeq}.tmp`;
       fs.writeFileSync(tmpFile, dataStr, 'utf8');
       try {
         fs.renameSync(tmpFile, DB_FILE);
       } catch {
         fs.writeFileSync(DB_FILE, dataStr, 'utf8');
+        try { fs.unlinkSync(tmpFile); } catch {}
       }
       triggerMongoSave(this);
       return true;
@@ -695,6 +775,8 @@ class Database {
       const cfg = this.cache.guilds[guildId];
       let updated = false;
 
+      if (cfg.securityEnabled === true && cfg.antiNukeEnabled === undefined) { cfg.antiNukeEnabled = true; updated = true; }
+      if (cfg.antiNukeEnabled === true && cfg.securityEnabled === undefined) { cfg.securityEnabled = true; updated = true; }
       if (cfg.antiNukeEnabled === undefined) { cfg.antiNukeEnabled = false; updated = true; }
       if (cfg.securityEnabled === undefined) { cfg.securityEnabled = false; updated = true; }
       if (cfg.botOwnerBypass === undefined) { cfg.botOwnerBypass = false; updated = true; }
@@ -5328,84 +5410,377 @@ class Database {
   }
 
   // --- OwO Zoo & Battle Squad Engine ---
+  _resolveOwnedZooPetKey(z, petQuery) {
+    const ownedEntries = Object.entries(z.animals || {}).filter(([, e]) => (e?.count || 0) > 0);
+    if (ownedEntries.length === 0) return null;
+    if (!petQuery) {
+      if (Array.isArray(z.team) && z.team.length > 0) {
+        const pinned = z.team.find((n) => (z.animals?.[n]?.count || 0) > 0);
+        if (pinned) return pinned;
+      }
+      ownedEntries.sort((a, b) => computePetPower(b[0], b[1]) - computePetPower(a[0], a[1]));
+      return ownedEntries[0][0];
+    }
+    const q = String(petQuery).trim().toLowerCase();
+    const byNick = ownedEntries.find(([, e]) => e?.nickname && e.nickname.toLowerCase() === q);
+    if (byNick) return byNick[0];
+    const sp = findZooSpecies(q, { shopOnly: false });
+    if (sp && (z.animals[sp.name]?.count || 0) > 0) return sp.name;
+    const exact = ownedEntries.find(([name]) => name.toLowerCase() === q);
+    if (exact) return exact[0];
+    const partial = ownedEntries.find(([name]) => name.toLowerCase().includes(q));
+    return partial ? partial[0] : null;
+  }
+
+  _applyPetXp(entry, xpAmount) {
+    entry.level = Math.max(1, Number(entry.level) || 1);
+    entry.xp = (Number(entry.xp) || 0) + Math.max(0, Math.floor(xpAmount));
+    const oldLevel = entry.level;
+    while (entry.level < 50) {
+      const need = entry.level * 100;
+      if (entry.xp < need) break;
+      entry.xp -= need;
+      entry.level += 1;
+    }
+    return { leveledUp: entry.level > oldLevel, oldLevel, newLevel: entry.level };
+  }
+
   getUserZoo(guildId, userId) {
     const gid = String(guildId || '');
     const uid = String(userId || '');
-    if (!gid || !uid) return { animals: {}, points: 0, totalCaught: 0 };
+    if (!gid || !uid) return { animals: {}, team: [], discovered: [], points: 0, totalCaught: 0, cratesOpened: 0 };
     if (!this.cache.zoo || typeof this.cache.zoo !== 'object') this.cache.zoo = {};
     if (!this.cache.zoo[gid] || typeof this.cache.zoo[gid] !== 'object') this.cache.zoo[gid] = {};
     if (!this.cache.zoo[gid][uid] || typeof this.cache.zoo[gid][uid] !== 'object') {
-      this.cache.zoo[gid][uid] = { animals: {}, points: 0, totalCaught: 0 };
+      this.cache.zoo[gid][uid] = { animals: {}, team: [], discovered: [], points: 0, totalCaught: 0, cratesOpened: 0 };
     }
     const z = this.cache.zoo[gid][uid];
     if (!z.animals || typeof z.animals !== 'object') z.animals = {};
+    if (!Array.isArray(z.team)) z.team = [];
+    if (!Array.isArray(z.discovered)) z.discovered = [];
     z.points = Number(z.points) || 0;
     z.totalCaught = Number(z.totalCaught) || 0;
+    z.cratesOpened = Number(z.cratesOpened) || 0;
+    for (const [k, e] of Object.entries(z.animals)) {
+      if (e && typeof e === 'object') {
+        if (!e.level) e.level = 1;
+        if (!Number.isFinite(e.xp)) e.xp = 0;
+        if (!Number.isFinite(e.bond)) e.bond = 0;
+        if ((e.count || 0) > 0) {
+          const sp = getZooSpeciesByName(k);
+          if (sp && !z.discovered.includes(sp.id)) z.discovered.push(sp.id);
+        }
+      }
+    }
     return z;
   }
 
-  recordZooCatch(guildId, userId, name, tier = 'Common', value = 50, emoji = '🐾') {
+  recordZooCatch(guildId, userId, name, tier = 'Common', value = 50, emoji = '🐾', qty = 1, { skipFlush = false } = {}) {
     if (!guildId || !userId || !name) return null;
+    const n = Math.max(1, Math.floor(Number(qty) || 1));
     const z = this.getUserZoo(guildId, userId);
     const key = String(name).trim();
-    const prev = z.animals[key];
-    const pts = Math.max(10, Math.round((Number(value) || 50) / 10));
+    const sp = getZooSpeciesByName(key);
+    const canonicalName = sp ? sp.name : key;
+    const canonicalTier = sp ? sp.tier : tier;
+    const canonicalValue = sp ? Math.max(Number(value) || 0, sp.value) : (Number(value) || 50);
+    const canonicalEmoji = emoji || sp?.emoji || '🐾';
+
+    const prev = z.animals[canonicalName];
+    const pts = Math.max(10, Math.round(canonicalValue / 10)) * n;
     if (prev) {
-      prev.count = (prev.count || 0) + 1;
-      prev.tier = tier || prev.tier;
-      prev.value = Math.max(Number(value) || 50, prev.value || 0);
-      if (emoji) prev.emoji = emoji;
+      prev.count = (prev.count || 0) + n;
+      prev.tier = canonicalTier || prev.tier;
+      prev.value = Math.max(canonicalValue, prev.value || 0);
+      prev.emoji = canonicalEmoji || prev.emoji;
     } else {
-      z.animals[key] = { count: 1, tier, value: Number(value) || 50, emoji: emoji || '🐾' };
+      z.animals[canonicalName] = {
+        count: n,
+        tier: canonicalTier,
+        value: canonicalValue,
+        emoji: canonicalEmoji,
+        level: 1,
+        xp: 0,
+        bond: 0,
+        nickname: null
+      };
     }
-    z.totalCaught = (z.totalCaught || 0) + 1;
+    if (sp && !z.discovered.includes(sp.id)) z.discovered.push(sp.id);
+    z.totalCaught = (z.totalCaught || 0) + n;
     z.points = (z.points || 0) + pts;
-    this.flushSync();
-    return z.animals[key];
+    if (!skipFlush) this.flushSync();
+    return z.animals[canonicalName];
   }
 
-  sellZooAnimals(guildId, userId, scope = 'common') {
+  buyZooAnimal(guildId, userId, query, rawQty = 1) {
+    const qty = Math.max(1, Math.min(25, Math.floor(Number(rawQty) || 1)));
+    const anyMatch = findZooSpecies(query, { shopOnly: false });
+    if (!anyMatch) return { ok: false, reason: 'not_found' };
+    if (!(anyMatch.buyPrice > 0)) return { ok: false, reason: 'not_for_sale', species: anyMatch };
+
+    const cost = anyMatch.buyPrice * qty;
+    const eco = this.getUserEconomy(guildId, userId);
+    if ((eco.wallet || 0) < cost) {
+      return { ok: false, reason: 'insufficient_funds', cost, wallet: eco.wallet || 0, species: anyMatch, qty };
+    }
+
+    this.removeWallet(guildId, userId, cost);
+    const entry = this.recordZooCatch(guildId, userId, anyMatch.name, anyMatch.tier, anyMatch.value, anyMatch.emoji, qty);
+    const after = this.getUserEconomy(guildId, userId);
+    return { ok: true, species: anyMatch, qty, cost, walletAfter: after.wallet || 0, entry };
+  }
+
+  openZooCrate(guildId, userId, crateQuery, rawQty = 1) {
+    const crate = findZooCrate(crateQuery);
+    if (!crate) return { ok: false, reason: 'not_found' };
+    const qty = Math.max(1, Math.min(10, Math.floor(Number(rawQty) || 1)));
+    const cost = crate.price * qty;
+    const eco = this.getUserEconomy(guildId, userId);
+    if ((eco.wallet || 0) < cost) {
+      return { ok: false, reason: 'insufficient_funds', cost, wallet: eco.wallet || 0, crate, qty };
+    }
+
+    this.removeWallet(guildId, userId, cost);
+    const z = this.getUserZoo(guildId, userId);
+    const rolls = [];
+    for (let i = 0; i < qty; i++) {
+      const sp = rollZooCrateAnimal(crate.id);
+      const isNew = !z.discovered.includes(sp.id);
+      this.recordZooCatch(guildId, userId, sp.name, sp.tier, sp.value, sp.emoji, 1, { skipFlush: true });
+      rolls.push({ ...sp, isNew });
+    }
+    z.cratesOpened = (z.cratesOpened || 0) + qty;
+    this.flushSync();
+    const after = this.getUserEconomy(guildId, userId);
+    return { ok: true, crate, qty, cost, rolls, walletAfter: after.wallet || 0 };
+  }
+
+  sellZooAnimals(guildId, userId, scope = 'common', rawQty = null) {
     const z = this.getUserZoo(guildId, userId);
     let soldCount = 0;
     let totalCoins = 0;
-    const isAll = scope === 'all';
+    const scopeStr = String(scope || 'common').trim().toLowerCase();
+    const isAll = scopeStr === 'all';
+    const isCommon = scopeStr === 'common';
+    const soldDetails = [];
 
-    for (const [name, entry] of Object.entries(z.animals)) {
-      const count = Number(entry?.count) || 0;
-      if (count <= 0) continue;
-      const tierLower = String(entry?.tier || '').toLowerCase();
-      const isCommonTier = tierLower.includes('common') && !tierLower.includes('rare') && !tierLower.includes('myth');
-      if (isAll || isCommonTier) {
-        const unitSell = Math.max(25, Math.floor((Number(entry?.value) || 60) * 0.45));
-        soldCount += count;
-        totalCoins += unitSell * count;
-        delete z.animals[name];
+    if (!isAll && !isCommon) {
+      const petKey = this._resolveOwnedZooPetKey(z, scopeStr);
+      if (!petKey || !z.animals[petKey]) return { soldCount: 0, totalCoins: 0, soldDetails: [] };
+      const entry = z.animals[petKey];
+      const maxOwned = Number(entry.count) || 0;
+      const qtyToSell = rawQty !== null && Number.isFinite(Number(rawQty))
+        ? Math.max(1, Math.min(maxOwned, Math.floor(Number(rawQty))))
+        : maxOwned;
+      const unitSell = Math.max(25, Math.floor((Number(entry.value) || 60) * 0.50));
+      soldCount = qtyToSell;
+      totalCoins = unitSell * qtyToSell;
+      soldDetails.push({ name: petKey, emoji: entry.emoji || '🐾', qty: qtyToSell, coins: totalCoins });
+      entry.count = maxOwned - qtyToSell;
+      if (entry.count <= 0) {
+        delete z.animals[petKey];
+        z.team = z.team.filter((n) => n !== petKey);
       }
+    } else {
+      for (const [name, entry] of Object.entries(z.animals)) {
+        const count = Number(entry?.count) || 0;
+        if (count <= 0) continue;
+        const tk = inferTierKey(entry?.tier, name);
+        const isCommonTier = tk === 'common' || tk === 'uncommon';
+        if (isAll || isCommonTier) {
+          const unitSell = Math.max(25, Math.floor((Number(entry?.value) || 60) * 0.50));
+          const coins = unitSell * count;
+          soldCount += count;
+          totalCoins += coins;
+          soldDetails.push({ name, emoji: entry?.emoji || '🐾', qty: count, coins });
+          delete z.animals[name];
+        }
+      }
+      if (isAll) z.team = [];
+      else z.team = z.team.filter((n) => (z.animals[n]?.count || 0) > 0);
     }
 
     if (totalCoins > 0) {
       this.addWallet(guildId, userId, totalCoins);
     }
     this.flushSync();
-    return { soldCount, totalCoins };
+    return { soldCount, totalCoins, soldDetails };
+  }
+
+  trainZooPet(guildId, userId, petQuery = null, intensive = false) {
+    const z = this.getUserZoo(guildId, userId);
+    const key = this._resolveOwnedZooPetKey(z, petQuery);
+    if (!key) return { ok: false, reason: petQuery ? 'pet_not_found' : 'empty_zoo' };
+
+    const cost = intensive ? 150 : 0;
+    if (cost > 0) {
+      const eco = this.getUserEconomy(guildId, userId);
+      if ((eco.wallet || 0) < cost) {
+        return { ok: false, reason: 'insufficient_funds', cost, wallet: eco.wallet || 0 };
+      }
+      this.removeWallet(guildId, userId, cost);
+    }
+
+    const entry = z.animals[key];
+    const gainedXp = intensive ? 130 : 45;
+    if (intensive) entry.bond = Math.min(100, (entry.bond || 0) + 4);
+    const lvlRes = this._applyPetXp(entry, gainedXp);
+    z.points += lvlRes.leveledUp ? 45 : 15;
+    this.flushSync();
+    return {
+      ok: true,
+      name: key,
+      emoji: entry.emoji || '🐾',
+      nickname: entry.nickname || null,
+      gainedXp,
+      cost,
+      ...lvlRes,
+      xp: entry.xp,
+      needXp: entry.level * 100,
+      bond: entry.bond || 0,
+      newPower: computePetPower(key, entry)
+    };
+  }
+
+  feedZooPet(guildId, userId, petQuery = null, rawQty = 1) {
+    const z = this.getUserZoo(guildId, userId);
+    const key = this._resolveOwnedZooPetKey(z, petQuery);
+    if (!key) return { ok: false, reason: petQuery ? 'pet_not_found' : 'empty_zoo' };
+
+    const qty = Math.max(1, Math.min(10, Math.floor(Number(rawQty) || 1)));
+    const cost = qty * 50;
+    const eco = this.getUserEconomy(guildId, userId);
+    if ((eco.wallet || 0) < cost) {
+      return { ok: false, reason: 'insufficient_funds', cost, wallet: eco.wallet || 0 };
+    }
+
+    this.removeWallet(guildId, userId, cost);
+    const entry = z.animals[key];
+    const gainedBond = 8 * qty;
+    entry.bond = Math.min(100, (entry.bond || 0) + gainedBond);
+    const gainedXp = 25 * qty;
+    const lvlRes = this._applyPetXp(entry, gainedXp);
+    z.points += 12 * qty;
+    this.flushSync();
+    return {
+      ok: true,
+      name: key,
+      emoji: entry.emoji || '🐾',
+      nickname: entry.nickname || null,
+      qty,
+      cost,
+      gainedBond,
+      bondAfter: entry.bond,
+      gainedXp,
+      ...lvlRes,
+      newPower: computePetPower(key, entry)
+    };
+  }
+
+  renameZooPet(guildId, userId, petQuery, rawNick = '') {
+    const z = this.getUserZoo(guildId, userId);
+    const key = this._resolveOwnedZooPetKey(z, petQuery);
+    if (!key) return { ok: false, reason: 'pet_not_found' };
+
+    const cleaned = String(rawNick || '')
+      .replace(/<[@#!&]?\d+>/g, '')
+      .replace(/[\[\]`*_~>]/g, '')
+      .trim()
+      .slice(0, 24);
+    const isClear = ['clear', 'reset', 'none', 'off'].includes(cleaned.toLowerCase());
+    z.animals[key].nickname = (isClear || !cleaned) ? null : cleaned;
+    this.flushSync();
+    return {
+      ok: true,
+      name: key,
+      emoji: z.animals[key].emoji || '🐾',
+      nickname: z.animals[key].nickname
+    };
+  }
+
+  setZooTeam(guildId, userId, petQueries = []) {
+    const z = this.getUserZoo(guildId, userId);
+    if (!Array.isArray(petQueries) || petQueries.length === 0 || (petQueries.length === 1 && String(petQueries[0]).toLowerCase() === 'auto')) {
+      z.team = [];
+      this.flushSync();
+      return { ok: true, mode: 'auto', ...this.getZooBattleSquad(guildId, userId) };
+    }
+
+    const picked = [];
+    const unresolved = [];
+    for (const q of petQueries.slice(0, 3)) {
+      const k = this._resolveOwnedZooPetKey(z, q);
+      if (!k) unresolved.push(q);
+      else if (!picked.includes(k)) picked.push(k);
+    }
+    if (picked.length === 0) {
+      return { ok: false, reason: 'none_matched', unresolved };
+    }
+    z.team = picked;
+    this.flushSync();
+    return { ok: true, mode: 'custom', unresolved, ...this.getZooBattleSquad(guildId, userId) };
+  }
+
+  rewardZooBattleXp(guildId, userId, xpGain = 35) {
+    const z = this.getUserZoo(guildId, userId);
+    const { squad } = this.getZooBattleSquad(guildId, userId);
+    const leveled = [];
+    for (const member of squad) {
+      const entry = z.animals[member.name];
+      if (!entry) continue;
+      entry.bond = Math.min(100, (entry.bond || 0) + 1);
+      const res = this._applyPetXp(entry, xpGain);
+      if (res.leveledUp) leveled.push({ name: member.name, emoji: entry.emoji || '🐾', newLevel: res.newLevel });
+    }
+    if (squad.length > 0) this.flushSync();
+    return leveled;
   }
 
   getZooBattleSquad(guildId, userId) {
     const z = this.getUserZoo(guildId, userId);
-    const list = Object.entries(z.animals || {})
+    const allOwned = Object.entries(z.animals || {})
       .filter(([, e]) => (e?.count || 0) > 0)
       .map(([name, e]) => ({
         name,
+        displayName: e.nickname ? `${e.nickname} (${name})` : name,
+        nickname: e.nickname || null,
         emoji: e.emoji || '🐾',
         tier: e.tier || 'Common',
+        level: Math.max(1, Number(e.level) || 1),
+        bond: Math.max(0, Number(e.bond) || 0),
         count: e.count,
-        power: Math.max(15, Math.min(240, Math.round(Math.sqrt(Number(e.value) || 80) * 2.2) + Math.min(30, (e.count - 1) * 4)))
+        power: computePetPower(name, e)
       }))
       .sort((a, b) => b.power - a.power);
 
-    const squad = list.slice(0, 3);
+    const pinned = [];
+    for (const name of (z.team || [])) {
+      const match = allOwned.find((p) => p.name === name);
+      if (match && !pinned.some((x) => x.name === match.name)) pinned.push(match);
+    }
+    const squad = [...pinned];
+    for (const p of allOwned) {
+      if (squad.length >= 3) break;
+      if (!squad.some((x) => x.name === p.name)) squad.push(p);
+    }
     const totalPower = squad.reduce((sum, p) => sum + p.power, 0);
-    return { squad, totalPower, zooPoints: z.points || 0 };
+    return { squad, totalPower, zooPoints: z.points || 0, isPinned: pinned.length > 0 };
+  }
+
+  getZooGuildLeaderboard(guildId, limit = 10) {
+    const gid = String(guildId || '');
+    const guildMap = this.cache.zoo?.[gid];
+    if (!guildMap || typeof guildMap !== 'object') return [];
+    return Object.entries(guildMap)
+      .map(([userId, z]) => ({
+        userId,
+        points: Number(z?.points) || 0,
+        totalCaught: Number(z?.totalCaught) || 0,
+        uniqueCount: Array.isArray(z?.discovered) ? z.discovered.length : Object.keys(z?.animals || {}).length
+      }))
+      .filter((r) => r.points > 0 || r.totalCaught > 0)
+      .sort((a, b) => b.points - a.points)
+      .slice(0, limit);
   }
 
   // --- OwO Server Lottery Pool ---

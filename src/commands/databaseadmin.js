@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { AttachmentBuilder, EmbedBuilder, PermissionFlagsBits } from 'discord.js';
 import fetch from 'node-fetch';
 import db from '../database.js';
@@ -13,7 +14,9 @@ import {
   restoreFromCloud, 
   getBackupChannel, 
   getDatabaseMetrics,
-  formatDatabaseMetrics 
+  formatDatabaseMetrics,
+  extractMessageFiles,
+  parseBackupMessageStats
 } from '../utils/cloudSync.js';
 import { 
   getMongoHealth, 
@@ -146,22 +149,24 @@ export const commands = [
         }
 
         const messages = await channel.messages.fetch({ limit: 100 }).catch(() => null);
-        const backupMessages = messages
-          ? messages.filter(m => m.attachments.some(a => a.name?.endsWith('.json')))
-          : null;
+        const backupEntries = messages
+          ? [...messages.values()]
+              .map(m => parseBackupMessageStats(m))
+              .filter(s => Boolean(s.dbFile))
+              .sort((a, b) => b.msg.createdTimestamp - a.msg.createdTimestamp)
+          : [];
 
-        if (!backupMessages || backupMessages.size === 0) {
+        if (backupEntries.length === 0) {
           return sendReply(cv2.info('No Cloud Backups Found', `No database snapshots were found in <#${channel.id}>.\n\nUse \`!db backup\` to create the first cloud backup now.`));
         }
 
-        const sorted = [...backupMessages.values()].sort((a, b) => b.createdTimestamp - a.createdTimestamp);
-        const entries = sorted.slice(0, 4).map((msg, index) => {
-          const jsonAtt = msg.attachments.find(a => a.name?.endsWith('.json'));
-          const dbAtt = msg.attachments.find(a => a.name?.endsWith('.db'));
-          const sizeKb = jsonAtt ? (jsonAtt.size / 1024).toFixed(1) : '?';
-          const timeSec = Math.floor(msg.createdTimestamp / 1000);
+        const entries = backupEntries.slice(0, 6).map((s, index) => {
+          const jsonAtt = s.dbFile;
+          const dbAtt = s.files.find(a => a.name?.endsWith('.db') || a.name?.endsWith('.db.gz'));
+          const sizeKb = jsonAtt?.size ? (jsonAtt.size / 1024).toFixed(1) : '?';
+          const timeSec = Math.floor(s.msg.createdTimestamp / 1000);
           const hasDb = dbAtt ? ' + stats.db' : '';
-          return `> -# **__#${index + 1}:__** \`${jsonAtt?.name || 'snapshot.json'}\` (${sizeKb} KB${hasDb})\n` +
+          return `> -# **__#${index + 1}:__** \`${jsonAtt?.name || 'snapshot.json.gz'}\` (${sizeKb} KB${hasDb} · \`${s.guilds}g/${s.shields}s/${s.welcome}w\`)\n` +
                  `> -# <t:${timeSec}:F> (<t:${timeSec}:R>)`;
         });
 
@@ -252,10 +257,10 @@ export const commands = [
 
         // Message attachments
         if (!attachment && context.attachments && context.attachments.size > 0) {
-          attachment = context.attachments.find(a => a.name?.endsWith('.json'));
+          attachment = context.attachments.find(a => a.name?.endsWith('.json') || a.name?.endsWith('.json.gz'));
         }
 
-        // Replied-to message attachments (checks current channel & cloud backup channel)
+        // Replied-to message files (checks both attachments & CV2 Type 13 File components)
         if (!attachment && context.reference?.messageId) {
           let refMsg = await context.channel?.messages?.fetch(context.reference.messageId).catch(() => null);
           if (!refMsg) {
@@ -264,8 +269,9 @@ export const commands = [
               refMsg = await backupCh.messages.fetch(context.reference.messageId).catch(() => null);
             }
           }
-          if (refMsg && refMsg.attachments && refMsg.attachments.size > 0) {
-            attachment = refMsg.attachments.find(a => a.name?.endsWith('.json'));
+          if (refMsg) {
+            const refFiles = extractMessageFiles(refMsg);
+            attachment = refFiles.find(a => a.name?.endsWith('.json') || a.name?.endsWith('.json.gz')) || null;
           }
         }
 
@@ -295,22 +301,16 @@ export const commands = [
           return statusMsg?.edit ? statusMsg.edit(successPayload) : sendReply(successPayload);
         }
 
-        if (!attachment) {
-          return sendReply(cv2.warn(
-            'Restore Options',
-            'You can restore from your Discord cloud backup or upload a file directly:\n\n' +
-            '**Commands:**\n' +
-            '-# • `!db restore latest` — Instantly pull & restore latest cloud backup from Discord\n' +
-            '-# • `!db restore` with your `db.json` attached\n' +
-            '-# • Reply to any previous backup in Discord with `!db restore`\n' +
-            '-# • Or use `/db action:restore`'
-          ));
-        }
-
         try {
           const res = await fetch(attachment.url);
           if (!res.ok) throw new Error(`Download failed (HTTP ${res.status})`);
-          const fileText = await res.text();
+          let fileText;
+          if (attachment.name?.endsWith('.gz') || attachment.url?.includes('.gz')) {
+            const buf = Buffer.from(await res.arrayBuffer());
+            fileText = zlib.gunzipSync(buf).toString('utf8');
+          } else {
+            fileText = await res.text();
+          }
 
           const restoreResult = await manualRestore(fileText);
           if (!restoreResult.success) {

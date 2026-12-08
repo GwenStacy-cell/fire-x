@@ -3,6 +3,11 @@ import db from '../database.js';
 import { sanitizeCV2Payload } from '../cv2.js';
 import { formatUserLink } from './helpers.js';
 import {
+  ZOO_SPECIES,
+  ZOO_CRATES,
+  getShopCatalogAnimals
+} from './zooCatalog.js';
+import {
   TICK_EMOJI,
   WRONG_EMOJI,
   WARN_EMOJI,
@@ -599,31 +604,52 @@ export function buildScratchPayload(gameId, guild = null) {
 // 5. OWO-STYLE ZOO & SQUAD BATTLE (`!zoo`, `!battle`)
 // =========================================================================
 
-export function buildZooPayload(guildId, viewerUser, targetUser, guild = null, notice = null) {
+export function buildZooPayload(guildId, viewerUser, targetUser, guild = null, notice = null, page = 0) {
   const z = db.getUserZoo(guildId, targetUser.id);
-  const { squad, totalPower } = db.getZooBattleSquad(guildId, targetUser.id);
+  const { squad, totalPower, isPinned } = db.getZooBattleSquad(guildId, targetUser.id);
   const entries = Object.entries(z.animals || {}).filter(([, e]) => (e?.count || 0) > 0);
   const targetLink = formatUserLink(targetUser, guild);
+  const isOwner = viewerUser.id === targetUser.id;
+  const discoveredCount = Array.isArray(z.discovered) ? z.discovered.length : entries.length;
 
-  let collectionText = `> -# *No creatures caught yet! Run \`!hunt\` or \`!fish\` to populate your OwO Zoo.*`;
+  const perPage = 8;
+  const totalPages = Math.max(1, Math.ceil(entries.length / perPage));
+  const curPage = Math.max(0, Math.min(totalPages - 1, Number(page) || 0));
+
+  let collectionText = `> -# *No creatures yet! Run \`!hunt\`, \`!fish\`, or click **🛒 Pet Shop** (` + '`!zooshop`' + `) to buy companions!*`;
   if (entries.length > 0) {
     const sorted = entries.sort((a, b) => (b[1].value || 0) - (a[1].value || 0));
-    collectionText = sorted.slice(0, 14).map(([name, meta]) =>
-      `> ${BULLET_EMOJI} ${meta.emoji || '🐾'} **${name}** \`x${meta.count}\` · \`${meta.tier}\``
-    ).join('\n');
-    if (sorted.length > 14) {
-      collectionText += `\n> -# *...and ${sorted.length - 14} more species in your menagerie!*`;
+    const slice = sorted.slice(curPage * perPage, curPage * perPage + perPage);
+    collectionText = slice.map(([name, meta]) => {
+      const sp = ZOO_SPECIES.find((s) => s.name === name);
+      const pwr = sp
+        ? Math.round(sp.basePower * (1 + ((meta.level || 1) - 1) * 0.14) + Math.min(45, Math.floor((meta.bond || 0) / 3)) + Math.min(35, ((meta.count || 1) - 1) * 3))
+        : Math.max(15, Math.round(Math.sqrt(meta.value || 80) * 2.2));
+      const nick = meta.nickname ? `"${meta.nickname}" ` : '';
+      return `> ${BULLET_EMOJI} ${meta.emoji || '🐾'} ${nick}**${name}** \`×${meta.count}\` · \`Lv.${meta.level || 1} | ❤️${meta.bond || 0} | ${pwr} PWR\` (\`${meta.tier}\`)`;
+    }).join('\n');
+    if (totalPages > 1) {
+      collectionText += `\n> -# *Page ${curPage + 1}/${totalPages} (${entries.length} species owned)*`;
     }
   }
 
   const squadText = squad.length > 0
-    ? squad.map((s) => `${s.emoji} **${s.name}** (\`${s.power} PWR\`)`).join(' · ')
+    ? squad.map((s) => `${s.emoji} **${s.nickname || s.name}** (\`Lv.${s.level} · ${s.power} PWR\`)`).join(' · ')
     : '`Cyber Wolf (30)` · `Arcane Owl (25)` *(Starter Squad)*';
 
-  const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:sellcommon:${viewerUser.id}`).setLabel('Sell Common').setStyle(ButtonStyle.Secondary).setDisabled(entries.length === 0 || viewerUser.id !== targetUser.id),
-    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:sellall:${viewerUser.id}`).setLabel('Sell All Zoo').setStyle(ButtonStyle.Danger).setDisabled(entries.length === 0 || viewerUser.id !== targetUser.id),
-    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:battle:${viewerUser.id}`).setLabel('Battle Arena').setStyle(ButtonStyle.Primary).setDisabled(viewerUser.id !== targetUser.id)
+  const row1 = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:p_${Math.max(0, curPage - 1)}:${viewerUser.id}`).setLabel('◀️ Prev').setStyle(ButtonStyle.Secondary).setDisabled(curPage <= 0),
+    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:p_${Math.min(totalPages - 1, curPage + 1)}:${viewerUser.id}`).setLabel('Next ▶️').setStyle(ButtonStyle.Secondary).setDisabled(curPage >= totalPages - 1),
+    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:shop:${viewerUser.id}`).setLabel('🛒 Pet Shop').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:dex:${viewerUser.id}`).setLabel(`📖 Zoodex (${discoveredCount}/${ZOO_SPECIES.length})`).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:battle:${viewerUser.id}`).setLabel('⚔️ Battle').setStyle(ButtonStyle.Primary).setDisabled(!isOwner)
+  );
+
+  const row2 = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:feedtop:${viewerUser.id}`).setLabel('🍗 Feed Top (50)').setStyle(ButtonStyle.Secondary).setDisabled(!isOwner || entries.length === 0),
+    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:traintop:${viewerUser.id}`).setLabel('🏋️ Train Top').setStyle(ButtonStyle.Secondary).setDisabled(!isOwner || entries.length === 0),
+    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:sellcommon:${viewerUser.id}`).setLabel('Sell Common').setStyle(ButtonStyle.Secondary).setDisabled(!isOwner || entries.length === 0),
+    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:sellall:${viewerUser.id}`).setLabel('Sell All').setStyle(ButtonStyle.Danger).setDisabled(!isOwner || entries.length === 0)
   );
 
   return sanitizeCV2Payload({
@@ -634,16 +660,148 @@ export function buildZooPayload(guildId, viewerUser, targetUser, guild = null, n
           type: 10,
           content:
             `### ${getRandomHeadingGlyph()} OwO Zoo & Menagerie | ${TICK_EMOJI}\n` +
-            `> -# ${BULLET_EMOJI} **Collector:** ${targetLink} · **Zoo Score:** \`${(z.points || 0).toLocaleString()} pts\` · **Total Caught:** \`${z.totalCaught || 0}\`\n` +
-            `> -# ${BULLET_EMOJI} **Battle Squad (\`${totalPower || 55} PWR\`):** ${squadText}` +
+            `> -# ${BULLET_EMOJI} **Collector:** ${targetLink} · **Score:** \`${(z.points || 0).toLocaleString()} pts\` · **Caught:** \`${z.totalCaught || 0}\` · **Zoodex:** \`${discoveredCount}/${ZOO_SPECIES.length}\`\n` +
+            `> -# ${BULLET_EMOJI} **${isPinned ? 'Pinned Team' : 'Auto Squad'} (\`${totalPower || 55} PWR\`):** ${squadText}` +
             (notice ? `\n\n> ${TICK_EMOJI} ${notice}` : '')
         },
         { type: 14, divider: true },
         { type: 10, content: collectionText },
         { type: 14, divider: true },
+        row1.toJSON(),
+        row2.toJSON(),
+        { type: 14, divider: true },
+        { type: 10, content: `-# **Commands: !zooshop · !zoobuy <pet> · !team · !train · !feedpet · !renamepet · !lootbox**` }
+      ]
+    }],
+    flags: MessageFlags.IsComponentsV2
+  });
+}
+
+export function buildZooShopPayload(guildId, viewerUser, guild = null, category = 'starter', page = 0, notice = null) {
+  const eco = db.getUserEconomy(guildId, viewerUser.id);
+  const z = db.getUserZoo(guildId, viewerUser.id);
+  const allShop = getShopCatalogAnimals();
+
+  const cat = ['starter', 'rare', 'sanctum', 'crates'].includes(category) ? category : 'starter';
+  const catTitles = {
+    starter: 'Starter & Uncommon Companions',
+    rare: 'Rare & Epic Guardians',
+    sanctum: 'Mythical & Legendary Sanctum',
+    crates: 'OwO Habitat Crates'
+  };
+
+  let items = [];
+  if (cat === 'starter') items = allShop.filter((s) => s.tierKey === 'common' || s.tierKey === 'uncommon');
+  else if (cat === 'rare') items = allShop.filter((s) => s.tierKey === 'rare' || s.tierKey === 'epic');
+  else if (cat === 'sanctum') items = allShop.filter((s) => s.tierKey === 'mythical' || s.tierKey === 'legendary');
+  else items = ZOO_CRATES;
+
+  const perPage = 4;
+  const totalPages = Math.max(1, Math.ceil(items.length / perPage));
+  const curPage = Math.max(0, Math.min(totalPages - 1, Number(page) || 0));
+  const slice = items.slice(curPage * perPage, curPage * perPage + perPage);
+
+  const lines = slice.map((item) => {
+    if (cat === 'crates') {
+      return `> ${BULLET_EMOJI} ${item.emoji} **${item.name}** (\`${item.id}\`) — **\`${item.price.toLocaleString()}\` coins**\n> -#   *${item.description}*`;
+    }
+    const owned = z.animals?.[item.name]?.count || 0;
+    return `> ${BULLET_EMOJI} ${item.emoji} **${item.name}** (\`${item.id}\`) — **\`${item.buyPrice.toLocaleString()}\` coins** · \`${item.basePower} PWR\` · *${item.trait}*${owned > 0 ? ` *(Owned: ×${owned})*` : ''}`;
+  }).join('\n');
+
+  const tabRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`cas:zshop:${viewerUser.id}:tab_starter_0`).setLabel('🐾 Starter').setStyle(cat === 'starter' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`cas:zshop:${viewerUser.id}:tab_rare_0`).setLabel('🐆 Rare/Epic').setStyle(cat === 'rare' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`cas:zshop:${viewerUser.id}:tab_sanctum_0`).setLabel('🐉 Sanctum').setStyle(cat === 'sanctum' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`cas:zshop:${viewerUser.id}:tab_crates_0`).setLabel('🎁 Crates').setStyle(cat === 'crates' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`cas:zshop:${viewerUser.id}:myzoo_0`).setLabel('🏡 My Zoo').setStyle(ButtonStyle.Secondary)
+  );
+
+  const buyBtns = slice.map((item) => {
+    const shortName = item.name.length > 14 ? item.name.split(' ').slice(-1)[0] : item.name;
+    const price = cat === 'crates' ? item.price : item.buyPrice;
+    const prefix = cat === 'crates' ? 'crate' : 'buy';
+    return new ButtonBuilder()
+      .setCustomId(`cas:zshop:${viewerUser.id}:${prefix}_${item.id}:${cat}:${curPage}`)
+      .setLabel(`${item.emoji} ${shortName} (${price >= 1000 ? `${(price / 1000).toFixed(price % 1000 === 0 ? 0 : 1)}k` : price})`)
+      .setStyle(ButtonStyle.Success);
+  });
+  if (totalPages > 1) {
+    const nextP = (curPage + 1) % totalPages;
+    buyBtns.push(
+      new ButtonBuilder().setCustomId(`cas:zshop:${viewerUser.id}:tab_${cat}_${nextP}`).setLabel(`Page ${curPage + 1}/${totalPages} ➡️`).setStyle(ButtonStyle.Secondary)
+    );
+  }
+  const buyRow = new ActionRowBuilder().addComponents(...buyBtns.slice(0, 5));
+
+  return sanitizeCV2Payload({
+    components: [{
+      type: 17,
+      components: [
+        {
+          type: 10,
+          content:
+            `### ${getRandomHeadingGlyph()} OwO Pet Shop & Habitat Market | ${UPTIME_EMOJI}\n` +
+            `> -# ${BULLET_EMOJI} **Shopper:** ${formatUserLink(viewerUser, guild)} · **Wallet:** \`${(eco.wallet || 0).toLocaleString()}\` Athena Coins\n` +
+            `> -# ${BULLET_EMOJI} **Category:** **${catTitles[cat]}** (Page \`${curPage + 1}/${totalPages}\`)` +
+            (notice ? `\n\n> ${TICK_EMOJI} ${notice}` : '')
+        },
+        { type: 14, divider: true },
+        { type: 10, content: lines },
+        { type: 14, divider: true },
+        tabRow.toJSON(),
+        buyRow.toJSON(),
+        { type: 14, divider: true },
+        { type: 10, content: `-# **Tip: Bulk buy with \`!zoobuy <id|name> [qty]\` or hatch crates with \`!lootbox <crate> [qty]\`**` }
+      ]
+    }],
+    flags: MessageFlags.IsComponentsV2
+  });
+}
+
+export function buildZoodexPayload(guildId, viewerUser, targetUser, guild = null, page = 0) {
+  const z = db.getUserZoo(guildId, targetUser.id);
+  const ownedSet = new Set(Object.entries(z.animals || {}).filter(([, e]) => (e?.count || 0) > 0).map(([n]) => n.toLowerCase()));
+  const discSet = new Set(z.discovered || []);
+
+  const perPage = 14;
+  const totalPages = Math.max(1, Math.ceil(ZOO_SPECIES.length / perPage));
+  const curPage = Math.max(0, Math.min(totalPages - 1, Number(page) || 0));
+  const slice = ZOO_SPECIES.slice(curPage * perPage, curPage * perPage + perPage);
+
+  const totalDisc = ZOO_SPECIES.filter((s) => discSet.has(s.id) || ownedSet.has(s.name.toLowerCase())).length;
+  const pct = Math.round((totalDisc / ZOO_SPECIES.length) * 100);
+
+  const listText = slice.map((sp) => {
+    const unlocked = discSet.has(sp.id) || ownedSet.has(sp.name.toLowerCase());
+    return unlocked
+      ? `> ${BULLET_EMOJI} ${sp.emoji} **${sp.name}** · \`${sp.tierKey}\` · \`${sp.basePower} PWR\` *(${sp.trait})*`
+      : `> ${BULLET_EMOJI} 🔒 *Undiscovered* · \`${sp.tierKey}\` · *${sp.habitat === 'shop' ? 'Shop / Sanctum Orb' : (sp.habitat === 'ocean' ? '!fish / Crates' : '!hunt / Crates')}*`;
+  }).join('\n');
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`cas:zdex:${targetUser.id}:p_${Math.max(0, curPage - 1)}:${viewerUser.id}`).setLabel('◀️ Prev').setStyle(ButtonStyle.Secondary).setDisabled(curPage <= 0),
+    new ButtonBuilder().setCustomId(`cas:zdex:${targetUser.id}:p_${Math.min(totalPages - 1, curPage + 1)}:${viewerUser.id}`).setLabel('Next ▶️').setStyle(ButtonStyle.Secondary).setDisabled(curPage >= totalPages - 1),
+    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:shop:${viewerUser.id}`).setLabel('🛒 Pet Shop').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:p_0:${viewerUser.id}`).setLabel('🏡 Back to Zoo').setStyle(ButtonStyle.Primary)
+  );
+
+  return sanitizeCV2Payload({
+    components: [{
+      type: 17,
+      components: [
+        {
+          type: 10,
+          content:
+            `### ${getRandomHeadingGlyph()} OwO Zoodex Encyclopedia | ${UPTIME_EMOJI}\n` +
+            `> -# ${BULLET_EMOJI} **Collector:** ${formatUserLink(targetUser, guild)} · **Discovered:** \`${totalDisc}/${ZOO_SPECIES.length}\` (**${pct}%**) · **Page:** \`${curPage + 1}/${totalPages}\``
+        },
+        { type: 14, divider: true },
+        { type: 10, content: listText },
+        { type: 14, divider: true },
         row.toJSON(),
         { type: 14, divider: true },
-        { type: 10, content: `-# **Athena Arcade & Casino Matrix · OwO Zoo (` + '`!hunt`, `!fish`, `!battle`' + `)**` }
+        { type: 10, content: `-# **Unlock all 58 species via !hunt, !fish, !zooshop & !lootbox!**` }
       ]
     }],
     flags: MessageFlags.IsComponentsV2
@@ -656,9 +814,10 @@ function buildFighterState(guildId, user, isBot = false, customPower = 0) {
       { name: 'Shadow Timber Pack', emoji: '🐺', maxHp: 130, atk: 24, reward: 180 },
       { name: 'Ironclaw Arena Titan', emoji: '🦁', maxHp: 170, atk: 28, reward: 280 },
       { name: 'Crimson Leviathan', emoji: '🐉', maxHp: 215, atk: 34, reward: 420 },
-      { name: 'Celestial Sentinel', emoji: '⚡', maxHp: 250, atk: 38, reward: 600 }
+      { name: 'Celestial Sentinel', emoji: '⚡', maxHp: 265, atk: 40, reward: 650 },
+      { name: 'Aetherion Apex Sanctum', emoji: '🐲', maxHp: 330, atk: 46, reward: 950 }
     ];
-    const scaledIdx = customPower >= 260 ? 3 : customPower >= 140 ? 2 : customPower >= 70 ? 1 : 0;
+    const scaledIdx = customPower >= 500 ? 4 : customPower >= 260 ? 3 : customPower >= 140 ? 2 : customPower >= 70 ? 1 : 0;
     const foe = foes[Math.min(foes.length - 1, Math.max(0, scaledIdx))];
     return { id: 'ai_boss', name: foe.name, emoji: foe.emoji, hp: foe.maxHp, maxHp: foe.maxHp, atk: foe.atk, charge: 0, guard: false, reward: foe.reward, squadText: `${foe.emoji} ${foe.name}` };
   }
@@ -668,10 +827,10 @@ function buildFighterState(guildId, user, isBot = false, customPower = 0) {
                     (db.getUserItemCount(guildId, user.id, 'hunting_bow') > 0 ? 8 : 0) +
                     (db.getUserItemCount(guildId, user.id, 'iron_pickaxe') > 0 ? 5 : 0);
   const effectivePower = Math.max(55, totalPower) + hasWeapon;
-  const maxHp = 120 + Math.min(180, Math.round(effectivePower * 0.65));
-  const atk = 20 + Math.min(48, Math.round(effectivePower * 0.14));
+  const maxHp = 120 + Math.min(260, Math.round(effectivePower * 0.55));
+  const atk = 20 + Math.min(62, Math.round(effectivePower * 0.12));
   const squadText = squad.length > 0
-    ? squad.map(s => `${s.emoji} ${s.name}`).join(', ')
+    ? squad.map(s => `${s.emoji} ${s.nickname || s.name} (Lv.${s.level})`).join(', ')
     : '🐺 Cyber Wolf, 🦉 Arcane Owl';
 
   return { id: user.id, user, name: user.displayName || user.username, emoji: '⚔️', hp: maxHp, maxHp, atk, charge: 0, guard: false, effectivePower, squadText };
@@ -1109,8 +1268,48 @@ export async function handleCasinoInteraction(interaction) {
   if (sub === 'zoo') {
     const targetOwnerId = gameId;
     const allowedUserId = parts[4];
-    if (interaction.user.id !== allowedUserId && interaction.user.id !== targetOwnerId) {
+    const targetUserObj = guild?.members?.cache?.get(targetOwnerId)?.user || { id: targetOwnerId, username: 'Collector', displayName: 'Collector' };
+
+    if (action && action.startsWith('p_')) {
+      const page = parseInt(action.slice(2), 10) || 0;
+      if (interaction.user.id !== allowedUserId) {
+        return interaction.reply(buildZooPayload(guildId, interaction.user, targetUserObj, guild, null, page));
+      }
+      return interaction.update(buildZooPayload(guildId, interaction.user, targetUserObj, guild, null, page));
+    }
+
+    if (action === 'shop') {
+      if (interaction.user.id !== allowedUserId) {
+        return interaction.reply(buildZooShopPayload(guildId, interaction.user, guild, 'starter', 0));
+      }
+      return interaction.update(buildZooShopPayload(guildId, interaction.user, guild, 'starter', 0));
+    }
+
+    if (action === 'dex') {
+      if (interaction.user.id !== allowedUserId) {
+        return interaction.reply(buildZoodexPayload(guildId, interaction.user, targetUserObj, guild, 0));
+      }
+      return interaction.update(buildZoodexPayload(guildId, interaction.user, targetUserObj, guild, 0));
+    }
+
+    if (interaction.user.id !== allowedUserId || interaction.user.id !== targetOwnerId) {
       return interaction.reply({ content: `-# ${WARN_EMOJI} **Run \`!zoo\` to manage your own OwO Zoo!**`, flags: MessageFlags.Ephemeral });
+    }
+    if (action === 'feedtop') {
+      const res = db.feedZooPet(guildId, interaction.user.id, null, 1);
+      if (!res.ok) {
+        return interaction.reply({ content: `-# ${WARN_EMOJI} **Need \`${res.cost || 50}\` coins in wallet to feed your top companion!**`, flags: MessageFlags.Ephemeral });
+      }
+      const note = `Fed ${res.emoji} **${res.name}**! Bond \`+${res.gainedBond}\` (❤️${res.bondAfter})${res.leveledUp ? ` · **LEVEL UP -> Lv.${res.newLevel}!**` : ''} (\`${res.newPower} PWR\`)`;
+      return interaction.update(buildZooPayload(guildId, interaction.user, interaction.user, guild, note));
+    }
+    if (action === 'traintop') {
+      const res = db.trainZooPet(guildId, interaction.user.id, null, false);
+      if (!res.ok) {
+        return interaction.reply({ content: `-# ${WARN_EMOJI} **Catch or buy an animal first!**`, flags: MessageFlags.Ephemeral });
+      }
+      const note = `Trained ${res.emoji} **${res.name}** (+\`${res.gainedXp} XP\`) -> **Lv.${res.newLevel}** (\`${res.newPower} PWR\`)!`;
+      return interaction.update(buildZooPayload(guildId, interaction.user, interaction.user, guild, note));
     }
     if (action === 'sellcommon' || action === 'sellall') {
       const res = db.sellZooAnimals(guildId, interaction.user.id, action === 'sellall' ? 'all' : 'common');
@@ -1124,6 +1323,64 @@ export async function handleCasinoInteraction(interaction) {
       return interaction.reply(buildBattlePayload(bat.id, guild));
     }
     return false;
+  }
+
+  // Zoo Pet Shop interactive actions
+  if (sub === 'zshop') {
+    const shopOwnerId = gameId;
+    if (interaction.user.id !== shopOwnerId) {
+      return interaction.reply({ content: `-# ${WARN_EMOJI} **Run \`!zooshop\` to browse and buy with your own wallet!**`, flags: MessageFlags.Ephemeral });
+    }
+    const cat = parts[4] || 'starter';
+    const page = parseInt(parts[5] || '0', 10) || 0;
+
+    if (action && action.startsWith('tab_')) {
+      const segs = action.split('_');
+      const nextCat = segs[1] || 'starter';
+      const nextPage = parseInt(segs[2] || '0', 10) || 0;
+      return interaction.update(buildZooShopPayload(guildId, interaction.user, guild, nextCat, nextPage));
+    }
+    if (action && action.startsWith('myzoo_')) {
+      return interaction.update(buildZooPayload(guildId, interaction.user, interaction.user, guild));
+    }
+    if (action && action.startsWith('buy_')) {
+      const spId = action.slice(4);
+      const res = db.buyZooAnimal(guildId, interaction.user.id, spId, 1);
+      if (!res.ok) {
+        return interaction.reply({
+          content: `-# ${WARN_EMOJI} **Need \`${(res.cost || 0).toLocaleString()}\` coins** (Wallet: \`${(res.wallet || 0).toLocaleString()}\`).`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      const note = `Purchased ${res.species.emoji} **${res.species.name}** for **\`${res.cost.toLocaleString()}\` coins**!`;
+      return interaction.update(buildZooShopPayload(guildId, interaction.user, guild, cat, page, note));
+    }
+    if (action && action.startsWith('crate_')) {
+      const crateId = action.slice(6);
+      const res = db.openZooCrate(guildId, interaction.user.id, crateId, 1);
+      if (!res.ok) {
+        return interaction.reply({
+          content: `-# ${WARN_EMOJI} **Need \`${(res.cost || 0).toLocaleString()}\` coins to open ${res.crate?.name || 'crate'}!**`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      const hatched = res.rolls[0];
+      const note = `Opened **${res.crate.name}** -> Hatched ${hatched.emoji} **${hatched.name}** (\`${hatched.tier}\`)${hatched.isNew ? ' **[NEW ZOODEX!]**' : ''}!`;
+      return interaction.update(buildZooShopPayload(guildId, interaction.user, guild, 'crates', 0, note));
+    }
+    return false;
+  }
+
+  // Zoodex pagination
+  if (sub === 'zdex') {
+    const targetOwnerId = gameId;
+    const allowedUserId = parts[4];
+    const targetUserObj = guild?.members?.cache?.get(targetOwnerId)?.user || { id: targetOwnerId, username: 'Collector', displayName: 'Collector' };
+    const page = action && action.startsWith('p_') ? (parseInt(action.slice(2), 10) || 0) : 0;
+    if (interaction.user.id !== allowedUserId) {
+      return interaction.reply(buildZoodexPayload(guildId, interaction.user, targetUserObj, guild, page));
+    }
+    return interaction.update(buildZoodexPayload(guildId, interaction.user, targetUserObj, guild, page));
   }
 
   // Lottery interactive actions (stateless DB-backed)
@@ -1425,8 +1682,10 @@ export async function handleCasinoInteraction(interaction) {
         const reward = game.p2.reward + Math.floor((game.p1.effectivePower || 50) * 0.4);
         db.addWallet(guildId, game.p1.id, reward);
         db.recordArcadeGame(guildId, game.p1.id, 'battle', 'win', reward);
+        const leveled = db.rewardZooBattleXp(guildId, game.p1.id, 35);
         db.flushSync();
-        game.log = `${actionNote} Defeated **${game.p2.name}** and won **\`+${reward.toLocaleString()}\` Athena Coins**!`;
+        const lvlNote = leveled.length > 0 ? ` · ⭐ Level Up: ${leveled.map((l) => `${l.emoji} ${l.name} Lv.${l.newLevel}`).join(', ')}!` : '';
+        game.log = `${actionNote} Defeated **${game.p2.name}** and won **\`+${reward.toLocaleString()}\` Athena Coins** (+35 Squad XP)${lvlNote}`;
       } else {
         const pot = game.bet * 2;
         if (pot > 0) db.addWallet(guildId, attacker.id, pot);

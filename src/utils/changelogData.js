@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '08 December 2026',
+    version: 'v4.1.17',
+    author: 'Dev Prince',
+    headline: 'OwO Zoo Expansion: 58 Species, Pet Shop, Habitat Crates, Squad Team & Training',
+    summary: 'Expanded the OwO Zoo into a 58-species collector & RPG pet sanctum across 6 rarity tiers (Common through Legendary Sanctum), adding interactive !zooshop purchasing, !lootbox habitat crates, !team battle squad pinning, !train / !feedpet leveling, !renamepet nicknames, !zoodex discovery tracker, and !zoo pagination.',
+    whatsNew: [
+      { title: 'Pet Shop, Habitat Crates & Zoodex (src/utils/zooCatalog.js & database.js)', desc: 'Added 58 unique animals (including Epic Guardians & Legendary Sanctum exclusives like Aetherion Sky Dragon, Voidborne Cerberus & Athena\'s Golden Owl), interactive !zooshop / !zoobuy / !zoo buy purchasing, 3 !lootbox crate tiers, and a paginated !zoodex encyclopedia.' },
+      { title: 'Pet Leveling, Bond, Squad Teams & !hunt/!fish Expansion (casino.js, casinoGamesEngine.js, economy.js)', desc: 'Added !team squad selection, !train / !feedpet XP & Bond progression (plus automatic +35 Squad XP on PvE !battle wins), !renamepet nicknames, !zoo top leaderboard, specific species !zoo sell, and unified !hunt / !fish pools across all expanded forest & ocean species.' }
+    ],
+    improvements: [
+      { title: 'Arcade & Casino Matrix Help + Public Clearance (utility.js & helpers.js)', desc: 'Registered all new Zoo & pet management commands under Public clearance and updated !help Arcade & Casino Matrix and command explainers.' }
+    ],
+    fixes: []
+  },
+  {
+    date: '08 December 2026',
     version: 'v4.1.16',
     author: 'Dev Prince',
     headline: 'Casino Minesweeper, OwO Zoo, Battle Arena, Crash, High-Low & Arcade Expansion',

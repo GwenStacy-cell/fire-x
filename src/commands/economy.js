@@ -5,6 +5,7 @@ import cv2 from '../cv2.js';
 import { isBotOwnerSync, isExtraOwnerOrHigher, formatUserLink } from '../utils/helpers.js';
 import { BUILTIN_SHOP_ITEMS, SHOP_CATEGORIES, getBuiltinItem, getAllShopItems, getItemEmoji, getItemSellPrice } from '../utils/shopCatalog.js';
 import { parseWagerAmount } from '../utils/casinoGamesEngine.js';
+import { ZOO_SPECIES } from '../utils/zooCatalog.js';
 
 // ==========================================
 // SHOP PANEL BUILDER (COMPONENTS V2)
@@ -2137,48 +2138,30 @@ async function runHuntGame(ctx, user) {
     db.removeUserItem(guildId, user.id, 'enchanted_bait', 1);
   }
 
-  const roll = Math.random();
-  let prey, baseBounty, tier;
+  const pickHabitatAnimal = (habitat, tierKey) => {
+    const pool = ZOO_SPECIES.filter((s) => s.habitat === habitat && s.tierKey === tierKey);
+    const list = pool.length > 0 ? pool : ZOO_SPECIES.filter((s) => s.habitat === habitat);
+    return list[Math.floor(Math.random() * list.length)];
+  };
 
-  if (hasCrossbow && (roll < 0.20 || (hasBait && roll < 0.60))) {
-    tier = 'Mythical Apex';
-    const mythicalPrey = [
-      { name: 'Celestial Kirin', coins: 6500 },
-      { name: 'Ancient Griffin', coins: 3800 },
-      { name: 'Draconic Wyvern', coins: 4800 },
-      { name: 'Shadow Phoenix', coins: 5500 }
-    ];
-    prey = mythicalPrey[Math.floor(Math.random() * mythicalPrey.length)];
-    baseBounty = prey.coins;
-  } else if ((hasBow || hasCrossbow) && (roll < 0.50 || hasBait)) {
-    tier = 'Rare Wildlife';
-    const rarePrey = [
-      { name: 'White Royal Stag', coins: 950 },
-      { name: 'Golden Eagle', coins: 750 },
-      { name: 'Shadow Panther', coins: 600 },
-      { name: 'Silver Dire Wolf', coins: 500 }
-    ];
-    prey = rarePrey[Math.floor(Math.random() * rarePrey.length)];
-    baseBounty = prey.coins;
-  } else if (roll < 0.75) {
-    tier = 'Uncommon Game';
-    const uncomPrey = [
-      { name: 'Timber Wolf', coins: 280 },
-      { name: 'Grizzly Bear', coins: 340 },
-      { name: 'Silver Fox', coins: 220 }
-    ];
-    prey = uncomPrey[Math.floor(Math.random() * uncomPrey.length)];
-    baseBounty = prey.coins;
+  const roll = Math.random();
+  let prey;
+
+  if (hasCrossbow && (roll < 0.16 || (hasBait && roll < 0.48))) {
+    prey = pickHabitatAnimal('forest', 'mythical');
+  } else if ((hasBow || hasCrossbow) && (roll < 0.28 || (hasBait && roll < 0.65))) {
+    prey = pickHabitatAnimal('forest', 'epic');
+  } else if ((hasBow || hasCrossbow) && (roll < 0.56 || hasBait)) {
+    prey = pickHabitatAnimal('forest', 'rare');
+  } else if (roll < 0.78) {
+    prey = pickHabitatAnimal('forest', 'uncommon');
   } else {
-    tier = 'Common Game';
-    const comPrey = [
-      { name: 'Forest Rabbit', coins: 65 },
-      { name: 'Wild Boar', coins: 110 },
-      { name: 'Woodland Deer', coins: 140 }
-    ];
-    prey = comPrey[Math.floor(Math.random() * comPrey.length)];
-    baseBounty = prey.coins;
+    prey = pickHabitatAnimal('forest', 'common');
   }
+
+  const tier = prey.tier;
+  const baseBounty = prey.value;
+  const preyEmoji = prey.emoji || '🐾';
 
   let multiplier = 1.0;
   if (hasCrossbow) multiplier += 0.75;
@@ -2187,23 +2170,6 @@ async function runHuntGame(ctx, user) {
 
   let totalBounty = Math.floor(baseBounty * multiplier);
   if (hasMagnet) totalBounty += 35;
-
-  const HUNT_EMOJIS = {
-    'Dragon Wyrmling': '🐉',
-    'Golden Griffin': '🦅',
-    'Shadow Phoenix': '🔥',
-    'White Royal Stag': '🦌',
-    'Golden Eagle': '🦅',
-    'Shadow Panther': '🐆',
-    'Silver Dire Wolf': '🐺',
-    'Timber Wolf': '🐺',
-    'Grizzly Bear': '🐻',
-    'Silver Fox': '🦊',
-    'Forest Rabbit': '🐇',
-    'Wild Boar': '🐗',
-    'Woodland Deer': '🦌'
-  };
-  const preyEmoji = HUNT_EMOJIS[prey.name] || '🐾';
 
   db.addWallet(guildId, user.id, totalBounty);
   db.recordZooCatch(guildId, user.id, prey.name, tier, baseBounty, preyEmoji);
@@ -2278,53 +2244,40 @@ async function runFishGame(ctx, user) {
     db.removeUserItem(guildId, user.id, 'enchanted_bait', 1);
   }
 
+  const pickOceanAnimal = (tierKey) => {
+    const pool = ZOO_SPECIES.filter((s) => s.habitat === 'ocean' && s.tierKey === tierKey);
+    const list = pool.length > 0 ? pool : ZOO_SPECIES.filter((s) => s.habitat === 'ocean');
+    return list[Math.floor(Math.random() * list.length)];
+  };
+
   const roll = Math.random();
-  let catchData, baseBounty, tier;
+  let catchData;
   let bonusItem = null;
 
-  if (hasHarpoon && (roll < 0.20 || (hasBait && roll < 0.60))) {
-    tier = 'Mythical Ocean Leviathan';
-    const leviathans = [
-      { name: 'Abyssal Megalodon', coins: 6000 },
-      { name: 'Deep Sea Kraken', coins: 4500 },
-      { name: 'Poseidon\'s Sunken Galleon', coins: 5200 },
-      { name: 'Spectral Sea Serpent', coins: 4000 }
-    ];
-    catchData = leviathans[Math.floor(Math.random() * leviathans.length)];
-    baseBounty = catchData.coins;
-  } else if ((hasRod || hasHarpoon) && (roll < 0.50 || hasBait)) {
-    tier = 'Rare Aquatic Trophy';
-    const rareFish = [
-      { name: 'Great White Shark', coins: 850 },
-      { name: 'Sunken Pirate Chest', coins: 1100, item: 'gem_ruby' },
-      { name: 'Mermaid Oyster Pearl', coins: 700, item: 'gem_sapphire' },
-      { name: 'Giant Blue Marlin', coins: 650 }
-    ];
-    catchData = rareFish[Math.floor(Math.random() * rareFish.length)];
-    baseBounty = catchData.coins;
-    if (catchData.item && Math.random() < 0.40) {
-      bonusItem = getBuiltinItem(catchData.item);
+  if (hasHarpoon && (roll < 0.16 || (hasBait && roll < 0.48))) {
+    catchData = pickOceanAnimal('mythical');
+  } else if ((hasRod || hasHarpoon) && (roll < 0.28 || (hasBait && roll < 0.65))) {
+    catchData = pickOceanAnimal('epic');
+  } else if ((hasRod || hasHarpoon) && (roll < 0.56 || hasBait)) {
+    catchData = pickOceanAnimal('rare');
+    const treasureMap = {
+      'Sunken Pirate Chest': 'gem_ruby',
+      'Mermaid Oyster Pearl': 'gem_sapphire'
+    };
+    const itemId = treasureMap[catchData.name];
+    if (itemId && Math.random() < 0.40) {
+      bonusItem = getBuiltinItem(itemId);
       if (bonusItem) db.addUserItem(guildId, user.id, bonusItem.id, 1);
     }
-  } else if (roll < 0.75) {
-    tier = 'Uncommon Catch';
-    const uncomFish = [
-      { name: 'Electric Eel', coins: 240 },
-      { name: 'Giant Squid', coins: 320 },
-      { name: 'Swordfish', coins: 210 }
-    ];
-    catchData = uncomFish[Math.floor(Math.random() * uncomFish.length)];
-    baseBounty = catchData.coins;
+  } else if (roll < 0.78) {
+    catchData = pickOceanAnimal('uncommon');
   } else {
-    tier = 'Common Catch';
-    const comFish = [
-      { name: 'Golden Carp', coins: 60 },
-      { name: 'Silver Trout', coins: 95 },
-      { name: 'Atlantic Salmon', coins: 130 }
-    ];
-    catchData = comFish[Math.floor(Math.random() * comFish.length)];
-    baseBounty = catchData.coins;
+    catchData = pickOceanAnimal('common');
   }
+
+  const tier = catchData.tier;
+  const baseBounty = catchData.value;
+  const fishEmoji = catchData.emoji || '🐟';
 
   let multiplier = 1.0;
   if (hasHarpoon) multiplier += 0.75;
@@ -2333,23 +2286,6 @@ async function runFishGame(ctx, user) {
 
   let totalBounty = Math.floor(baseBounty * multiplier);
   if (hasMagnet) totalBounty += 35;
-
-  const FISH_EMOJIS = {
-    'Abyssal Leviathan': '🐲',
-    'Phantom Kraken': '🐙',
-    'Elder Sea Dragon': '🐉',
-    'Great White Shark': '🦈',
-    'Sunken Pirate Chest': '🏴‍☠️',
-    'Mermaid Oyster Pearl': '🦪',
-    'Giant Blue Marlin': '🐟',
-    'Electric Eel': '⚡',
-    'Giant Squid': '🦑',
-    'Swordfish': '🗡️',
-    'Golden Carp': '🐠',
-    'Silver Trout': '🐟',
-    'Atlantic Salmon': '🐟'
-  };
-  const fishEmoji = FISH_EMOJIS[catchData.name] || '🐟';
 
   db.addWallet(guildId, user.id, totalBounty);
   db.recordZooCatch(guildId, user.id, catchData.name, tier, baseBounty, fishEmoji);

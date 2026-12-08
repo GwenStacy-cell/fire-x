@@ -786,6 +786,171 @@ export function captureAllServerSnapshots(client, reason = 'Periodic (20m)') {
 }
 
 /**
+ * Extracts all attached files from BOTH legacy `message.attachments` AND Components V2 `type: 13` File components.
+ * In Discord API v10, CV2 messages (`flags: IsComponentsV2`) store uploaded files inside `components` (`type: 13`),
+ * leaving `message.attachments` empty!
+ */
+export function extractMessageFiles(msg) {
+  const results = [];
+  const seenUrls = new Set();
+
+  const pushFile = (url, name = '', size = 0) => {
+    if (!url || typeof url !== 'string') return;
+    const cleanUrl = url.split('?')[0];
+    const resolvedName = name || cleanUrl.split('/').pop() || 'file.bin';
+    if (seenUrls.has(cleanUrl)) return;
+    seenUrls.add(cleanUrl);
+    results.push({ url, name: resolvedName, size: Number(size) || 0 });
+  };
+
+  if (msg?.attachments) {
+    const attIter = typeof msg.attachments.values === 'function'
+      ? [...msg.attachments.values()]
+      : (Array.isArray(msg.attachments) ? msg.attachments : []);
+    for (const a of attIter) {
+      if (a?.url) pushFile(a.url, a.name || a.filename, a.size);
+    }
+  }
+
+  const walkComponents = (node) => {
+    if (!node) return;
+    if (Array.isArray(node)) {
+      for (const child of node) walkComponents(child);
+      return;
+    }
+    if (typeof node === 'object') {
+      const data = node.data && typeof node.data === 'object' ? node.data : node;
+      if ((data.type === 13 || node.type === 13) && data.file?.url) {
+        const sizeVal = data.size || data.file?.size || node.size || 0;
+        const nameVal = data.name || node.name || '';
+        pushFile(data.file.url, nameVal, sizeVal);
+      }
+      if (Array.isArray(data.components)) walkComponents(data.components);
+      if (Array.isArray(node.components) && node.components !== data.components) walkComponents(node.components);
+    }
+  };
+  walkComponents(msg?.components);
+
+  return results;
+}
+
+/**
+ * Extracts all displayable text from legacy content/embeds AND CV2 `type: 10` TextDisplay components.
+ */
+export function extractMessageText(msg) {
+  const parts = [];
+  if (msg?.content) parts.push(msg.content);
+  if (Array.isArray(msg?.embeds)) {
+    for (const e of msg.embeds) {
+      if (e?.title) parts.push(e.title);
+      if (e?.description) parts.push(e.description);
+    }
+  }
+  const walkText = (node) => {
+    if (!node) return;
+    if (Array.isArray(node)) {
+      for (const child of node) walkText(child);
+      return;
+    }
+    if (typeof node === 'object') {
+      const data = node.data && typeof node.data === 'object' ? node.data : node;
+      if ((data.type === 10 || node.type === 10) && (data.content || node.content)) {
+        parts.push(data.content || node.content);
+      }
+      if (Array.isArray(data.components)) walkText(data.components);
+      if (Array.isArray(node.components) && node.components !== data.components) walkText(node.components);
+    }
+  };
+  walkText(msg?.components);
+  return parts.join('\n');
+}
+
+export function parseBackupMessageStats(msg) {
+  const txt = extractMessageText(msg);
+  const files = extractMessageFiles(msg);
+  const dbFile = files.find(f => f.name?.endsWith('.json') || f.name?.endsWith('.json.gz') || f.name?.endsWith('.gz')) || null;
+
+  const guilds = Number(txt.match(/Guilds:\s*`?(\d+)`?/i)?.[1] || 0);
+  const shields = Number(txt.match(/Shields:\s*`?(\d+)/i)?.[1] || 0);
+  const welcome = Number(txt.match(/Welcome:\s*`?(\d+)/i)?.[1] || 0);
+  const leave = Number(txt.match(/Leave:\s*`?(\d+)/i)?.[1] || 0);
+  const compressedKb = Number(txt.match(/(\d+(?:\.\d+)?)\s*KB\s+compressed/i)?.[1] || 0);
+  const sizeBytes = dbFile?.size || (compressedKb > 0 ? Math.round(compressedKb * 1024) : 0);
+
+  // Weighted health score prioritizes armed security shields, welcome/leave configs, guilds, and payload size
+  const score = (guilds * 10) + (shields * 250) + (welcome * 220) + (leave * 200) + Math.round(sizeBytes / 4096);
+  return { msg, dbFile, files, guilds, shields, welcome, leave, sizeBytes, score };
+}
+
+function mergeAdditiveRecoveryState(restoredParsed, liveCurrent) {
+  if (!liveCurrent || typeof liveCurrent !== 'object') return restoredParsed;
+  const merged = restoredParsed;
+
+  // Preserve guilds created purely after the restored snapshot that do not exist in restored
+  if (liveCurrent.guilds && typeof liveCurrent.guilds === 'object') {
+    if (!merged.guilds) merged.guilds = {};
+    for (const [gid, cfg] of Object.entries(liveCurrent.guilds)) {
+      if (!merged.guilds[gid] && cfg && typeof cfg === 'object') {
+        merged.guilds[gid] = JSON.parse(JSON.stringify(cfg));
+      }
+    }
+  }
+
+  // Merge missing welcome/leave setups from current if restored didn't have them
+  for (const key of ['welcome', 'leave']) {
+    if (liveCurrent[key] && typeof liveCurrent[key] === 'object') {
+      if (!merged[key]) merged[key] = {};
+      for (const [gid, val] of Object.entries(liveCurrent[key])) {
+        if (!merged[key][gid] && val && (val.channelId || val.enabled)) {
+          merged[key][gid] = JSON.parse(JSON.stringify(val));
+        }
+      }
+    }
+  }
+
+  // Merge user economy balances safely: retain richer wallets/banks & newly active players
+  if (liveCurrent.economy && typeof liveCurrent.economy === 'object') {
+    if (!merged.economy) merged.economy = {};
+    for (const [gid, users] of Object.entries(liveCurrent.economy)) {
+      if (!users || typeof users !== 'object') continue;
+      if (!merged.economy[gid]) {
+        merged.economy[gid] = JSON.parse(JSON.stringify(users));
+        continue;
+      }
+      for (const [uid, uCur] of Object.entries(users)) {
+        const uRes = merged.economy[gid][uid];
+        if (!uRes) {
+          merged.economy[gid][uid] = JSON.parse(JSON.stringify(uCur));
+        } else {
+          const curTotal = (Number(uCur?.wallet) || 0) + (Number(uCur?.bank) || 0);
+          const resTotal = (Number(uRes?.wallet) || 0) + (Number(uRes?.bank) || 0);
+          if (curTotal > resTotal) {
+            uRes.wallet = Number(uCur.wallet) || 0;
+            uRes.bank = Number(uCur.bank) || 0;
+          }
+        }
+      }
+    }
+  }
+
+  // Merge higher counting records & zoo additions
+  if (liveCurrent.counting && typeof liveCurrent.counting === 'object') {
+    if (!merged.counting) merged.counting = {};
+    for (const [gid, cCur] of Object.entries(liveCurrent.counting)) {
+      const cRes = merged.counting[gid];
+      if (!cRes) merged.counting[gid] = JSON.parse(JSON.stringify(cCur));
+      else if ((Number(cCur?.count) || 0) > (Number(cRes?.count) || 0)) {
+        cRes.count = cCur.count;
+        cRes.lastUserId = cCur.lastUserId || cRes.lastUserId;
+        if ((Number(cCur?.highest) || 0) > (Number(cRes?.highest) || 0)) cRes.highest = cCur.highest;
+      }
+    }
+  }
+
+  return merged;
+}
+
+/**
  * Creates and uploads a complete cloud backup to Discord.
  */
 export async function createCloudBackup(client, reason = 'Automated Schedule') {
@@ -804,11 +969,7 @@ export async function createCloudBackup(client, reason = 'Automated Schedule') {
     } catch {}
 
     // 1. Flush any pending memory changes to Ptero disk synchronously + rotate local Ptero backup snapshots
-    if (db.needsSave || db.saveTimeout) {
-      db.flushSync();
-    } else {
-      db.flushSync();
-    }
+    db.flushSync();
     await db.createLocalSnapshot?.().catch(() => null);
 
     // 2. Checkpoint SQLite WAL mode so all pending transactions are written to stats.db
@@ -838,7 +999,6 @@ export async function createCloudBackup(client, reason = 'Automated Schedule') {
           const compressedStats = await gzipAsync(rawStats);
           const statsFileName = `stats_${timestamp}.db.gz`;
           const statsAtt = new AttachmentBuilder(compressedStats, { name: statsFileName });
-          // Respect Discord's ~9.5MB non-boosted upload safety cap per message
           if ((compressedDbBuffer.length + compressedStats.length) <= 9.2 * 1024 * 1024) {
             files.push(statsAtt);
           } else {
@@ -852,6 +1012,33 @@ export async function createCloudBackup(client, reason = 'Automated Schedule') {
     const compressedSizeKb = (compressedDbBuffer.length / 1024).toFixed(1);
     const m = getDatabaseMetrics(client);
 
+    // Inspect existing backups in channel to detect mass shrinkage / prevent pruning good anchors
+    let recentChannelMsgs = null;
+    let isRegressedBackup = false;
+    let bestExistingAnchorId = null;
+    try {
+      recentChannelMsgs = await channel.messages.fetch({ limit: 100 }).catch(() => null);
+      if (recentChannelMsgs && recentChannelMsgs.size > 0) {
+        const parsedStats = [...recentChannelMsgs.values()]
+          .map(msg => parseBackupMessageStats(msg))
+          .filter(s => s.dbFile);
+        if (parsedStats.length > 0) {
+          parsedStats.sort((a, b) => b.score - a.score);
+          const bestAnchor = parsedStats[0];
+          bestExistingAnchorId = bestAnchor.msg.id;
+          const curHealth = { guilds: m.guilds, shields: m.securityServers, welcome: m.welcomeActive };
+          if (
+            (bestAnchor.guilds >= curHealth.guilds + 10) ||
+            (bestAnchor.shields >= curHealth.shields + 4 && bestAnchor.welcome >= curHealth.welcome + 4)
+          ) {
+            isRegressedBackup = true;
+            console.warn(chalk.yellow(`[CloudSync] Regression shield active: current (${curHealth.guilds}g/${curHealth.shields}s/${curHealth.welcome}w) < channel best (${bestAnchor.guilds}g/${bestAnchor.shields}s/${bestAnchor.welcome}w). Skipping backup overwrite/pruning.`));
+            return { success: false, skipped: true, reason: 'Regression shield protected existing healthy cloud backups' };
+          }
+        }
+      }
+    } catch {}
+
     let formattedText = formatDatabaseMetrics(m, {
       prefixText: `Automated persistent cloud snapshot stored (${compressedSizeKb} KB compressed / ${rawSizeKb} KB raw).`,
       sizeKb: compressedSizeKb,
@@ -862,7 +1049,6 @@ export async function createCloudBackup(client, reason = 'Automated Schedule') {
       formattedText = formattedText.slice(0, 3450) + '\n> -# **__[Snapshot manifest trimmed cleanly to preserve file components]__**';
     }
 
-    // 1. Send CV2 manifest container WITH explicit Type 13 File components so Discord CV2 retains all .gz files!
     const cv2Payload = cv2.info(
       `Database Cloud Backup | <a:03_tick_circle:1565665642084827206>`,
       formattedText,
@@ -876,7 +1062,6 @@ export async function createCloudBackup(client, reason = 'Automated Schedule') {
         type: 13,
         file: { url: `attachment://${f.name}` }
       }));
-      // Insert file attachments right before footer divider/text
       const insertAt = Math.max(1, mainContainer.components.length - 2);
       mainContainer.components.splice(insertAt, 0, { type: 14, divider: true }, ...fileComps);
     }
@@ -905,19 +1090,21 @@ export async function createCloudBackup(client, reason = 'Automated Schedule') {
     db.cache.lastCloudBackupMsgId = sentMsg?.id || null;
     db.save();
 
-    // Rotate and prune old backup messages to avoid channel bloat (keep latest 30)
-    try {
-      const messages = await channel.messages.fetch({ limit: 100 }).catch(() => null);
-      if (messages) {
-        const botBackupMsgs = messages
-          .filter(m => m.author.id === client.user.id)
-          .sort((a, b) => b.createdTimestamp - a.createdTimestamp);
-        const toDelete = [...botBackupMsgs.values()].slice(30);
-        for (const msg of toDelete) {
-          await msg.delete().catch(() => null);
+    // Rotate and prune old backup messages (keep latest 30 AND always keep the top healthy Gold Anchor untouched)
+    if (!isRegressedBackup) {
+      try {
+        const messages = await channel.messages.fetch({ limit: 100 }).catch(() => recentChannelMsgs);
+        if (messages) {
+          const botBackupMsgs = [...messages.values()]
+            .filter(msg => msg.author.id === client.user.id)
+            .sort((a, b) => b.createdTimestamp - a.createdTimestamp);
+          const toDelete = botBackupMsgs.slice(30).filter(msg => msg.id !== bestExistingAnchorId && !msg.pinned);
+          for (const msg of toDelete) {
+            await msg.delete().catch(() => null);
+          }
         }
-      }
-    } catch {}
+      } catch {}
+    }
 
     console.log(chalk.cyan(`[CloudSync] Cloud backup saved to Discord channel #${channel.name} (${compressedSizeKb} KB compressed / ${rawSizeKb} KB raw, ${m.guilds} guilds)`));
     return { success: true, timestamp, messageId: sentMsg?.id, channelId: channel.id };
@@ -930,11 +1117,10 @@ export async function createCloudBackup(client, reason = 'Automated Schedule') {
 }
 
 /**
- * Downloads and restores the latest snapshot directly from the Discord cloud backup channel.
- * Accepts optional target: messageId, messageLink, 1-based index (e.g. 2 for previous), or 'previous' keyword.
- * If unspecified, automatically prefers backups with actual guild data over empty fresh snapshots.
+ * Downloads and restores the best/latest snapshot directly from the Discord cloud backup channel.
+ * Supports BOTH legacy attachments AND Components V2 Type 13 File components.
  */
-export async function restoreFromCloud(client, target = null) {
+export async function restoreFromCloud(client, target = null, options = {}) {
   const channel = await getBackupChannel(client);
   if (!channel) {
     return { success: false, reason: 'No cloud backup channel found or configured.' };
@@ -945,52 +1131,50 @@ export async function restoreFromCloud(client, target = null) {
     return { success: false, reason: 'Backup channel has no messages.' };
   }
 
-  // Find all messages with json or json.gz attachment sorted by timestamp (newest first)
-  const backupMessages = [...messages.values()]
-    .filter(m => m.attachments.some(a => a.name?.endsWith('.json') || a.name?.endsWith('.json.gz') || a.name?.endsWith('.gz')))
-    .sort((a, b) => b.createdTimestamp - a.createdTimestamp);
+  // Extract backups from BOTH m.attachments AND CV2 Type 13 m.components
+  const backupStats = [...messages.values()]
+    .map(m => parseBackupMessageStats(m))
+    .filter(s => Boolean(s.dbFile))
+    .sort((a, b) => b.msg.createdTimestamp - a.msg.createdTimestamp);
 
-  if (!backupMessages || backupMessages.length === 0) {
+  if (!backupStats || backupStats.length === 0) {
     return { success: false, reason: 'No database backup attachment found in recent channel messages.' };
   }
 
-  let backupMsg = null;
+  let selected = null;
   if (target) {
     const rawTarget = String(target).trim();
     const linkMatch = rawTarget.match(/\/(\d{17,20})$/);
     const targetId = linkMatch ? linkMatch[1] : (rawTarget.match(/^\d{17,20}$/) ? rawTarget : null);
 
     if (targetId) {
-      backupMsg = backupMessages.find(m => m.id === targetId) || await channel.messages.fetch(targetId).catch(() => null);
+      selected = backupStats.find(s => s.msg.id === targetId);
+      if (!selected) {
+        const fetched = await channel.messages.fetch(targetId).catch(() => null);
+        if (fetched) selected = parseBackupMessageStats(fetched);
+      }
     } else if (/^\d+$/.test(rawTarget)) {
       const idx = parseInt(rawTarget, 10) - 1;
-      if (idx >= 0 && idx < backupMessages.length) {
-        backupMsg = backupMessages[idx];
-      }
+      if (idx >= 0 && idx < backupStats.length) selected = backupStats[idx];
     } else if (rawTarget === 'previous' || rawTarget === 'prev' || rawTarget === 'older' || rawTarget === 'last') {
-      backupMsg = backupMessages[1] || backupMessages[0];
+      selected = backupStats[1] || backupStats[0];
     }
   }
 
-  if (!backupMsg) {
-    // Smart auto-detection: If latest snapshot has very small size (< 5KB) or was created just now without data,
-    // look for a previous backup message that has substantial size or mentions Guilds > 0
-    const richBackup = backupMessages.find(m => {
-      const att = m.attachments.find(a => a.name?.endsWith('.json') || a.name?.endsWith('.json.gz') || a.name?.endsWith('.gz'));
-      const text = (m.content || '') + ' ' + (m.embeds?.[0]?.description || '');
-      const hasGuilds = text.includes('Guilds: ') && !text.includes('Guilds: 0');
-      return (att && att.size > 15000) || hasGuilds;
-    });
-
-    backupMsg = richBackup || backupMessages[0];
+  if (!selected || !selected.dbFile) {
+    // Smart auto-selection: compute peak richness score across channel and pick newest message >= 85% of peak!
+    const maxScore = Math.max(...backupStats.map(s => s.score));
+    const minAcceptable = Math.floor(maxScore * 0.85);
+    selected = backupStats.find(s => s.score >= minAcceptable) || backupStats[0];
   }
 
-  const attachment = backupMsg?.attachments?.find(a => a.name?.endsWith('.json') || a.name?.endsWith('.json.gz') || a.name?.endsWith('.gz'));
+  const backupMsg = selected.msg;
+  const attachment = selected.dbFile;
   if (!attachment) {
     return { success: false, reason: 'Database attachment missing from target backup message.' };
   }
 
-  console.log(chalk.cyan(`[CloudSync] Downloading latest cloud backup from ${attachment.name} (${(attachment.size / 1024).toFixed(1)} KB)...`));
+  console.log(chalk.cyan(`[CloudSync] Downloading cloud backup ${attachment.name} (${(attachment.size / 1024).toFixed(1)} KB, ${selected.guilds}g/${selected.shields}s/${selected.welcome}w)...`));
 
   const response = await fetch(attachment.url);
   if (!response.ok) {
@@ -999,15 +1183,19 @@ export async function restoreFromCloud(client, target = null) {
 
   const arrayBuffer = await response.arrayBuffer();
   let text;
-  if (attachment.name.endsWith('.gz')) {
+  if (attachment.name.endsWith('.gz') || attachment.url.includes('.gz')) {
     text = zlib.gunzipSync(Buffer.from(arrayBuffer)).toString('utf8');
   } else {
     text = Buffer.from(arrayBuffer).toString('utf8');
   }
-  const parsed = JSON.parse(text);
+  let parsed = JSON.parse(text);
 
   if (!parsed || typeof parsed !== 'object' || !parsed.guilds) {
     throw new Error('Downloaded backup file has invalid schema (missing guilds).');
+  }
+
+  if (options.mergeFromCurrent && db.cache && typeof db.cache === 'object') {
+    parsed = mergeAdditiveRecoveryState(parsed, db.cache);
   }
 
   // Keep a safety copy of whatever local file existed
@@ -1017,12 +1205,18 @@ export async function restoreFromCloud(client, target = null) {
     } catch {}
   }
 
-  // Write restored database to disk
-  await fs.promises.writeFile(DB_FILE, JSON.stringify(parsed, null, 2), 'utf8');
+  // Write restored database to disk atomically (compact JSON to avoid bloat)
+  const tmpRestore = `${DB_FILE}.restore.${process.pid}.tmp`;
+  await fs.promises.writeFile(tmpRestore, JSON.stringify(parsed), 'utf8');
+  try {
+    await fs.promises.rename(tmpRestore, DB_FILE);
+  } catch {
+    await fs.promises.writeFile(DB_FILE, JSON.stringify(parsed), 'utf8');
+  }
 
-  // Also restore stats.db if attached
-  const statsAtt = backupMsg.attachments.find(a => a.name?.endsWith('.db') || a.name?.endsWith('.db.gz'));
-  if (statsAtt) {
+  // Also restore stats.db if attached (supports both legacy attachments and CV2 Type 13!)
+  const statsAtt = selected.files.find(a => a.name?.endsWith('.db') || a.name?.endsWith('.db.gz'));
+  if (statsAtt && !options.skipStatsRestore) {
     try {
       const statsRes = await fetch(statsAtt.url);
       if (statsRes.ok) {
@@ -1033,12 +1227,8 @@ export async function restoreFromCloud(client, target = null) {
         statsDB.close();
         const walFile = path.join(DATA_DIR, 'stats.db-wal');
         const shmFile = path.join(DATA_DIR, 'stats.db-shm');
-        if (fs.existsSync(walFile)) {
-          try { await fs.promises.unlink(walFile); } catch {}
-        }
-        if (fs.existsSync(shmFile)) {
-          try { await fs.promises.unlink(shmFile); } catch {}
-        }
+        if (fs.existsSync(walFile)) { try { await fs.promises.unlink(walFile); } catch {} }
+        if (fs.existsSync(shmFile)) { try { await fs.promises.unlink(shmFile); } catch {} }
         await fs.promises.writeFile(STATS_FILE, statsBuffer);
         statsDB.reopen();
         console.log(chalk.cyan('[CloudSync] Restored stats.db from cloud backup.'));
@@ -1048,8 +1238,9 @@ export async function restoreFromCloud(client, target = null) {
     }
   }
 
-  // Hot-reload in-memory database
+  // Hot-reload in-memory database + rotate healthy Ptero snapshot immediately
   db.load();
+  await db.createLocalSnapshot?.().catch(() => null);
 
   const m = getDatabaseMetrics(client);
   return {
@@ -1061,66 +1252,82 @@ export async function restoreFromCloud(client, target = null) {
 }
 
 /**
- * Checks on boot whether the local database is fresh/empty (e.g. new host clone).
- * If so, automatically fetches and restores the latest backup from Discord!
+ * Checks on boot whether local DB is empty OR suffered a mass regression vs Discord #athena-db-backups.
+ * Automatically restores/merges the richest verified snapshot before services start!
  */
 export async function checkAndAutoRestore(client) {
   try {
     const guildCount = Object.keys(db.cache.guilds || {}).length;
+    const localMetrics = getDatabaseMetrics(client);
     const forceRestore = process.env.FORCE_DB_RESTORE === 'true';
 
-    // If we already have live guilds in the database and force restore isn't requested, no restore needed
-    if (guildCount > 0 && !forceRestore) {
-      return { restored: false, reason: 'Database already populated' };
+    // Inspect cloud backup channel metadata to detect both empty hosts AND mass-regression wipes
+    let bestCloud = null;
+    const channel = await getBackupChannel(client).catch(() => null);
+    if (channel) {
+      const msgs = await channel.messages.fetch({ limit: 100 }).catch(() => null);
+      if (msgs && msgs.size > 0) {
+        const list = [...msgs.values()]
+          .map(m => parseBackupMessageStats(m))
+          .filter(s => Boolean(s.dbFile))
+          .sort((a, b) => b.score - a.score);
+        if (list.length > 0) bestCloud = list[0];
+      }
     }
 
-    console.log(chalk.yellow('[CloudSync] Fresh host detected (0 guilds in db.json). Searching for Discord cloud backup...'));
+    const foundCloudBackup = Boolean(bestCloud);
+    const isMassRegression = Boolean(
+      bestCloud && (
+        (bestCloud.guilds >= localMetrics.guilds + 10) ||
+        (bestCloud.shields >= localMetrics.securityServers + 4 && bestCloud.welcome >= localMetrics.welcomeActive + 4)
+      )
+    );
 
-    const result = await restoreFromCloud(client);
+    if (guildCount > 0 && !forceRestore && !isMassRegression) {
+      return { restored: false, foundCloudBackup, reason: 'Database already populated and healthy' };
+    }
+
+    if (isMassRegression) {
+      console.warn(chalk.yellow(`[CloudSync] Regression detected on boot! Local (${localMetrics.guilds}g/${localMetrics.securityServers}s/${localMetrics.welcomeActive}w) < Cloud Best (${bestCloud.guilds}g/${bestCloud.shields}s/${bestCloud.welcome}w). Auto-healing...`));
+    } else {
+      console.log(chalk.yellow('[CloudSync] Fresh/empty host detected (0 guilds in db.json). Restoring from Discord #athena-db-backups...'));
+    }
+
+    const result = await restoreFromCloud(client, bestCloud?.msg?.id || null, {
+      mergeFromCurrent: isMassRegression,
+      skipStatsRestore: isMassRegression
+    });
     if (!result.success) {
       console.warn(chalk.yellow(`[CloudSync] Auto-restore aborted: ${result.reason}`));
-      return { restored: false, reason: result.reason };
+      return { restored: false, foundCloudBackup, reason: result.reason };
     }
 
     const m = result.metrics;
     console.log(chalk.green.bold(`\n======================================================`));
     console.log(chalk.green.bold(`[CloudSync] AUTO-RESTORE COMPLETE! Successfully restored:`));
-    console.log(chalk.green.bold(`  • Servers: ${m.guilds}`));
-    console.log(chalk.green.bold(`  • XP & Leveling Systems: ${m.xpSystems} servers (${m.xpUsers} users)`));
-    console.log(chalk.green.bold(`  • Server Stats Setups: ${m.serverStats} servers`));
-    console.log(chalk.green.bold(`  • Extra Owners & Whitelists: ${m.extraOwners} servers (${m.extraOwnersTotal} users)`));
-    console.log(chalk.green.bold(`  • Welcome Messages & Rules: Intact`));
-    console.log(chalk.green.bold(`  • Blacklisted Words & Triggers: Intact (${m.triggers} triggers)`));
-    console.log(chalk.green.bold(`  • Quarantine & Autoroles: Intact (${m.quarantines} records)`));
-    console.log(chalk.green.bold(`  • Tickets & Giveaways: Intact (${m.tickets} tickets, ${m.giveaways} giveaways)`));
-    console.log(chalk.green.bold(`  • Heuristics & Signatures: Intact (${m.baselineProfiles || 0} baselines, ${m.nukeSignaturesCount || 0} signatures)`));
-    console.log(chalk.green.bold(`  • Role Authorizations: Intact (${m.authTierServers || 0} servers, ${m.authTierRolesCount || 0} tiered roles)`));
-    console.log(chalk.green.bold(`  • Economy & Role Shop: Intact (${m.economyUsers || 0} ledgers, ${m.shopItemsCount || 0} shop items)`));
-    console.log(chalk.green.bold(`  • Custom Rank Themes: Intact (${m.customThemesCount || 0} themed profiles)`));
-    console.log(chalk.green.bold(`  • Emergency Lockdown Bitmasks: Intact (${m.lockdownSnapshots || 0} snapshots)`));
-    console.log(chalk.green.bold(`  • Join Gatekeeper & Screening: Intact (${m.entryActive || 0} active gates, ${m.entryPendingTotal || 0} pending)`));
-    console.log(chalk.green.bold(`  • Stock Telemetry & Symbols: Intact (${m.stockChannels || 0} channels, ${m.dynamicStockSymbolsCount || 0} tickers)`));
-    console.log(chalk.green.bold(`  • Security Live Incidents: Intact (${m.securityLiveTotal || 0} forensic threat records)`));
-    console.log(chalk.green.bold(`  • Panic & Lockdown History: Intact (${m.panicHistoryTotal || 0} audit events)`));
+    console.log(chalk.green.bold(`  • Servers: ${m.guilds} (${m.securityServers} armed shields)`));
+    console.log(chalk.green.bold(`  • Welcome & Leave: ${m.welcomeActive} welcome / ${m.leaveActive} leave chs`));
+    console.log(chalk.green.bold(`  • Extra Owners & Reaction Roles: ${m.extraOwners} servers / ${m.reactionRoles} menus`));
+    console.log(chalk.green.bold(`  • Counting & XP: ${m.countingActive || 0} counting / ${m.xpSystems} XP`));
     console.log(chalk.green.bold(`======================================================\n`));
 
-    // Notify backup channel
-    const channel = await getBackupChannel(client);
     if (channel) {
       await channel.send(cv2.success(
-        `Database Auto-Restored | <a:03_tick_circle:1565665642084827206>`,
+        `Database ${isMassRegression ? 'Auto-Healed' : 'Auto-Restored'} | <a:03_tick_circle:1565665642084827206>`,
         formatDatabaseMetrics(m, {
-          prefixText: '**New Hosting Migration Detected!**\nThe bot detected a fresh boot and automatically restored all server configurations from the latest cloud backup.',
+          prefixText: isMassRegression
+            ? '**Regression Auto-Recovery Executed!**\nDetected wiped/reverted local configurations on boot and automatically restored all Security, Welcome, Leave & Server setups while preserving newer wallet balances.'
+            : '**New Hosting Migration Detected!**\nThe bot detected a fresh boot and automatically restored all server configurations from the latest cloud backup.',
           fileName: result.fileName,
           timestamp: Date.now()
         })
       )).catch(() => null);
     }
 
-    return { restored: true, metrics: m };
+    return { restored: true, foundCloudBackup: true, healedRegression: isMassRegression, metrics: m };
   } catch (err) {
     console.error(chalk.red('[CloudSync] Auto-restore failed:'), err);
-    return { restored: false, error: err.message };
+    return { restored: false, foundCloudBackup: false, error: err.message };
   }
 }
 
@@ -1134,15 +1341,15 @@ export async function manualRestore(jsonContent) {
       throw new Error('Invalid database JSON structure. Must contain a "guilds" object.');
     }
 
-    // Create safety snapshot before overwriting
     if (fs.existsSync(DB_FILE)) {
       try {
         await fs.promises.copyFile(DB_FILE, path.join(BACKUPS_DIR, `manual_before_restore_${Date.now()}.json`));
       } catch {}
     }
 
-    await fs.promises.writeFile(DB_FILE, JSON.stringify(parsed, null, 2), 'utf8');
+    await fs.promises.writeFile(DB_FILE, JSON.stringify(parsed), 'utf8');
     db.load();
+    await db.createLocalSnapshot?.().catch(() => null);
 
     return {
       success: true,
@@ -1162,10 +1369,10 @@ export function startCloudBackupScheduler(client, intervalMinutes = 10) {
   const ms = intervalMinutes * 60 * 1000;
   console.log(chalk.cyan(`[CloudSync] Automated Discord cloud backup scheduler active (Interval: ${intervalMinutes}m)`));
 
-  // Initial backup 15 seconds after boot so Discord backup channel always has fresh .gz files
+  // Initial backup 60 seconds after boot so restore/warmup settles cleanly first
   setTimeout(() => {
     createCloudBackup(client, 'Post-Boot Sync').catch(() => null);
-  }, 15000).unref?.();
+  }, 60000).unref?.();
 
   backupInterval = setInterval(() => {
     createCloudBackup(client, `Periodic ${intervalMinutes}m Schedule`).catch(() => null);

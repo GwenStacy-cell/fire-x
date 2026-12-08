@@ -315,14 +315,15 @@ export default {
       console.error(chalk.red('[CloudSync] Boot auto-restore check error:'), err);
     }
 
-    // Emergency one-time read-only seed ONLY if BOTH Ptero local disk AND Discord backup attachments are empty
+    // Emergency one-time read-only seed ONLY if BOTH Ptero local disk AND Discord #athena-db-backups are empty
     const postCloudGuilds = Object.keys(db.cache?.guilds || {}).length;
-    if (isMongoWriteEnabled() || (postCloudGuilds === 0 && (process.env.MONGODB_URI || process.env.MONGO_URI))) {
+    const foundDiscordBackup = Boolean(restoreStatus?.foundCloudBackup);
+    if (isMongoWriteEnabled() || (postCloudGuilds === 0 && !foundDiscordBackup && (process.env.MONGODB_URI || process.env.MONGO_URI))) {
       try {
         console.log(chalk.cyan(postCloudGuilds === 0
           ? ' Local & Discord backups empty — running one-time read-only emergency bootstrap...'
           : ' ENABLE_MONGO_SYNC=true — syncing with MongoDB cluster...'));
-        const allowReadBootstrap = postCloudGuilds === 0;
+        const allowReadBootstrap = postCloudGuilds === 0 && !foundDiscordBackup;
         const mongoConnected = await connectMongo({ allowReadBootstrap });
         if (mongoConnected) {
           const hydrateResult = await hydrateFromMongo(db, statsDB, { allowReadBootstrap });
@@ -357,7 +358,7 @@ export default {
       }
     } catch {}
 
-    // Start background automated Discord DB backup scheduler (every 10 minutes + initial post-boot snapshot)
+    // Start background automated Discord DB backup scheduler (every 10 minutes; 60s delayed initial snapshot after restore settles)
     startCloudBackupScheduler(client, 10);
 
     // Immediate startup scan for today's birthdays (in case bot restarted during the day)

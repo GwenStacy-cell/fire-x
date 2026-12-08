@@ -732,8 +732,8 @@ export const commands = [
                   usageText = `${prefix}rp [action|profile|duo|bio|marry|divorce|top|actions|routes] / ${prefix}roleplay / ${prefix}affinity <@user>`;
               } else if (targetCmd.name === "meme" || targetCmd.name === "memegen" || targetCmd.name === "caption" || targetCmd.name === "filter") {
                   usageText = `${prefix}meme <template> [top text] | [bottom text] / ${prefix}caption <text> / ${prefix}filter <name>`;
-              } else if (['arcade', 'casino', 'games', 'mines', 'crash', 'highlow', 'scratch', 'dice', 'zoo', 'battle', 'lottery', 'rps', 'connect4', 'tictactoe', 'ttt', 'arcadestats'].includes(targetCmd.name)) {
-                  usageText = `${prefix}casino / ${prefix}mines [bet|free] [bombs] / ${prefix}crash <bet> / ${prefix}highlow <bet> / ${prefix}scratch <bet> / ${prefix}zoo / ${prefix}battle [@user] [bet] / ${prefix}lottery [amt|draw] / ${prefix}dice [pick|@user] [bet] / ${prefix}rps [@user|bet] / ${prefix}c4 [@user] / ${prefix}ttt @user / ${prefix}arcadestats`;
+              } else if (['arcade', 'casino', 'games', 'mines', 'crash', 'highlow', 'scratch', 'dice', 'zoo', 'zooshop', 'zoobuy', 'lootbox', 'zoodex', 'team', 'train', 'feedpet', 'renamepet', 'battle', 'lottery', 'rps', 'connect4', 'tictactoe', 'ttt', 'arcadestats'].includes(targetCmd.name)) {
+                  usageText = `${prefix}casino / ${prefix}mines [bet|free] [bombs] / ${prefix}zoo [shop|buy|sell|team|train|feed|rename|dex|top] / ${prefix}zooshop / ${prefix}zoobuy <pet> [qty] / ${prefix}lootbox <crate> / ${prefix}team / ${prefix}train / ${prefix}feedpet / ${prefix}battle [@user] [bet] / ${prefix}lottery [amt|draw] / ${prefix}crash <bet> / ${prefix}highlow <bet>`;
               } else if (targetCmd.name === "family" || targetCmd.name === "tree" || targetCmd.name === "marry" || targetCmd.name === "adopt" || targetCmd.name === "disown" || targetCmd.name === "divorce") {
                   usageText = `${prefix}family [@user] / ${prefix}tree / ${prefix}marry @user [ring] / ${prefix}divorce / ${prefix}adopt @user / ${prefix}disown @user`;
               } else if (targetCmd.name === "soundboard" || targetCmd.name === "sfx" || targetCmd.name === "radio" || targetCmd.name === "uploadsound" || targetCmd.name === "stopsound") {
@@ -1503,17 +1503,15 @@ export const commands = [
                     `> ${BULLET_EMOJI} \`${prefix}meme list\` — Browse all 25+ available meme templates.\n` +
                     `> ${BULLET_EMOJI} \`${prefix}caption <text>\` — Add top caption to image attachment or mentioned user's avatar.\n` +
                     `> ${BULLET_EMOJI} \`${prefix}filter <deepfry|glitch|grayscale|sepia|invert|pixelate|polaroid>\` — Apply visual FX shader.`;
-              } else if (['arcade', 'casino', 'games', 'mines', 'crash', 'highlow', 'scratch', 'dice', 'zoo', 'battle', 'lottery', 'rps', 'connect4', 'tictactoe', 'ttt', 'arcadestats'].includes(targetCmd.name)) {
-                  descContent = `Components V2 Arcade, Casino & OwO Adventure Matrix with interactive buttons, wager multipliers, crewed battles, and coin payouts.\n\n` +
-                    `> -# <a:uptime:1552608831060844575> **__Casino, Mines & OwO Suite:__**\n` +
-                    `> ${BULLET_EMOJI} **Minesweeper (${prefix}mines [bet|all|free] [bombs]):** 4x4 bomb grid (1-10 bombs), climbing multipliers & live Cash Out.\n` +
-                    `> ${BULLET_EMOJI} **Crash / High-Low / Scratch (${prefix}crash, ${prefix}highlow, ${prefix}scratch):** Stage rocket up to 20x, card streak 5x exact, & 3x3 instant tickets (supports \`all\`, \`half\`, \`1k\`).\n` +
-                    `> ${BULLET_EMOJI} **OwO Zoo, Battle & Lottery (${prefix}zoo, ${prefix}battle, ${prefix}lottery):** Catch creatures in \`${prefix}hunt\`/\`${prefix}fish\`, battle PvE Bosses or \`@user\` PvP, & enter the server jackpot.\n` +
-                    `> ${BULLET_EMOJI} **Table & Board Games (${prefix}dice, ${prefix}rps, ${prefix}c4, ${prefix}ttt, ${prefix}bj, ${prefix}roul, ${prefix}slots, ${prefix}cf):** Full AI & PvP multiplayer support plus **${prefix}arcadestats**.\n\n` +
+              } else if (['arcade', 'casino', 'games', 'mines', 'crash', 'highlow', 'scratch', 'dice', 'zoo', 'zooshop', 'zoobuy', 'lootbox', 'zoodex', 'team', 'train', 'feedpet', 'renamepet', 'battle', 'lottery', 'rps', 'connect4', 'tictactoe', 'ttt', 'arcadestats'].includes(targetCmd.name)) {
+                  descContent = `Components V2 Arcade, Casino & OwO Zoo Sanctum with 58 collectible species, Pet Shop purchasing, Habitat Crates, Battle Squad leveling, and wagering games.\n\n` +
+                    `> -# <a:uptime:1552608831060844575> **__OwO Zoo, Shop & Pet Care:__**\n` +
+                    `> ${BULLET_EMOJI} **Pet Shop & Purchasing (${prefix}zooshop, ${prefix}zoobuy <pet> [qty], ${prefix}lootbox <crate> [qty]):** Adopt 18+ purchasable creatures or hatch **Wild**, **Abyss**, and **Celestial** Habitat Crates.\n` +
+                    `> ${BULLET_EMOJI} **Zoo Management (${prefix}zoo [@user], ${prefix}zoodex, ${prefix}team, ${prefix}train, ${prefix}feedpet, ${prefix}renamepet):** Pin your 3-pet squad, train up to Lv.50, raise Bond to ❤️100, rename pets, sell (\`${prefix}zoo sell <pet|common|all>\`), & climb \`${prefix}zoo top\`.\n` +
+                    `> ${BULLET_EMOJI} **Casino, Mines & Arena (${prefix}mines [bet|free], ${prefix}crash, ${prefix}highlow, ${prefix}scratch, ${prefix}battle, ${prefix}lottery, ${prefix}dice, ${prefix}rps, ${prefix}c4):** Full AI & \`@user\` PvP modes + \`${prefix}casino\` hub.\n\n` +
                     `> -# **__Quick Examples:__**\n` +
-                    `> ${BULLET_EMOJI} \`${prefix}casino\` — Open the one-click Quick-Launch hub.\n` +
-                    `> ${BULLET_EMOJI} \`${prefix}mines 250 4\` · \`${prefix}crash all\` · \`${prefix}highlow half\` · \`${prefix}scratch 500\`\n` +
-                    `> ${BULLET_EMOJI} \`${prefix}zoo\` · \`${prefix}battle [@user] [bet]\` · \`${prefix}lottery [amt|draw]\` · \`${prefix}dice [pick|@user] [bet]\``;
+                    `> ${BULLET_EMOJI} \`${prefix}zooshop\` · \`${prefix}zoobuy fox 2\` · \`${prefix}lootbox celestial\` · \`${prefix}zoodex\`\n` +
+                    `> ${BULLET_EMOJI} \`${prefix}team set kirin, cerberus, owl\` · \`${prefix}train kirin pro\` · \`${prefix}feedpet fox 3\` · \`${prefix}renamepet owl Athena\``;
               } else if (targetCmd.name === "family" || targetCmd.name === "tree" || targetCmd.name === "marry" || targetCmd.name === "adopt" || targetCmd.name === "disown" || targetCmd.name === "divorce") {
                   descContent = `Family Tree & Kinship Dynasty Engine - Build, expand, and visualize server family lineages with marriages, adoptions, and generational trees.\n\n` +
                     `> -# <a:uptime:1552608831060844575> **__Kinship System Architecture:__**\n` +
@@ -1798,8 +1796,8 @@ export const commands = [
           usageText = `${prefix}rp [action|profile|duo|bio|marry|divorce|top|actions|routes] / ${prefix}roleplay / ${prefix}affinity <@user>`;
         } else if (targetCmd.name === "meme" || targetCmd.name === "memegen" || targetCmd.name === "caption" || targetCmd.name === "filter") {
           usageText = `${prefix}meme <template> [top text] | [bottom text] / ${prefix}caption <text> / ${prefix}filter <name>`;
-        } else if (['arcade', 'casino', 'games', 'mines', 'crash', 'highlow', 'scratch', 'dice', 'zoo', 'battle', 'lottery', 'rps', 'connect4', 'tictactoe', 'ttt', 'arcadestats'].includes(targetCmd.name)) {
-          usageText = `${prefix}casino / ${prefix}mines [bet|free] [bombs] / ${prefix}crash <bet> / ${prefix}highlow <bet> / ${prefix}scratch <bet> / ${prefix}zoo / ${prefix}battle [@user] [bet] / ${prefix}lottery [amt|draw] / ${prefix}dice [pick|@user] [bet] / ${prefix}rps [@user|bet] / ${prefix}c4 [@user] / ${prefix}ttt @user / ${prefix}arcadestats`;
+        } else if (['arcade', 'casino', 'games', 'mines', 'crash', 'highlow', 'scratch', 'dice', 'zoo', 'zooshop', 'zoobuy', 'lootbox', 'zoodex', 'team', 'train', 'feedpet', 'renamepet', 'battle', 'lottery', 'rps', 'connect4', 'tictactoe', 'ttt', 'arcadestats'].includes(targetCmd.name)) {
+          usageText = `${prefix}casino / ${prefix}mines [bet|free] [bombs] / ${prefix}zoo [shop|buy|sell|team|train|feed|rename|dex|top] / ${prefix}zooshop / ${prefix}zoobuy <pet> [qty] / ${prefix}lootbox <crate> / ${prefix}team / ${prefix}train / ${prefix}feedpet / ${prefix}battle [@user] [bet] / ${prefix}lottery [amt|draw] / ${prefix}crash <bet> / ${prefix}highlow <bet>`;
         } else if (targetCmd.name === "family" || targetCmd.name === "tree" || targetCmd.name === "marry" || targetCmd.name === "adopt" || targetCmd.name === "disown" || targetCmd.name === "divorce") {
           usageText = `${prefix}family [@user] / ${prefix}tree / ${prefix}marry @user [ring] / ${prefix}divorce / ${prefix}adopt @user / ${prefix}disown @user`;
         } else if (targetCmd.name === "soundboard" || targetCmd.name === "sfx" || targetCmd.name === "radio" || targetCmd.name === "uploadsound" || targetCmd.name === "stopsound") {
@@ -2443,17 +2441,15 @@ export const commands = [
             `> ${BULLET_EMOJI} \`${prefix}meme list\` — Browse all 25+ available meme templates.\n` +
             `> ${BULLET_EMOJI} \`${prefix}caption <text>\` — Add top caption to image attachment or mentioned user's avatar.\n` +
             `> ${BULLET_EMOJI} \`${prefix}filter <deepfry|glitch|grayscale|sepia|invert|pixelate|polaroid>\` — Apply visual FX shader.`;
-        } else if (['arcade', 'casino', 'games', 'mines', 'crash', 'highlow', 'scratch', 'dice', 'zoo', 'battle', 'lottery', 'rps', 'connect4', 'tictactoe', 'ttt', 'arcadestats'].includes(targetCmd.name)) {
-          descContent = `Components V2 Arcade, Casino & OwO Adventure Matrix with interactive buttons, wager multipliers, crewed battles, and coin payouts.\n\n` +
-            `> -# <a:uptime:1552608831060844575> **__Casino, Mines & OwO Suite:__**\n` +
-            `> ${BULLET_EMOJI} **Minesweeper (${prefix}mines [bet|all|free] [bombs]):** 4x4 bomb grid (1-10 bombs), climbing multipliers & live Cash Out.\n` +
-            `> ${BULLET_EMOJI} **Crash / High-Low / Scratch (${prefix}crash, ${prefix}highlow, ${prefix}scratch):** Stage rocket up to 20x, card streak 5x exact, & 3x3 instant tickets (supports \`all\`, \`half\`, \`1k\`).\n` +
-            `> ${BULLET_EMOJI} **OwO Zoo, Battle & Lottery (${prefix}zoo, ${prefix}battle, ${prefix}lottery):** Catch creatures in \`${prefix}hunt\`/\`${prefix}fish\`, battle PvE Bosses or \`@user\` PvP, & enter the server jackpot.\n` +
-            `> ${BULLET_EMOJI} **Table & Board Games (${prefix}dice, ${prefix}rps, ${prefix}c4, ${prefix}ttt, ${prefix}bj, ${prefix}roul, ${prefix}slots, ${prefix}cf):** Full AI & PvP multiplayer support plus **${prefix}arcadestats**.\n\n` +
+        } else if (['arcade', 'casino', 'games', 'mines', 'crash', 'highlow', 'scratch', 'dice', 'zoo', 'zooshop', 'zoobuy', 'lootbox', 'zoodex', 'team', 'train', 'feedpet', 'renamepet', 'battle', 'lottery', 'rps', 'connect4', 'tictactoe', 'ttt', 'arcadestats'].includes(targetCmd.name)) {
+          descContent = `Components V2 Arcade, Casino & OwO Zoo Sanctum with 58 collectible species, Pet Shop purchasing, Habitat Crates, Battle Squad leveling, and wagering games.\n\n` +
+            `> -# <a:uptime:1552608831060844575> **__OwO Zoo, Shop & Pet Care:__**\n` +
+            `> ${BULLET_EMOJI} **Pet Shop & Purchasing (${prefix}zooshop, ${prefix}zoobuy <pet> [qty], ${prefix}lootbox <crate> [qty]):** Adopt 18+ purchasable creatures or hatch **Wild**, **Abyss**, and **Celestial** Habitat Crates.\n` +
+            `> ${BULLET_EMOJI} **Zoo Management (${prefix}zoo [@user], ${prefix}zoodex, ${prefix}team, ${prefix}train, ${prefix}feedpet, ${prefix}renamepet):** Pin your 3-pet squad, train up to Lv.50, raise Bond to ❤️100, rename pets, sell (\`${prefix}zoo sell <pet|common|all>\`), & climb \`${prefix}zoo top\`.\n` +
+            `> ${BULLET_EMOJI} **Casino, Mines & Arena (${prefix}mines [bet|free], ${prefix}crash, ${prefix}highlow, ${prefix}scratch, ${prefix}battle, ${prefix}lottery, ${prefix}dice, ${prefix}rps, ${prefix}c4):** Full AI & \`@user\` PvP modes + \`${prefix}casino\` hub.\n\n` +
             `> -# **__Quick Examples:__**\n` +
-            `> ${BULLET_EMOJI} \`${prefix}casino\` — Open the one-click Quick-Launch hub.\n` +
-            `> ${BULLET_EMOJI} \`${prefix}mines 250 4\` · \`${prefix}crash all\` · \`${prefix}highlow half\` · \`${prefix}scratch 500\`\n` +
-            `> ${BULLET_EMOJI} \`${prefix}zoo\` · \`${prefix}battle [@user] [bet]\` · \`${prefix}lottery [amt|draw]\` · \`${prefix}dice [pick|@user] [bet]\``;
+            `> ${BULLET_EMOJI} \`${prefix}zooshop\` · \`${prefix}zoobuy fox 2\` · \`${prefix}lootbox celestial\` · \`${prefix}zoodex\`\n` +
+            `> ${BULLET_EMOJI} \`${prefix}team set kirin, cerberus, owl\` · \`${prefix}train kirin pro\` · \`${prefix}feedpet fox 3\` · \`${prefix}renamepet owl Athena\``;
         } else if (targetCmd.name === "family" || targetCmd.name === "tree" || targetCmd.name === "marry" || targetCmd.name === "adopt" || targetCmd.name === "disown" || targetCmd.name === "divorce") {
           descContent = `Family Tree & Kinship Dynasty Engine - Build, expand, and visualize server family lineages with marriages, adoptions, and generational trees.\n\n` +
             `> -# <a:uptime:1552608831060844575> **__Kinship System Architecture:__**\n` +
@@ -3745,7 +3741,9 @@ export const helpModules = [
     "`!coinflip / !cf [h|t] <bet|all|half>` - OwO double-or-nothing coin wager (defaults Heads) `[Public]`",
     "`!dice [1-6|hi|lo|ev|od|@user] [bet]` - Solo 1d6 casino roll (5x exact) or `@user` 2d6 duel `[Public]`",
     "`!blackjack / !bj [bet]` & `!roulette / !roul <bet> <space>` - Casino table classics `[Public]`",
-    "`!zoo [@user]` & `!battle [@user] [bet]` - OwO Menagerie from `!hunt`/`!fish` & Squad Arena `[Public]`",
+    "`!zoo [@user|shop|buy|team|train|feed|top]` & `!battle [@user] [bet]` - 58-species OwO Zoo, Pet Shop, Crates, Leveling & Battle `[Public]`",
+    "`!zooshop`, `!zoobuy <pet> [qty]`, `!lootbox <crate>` & `!zoodex` - Buy animals, hatch Habitat Crates & track Zoodex `[Public]`",
+    "`!team`, `!train [pet]`, `!feedpet [pet]`, `!renamepet <pet> <nick>` - Squad pinning, XP leveling, Bond & nicknames `[Public]`",
     "`!lottery [amount|draw]` - Server-wide jackpot ticket pool & live winner draw `[Public]`",
     "`!rps [@user|bet]`, `!connect4 / !c4 [@user]` & `!tictactoe / !ttt @user` - AI & PvP games `[Public]`",
     "`!trivia / !quiz [category]` - 4-choice timed quiz across Anime, Gaming, Tech & Science `[Public]`",
