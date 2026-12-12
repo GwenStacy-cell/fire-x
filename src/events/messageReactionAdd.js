@@ -4,6 +4,7 @@ import statsDB from '../statsDB.js';
 import embed from '../embed.js';
 import { getSafeUserAvatar, logToSecurityChannel, isBotOwnerSync } from '../utils/helpers.js';
 import { TICK_EMOJI, BULLET_EMOJI, UPTIME_EMOJI, getRandomHeadingGlyph } from '../utils/emojis.js';
+import { trackSelfBan } from '../utils/antinuke.js';
 
 export default {
   name: 'messageReactionAdd',
@@ -48,6 +49,7 @@ export default {
             actionTaken = 'Instant Server Kick (<10ms)';
           } else {
             // Instant Direct Ban (Single API call, zero role-strip overhead)
+            trackSelfBan(guild.id, user.id);
             guild.client.rest.put(Routes.guildBan(guild.id, user.id), {
               body: { delete_message_seconds: 604800 },
               reason: '[ATHENA HONEYPOT] Reaction Canary Triggered (Banned)'

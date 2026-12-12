@@ -15,6 +15,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
  */
 export const CHANGELOG_ENTRIES = [
   {
+    date: '13 December 2026',
+    version: 'v4.1.25',
+    author: 'Dev Prince',
+    headline: 'Eliminated Ban -> Unban -> Ban Self-Rollback Race & Added !vcdrag list / Live TagDrag Sweep Upgrade',
+    summary: 'Fixed the race condition where Athena Prime could unban and immediately re-ban a user it had just banned during an active attack window, added !vcdrag list (and active/stop subcommands) with rich Manual + TagDrag session telemetry, and forced live Server Tag profile refreshes when sweeping members already inside VC.',
+    whatsNew: [
+      { title: 'Self-Ban & Self-Unban Correlation Registry (antinuke.js & fastWiretap.js)', desc: 'Added trackSelfBan()/isRecentSelfBan() and trackSelfUnban()/isRecentSelfUnban() across rawBan, rawUnban, resolveBanFailureFallback, wiretap self audit entries, Honeypot traps, TempBan expiry, AI moderation, and moderation commands.' },
+      { title: '!vcdrag list / Active Session Matrix (src/commands/vcdrag.js)', desc: 'Added list/active/sessions/stop subcommands directly to !vcdrag (alongside !vcdraglist / !activedrags), separating Manual VC Drag sessions from Auto Server Tag Drag sessions with live current-VC or standby status.' }
+    ],
+    improvements: [
+      { title: 'Live PrimaryGuild Refresh for TagDrag Sweeps (src/commands/vcdrag.js)', desc: 'Updated sweepVoiceMembersForTagDrag() to use forceRefresh: true when scanning Voice and Stage channels on !tagdrag add/toggle/resume so members already in VC wearing a watched tag are detected immediately without stale gateway cache misses.' }
+    ],
+    fixes: [
+      { title: 'Prevented Null-Executor Rollback Loops on Self & Owner Bans/Unbans (antinuke.js, guildBanAdd.js, guildBanRemove.js, fastWiretap.js)', desc: 'Allowed exact-target authorized/self entries through waitForRingMatch() and raceAuditExecutor() with 15s REST audit freshness filtering, gated uncondemn() in GUILD_BAN_REMOVE behind authorized/self verification, and blocked AntiBan/AntiUnban rollbacks from targeting Athena self-actions or condemned attackers.' }
+    ]
+  },
+  {
     date: '12 December 2026',
     version: 'v4.1.24',
     author: 'Dev Prince',

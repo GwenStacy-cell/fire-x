@@ -23,6 +23,7 @@ import { initWebSub } from '../utils/websub.js';
 import { startGitWatcher, getGitCommitCount } from '../utils/gitWatcher.js';
 import { CHANGELOG_ENTRIES } from '../utils/changelogData.js';
 import { restoreActiveVcDrags } from '../commands/vcdrag.js';
+import { trackSelfUnban, clearSelfUnban } from '../utils/antinuke.js';
 
 import { startYouTubeNotifier } from '../utils/youtubeNotifier.js';
 import { checkAndAutoRestore, startCloudBackupScheduler } from '../utils/cloudSync.js';
@@ -407,7 +408,11 @@ export default {
         if (ban.expiresAt && ban.expiresAt <= now) {
           const guild = client.guilds.cache.get(ban.guildId);
           if (guild) {
-            await guild.bans.remove(ban.userId, 'Athena Prime: Temporary ban duration elapsed').catch(() => null);
+            trackSelfUnban(ban.guildId, ban.userId);
+            const removed = await guild.bans.remove(ban.userId, 'Athena Prime: Temporary ban duration elapsed')
+              .then(() => true)
+              .catch(() => false);
+            if (!removed) clearSelfUnban(ban.guildId, ban.userId);
           }
           db.removeTempBan(ban.guildId, ban.userId);
         }

@@ -1,6 +1,6 @@
 import { PermissionFlagsBits, ChannelType, EmbedBuilder } from 'discord.js';
 import cv2 from '../cv2.js';
-import { isBotOwnerSync, isExtraOwner, isAuthorized, isExtraOwnerOrHigher, formatUserLink } from '../utils/helpers.js';
+import { isBotOwnerSync, isExtraOwner, isAuthorized, isExtraOwnerOrHigher, formatUserLink, formatChannelLink } from '../utils/helpers.js';
 import { TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI, BULLET_EMOJI, UPTIME_EMOJI } from '../utils/emojis.js';
 import db from '../database.js';
 
@@ -120,12 +120,12 @@ function stopActiveDragSession(guildId, userId) {
 
 export const commands = [
   // ─────────────────────────────────────────────
-  // /vcdrag  —  Start dragging a user across VCs
+  // /vcdrag  —  Start dragging a user across VCs (plus list/stop subcommands)
   // ─────────────────────────────────────────────
   {
     name: 'vcdrag',
     aliases: ['loopdrag', 'vcloop'],
-    description: 'Drags a user across every voice channel in an endless loop until /vcdragstop.',
+    description: 'Drags a user across voice channels in a loop, or view active sessions with !vcdrag list.',
     category: 'moderation',
     permissions: [PermissionFlagsBits.MoveMembers],
     options: [
@@ -134,20 +134,33 @@ export const commands = [
     ],
 
     async executePrefix(message, args) {
-      if (!(await isAuthorized(message.author, message.guild))) return message.reply(cv2.danger('Permission Denied', `${message.author} Only owners can use this command.`));
-      const target = message.mentions.members.first();
-      if (!target) {
-        return message.reply({
-          ...cv2.warn('Command Error',
-            `${message.author} Please mention a valid member.\n\n**Usage:** \`!vcdrag <@user> [interval_seconds]\``)
-        });
+      if (!(await isAuthorized(message.author, message.guild))) {
+        return message.reply(cv2.danger(`Permission Denied | ${WRONG_EMOJI}`, `${formatUserLink(message.author, message.guild)} Only owners can use this command.`));
       }
-      const intervalSec = parseInt(args[1]) || 2;
+      const sub = (args[0] || '').toLowerCase().trim();
+      if (['list', 'active', 'sessions', 'ls', 'view', 'status'].includes(sub)) {
+        return message.reply(handleVcDragList(message.guild));
+      }
+      if (['stop', 'end', 'remove', 'cancel'].includes(sub)) {
+        const stopTarget = await resolveGuildMemberArg(message.guild, args[1], message.mentions.members.first());
+        if (!stopTarget) {
+          return message.reply(cv2.warn(`Missing Target | ${WARN_EMOJI}`, `${formatUserLink(message.author, message.guild)} Mention a user or provide an ID.\n\n**Usage:** \`!vcdrag stop <@user|id>\``));
+        }
+        return message.reply(handleVcDragStop(message.guild, message.member, stopTarget));
+      }
+
+      const target = await resolveGuildMemberArg(message.guild, args[0], message.mentions.members.first());
+      if (!target) {
+        return message.reply(handleVcDragList(message.guild, { includeUsage: true }));
+      }
+      const intervalSec = parseInt(args[1], 10) || 2;
       const result = await handleVcDrag(message.guild, message.member, target, intervalSec);
       await message.reply(result);
     },
     async executeSlash(interaction) {
-      if (!(await isAuthorized(interaction.user, interaction.guild))) return interaction.reply(cv2.danger('Permission Denied', `${interaction.user} Only owners can use this command.`));
+      if (!(await isAuthorized(interaction.user, interaction.guild))) {
+        return interaction.reply(cv2.danger(`Permission Denied | ${WRONG_EMOJI}`, `${formatUserLink(interaction.user, interaction.guild)} Only owners can use this command.`));
+      }
       const target = interaction.options.getMember('target');
       const intervalSec = interaction.options.getInteger('interval') || 2;
       const result = await handleVcDrag(interaction.guild, interaction.member, target, intervalSec);
@@ -168,20 +181,24 @@ export const commands = [
       { name: 'target', description: 'The user to stop dragging', type: 6, required: true }
     ],
 
-    async executePrefix(message) {
-      if (!(await isAuthorized(message.author, message.guild))) return message.reply(cv2.danger('Permission Denied', `${message.author} Only owners can use this command.`));
-      const target = message.mentions.members.first();
+    async executePrefix(message, args) {
+      if (!(await isAuthorized(message.author, message.guild))) {
+        return message.reply(cv2.danger(`Permission Denied | ${WRONG_EMOJI}`, `${formatUserLink(message.author, message.guild)} Only owners can use this command.`));
+      }
+      const target = await resolveGuildMemberArg(message.guild, args?.[0], message.mentions.members.first());
       if (!target) {
-        return message.reply({
-          ...cv2.warn('Command Error',
-            `${message.author} Please mention the member whose drag session you want to stop.\n\n**Usage:** \`!vcdragstop <@user>\``)
-        });
+        return message.reply(cv2.warn(
+          `Command Error | ${WARN_EMOJI}`,
+          `${formatUserLink(message.author, message.guild)} Please mention a member or provide an ID.\n\n**Usage:** \`!vcdragstop <@user|id>\``
+        ));
       }
       const result = handleVcDragStop(message.guild, message.member, target);
       await message.reply(result);
     },
     async executeSlash(interaction) {
-      if (!(await isAuthorized(interaction.user, interaction.guild))) return interaction.reply(cv2.danger('Permission Denied', `${interaction.user} Only owners can use this command.`));
+      if (!(await isAuthorized(interaction.user, interaction.guild))) {
+        return interaction.reply(cv2.danger(`Permission Denied | ${WRONG_EMOJI}`, `${formatUserLink(interaction.user, interaction.guild)} Only owners can use this command.`));
+      }
       const target = interaction.options.getMember('target');
       const result = handleVcDragStop(interaction.guild, interaction.member, target);
       await interaction.reply(result);
@@ -193,19 +210,23 @@ export const commands = [
   // ─────────────────────────────────────────────
   {
     name: 'vcdraglist',
-    aliases: ['draglist', 'vcdragusers'],
-    description: 'Lists all currently active VC drag sessions in this server.',
+    aliases: ['draglist', 'vcdragusers', 'activedrags', 'dragactive', 'vcdragsessions'],
+    description: 'Lists all currently active VC drag & Server Tag drag sessions in this server.',
     category: 'moderation',
     permissions: [PermissionFlagsBits.MoveMembers],
     options: [],
 
     async executePrefix(message) {
-      if (!(await isAuthorized(message.author, message.guild))) return message.reply(cv2.danger('Permission Denied', `${message.author} Only owners can use this command.`));
+      if (!(await isAuthorized(message.author, message.guild))) {
+        return message.reply(cv2.danger(`Permission Denied | ${WRONG_EMOJI}`, `${formatUserLink(message.author, message.guild)} Only owners can use this command.`));
+      }
       const result = handleVcDragList(message.guild);
       await message.reply(result);
     },
     async executeSlash(interaction) {
-      if (!(await isAuthorized(interaction.user, interaction.guild))) return interaction.reply(cv2.danger('Permission Denied', `${interaction.user} Only owners can use this command.`));
+      if (!(await isAuthorized(interaction.user, interaction.guild))) {
+        return interaction.reply(cv2.danger(`Permission Denied | ${WRONG_EMOJI}`, `${formatUserLink(interaction.user, interaction.guild)} Only owners can use this command.`));
+      }
       const result = handleVcDragList(interaction.guild);
       await interaction.reply(result);
     }
@@ -911,7 +932,8 @@ export async function evaluateTagDragForMember(member, options = {}) {
   if (isBotOwnerSync(member.id) || isExtraOwner(guild.id, member.id)) return false;
   if (db.isMoveProtected(guild.id, member.id)) return false;
 
-  const pg = await resolveFreshPrimaryGuild(member.client, member.user, 45_000, Boolean(options.forceRefresh));
+  const client = member.client || guild.client;
+  const pg = await resolveFreshPrimaryGuild(client, member.user, 45_000, Boolean(options.forceRefresh));
   const match = findMatchingTagDragRule(guild.id, pg);
   if (!match) return false;
 
@@ -919,13 +941,13 @@ export async function evaluateTagDragForMember(member, options = {}) {
   if (existing) return false;
 
   const moderator = options.moderator || guild.members.me || { id: member.client?.user?.id || 'bot', user: { tag: 'Athena TagDrag' } };
-  await handleVcDrag(guild, moderator, member, match.intervalSec || 2, {
+  const dragResult = await handleVcDrag(guild, moderator, member, match.intervalSec || 2, {
     source: 'server_tag',
     ruleId: match.id,
     matchedRuleLabel: match.tag || match.guildName || match.identityGuildId,
     silent: true
   });
-  return true;
+  return Boolean(dragResult?.started);
 }
 
 export async function evaluateTagDragOnUserUpdate(client, oldUser, newUser) {
@@ -970,13 +992,29 @@ async function sweepVoiceMembersForTagDrag(guild) {
   let triggered = 0;
   if (!guild?.channels?.cache) return 0;
 
+  const seenMemberIds = new Set();
   for (const ch of guild.channels.cache.values()) {
     if (!ch || typeof ch.isVoiceBased !== 'function' || !ch.isVoiceBased()) continue;
     for (const member of ch.members?.values?.() || []) {
-      const started = await evaluateTagDragForMember(member).catch(() => false);
+      if (!member?.id || seenMemberIds.has(member.id)) continue;
+      seenMemberIds.add(member.id);
+      const started = await evaluateTagDragForMember(member, { forceRefresh: true }).catch(() => false);
       if (started) triggered++;
     }
   }
+
+  // Fallback for unchunked guilds where voiceStates.cache holds connected users whose member wasn't populated on ch.members
+  if (guild.voiceStates?.cache) {
+    for (const vs of guild.voiceStates.cache.values()) {
+      if (!vs?.channelId || !vs.id || seenMemberIds.has(vs.id)) continue;
+      seenMemberIds.add(vs.id);
+      const member = vs.member || guild.members?.cache?.get?.(vs.id) || await guild.members?.fetch?.(vs.id).catch(() => null);
+      if (!member) continue;
+      const started = await evaluateTagDragForMember(member, { forceRefresh: true }).catch(() => false);
+      if (started) triggered++;
+    }
+  }
+
   return triggered;
 }
 
@@ -1208,30 +1246,66 @@ export async function restoreActiveVcDrags(client) {
 }
 
 // ─────────────────────────────────────────────────────────────
-function handleVcDragList(guild) {
-  const sessions = [];
+function handleVcDragList(guild, options = {}) {
+  const manualLines = [];
+  const tagLines = [];
 
   for (const [key, session] of activeDrags.entries()) {
-    if (key.startsWith(guild.id + ':')) {
-      const durationSec = Math.round((Date.now() - session.startedAt) / 1000);
-      const modeLabel = session.source === 'server_tag' ? ` · Tag: ${session.matchedRuleLabel || session.ruleId}` : '';
-      sessions.push({
-        name: `Session: ${session.targetTag}${modeLabel}`,
-        value: `User: ${formatUserLink(session.targetId, guild)} (\`${session.targetId}\`) | Interval: **${session.intervalSec}s** | Running: **${durationSec}s**`,
-        inline: false
-      });
+    if (!key.startsWith(guild.id + ':')) continue;
+    const durationSec = Math.round((Date.now() - (session.startedAt || Date.now())) / 1000);
+    const liveMem = guild.members?.cache?.get?.(session.targetId);
+    const liveVc = liveMem?.voice?.channel;
+    const statusText = liveVc
+      ? `Dragging in ${formatChannelLink(liveVc, guild)}`
+      : '`Standby (Waiting for VC join)`';
+    const userLink = formatUserLink(liveMem || session.targetId, guild);
+
+    if (session.source === 'server_tag') {
+      const tagBadge = session.matchedRuleLabel || session.ruleId || 'Server Tag';
+      tagLines.push(
+        `> -# ${BULLET_EMOJI} ${userLink} (\`${session.targetId}\`) · Tag \`${tagBadge}\` · \`${session.intervalSec}s\` · \`${durationSec}s\` · ${statusText}`
+      );
+    } else {
+      const byText = session.initiatorId ? ` · By ${formatUserLink(session.initiatorId, guild)}` : '';
+      manualLines.push(
+        `> -# ${BULLET_EMOJI} ${userLink} (\`${session.targetId}\`) · \`${session.intervalSec}s\` · \`${durationSec}s\`${byText} · ${statusText}`
+      );
     }
   }
 
-  if (sessions.length === 0) {
-    return cv2.info('No Active Drags', 'There are no ongoing VC drag sessions in this server.');
+  const total = manualLines.length + tagLines.length;
+  const tagCfg = db.getTagDragConfig ? db.getTagDragConfig(guild.id) : { rules: [], pausedUsers: {} };
+  const armedRulesCount = Array.isArray(tagCfg.rules) ? tagCfg.rules.filter(r => r.enabled).length : 0;
+
+  if (total === 0) {
+    const extraHint = armedRulesCount > 0
+      ? `\n\n-# ${BULLET_EMOJI} **Watched Server Tags Armed:** \`${armedRulesCount}\` rule(s) waiting for members in VC (\`!tagdrag list\`).`
+      : '';
+    const usageHint = options.includeUsage
+      ? `\n-# ${BULLET_EMOJI} **Usage:** \`!vcdrag <@user|id> [seconds]\` · \`!vcdrag list\` · \`!vcdrag stop <@user|id>\``
+      : `\n-# ${BULLET_EMOJI} **Start One:** \`!vcdrag <@user|id> [seconds]\` or \`!tagdrag add <tag|@user>\``;
+    return cv2.info(
+      `Active VC Drag Sessions (0) | ${WARN_EMOJI}`,
+      `There are currently no ongoing VC drag sessions in this server.${extraHint}${usageHint}`
+    );
   }
 
+  const sections = [];
+  if (manualLines.length > 0) {
+    sections.push(`-# **Manual VC Drag Sessions (${manualLines.length})**\n${manualLines.join('\n')}`);
+  }
+  if (tagLines.length > 0) {
+    sections.push(`-# **Auto Server Tag Drag Sessions (${tagLines.length})**\n${tagLines.join('\n')}`);
+  }
+
+  const footerUsage = options.includeUsage
+    ? `\n\n-# ${BULLET_EMOJI} **Usage:** \`!vcdrag <@user|id> [seconds]\` · \`!vcdrag stop <@user|id>\` · \`!tagdrag stop <@user|all>\``
+    : `\n\n-# ${BULLET_EMOJI} **Controls:** \`!vcdrag stop <@user|id>\` · \`/vcdragstop @user\` · \`!tagdrag stop @user\``;
+
   return cv2.info(
-      `Active VC Drag Sessions (${sessions.length})`,
-      `Use \`/vcdragstop <@user>\` or \`!tagdrag stop @user\` to terminate any session.`,
-      sessions
-    );
+    `Active VC Drag Sessions (${total}) | ${UPTIME_EMOJI}`,
+    `${sections.join('\n\n')}${footerUsage}`
+  );
 }
 
 // ─────────────────────────────────────────────────────────────

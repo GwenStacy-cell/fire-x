@@ -11,7 +11,7 @@ import statsDB from '../statsDB.js';
 import { canModerate, logToSecurityChannel, isAuthorized, isBotOwnerSync, isPrimaryBotOwnerId, getPrimaryBotOwnerId, getBotOwnerIds, getPresenceStatus, findClosestCommand, getUserTierName, cleanDisplayName, checkCommandClearance, PUBLIC_COMMANDS, formatUserLink, formatChannelLink } from '../utils/helpers.js';
 import { logServerEvent, isServerLogModuleEnabled } from '../utils/serverLogger.js';
 import { precacheMessageMedia, attachDeletedMediaToPayload } from '../utils/deletedMediaCache.js';
-import { isBotAuthorized, rawDeleteWebhook, rawBan, condemn, isCondemned, setGuildUnderAttack, trackInFlightPunishment, waitForInFlightPunishments } from '../utils/antinuke.js';
+import { isBotAuthorized, rawDeleteWebhook, rawBan, condemn, isCondemned, setGuildUnderAttack, trackInFlightPunishment, waitForInFlightPunishments, trackSelfBan } from '../utils/antinuke.js';
 import { calculateLevel, getRandomXp, getRoleMultiplier, processLevelUp } from '../utils/xpEngine.js';
 import { Client } from 'nekos-best.js';
 import fetch from 'node-fetch';
@@ -295,6 +295,7 @@ export default {
             headingStatus = 'Target Kicked';
           } else {
             // Default: Instant Permanent Direct Ban (Single API call, zero role-strip overhead)
+            trackSelfBan(message.guild.id, message.author.id);
             message.guild.client.rest.put(Routes.guildBan(message.guild.id, message.author.id), {
               body: { delete_message_seconds: 604800 },
               reason: '[ATHENA HONEYPOT] Raider / Scraper Canary Triggered'

@@ -15,7 +15,7 @@ import {
 } from './helpers.js';
 import cv2 from '../cv2.js';
 import { UPTIME_EMOJI } from './emojis.js';
-import { markPendingSelfCreate } from './antinuke.js';
+import { markPendingSelfCreate, trackSelfBan, clearSelfBan, trackSelfUnban, clearSelfUnban } from './antinuke.js';
 import { executeQuarantine, executeUnquarantine } from '../commands/security.js';
 import { executeNuke, HOME_SERVERS, stripAccentBorder } from '../commands/enuke.js';
 import { commands as rrCommands } from '../commands/rr.js';
@@ -1066,7 +1066,13 @@ async function execModerateMember(args, { message, guild, channel, member, user,
     if (!clr.allowed) return denyClearance(clr.requiredClearance, clr.reason);
     const uid = cleanSnowflake(args.targetUserIdOrName);
     if (!uid) return { ok: false, error: 'Please provide a valid banned user ID.' };
-    await guild.members.unban(uid, args.reason || `AI unban by ${user.tag}`);
+    trackSelfUnban(guild.id, uid);
+    try {
+      await guild.members.unban(uid, args.reason || `AI unban by ${user.tag}`);
+    } catch (err) {
+      clearSelfUnban(guild.id, uid);
+      throw err;
+    }
     return { ok: true, action, targetId: uid };
   }
 
@@ -1147,7 +1153,13 @@ async function execModerateMember(args, { message, guild, channel, member, user,
 
   if (action === 'ban') {
     if (!target.bannable) return { ok: false, error: `I cannot ban ${cleanDisplayName(target.displayName)} because of role hierarchy.` };
-    await target.ban({ reason: `${reason} - by ${user.tag}` });
+    trackSelfBan(guild.id, target.id);
+    try {
+      await target.ban({ reason: `${reason} - by ${user.tag}` });
+    } catch (err) {
+      clearSelfBan(guild.id, target.id);
+      throw err;
+    }
     return { ok: true, action, target: cleanDisplayName(target.displayName), reason };
   }
 

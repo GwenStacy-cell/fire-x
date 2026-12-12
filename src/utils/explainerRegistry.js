@@ -3309,14 +3309,26 @@ export const DETAILED_COMMANDS = {
     aliases: ['loopdrag', 'vcloop'],
     category: 'Voice Grid Control & Security',
     clearance: 'Extra Owner / Server Owner',
-    syntax: '!vcdrag <@user> [interval_seconds]',
-    purpose: 'Enforces an automated high-velocity drag loop on a target member across all voice channels in the guild.',
+    syntax: '!vcdrag <@user|id> [interval_seconds] / !vcdrag list / !vcdrag stop <@user|id>',
+    purpose: 'Enforces an automated drag loop on a target member across voice channels, or displays/stops active VC & Server Tag drag sessions.',
     architecture: 
-`• **Voice Channel Enumeration:** Queries all cached guild voice channels (\`ChannelType.GuildVoice\` and \`GuildStageVoice\`).
-• **Gateway Patch Dispatch:** Sequentially updates target's voice state via \`PATCH /guilds/{id}/members/{user}\` with successive \`channel_id\` values.
-• **Threaded Interval Loop:** Holds interval reference in memory (\`activeDrags\` map) cycling channels every N seconds until terminated by \`!vcdragstop\`.
-• **Immunity Enforcement:** Asserts that target is subordinate; Server Owner, Bot Owner, and Extra Owners are completely immune.`,
-    example: '!vcdrag @user 2'
+`• **Voice Channel Enumeration:** Queries cached guild voice channels (\`ChannelType.GuildVoice\`) excluding Home VC, Quarantine VC, JTC generator lobbies, and Stats channels.
+• **Live Active Sessions (\`!vcdrag list\` / \`!vcdraglist\`):** Displays all active Manual VC Drag and Auto Server Tag Drag sessions, live VC/standby status, interval, and duration.
+• **Threaded Interval Loop:** Holds interval reference in memory (\`activeDrags\` map) and persists across restarts until terminated by \`!vcdrag stop\` / \`!vcdragstop\`.
+• **Immunity Enforcement:** Bot Owner and Extra Owners are protected (plus \`!moveprotect\` targets).`,
+    example: '!vcdrag list'
+  },
+
+  vcdraglist: {
+    name: 'vcdraglist',
+    aliases: ['draglist', 'vcdragusers', 'activedrags', 'dragactive', 'vcdragsessions'],
+    category: 'Voice Grid Control & Security',
+    clearance: 'Extra Owner / Server Owner',
+    syntax: '!vcdraglist (or !vcdrag list)',
+    purpose: 'Lists all currently active manual VC drag and Server Tag auto-drag sessions with live VC or standby status.',
+    architecture: 
+`• **Session Telemetry:** Reads the in-memory \`activeDrags\` map scoped to the guild, separating Manual VC Drags from Server Tag Drags and showing running time and interval.`,
+    example: '!vcdraglist'
   },
 
   vcdragstop: {
@@ -3324,11 +3336,11 @@ export const DETAILED_COMMANDS = {
     aliases: ['dragstop', 'stopdrag'],
     category: 'Voice Grid Control & Security',
     clearance: 'Extra Owner / Server Owner',
-    syntax: '!vcdragstop <@user>',
-    purpose: 'Immediately halts an active voice channel drag loop for the specified member.',
+    syntax: '!vcdragstop <@user|id>',
+    purpose: 'Immediately halts an active voice channel drag loop for the specified member (and pauses auto tag-drag if rules are active).',
     architecture: 
 `• **Timer Cancellation:** Clears the active \`setInterval\` timer associated with \`\${guildId}:\${userId}\`.
-• **Memory Garbage Collection:** Deletes the session key from \`activeDrags\` map to release memory and restore member stability.`,
+• **Memory Garbage Collection:** Deletes the session key from \`activeDrags\` map and DB persistence.`,
     example: '!vcdragstop @user'
   },
 
@@ -3340,8 +3352,9 @@ export const DETAILED_COMMANDS = {
     syntax: '!tagdrag [add @user|tag|serverId|invite] [sec] / !tagdrag list|toggle|remove|clear|stop|resume',
     purpose: 'Automatically drags any VC member wearing a watched Discord Server Tag at 0ms velocity until they remove/change their tag or an Extra Owner pauses it.',
     architecture:
-`• **0ms Real-Time Event Triggers:**
-  - Fires immediately upon VC join/hop (\`voiceStateUpdate\`) AND live Server Tag changes (\`userUpdate\` reading \`user.primaryGuild\`). Zero 30–60s waiting.
+`• **Immediate Live Sweep + 0ms Gateway Triggers:**
+  - When adding, enabling, or resuming a rule, \`sweepVoiceMembersForTagDrag()\` scans all Voice/Stage channels (with live \`primaryGuild\` refresh) and starts dragging matches already in VC immediately—even before they rejoin.
+  - Also fires in 0ms on future VC joins/hops (\`voiceStateUpdate\`) and live Server Tag changes (\`userUpdate\`). Zero 30–60s waiting.
 • **Target Resolution Modes:**
   - Accepts \`@user\` (reads active Server Tag), 1–4 character tag text, \`discord.gg/invite\`, or Discord Server ID (\`database.js\` rule persistence).
 • **Auto-Stop + Extra Owner Override:**

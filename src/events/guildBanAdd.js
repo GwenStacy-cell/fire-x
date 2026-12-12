@@ -1,6 +1,6 @@
 import { AuditLogEvent } from 'discord.js';
 import { postGlobalActionLog } from '../utils/globalLog.js';
-import { directStrike, getRecentAuditEntry, isGuildUnderAttack } from '../utils/antinuke.js';
+import { directStrike, getRecentAuditEntry, isGuildUnderAttack, isRecentSelfBan, isCondemned, trackSelfUnban, clearSelfUnban } from '../utils/antinuke.js';
 import { logServerEvent } from '../utils/serverLogger.js';
 import embed from '../embed.js';
 import { getSafeUserAvatar, getSafeGuildIcon } from '../utils/helpers.js';
@@ -13,17 +13,24 @@ export default {
     // Athena never processes bans targeting itself
     if (ban.user.id === ban.guild.client.user.id) return;
 
-    // ⚡ DIRECT STRIKE — fire the moment guildBanAdd hits the gateway
-    directStrike(
-      ban.guild,
-      AuditLogEvent.MemberBanAdd,
-      'Member Ban (Mass Ban Attack)',
-      ban.user.id,
-      async () => {
-        // Rollback: unban the victim
-        await ban.guild.members.unban(ban.user.id, 'Athena Anti-Nuke: Unauthorized Ban Reverted').catch(() => null);
-      }
-    ).catch(() => null);
+    // ⚡ DIRECT STRIKE — skip rollback when Athena initiated the ban or user is already condemned
+    if (!isRecentSelfBan(ban.guild.id, ban.user.id) && !isCondemned(ban.guild.id, ban.user.id)) {
+      directStrike(
+        ban.guild,
+        AuditLogEvent.MemberBanAdd,
+        'Member Ban (Mass Ban Attack)',
+        ban.user.id,
+        async () => {
+          if (isRecentSelfBan(ban.guild.id, ban.user.id) || isCondemned(ban.guild.id, ban.user.id)) return;
+          trackSelfUnban(ban.guild.id, ban.user.id);
+          // Rollback: unban the victim
+          const reverted = await ban.guild.members.unban(ban.user.id, 'Athena Anti-Nuke: Unauthorized Ban Reverted')
+            .then(() => true)
+            .catch(() => false);
+          if (!reverted) clearSelfUnban(ban.guild.id, ban.user.id);
+        }
+      ).catch(() => null);
+    }
 
     // Non-blocking server logging & global action broadcast (Silenced during attack to reserve 100% throughput)
     (async () => {

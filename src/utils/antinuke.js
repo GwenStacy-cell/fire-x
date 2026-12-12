@@ -203,8 +203,66 @@ function encodeAuditReason(reason) {
   return enc;
 }
 
+const recentSelfBans = new Map();   // `${guildId}:${userId}` -> expiryTs
+const recentSelfUnbans = new Map(); // `${guildId}:${userId}` -> expiryTs
+
+export function trackSelfBan(guildId, userId, ttlMs = 25_000) {
+  if (!guildId || !userId) return;
+  const key = `${guildId}:${userId}`;
+  recentSelfBans.set(key, Date.now() + ttlMs);
+  const timer = setTimeout(() => {
+    const exp = recentSelfBans.get(key);
+    if (exp && Date.now() >= exp) recentSelfBans.delete(key);
+  }, ttlMs + 50);
+  timer.unref?.();
+}
+
+export function clearSelfBan(guildId, userId) {
+  if (!guildId || !userId) return;
+  recentSelfBans.delete(`${guildId}:${userId}`);
+}
+
+export function isRecentSelfBan(guildId, userId) {
+  if (!guildId || !userId) return false;
+  const exp = recentSelfBans.get(`${guildId}:${userId}`);
+  if (!exp) return false;
+  if (Date.now() > exp) {
+    recentSelfBans.delete(`${guildId}:${userId}`);
+    return false;
+  }
+  return true;
+}
+
+export function trackSelfUnban(guildId, userId, ttlMs = 25_000) {
+  if (!guildId || !userId) return;
+  const key = `${guildId}:${userId}`;
+  recentSelfUnbans.set(key, Date.now() + ttlMs);
+  const timer = setTimeout(() => {
+    const exp = recentSelfUnbans.get(key);
+    if (exp && Date.now() >= exp) recentSelfUnbans.delete(key);
+  }, ttlMs + 50);
+  timer.unref?.();
+}
+
+export function clearSelfUnban(guildId, userId) {
+  if (!guildId || !userId) return;
+  recentSelfUnbans.delete(`${guildId}:${userId}`);
+}
+
+export function isRecentSelfUnban(guildId, userId) {
+  if (!guildId || !userId) return false;
+  const exp = recentSelfUnbans.get(`${guildId}:${userId}`);
+  if (!exp) return false;
+  if (Date.now() > exp) {
+    recentSelfUnbans.delete(`${guildId}:${userId}`);
+    return false;
+  }
+  return true;
+}
+
 export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuke: Instant elimination', metadata = {}) {
   const startTime = performance.now();
+  trackSelfBan(guildId, userId);
   const authHeader = getBotAuthHeader(token);
   const encodedReason = encodeAuditReason(reason);
   const banPath = `/api/v10/guilds/${guildId}/bans/${userId}`;
@@ -366,6 +424,7 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
       break;
     }
 
+    clearSelfBan(guildId, userId);
     const latencyMs = performance.now() - startTime;
     queueMicrotask(() => {
       combatTelemetry.recordStrike({
@@ -380,6 +439,7 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
     });
     return false;
   } catch (err) {
+    clearSelfBan(guildId, userId);
     const latencyMs = performance.now() - startTime;
     queueMicrotask(() => {
       combatTelemetry.recordStrike({
@@ -521,7 +581,8 @@ export async function rawRoleDelete(guildId, roleId, token, reason = '[ATHENA] U
 // ⚡ RAW HTTP UNBAN (Raw TLS + 429 safe)
 // ==========================================
 export async function rawUnban(guildId, userId, token, reason = '[ATHENA] Anti-Nuke: Ban Reverted') {
-  return await rawAuxiliaryApi({
+  trackSelfUnban(guildId, userId);
+  const ok = await rawAuxiliaryApi({
     method: 'DELETE',
     path: `/api/v10/guilds/${guildId}/bans/${userId}`,
     reason,
@@ -529,6 +590,8 @@ export async function rawUnban(guildId, userId, token, reason = '[ATHENA] Anti-N
     routeKey: `unban:${guildId}`,
     rawTlsFn: (authHeader, encReason) => rawTlsSendUnban(guildId, userId, authHeader, encReason)
   });
+  if (!ok) clearSelfUnban(guildId, userId);
+  return ok;
 }
 
 export async function rawVanityReclaim(guildId, code, token, reason = '[ATHENA] Anti-Nuke: Vanity URL Reclaimed') {
@@ -729,7 +792,9 @@ export function waitForRingMatch(guild, auditType, targetId, eventType, timeoutM
       check: (entry) => {
         if (!entry || !entry.executor) return;
         const matchesType = !auditType || entry.action === auditType;
-        const matchesTarget = !targetId || !entry.targetId || entry.targetId === targetId;
+        const matchesTarget = targetId
+          ? (allowAuthorized ? entry.targetId === targetId : (!entry.targetId || entry.targetId === targetId))
+          : true;
         if (matchesType && matchesTarget) {
           if (allowAuthorized || !isAuthorized(guild, entry.executor, eventType, { consume: false })) {
             cleanup();
@@ -747,7 +812,8 @@ export function waitForRingMatch(guild, auditType, targetId, eventType, timeoutM
     ringResolvers.add(resolver);
 
     const current = getRecentAuditEntry(guild.id, auditType, targetId);
-    if (current?.executor && (allowAuthorized || !isAuthorized(guild, current.executor, eventType, { consume: false }))) {
+    const exactOrAllowed = current?.executor && (!targetId || !allowAuthorized || current.targetId === targetId);
+    if (exactOrAllowed && (allowAuthorized || !isAuthorized(guild, current.executor, eventType, { consume: false }))) {
       cleanup();
       return resolve(current.executor);
     }
@@ -2799,10 +2865,13 @@ export async function resolveBanFailureFallback(guild, executorId, reason = '[AT
   if (!guild || !executorId) return 'Total failure (Missing guild/executor)';
   try {
     if (typeof guild.members?.ban === 'function') {
+      trackSelfBan(guild.id, executorId);
       await guild.members.ban(executorId, { reason });
       return 'Permanently Banned (djs fallback)';
     }
-  } catch {}
+  } catch {
+    clearSelfBan(guild.id, executorId);
+  }
   try {
     const m = guild.members?.cache?.get(executorId) ?? (typeof guild.members?.fetch === 'function' ? await guild.members.fetch(executorId).catch(() => null) : null);
     if (m?.kickable) {
@@ -3011,6 +3080,16 @@ export async function directStrike(guild, auditType, eventType, targetId, rollba
     return;
   }
 
+  // Never unban a user Athena just banned or already condemned, and never re-ban a user Athena just unbanned
+  if (auditType === AuditLogEvent.MemberBanAdd && (isRecentSelfBan(guild.id, targetId) || isCondemned(guild.id, targetId))) {
+    clearQueuedLock();
+    return;
+  }
+  if (auditType === AuditLogEvent.MemberBanRemove && isRecentSelfUnban(guild.id, targetId)) {
+    clearQueuedLock();
+    return;
+  }
+
   // ⚡ Step 1: Check the WebSocket Audit Ring first (0ms latency, zero HTTP requests)
   let executor = null;
   const ringMatch = getRecentAuditEntry(guild.id, auditType, targetId);
@@ -3021,17 +3100,18 @@ export async function directStrike(guild, auditType, eventType, targetId, rollba
   }
 
   // ⚡ Step 1.5: Race WebSocket ring push vs coalesced REST audit log lookup (throttled per (guild, type) to 350ms during lockdown)
+  const allowAuthorizedExact = Boolean(targetId);
   if (!executor) {
     const canFetch = canFetchRestAudit(guild.id, auditType, 350);
     if (canFetch) {
       const token = guild.client.token;
-      const wsPromise = waitForRingMatch(guild, auditType, targetId, eventType, 250);
+      const wsPromise = waitForRingMatch(guild, auditType, targetId, eventType, 250, allowAuthorizedExact);
       const restPromise = (async () => {
         const delays = [0, 25, 60];
         for (let attempt = 0; attempt < delays.length; attempt++) {
           if (delays[attempt] > 0) await new Promise(r => setTimeout(r, delays[attempt]));
           const ringCheck = getRecentAuditEntry(guild.id, auditType, targetId);
-          if (ringCheck?.executor && !isAuthorized(guild, ringCheck.executor, eventType)) {
+          if (ringCheck?.executor && ((targetId && ringCheck.targetId === targetId) || !isAuthorized(guild, ringCheck.executor, eventType))) {
             return ringCheck.executor;
           }
           const rawData = await sharedFetchAuditLogs(guild.id, token, auditType);
@@ -3083,11 +3163,19 @@ export async function directStrike(guild, auditType, eventType, targetId, rollba
         Promise.allSettled([wsPromise, restPromise]).then(() => finish(null));
       });
     } else {
-      executor = await waitForRingMatch(guild, auditType, targetId, eventType, 250);
+      executor = await waitForRingMatch(guild, auditType, targetId, eventType, 250, allowAuthorizedExact);
     }
   }
 
   if (!executor) {
+    if (auditType === AuditLogEvent.MemberBanAdd && (isRecentSelfBan(guild.id, targetId) || isCondemned(guild.id, targetId))) {
+      clearQueuedLock();
+      return;
+    }
+    if (auditType === AuditLogEvent.MemberBanRemove && isRecentSelfUnban(guild.id, targetId)) {
+      clearQueuedLock();
+      return;
+    }
     if (rollbackFn && isGuildUnderAttack(guild.id)) {
       waitForInFlightPunishments(guild.id).then(() => {
         enqueueRestorationTask({
@@ -3291,7 +3379,12 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
   const createdAt = entry.createdAt || new Date();
 
   if (!executorId) return;
-  if (executorId === guild.members.me?.id) return;
+  if (executorId === guild.client?.user?.id || executorId === guild.members.me?.id) {
+    recordAuditEntry(guild.id, entry);
+    if (action === AuditLogEvent.MemberBanAdd && targetId) trackSelfBan(guild.id, targetId);
+    if (action === AuditLogEvent.MemberBanRemove && targetId) trackSelfUnban(guild.id, targetId);
+    return;
+  }
   if (Date.now() - (createdAt.getTime ? createdAt.getTime() : Number(createdAt)) > 25_000) return;
 
   const cachedMember = guild.members.cache.get(executorId);

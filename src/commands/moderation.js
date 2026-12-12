@@ -6,7 +6,7 @@ import { parseDuration, canModerate, logToSecurityChannel, isBotOwnerSync, isExt
 import { executeQuarantine, executeUnquarantine } from './security.js';
 import { logServerEvent, isServerLogModuleEnabled } from '../utils/serverLogger.js';
 import { attachDeletedMediaToPayload } from '../utils/deletedMediaCache.js';
-import { markPendingSelfCreate, restorationRegistry } from '../utils/antinuke.js';
+import { markPendingSelfCreate, restorationRegistry, trackSelfBan, clearSelfBan, trackSelfUnban, clearSelfUnban } from '../utils/antinuke.js';
 
 export const commands = [
   // --- MUTEALL COMMAND ---
@@ -615,6 +615,7 @@ export const commands = [
       }
 
       try {
+        trackSelfBan(message.guild.id, finalId);
         await message.guild.bans.create(finalId, { reason: `[TempBan: ${durationStr}] ${reason} - by ${message.author.tag}` });
         db.addTempBan(message.guild.id, finalId, expiresAt, reason, message.author.id);
 
@@ -635,6 +636,7 @@ export const commands = [
         };
         return message.reply({ components: [successContainer], flags: (MessageFlags.IsComponentsV2 || 32768) });
       } catch (err) {
+        clearSelfBan(message.guild.id, finalId);
         const failContainer = {
           type: 17,
           components: [
@@ -690,6 +692,7 @@ export const commands = [
 
       const expiresAt = Date.now() + durationMs;
       try {
+        trackSelfBan(interaction.guild.id, targetUser.id);
         await interaction.guild.bans.create(targetUser.id, { reason: `[TempBan: ${durationStr}] ${reason} - by ${interaction.user.tag}` });
         db.addTempBan(interaction.guild.id, targetUser.id, expiresAt, reason, interaction.user.id);
 
@@ -1491,11 +1494,13 @@ async function handleMassBan(guild, moderator, role, reason) {
   const author = moderator.user || moderator;
   const modTier = getUserTierName(guild, moderator);
 
-  for (const [, target] of targets) {
+    for (const [, target] of targets) {
     try {
+      trackSelfBan(guild.id, target.id);
       await target.ban({ reason: `Mass ban by ${author.tag || author.username}: ${reason}` });
       successCount++;
     } catch {
+      clearSelfBan(guild.id, target.id);
       failCount++;
     }
   }
@@ -2204,6 +2209,7 @@ async function handleBan(guild, moderator, target, reason) {
       .setDescription(`You have been permanently banned from **${guild.name}**.\n\n**Reason:** ${reason}`);
     await sendGuildMemberDM(guild.id, target, { embeds: [dmEmbed] });
 
+    trackSelfBan(guild.id, target.id);
     await target.ban({ reason: `${reason} - by ${moderator.user.tag}` });
 
     const resEmbed = cv2.danger('Member Banned', `Successfully banned **${target.user.tag}** permanently.`, [
@@ -2501,7 +2507,13 @@ async function handleUnban(guild, moderator, userId, reason) {
       return cv2.warn('Not Banned', `User ID \`${userId}\` is not currently banned from this server.`);
     }
 
-    await guild.bans.remove(userId, `${reason} - by ${moderator.user.tag}`);
+    trackSelfUnban(guild.id, userId);
+    try {
+      await guild.bans.remove(userId, `${reason} - by ${moderator.user.tag}`);
+    } catch (err) {
+      clearSelfUnban(guild.id, userId);
+      throw err;
+    }
 
     const resEmbed = cv2.success('User Unbanned', `Successfully unbanned **${ban.user.tag}** (ID: \`${userId}\`).`, [
       { name: 'User', value: `${ban.user.tag}`, inline: true },
@@ -2548,7 +2560,13 @@ async function handleBanById(guild, moderator, userId, reason, userObj = null) {
       return cv2.warn('Already Banned', `User \`${userId}\` is already banned from this server.`);
     }
 
-    await guild.bans.create(userId, { reason: `${reason} - by ${moderator.user.tag}` });
+    trackSelfBan(guild.id, userId);
+    try {
+      await guild.bans.create(userId, { reason: `${reason} - by ${moderator.user.tag}` });
+    } catch (err) {
+      clearSelfBan(guild.id, userId);
+      throw err;
+    }
 
     const displayName = userObj ? `**${userObj.tag}**` : `\`${userId}\``;
     const resEmbed = cv2.danger('User Banned', `Successfully banned ${displayName}.`, [
@@ -2587,10 +2605,14 @@ async function handleUnbanAll(guild, moderator) {
 
     for (const [userId] of bans) {
       try {
+        trackSelfUnban(guild.id, userId);
         await guild.bans.remove(userId, `UnbanAll by ${moderator.user.tag}`);
         unbanned++;
         await new Promise(r => setTimeout(r, 250)); // rate-limit friendly
-      } catch { failed++; }
+      } catch {
+        clearSelfUnban(guild.id, userId);
+        failed++;
+      }
     }
 
     const resEmbed = cv2.success('All Bans Cleared', `Processed **${bans.size}** ban(s).`, [

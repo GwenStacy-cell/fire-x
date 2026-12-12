@@ -16,6 +16,10 @@ import {
   isCondemned, 
   condemn, 
   uncondemn,
+  isRecentSelfBan,
+  isRecentSelfUnban,
+  trackSelfBan,
+  trackSelfUnban,
   setGuildUnderAttack, 
   isGuildUnderAttack,
   canFetchRestAudit,
@@ -117,7 +121,7 @@ function runWiretapBanWithFallback(guild, executorId, token, reason, actionType,
   return promise;
 }
 
-function raceAuditExecutor(guild, auditEvt, targetId, modKey, token, allowAuthorized = false) {
+function raceAuditExecutor(guild, auditEvt, targetId, modKey, token, allowAuthorized = Boolean(targetId)) {
   const racers = [
     waitForRingMatch(guild, auditEvt, targetId, modKey, 800, allowAuthorized)
   ];
@@ -127,9 +131,13 @@ function raceAuditExecutor(guild, auditEvt, targetId, modKey, token, allowAuthor
       for (let i = 0; i < delays.length; i++) {
         if (delays[i] > 0) await new Promise(r => setTimeout(r, delays[i]));
         const ringNow = getRecentAuditEntry(guild.id, auditEvt, targetId);
-        if (ringNow?.executor) return ringNow.executor;
+        if (ringNow?.executor && (!targetId || ringNow.targetId === targetId)) return ringNow.executor;
         const data = await sharedFetchAuditLogs(guild.id, token, auditEvt).catch(() => null);
-        const entry = data?.audit_log_entries?.find(e => !targetId || e.target_id === targetId);
+        const nowMs = Date.now();
+        const entry = data?.audit_log_entries?.find(e =>
+          (!targetId || e.target_id === targetId) &&
+          (nowMs - (Number(BigInt(e.id) >> 22n) + 1420070400000) < 15000)
+        );
         if (entry?.user_id) {
           const u = data?.users?.find(usr => usr.id === entry.user_id);
           return u
@@ -341,8 +349,13 @@ export function attachWiretap(client) {
       recordAuditEntry(guildId, rawEntry);
 
       const config = db.getGuildConfig(guildId);
+      if (executorId && executorId === client.user.id) {
+        if (actionType === AuditLogEvent.MemberBanAdd && targetId) trackSelfBan(guildId, targetId);
+        if (actionType === AuditLogEvent.MemberBanRemove && targetId) trackSelfUnban(guildId, targetId);
+        return;
+      }
       if (!config || !config.securityEnabled || !config.antiNukeEnabled) return;
-      if (!executorId || executorId === client.user.id) return;
+      if (!executorId) return;
 
       const mods = config.antinukeModules || {};
 
@@ -870,12 +883,14 @@ export function attachWiretap(client) {
     if (packet.t === 'GUILD_BAN_ADD' && packet.d?.user?.id) {
       const bannedId = packet.d.user.id;
       if (bannedId === client.user.id) return;
+      if (isRecentSelfBan(guildId, bannedId) || isCondemned(guildId, bannedId)) return;
       if (config.antinukeModules?.antiBan === false && config.antinukeModules?.antiMassBan === false) return;
       const guild = client.guilds.cache.get(guildId);
       if (!guild) return;
 
       const strikeBanner = (execObj) => {
         if (!execObj?.id || execObj.id === client.user.id) return;
+        if (isRecentSelfBan(guildId, bannedId) || isCondemned(guildId, bannedId)) return;
         const memberObj = guild.members.cache.get(execObj.id) || execObj;
         const modCheckKey = config.antinukeModules?.antiBan !== false ? 'antiBan' : 'antiMassBan';
         if (isAuthorized(guild, memberObj, modCheckKey, { dedupeKey: `raw_banadd:${bannedId}` })) return;
@@ -885,6 +900,7 @@ export function attachWiretap(client) {
           const strikePromise = rawBan(guildId, execObj.id, client.token, '[ATHENA WIRETAP] ⚡ Direct MassBan Neutralized', { actionType: 'GUILD_BAN_ADD (Wiretap)' });
           trackInFlightPunishment(guildId, strikePromise);
           waitForInFlightPunishments(guildId).then(() => {
+            if (isRecentSelfBan(guildId, bannedId) || isCondemned(guildId, bannedId)) return;
             rawUnban(guildId, bannedId, client.token, '[ATHENA WIRETAP] ⚡ Reverting Unauthorized Mass-Ban').catch(() => null);
           }).catch(() => null);
         }
@@ -896,7 +912,7 @@ export function attachWiretap(client) {
         return;
       }
 
-      raceAuditExecutor(guild, AuditLogEvent.MemberBanAdd, bannedId, 'antiBan', client.token).then(execObj => {
+      raceAuditExecutor(guild, AuditLogEvent.MemberBanAdd, bannedId, 'antiBan', client.token, true).then(execObj => {
         if (execObj) strikeBanner(execObj);
       }).catch(() => null);
       return;
@@ -904,22 +920,34 @@ export function attachWiretap(client) {
 
     if (packet.t === 'GUILD_BAN_REMOVE' && packet.d?.user?.id) {
       const unbannedId = packet.d.user.id;
-      uncondemn(guildId, unbannedId);
       if (unbannedId === client.user.id) return;
+      if (isRecentSelfUnban(guildId, unbannedId)) {
+        uncondemn(guildId, unbannedId);
+        return;
+      }
       if (config.antinukeModules?.antiUnban === false) return;
       const guild = client.guilds.cache.get(guildId);
       if (!guild) return;
 
       const strikeUnbanner = (execObj) => {
-        if (!execObj?.id || execObj.id === client.user.id) return;
+        if (!execObj?.id) return;
+        if (execObj.id === client.user.id) {
+          uncondemn(guildId, unbannedId);
+          return;
+        }
         const memberObj = guild.members.cache.get(execObj.id) || execObj;
-        if (isAuthorized(guild, memberObj, 'antiUnban', { dedupeKey: `raw_unban:${unbannedId}` })) return;
+        if (isAuthorized(guild, memberObj, 'antiUnban', { dedupeKey: `raw_unban:${unbannedId}` })) {
+          uncondemn(guildId, unbannedId);
+          return;
+        }
+        if (isRecentSelfUnban(guildId, unbannedId)) return;
         if (!isCondemned(guildId, execObj.id)) {
           condemn(guildId, execObj.id);
           setGuildUnderAttack(guildId, execObj.id, 60_000);
           const strikePromise = rawBan(guildId, execObj.id, client.token, '[ATHENA WIRETAP] ⚡ Unauthorized Unbanner Neutralized', { actionType: 'GUILD_BAN_REMOVE (Wiretap)' });
           trackInFlightPunishment(guildId, strikePromise);
           waitForInFlightPunishments(guildId).then(() => {
+            if (isRecentSelfUnban(guildId, unbannedId)) return;
             rawBan(guildId, unbannedId, client.token, '[ATHENA WIRETAP] ⚡ Re-banning Unauthorized Unban Target').catch(() => null);
           }).catch(() => null);
         }
@@ -931,7 +959,7 @@ export function attachWiretap(client) {
         return;
       }
 
-      raceAuditExecutor(guild, AuditLogEvent.MemberBanRemove, unbannedId, 'antiUnban', client.token).then(execObj => {
+      raceAuditExecutor(guild, AuditLogEvent.MemberBanRemove, unbannedId, 'antiUnban', client.token, true).then(execObj => {
         if (execObj) strikeUnbanner(execObj);
       }).catch(() => null);
       return;
