@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '12 December 2026',
+    version: 'v4.1.22',
+    author: 'Dev Prince',
+    headline: 'Fixed 1st-Warning AutoMod Timeouts & Unified Warning Threshold Escalation',
+    summary: 'Eliminated immediate 1st-offense AutoMod timeouts across Mass Mentions, AI Toxicity, and Anti-Phishing so all AutoMod rules consistently issue warnings up to each server maxWarnings threshold before quarantining, excluded passive Discord reply notifications from Mass Mention counting, and aligned AI Toxicity and !warn with guild maxWarnings settings.',
+    whatsNew: [
+      { title: 'Unified AutoMod Warning & Burst Debounce Engine (src/utils/automodWarning.js)', desc: 'Centralized AutoMod strike tracking with applyAutoModWarning() (2.5s burst debounce so rapid duplicate messages delete cleanly without stacking multiple warnings at once) and evaluateMassMentionViolation() (counts explicit <@user> mentions while ignoring passive Discord reply references).' }
+    ],
+    improvements: [
+      { title: 'Consistent maxWarnings Enforcement Across !warn & AI Moderation (moderation.js & aiActionExecutor.js)', desc: 'Updated handleWarn() to read guild config maxWarnings instead of hardcoded 3, and fixed AI-triggered manual warnings to record the moderator ID cleanly.' }
+    ],
+    fixes: [
+      { title: 'Removed Immediate 1st-Strike AutoMod Timeouts (src/events/messageCreate.js)', desc: 'Removed automatic 5m/15m/60m timeouts on first Mass Mention, AI Toxicity, and Anti-Phishing hits so members receive warnings (1/N, 2/N) prior to quarantine at N/N, and aligned AI Toxicity activation strictly with the explicit aiToxicityEnabled toggle shown in !automod and the Web Dashboard.' }
+    ]
+  },
+  {
+    date: '12 December 2026',
     version: 'v4.1.21',
     author: 'Dev Prince',
     headline: 'Self-Healing Web Dashboard URL Discovery, Cloudflare Tunnel Fallback & !weblogin Diagnostics',

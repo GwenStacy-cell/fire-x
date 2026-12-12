@@ -1700,20 +1700,22 @@ export async function handleWarn(guild, moderator, target, reason, force = false
   }
 
   const warns = db.addWarning(guild.id, target.id, safeMod.id, reason);
+  const config = db.getGuildConfig(guild.id);
+  const maxWarnings = Math.max(1, Number.parseInt(config?.maxWarnings, 10) || 3);
 
   // Advanced DM Embed (skip DMs for bot targets)
   if (!target.user?.bot) {
     const dmEmbed = new EmbedBuilder()
       .setColor(0xFF0000)
       .setTitle('Warning Received')
-      .setDescription(`You have been issued a warning in **${guild.name}**.\n\n**Reason:** ${reason}\n**Warn Total:** ${warns.length} / 3`);
+      .setDescription(`You have been issued a warning in **${guild.name}**.\n\n**Reason:** ${reason}\n**Warn Total:** ${warns.length} / ${maxWarnings}`);
     await sendGuildMemberDM(guild.id, target, { embeds: [dmEmbed] }).catch(() => null);
   }
 
   // Response channel embed
   const resEmbed = { embeds: [
       new EmbedBuilder()
-        .setDescription(`**User Warned |** <a:uptime:1552608831060844575>\n\n**Reason:** ${reason}\n-# ${target.user?.username || safeTargetTag} has been warned. Your Limit is ${warns.length}/3. Exceeding the limits will lead to punishments.`)
+        .setDescription(`**User Warned |** <a:uptime:1552608831060844575>\n\n**Reason:** ${reason}\n-# ${target.user?.username || safeTargetTag} has been warned. Your Limit is ${warns.length}/${maxWarnings}. Exceeding the limits will lead to punishments.`)
         .setThumbnail(target.user?.displayAvatarURL?.({ extension: 'png', size: 128 }) || null)
         .setColor('#2b2d31')
     ] };
@@ -1728,15 +1730,15 @@ export async function handleWarn(guild, moderator, target, reason, force = false
       { name: 'Target', value: `${safeTargetTag} (${target.id}) [${targetTier}]`, inline: true },
       { name: 'Moderator', value: `${safeModTag} [${modTier}]`, inline: true },
       { name: 'Reason', value: reason },
-      { name: 'Active Warns', value: `${warns.length}` }
+      { name: 'Active Warns', value: `${warns.length} / ${maxWarnings}` }
     ],
     'warning'
   ));
 
   // Check Warn thresholds for auto punishment
-  if (warns.length >= 3) {
+  if (warns.length >= maxWarnings) {
     // Automatic quarantine!
-    const autoReason = `Automated: Warning threshold limit exceeded (${warns.length}/3 Warnings)`;
+    const autoReason = `Automated: Warning threshold limit exceeded (${warns.length}/${maxWarnings} Warnings)`;
     const quarantineRes = await executeQuarantine(guild, target, safeMod, autoReason);
     
     // Clear warning counts so they don't get double punished next message

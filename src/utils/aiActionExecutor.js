@@ -1135,7 +1135,7 @@ async function execModerateMember(args, { message, guild, channel, member, user,
   }
 
   if (action === 'warn') {
-    const warnings = db.addWarning(guild.id, target.id, { reason, moderator: user.id, timestamp: Date.now() });
+    const warnings = db.addWarning(guild.id, target.id, user.id, reason);
     return { ok: true, action, target: cleanDisplayName(target.displayName), totalWarnings: Array.isArray(warnings) ? warnings.length : undefined, reason };
   }
 

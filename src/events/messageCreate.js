@@ -25,6 +25,12 @@ import { scanToxicityAndSentiment } from '../utils/ai.js';
 import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI, UPTIME_EMOJI, NAV_EMOJI_IDS } from '../utils/emojis.js';
 import { recordCommandExecution } from '../utils/liveOpsMonitor.js';
 import { scheduleStickyRepost } from '../utils/stickyEngine.js';
+import {
+  applyAutoModWarning,
+  evaluateMassMentionViolation,
+  automodWarnCooldown,
+  pruneAutomodWarnCooldowns
+} from '../utils/automodWarning.js';
 
 export function buildBotMentionGreetingPayload(client, guild, author, prefix = '!') {
   const userLink = formatUserLink(author, guild);
@@ -170,6 +176,7 @@ export function getRuntimeCooldownStats(client = null) {
     spamCache: spamCache.size,
     spamCooldown: spamCooldown.size,
     massMentionCache: massMentionCache.size,
+    automodWarnCooldown: automodWarnCooldown.size,
     globalBanCooldowns: globalBanCooldowns.size,
     masterPingCooldowns: masterPingCooldowns.size,
     jtcCreationCooldowns: client?.jtcCreationCooldowns?.size || 0
@@ -181,12 +188,14 @@ export function clearRuntimeCooldowns(client = null) {
     spamCache.size +
     spamCooldown.size +
     massMentionCache.size +
+    automodWarnCooldown.size +
     globalBanCooldowns.size +
     masterPingCooldowns.size +
     (client?.jtcCreationCooldowns?.size || 0);
   spamCache.clear();
   spamCooldown.clear();
   massMentionCache.clear();
+  automodWarnCooldown.clear();
   globalBanCooldowns.clear();
   masterPingCooldowns.clear();
   client?.jtcCreationCooldowns?.clear?.();
@@ -205,6 +214,7 @@ setInterval(() => {
   for (const [k, d] of massMentionCache.entries()) {
     if (now - d.timestamp > 15000) massMentionCache.delete(k);
   }
+  pruneAutomodWarnCooldowns(now);
   for (const [k, t] of globalBanCooldowns.entries()) {
     if (now - t > 60000) globalBanCooldowns.delete(k);
   }
@@ -1207,153 +1217,69 @@ export default {
         return false;
       };
 
-      const maxWarnings = dbConfig.maxWarnings || 3;
-      
       const applyWarning = async (logReason, actionStr, headingStr, extraData = null) => {
-          const authorTier = getUserTierName(message.guild, message.member || message.author);
-          const warns = db.addWarning(guildId, userId, message.client.user.id, logReason);
-          const fields = [
-            { name: 'Member', value: `<@${userId}> (\`${userId}\`) [${authorTier}]`, inline: true },
-            { name: 'Channel', value: `${message.channel}`, inline: true },
-            { name: 'Warn Increment', value: `\`${warns.length}\` / ${maxWarnings}` }
-          ];
-
-          if (Array.isArray(extraData) && extraData.length > 0) {
-            fields.push({ name: 'Filtered URL(s)', value: extraData.map(u => `\`||${u}||\``).join(', ').slice(0, 500), inline: false });
-          } else if (typeof extraData === 'string' && extraData.trim()) {
-            fields.push({ name: 'Filtered Item', value: extraData.slice(0, 500), inline: false });
-          }
-
-          logToSecurityChannel(message.guild, cv2.log(
-            headingStr,
-            logReason,
-            fields,
-            'warning'
-          ));
-          if (warns.length >= maxWarnings) {
-            const qRes = message.member 
-              ? await executeQuarantine(message.guild, message.member, message.guild.members.me, `Automated: ${headingStr} limit reached`)
-              : { message: '' };
-            db.clearWarnings(guildId, userId);
-            
-            const c = new ContainerBuilder();
-            const textContent = `-# > Reason: . <@${message.author.id}> , **Maximum Warnings Exceeded**\n-# > \u2800\u2800\u2800\u2800\u2570\u203A has been automatically quarantined. ${qRes.message || ''}`;
-            const section = new SectionBuilder()
-                .addTextDisplayComponents(
-                    new TextDisplayBuilder().setContent(`**Security Quarantine | <a:exclamation_outline1:1565666739356827759>**`),
-                    new TextDisplayBuilder().setContent(textContent)
-                )
-                .setThumbnailAccessory(new ThumbnailBuilder().setURL(message.author.displayAvatarURL({ extension: 'png', size: 128 })));
-            c.addSectionComponents(section);
-            await message.channel.send({ components: [c], flags: MessageFlags.IsComponentsV2 }).catch(() => null);
-          } else {
-            const c = new ContainerBuilder();
-            const textContent = `-# > Reason: . <@${message.author.id}> , **${actionStr}**\n-# > \u2800\u2800\u2800\u2800\u2570\u203A has been warned " Your Limit is ${warns.length}/${maxWarnings} " Exceeding the limits will leads to punishments ,`;
-            const section = new SectionBuilder()
-                .addTextDisplayComponents(
-                    new TextDisplayBuilder().setContent(`**${headingStr} | <a:exclamation_outline1:1565666739356827759>**`),
-                    new TextDisplayBuilder().setContent(textContent)
-                )
-                .setThumbnailAccessory(new ThumbnailBuilder().setURL(message.author.displayAvatarURL({ extension: 'png', size: 128 })));
-            c.addSectionComponents(section);
-            await message.channel.send({ components: [c], flags: MessageFlags.IsComponentsV2 }).catch(() => null);
-          }
+        return applyAutoModWarning({
+          message,
+          db,
+          dbConfig,
+          logReason,
+          actionStr,
+          headingStr,
+          extraData,
+          executeQuarantine,
+          logToSecurityChannel
+        });
       };
 
-      // 0. MASS MENTION SPAM
+      // 0. MASS MENTION SPAM (respects maxWarnings — no 1st-strike timeout)
       if (dbConfig.antiSpamMentionEnabled === true && !checkBypass('Mass Mentions')) {
-         const mentions = message.mentions.users;
-         if (mentions.size > 0) {
-             let timeoutTriggered = false;
-             for (const [targetId, user] of mentions) {
-                 if (targetId === message.author.id || user.bot) continue;
-                 const cacheKey = `${message.guild.id}_${message.author.id}_${targetId}`;
-                 const now = Date.now();
-                 let data = massMentionCache.get(cacheKey) || { count: 0, timestamp: now };
-                 if (now - data.timestamp > 10000) data = { count: 0, timestamp: now };
-                 data.count++;
-                 data.timestamp = now;
-                 massMentionCache.set(cacheKey, data);
-                 
-                 if (data.count >= 3 && !timeoutTriggered) {
-                     timeoutTriggered = true;
-                     await message.delete().catch(() => null);
-                     await message.member?.timeout?.(5 * 60 * 1000, "Automated: Mass Mention Spam Filter").catch(() => null);
-                     await applyWarning(`User spam pinged ${user.tag} multiple times.`, `Mass Mentions`, 'Warned Mass Mentions');
-                     massMentionCache.delete(cacheKey);
-                     return;
-                 }
-             }
-         }
-      }
-
-      // ==========================================
-      // AI TOXICITY, SENTIMENT & DOXXING AUTOMOD (OPTIONAL)
-      // ==========================================
-      const isToxicityEnabled = Boolean(dbConfig.aiToxicityEnabled ?? dbConfig.automodToxicityEnabled ?? dbConfig.automodAIEnabled);
-      if (dbConfig.securityEnabled && isToxicityEnabled && !checkBypass('AI Toxicity') && !(await isAuthorized(message.member || message.author, message.guild))) {
-        const toxScan = scanToxicityAndSentiment(message.content);
-        if (toxScan.isThreat) {
+        const mentionVerdict = evaluateMassMentionViolation({
+          message,
+          mentionCache: massMentionCache
+        });
+        if (mentionVerdict.triggered) {
+          markIgnoredDelete(message.client, message.id);
           await message.delete().catch(() => null);
-          const authorTier = getUserTierName(message.guild, message.member || message.author);
-          const timeoutMs = toxScan.severity === 'CRITICAL' ? 60 * 60 * 1000 : 15 * 60 * 1000;
-          await message.member?.timeout(timeoutMs, `Automod: ${toxScan.category}`).catch(() => null);
-
-          const securityLog = {
-            type: 17,
-            components: [
-              { type: 10, content: `# ${getRandomHeadingGlyph()} AI Toxicity & Sentiment Intercept | <a:03_tick_circle:1565665642084827206>` },
-              { type: 14, divider: true },
-              {
-                type: 10,
-                content:
-                  `-# **Offending Member:** ${formatUserLink(message.author, message.guild)} (\`${message.author.id}\` | \`${message.author.tag}\`)\n` +
-                  `-# **Author Clearance Tier:** \`[${authorTier}]\`\n` +
-                  `-# **Channel:** ${formatChannelLink(message.channel, message.guild)}\n` +
-                  `-# **Threat Category:** \`${toxScan.category}\`\n` +
-                  `-# **Severity Level:** \`[${toxScan.severity}]\`\n` +
-                  `-# **Reason:** ${toxScan.reason}\n` +
-                  `-# **Detected Pattern:** \`||${toxScan.detectedPattern || 'Pattern Matched'}||\`\n` +
-                  `-# **Action Taken:** \`Message Purged & Member Timed Out (${toxScan.severity === 'CRITICAL' ? '1 Hour' : '15 Minutes'})\``
-              },
-              { type: 14, divider: true },
-              { type: 10, content: `-# **Athena Prime Neural Security & Sentinel Shield**` }
-            ]
-          };
-          await logToSecurityChannel(message.guild, securityLog);
+          const mentionDetail = mentionVerdict.mode === 'single_message'
+            ? `User mass-pinged ${mentionVerdict.count} members in a single message.`
+            : `User spam-pinged ${mentionVerdict.targetUser?.tag || 'a member'} ${mentionVerdict.count} times rapidly.`;
+          await applyWarning(mentionDetail, 'Mass Mentions', 'Warned Mass Mentions');
           return;
         }
       }
 
       // ==========================================
-      // AUTOMATED ANTI-PHISHING & ANTI-SCAM SHIELD
+      // AI TOXICITY, SENTIMENT & DOXXING AUTOMOD (OPT-IN & WARNING-GATED)
+      // ==========================================
+      const isToxicityEnabled = Boolean(dbConfig.aiToxicityEnabled === true);
+      if (dbConfig.securityEnabled && isToxicityEnabled && !checkBypass('AI Toxicity') && !(await isAuthorized(message.member || message.author, message.guild))) {
+        const toxScan = scanToxicityAndSentiment(message.content);
+        if (toxScan.isThreat) {
+          markIgnoredDelete(message.client, message.id);
+          await message.delete().catch(() => null);
+          await applyWarning(
+            `AI Toxicity Filter (${toxScan.category}): ${toxScan.reason}`,
+            toxScan.category,
+            'Warned AI Toxicity',
+            toxScan.detectedPattern || null
+          );
+          return;
+        }
+      }
+
+      // ==========================================
+      // AUTOMATED ANTI-PHISHING & ANTI-SCAM SHIELD (WARNING-GATED)
       // ==========================================
       const phishScan = scanForPhishing(message.content);
       if (phishScan.isPhishing && !checkBypass('Anti Phishing')) {
+        markIgnoredDelete(message.client, message.id);
         await message.delete().catch(() => null);
-        const authorTier = getUserTierName(message.guild, message.member || message.author);
-        await message.member?.timeout(60 * 60 * 1000, `Automod: Phishing / Scam Link Detected (${phishScan.reason})`).catch(() => null);
-
-        const securityLog = {
-          type: 17,
-          components: [
-            { type: 10, content: `# ${getRandomHeadingGlyph()} Anti-Phishing & Scam Shield Triggered | <a:03_tick_circle:1565665642084827206>` },
-            { type: 14, divider: true },
-            {
-              type: 10,
-              content:
-                `-# **Offending Member:** ${formatUserLink(message.author, message.guild)} (\`${message.author.id}\` | \`${message.author.tag}\`)\n` +
-                `-# **Author Clearance Tier:** \`[${authorTier}]\`\n` +
-                `-# **Channel:** ${formatChannelLink(message.channel, message.guild)}\n` +
-                `-# **Threat Type:** \`${phishScan.reason}\`\n` +
-                `-# **Detected Domain/Payload:** \`||${phishScan.matchedDomain}||\`\n` +
-                `-# **Action Taken:** \`Message Purged & Member Timed Out (1 Hour)\``
-            },
-            { type: 14, divider: true },
-            { type: 10, content: `-# **Athena Prime Enterprise Anti-Raid Defense Matrix**` }
-          ]
-        };
-        await logToSecurityChannel(message.guild, securityLog);
+        await applyWarning(
+          `Anti-Phishing Shield (${phishScan.reason}): ${phishScan.matchedDomain}`,
+          'Phishing / Scam Link Blocked',
+          'Warned Phishing / Scam Shield',
+          phishScan.matchedDomain ? [phishScan.matchedDomain] : null
+        );
         return;
       }
 
