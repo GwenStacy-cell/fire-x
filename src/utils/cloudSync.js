@@ -1005,7 +1005,7 @@ function mergeAdditiveRecoveryState(restoredParsed, liveCurrent) {
     }
   }
 
-  for (const mapKey of ['extraOwners', 'triggers', 'xpSystems']) {
+  for (const mapKey of ['extraOwners', 'triggers', 'xpSystems', 'introConfigs', 'intros']) {
     if (liveCurrent[mapKey] && typeof liveCurrent[mapKey] === 'object') {
       if (!merged[mapKey]) merged[mapKey] = {};
       for (const [gid, val] of Object.entries(liveCurrent[mapKey])) {

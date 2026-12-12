@@ -556,12 +556,15 @@ export function extractQueryFromGifMessage(message) {
   const scan = (comps) => {
     if (!Array.isArray(comps)) return null;
     for (const c of comps) {
-      if (typeof c.content === 'string') {
-        const m = c.content.match(/\*\*Query:\*\*\s*`([^`]+)`/i);
+      if (!c || typeof c !== 'object') continue;
+      const raw = typeof c.toJSON === 'function' ? (() => { try { return c.toJSON(); } catch { return null; } })() : null;
+      const node = raw || (c.data && typeof c.data === 'object' ? { ...c.data, components: c.components || c.data.components } : c);
+      if (typeof node.content === 'string') {
+        const m = node.content.match(/\*\*Query:\*\*\s*`([^`]+)`/i);
         if (m) return m[1];
       }
-      if (c.components) {
-        const res = scan(c.components);
+      if (node.components) {
+        const res = scan(node.components);
         if (res) return res;
       }
     }
@@ -579,20 +582,23 @@ export function extractMetadataFromGifMessage(message) {
   const scan = (comps) => {
     if (!Array.isArray(comps)) return;
     for (const c of comps) {
-      if (typeof c.content === 'string') {
-        const queryMatch = c.content.match(/\*\*Query:\*\*\s*`([^`]+)`/i);
+      if (!c || typeof c !== 'object') continue;
+      const raw = typeof c.toJSON === 'function' ? (() => { try { return c.toJSON(); } catch { return null; } })() : null;
+      const node = raw || (c.data && typeof c.data === 'object' ? { ...c.data, components: c.components || c.data.components } : c);
+      if (typeof node.content === 'string') {
+        const queryMatch = node.content.match(/\*\*Query:\*\*\s*`([^`]+)`/i);
         if (queryMatch) meta.query = queryMatch[1];
 
-        const headlineMatch = c.content.match(/#\s*(?:<a:[^:]+:\d+>\s*)?<a:ninja_bullet:1567038601668337705>\s*(.*?)\s*<a:ninja_bullet_rtl:1567038652687712317>/);
+        const headlineMatch = node.content.match(/#\s*(?:<a:[^:]+:\d+>\s*)?<a:ninja_bullet:1567038601668337705>\s*(.*?)\s*<a:ninja_bullet_rtl:1567038652687712317>/);
         if (headlineMatch) meta.actionHeadline = headlineMatch[1].trim();
 
-        const actionMatch = c.content.match(/\*\*Action:\*\*\s*<@!?(\d+)>\s*➔\s*<@!?(\d+)>/);
+        const actionMatch = node.content.match(/\*\*Action:\*\*\s*(?:<@!?(\d+)>|\[[^\]]+\]\(https:\/\/discord\.com\/users\/(\d+)\))\s*➔\s*(?:<@!?(\d+)>|\[[^\]]+\]\(https:\/\/discord\.com\/users\/(\d+)\))/);
         if (actionMatch) {
-          meta.authorId = actionMatch[1];
-          meta.targetId = actionMatch[2];
+          meta.authorId = actionMatch[1] || actionMatch[2];
+          meta.targetId = actionMatch[3] || actionMatch[4];
         }
       }
-      if (c.components) scan(c.components);
+      if (node.components) scan(node.components);
     }
   };
   scan(message.components);

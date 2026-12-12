@@ -3691,6 +3691,7 @@ export const helpModules = [
     "`!setmedia / !unsetmedia` - Bind Auto Media Downloader to channel `[Extra Owner]`",
     "`!ship @user1 @user2` - Calculate love compatibility between two users `[Public]`",
     "`!birthday` - Set your birthday and view upcoming birthdays `[Public]`",
+    "`!intro / !introduce [view @user | setup #channel]` - 1-step member intro artwork card with PFP emblem & wave counter `[Public / Extra Owner setup]`",
     "`!quote / !q <msg_id>` - Quote a message beautifully `[Public]`",
     "`!quote setchannel / !setquote <#channel|none>` - Bind Auto-Quote channel to turn typed messages into quotes `[Extra Owner]`",
     "`!unsetquote` - Disable dedicated Auto-Quote channel `[Extra Owner]`",

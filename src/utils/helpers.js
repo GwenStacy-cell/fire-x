@@ -134,6 +134,7 @@ export const PUBLIC_COMMANDS = new Set([
   
   // User Utilities & Fun
   'afk', 'calc', 'poll', 'quote', 'quotemaker', 'weather', 'image', 'pic', 'pinterest', 'pin',
+  'intro', 'introduce', 'myintro', 'introcard',
   'media', 'mp3', 'dl', 'download', 'vid', 'video',
   'ship', 'chatlb', 'voicelb', 'invitelb', 'top', 'profile', 'rank', 'leaderboard', 
   'bump', 'rate', 'rateleaderboard', 'chess', 'chessgame', 'counting', 'countlb', 

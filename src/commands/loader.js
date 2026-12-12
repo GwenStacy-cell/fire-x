@@ -133,8 +133,10 @@ import { commands as aboutCmds } from './about.js';
 import { commands as changelogCmds } from './changelog.js';
 import { commands as togifCmds } from './togif.js';
 import { commands as webloginCmds } from './weblogin.js';
+import { commands as introCmds } from './intro.js';
 
 export const allCommands = [
+  ...introCmds,
   ...webloginCmds,
   ...togifCmds,
   ...changelogCmds,

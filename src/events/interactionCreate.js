@@ -737,71 +737,302 @@ export default {
 
     
     // ==========================================
-    // PING ALERTS SYSTEM
+    // PING ALERTS SYSTEM (DM & Guild CV2 Safe)
     // ==========================================
     if (interaction.isButton() && interaction.customId === 'ping_ack') {
-      await interaction.update({ content: '-# <a:uptime:1552608831060844575> Notification acknowledged.', components: [] });
+      try {
+        const payload = cv2.success(
+          `Notification Acknowledged | <a:03_tick_circle:1565665642084827206>`,
+          `> <a:uptime:1552608831060844575> **Status:** Notification acknowledged cleanly.\n-# Action by ${formatUserLink(interaction.user, interaction.guild)}`,
+          [],
+          'Athena Prime Notification'
+        );
+        await interaction.update({ ...payload, flags: MessageFlags.IsComponentsV2 });
+      } catch (err) {
+        if (!interaction.replied && !interaction.deferred) {
+          await interaction.reply({ content: '-# <a:03_tick_circle:1565665642084827206> Notification acknowledged.', flags: MessageFlags.Ephemeral }).catch(() => null);
+        }
+      }
       return;
     }
-    
+
     if (interaction.isButton() && interaction.customId.startsWith('ping_block_')) {
       const guildId = interaction.customId.split('_')[2];
+      if (!guildId) {
+        return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Could not resolve server ID for alert block.', flags: MessageFlags.Ephemeral }).catch(() => null);
+      }
       db.addPingAlertBlock(interaction.user.id, guildId);
-      await interaction.update({ content: '-# <a:uptime:1552608831060844575> You will no longer receive ping notifications from this server.', components: [] });
+      try {
+        const payload = cv2.success(
+          `Server Ping Alerts Blocked | <a:03_tick_circle:1565665642084827206>`,
+          `> <a:target_blink:1565667466984554588> **Muted Server ID:** \`${guildId}\`\n> <a:target_blink:1565667466984554588> You will no longer receive DM ping notifications from this server.`,
+          [],
+          'Athena Prime Notification'
+        );
+        await interaction.update({ ...payload, flags: MessageFlags.IsComponentsV2 });
+      } catch (err) {
+        if (!interaction.replied && !interaction.deferred) {
+          await interaction.reply({ content: '-# <a:03_tick_circle:1565665642084827206> Server ping notifications muted.', flags: MessageFlags.Ephemeral }).catch(() => null);
+        }
+      }
       return;
     }
-    
+
     if (interaction.isButton() && interaction.customId.startsWith('ping_reply_')) {
       if (!isBotOwnerSync(interaction.user.id)) {
-        return interaction.reply({ content: '-# <:cross_red:1533860128015519895> The Reply feature is restricted to the Bot Owner.', ephemeral: true });
+        return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> The Reply feature is strictly restricted to the Bot Owner.', flags: MessageFlags.Ephemeral }).catch(() => null);
       }
       const parts = interaction.customId.split('_');
-      const channelId = parts[2];
-      const messageId = parts[3];
-      
-      const { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } = await import('discord.js');
-      const modal = new ModalBuilder().setCustomId(`ping_modal_reply_${channelId}_${messageId}`).setTitle('Reply to Ping (Owner Only)');
+      const channelId = parts[2] || '';
+      const messageId = parts[3] || '';
+      if (!/^\d{15,22}$/.test(channelId)) {
+        return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Invalid destination channel ID on notification button.', flags: MessageFlags.Ephemeral }).catch(() => null);
+      }
+
+      const modal = new ModalBuilder()
+        .setCustomId(`ping_modal_reply_${channelId}_${messageId}`)
+        .setTitle('Reply to Ping (Owner Only)');
       modal.addComponents(new ActionRowBuilder().addComponents(
         new TextInputBuilder().setCustomId('reply_text').setLabel('Your Reply').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(2000)
       ));
-      return interaction.showModal(modal);
+      return interaction.showModal(modal).catch(async () => {
+        if (!interaction.replied && !interaction.deferred) {
+          await interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Could not open reply modal right now. Please try clicking again.', flags: MessageFlags.Ephemeral }).catch(() => null);
+        }
+      });
     }
-    
+
     if (interaction.isModalSubmit() && interaction.customId.startsWith('ping_modal_reply_')) {
       if (!isBotOwnerSync(interaction.user.id)) {
-        return interaction.reply({ content: '-# <:cross_red:1533860128015519895> The Reply feature is restricted to the Bot Owner.', ephemeral: true });
+        return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> The Reply feature is strictly restricted to the Bot Owner.', flags: MessageFlags.Ephemeral }).catch(() => null);
       }
       const parts = interaction.customId.split('_');
       const channelId = parts[3];
       const messageId = parts[4];
       const replyText = interaction.fields.getTextInputValue('reply_text');
-      
+
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => null);
       try {
         const client = interaction.client;
         const channel = client.channels.cache.get(channelId) || await client.channels.fetch(channelId).catch(() => null);
-        if (channel) {
-          let sent = null;
-          if (messageId) {
-            sent = await channel.send({
-              content: replyText,
-              reply: { messageReference: messageId, failIfNotExists: false }
-            }).catch(() => null);
-          }
-          if (!sent) {
-            sent = await channel.send({ content: replyText }).catch(() => null);
-          }
-          if (sent) {
-            return interaction.reply({ content: '-# <a:03_tick_circle:1565665642084827206> Reply sent successfully to the channel!', flags: 64 });
-          } else {
-            return interaction.reply({ content: '-# <:off:1533844858983157851> Failed to send message to the destination channel.', flags: 64 });
-          }
-        } else {
-          return interaction.reply({ content: '-# <:off:1533844858983157851> Failed to send reply: Channel not found.', flags: 64 });
+        if (!channel || typeof channel.send !== 'function') {
+          return interaction.editReply({ content: '-# <a:04_cross_circle:1565665644806934639> Failed to send reply: Destination channel not found or inaccessible.' }).catch(() => null);
         }
+
+        let sent = null;
+        if (messageId && /^\d{15,22}$/.test(messageId)) {
+          sent = await channel.send({
+            content: replyText,
+            reply: { messageReference: messageId, failIfNotExists: false }
+          }).catch(() => null);
+        }
+        if (!sent) {
+          sent = await channel.send({ content: replyText }).catch(() => null);
+        }
+        if (sent) {
+          return interaction.editReply({ content: `-# <a:03_tick_circle:1565665642084827206> Reply delivered cleanly to ${formatChannelLink(channel, channel.guild)}!` }).catch(() => null);
+        }
+        return interaction.editReply({ content: '-# <a:04_cross_circle:1565665644806934639> Failed to send message to the destination channel (check Send Messages permissions).' }).catch(() => null);
       } catch (e) {
         console.error('[ping_modal_reply] Error:', e);
-        if (!interaction.replied && !interaction.deferred) {
-          await interaction.reply({ content: '-# <:off:1533844858983157851> Error sending reply.', flags: 64 }).catch(() => null);
+        return interaction.editReply({ content: '-# <a:04_cross_circle:1565665644806934639> Unexpected error while sending reply.' }).catch(() => null);
+      }
+    }
+
+    // Image Search Interactive Navigation Buttons (Works in both Guilds & DMs)
+    if (interaction.isButton() && interaction.customId && (interaction.customId.startsWith('img:') || interaction.customId.startsWith('img_'))) {
+      const customId = interaction.customId;
+      try {
+        const {
+          buildImageResultPayload,
+          imageSessions,
+          getOrRecoverSession,
+          fetchFreshBatchForSession,
+          extractQueryFromMessage
+        } = await import('../utils/imageSearch.js');
+
+        let action = 'next';
+        let sessionId = '';
+        let targetIndex = 0;
+
+        if (customId.startsWith('img:')) {
+          const parts = customId.split(':');
+          action = parts[1] || 'next';
+          sessionId = parts[2] || '';
+          targetIndex = parseInt(parts[3]) || 0;
+        } else if (customId.startsWith('img_rand_')) {
+          action = 'rand';
+          sessionId = customId.replace('img_rand_', '');
+        } else if (customId.startsWith('img_prev_')) {
+          action = 'prev';
+          const rem = customId.replace('img_prev_', '');
+          const lastUnderscore = rem.lastIndexOf('_');
+          sessionId = rem.substring(0, lastUnderscore);
+          targetIndex = parseInt(rem.substring(lastUnderscore + 1)) || 0;
+        } else if (customId.startsWith('img_next_')) {
+          action = 'next';
+          const rem = customId.replace('img_next_', '');
+          const lastUnderscore = rem.lastIndexOf('_');
+          sessionId = rem.substring(0, lastUnderscore);
+          targetIndex = parseInt(rem.substring(lastUnderscore + 1)) || 0;
+        }
+
+        const fallbackQuery = extractQueryFromMessage(interaction.message);
+
+        if (action === 'fresh') {
+          await interaction.deferUpdate().catch(() => null);
+          const session = await fetchFreshBatchForSession(sessionId, fallbackQuery);
+          if (session && session.results.length > 0) {
+            const payload = buildImageResultPayload(session.id || sessionId, 0);
+            return await interaction.editReply(payload);
+          }
+          return await interaction.followUp({
+            content: '-# <a:exclamation_outline1:1565666739356827759> Unable to fetch a fresh batch of images at this moment.',
+            flags: MessageFlags.Ephemeral
+          }).catch(() => null);
+        }
+
+        let session = imageSessions.get(sessionId);
+        if (!session || !session.results || session.results.length === 0) {
+          if (fallbackQuery) {
+            await interaction.deferUpdate().catch(() => null);
+            session = await getOrRecoverSession(sessionId, fallbackQuery);
+            if (session && session.results.length > 0) {
+              const reqIdx = action === 'rand'
+                ? Math.floor(Math.random() * session.results.length)
+                : targetIndex;
+              const payload = buildImageResultPayload(session.id || sessionId, reqIdx);
+              return await interaction.editReply(payload);
+            }
+            return await interaction.followUp({
+              content: '-# <a:exclamation_outline1:1565666739356827759> Could not recover web images right now. Please run `!image <query>` again.',
+              flags: MessageFlags.Ephemeral
+            }).catch(() => null);
+          }
+          return await interaction.reply({
+            content: '-# <a:exclamation_outline1:1565666739356827759> Image search session expired. Please run a new `!image <query>` command.',
+            flags: MessageFlags.Ephemeral
+          }).catch(() => null);
+        }
+
+        let nextIdx = targetIndex;
+        if (action === 'rand') {
+          nextIdx = Math.floor(Math.random() * session.results.length);
+          if (session.results.length > 1 && nextIdx === session.index) {
+            nextIdx = (nextIdx + 1) % session.results.length;
+          }
+        }
+        const payload = buildImageResultPayload(sessionId, nextIdx);
+        return await interaction.update(payload);
+      } catch (err) {
+        console.error('[ImageInteraction Error]', err);
+        if (interaction.isRepliable()) {
+          const msg = '-# <a:04_cross_circle:1565665644806934639> Could not load that image result cleanly. Try clicking Next or Fresh Batch again.';
+          if (interaction.deferred || interaction.replied) {
+            await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => null);
+          } else {
+            await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => null);
+          }
+        }
+      }
+      return;
+    }
+
+    // Federated GIF Search Interactive Navigation Buttons (Works in both Guilds & DMs)
+    if (interaction.isButton() && interaction.customId && interaction.customId.startsWith('gif:')) {
+      const customId = interaction.customId;
+      try {
+        const {
+          buildGifResultPayload,
+          gifSessions,
+          getOrRecoverGifSession,
+          fetchFreshBatchForGifSession,
+          extractQueryFromGifMessage,
+          extractMetadataFromGifMessage
+        } = await import('../utils/gifSearch.js');
+
+        const parts = customId.split(':');
+        const action = parts[1] || 'next';
+        const sessionId = parts[2] || '';
+        const targetIndex = parseInt(parts[3]) || 0;
+
+        const meta = extractMetadataFromGifMessage(interaction.message);
+        const fallbackQuery = meta.query || extractQueryFromGifMessage(interaction.message);
+
+        if (action === 'fresh') {
+          await interaction.deferUpdate().catch(() => null);
+          const session = await fetchFreshBatchForGifSession(sessionId, fallbackQuery, meta);
+          if (session && session.results.length > 0) {
+            const payload = buildGifResultPayload(session.id || sessionId, 0);
+            return await interaction.editReply(payload);
+          }
+          return await interaction.followUp({
+            content: '-# <a:exclamation_outline1:1565666739356827759> Unable to fetch a fresh batch of GIFs at this moment.',
+            flags: MessageFlags.Ephemeral
+          }).catch(() => null);
+        }
+
+        let session = gifSessions.get(sessionId);
+        if (!session || !session.results || session.results.length === 0) {
+          if (fallbackQuery) {
+            await interaction.deferUpdate().catch(() => null);
+            session = await getOrRecoverGifSession(sessionId, fallbackQuery, meta);
+            if (session && session.results.length > 0) {
+              const reqIdx = action === 'rand'
+                ? Math.floor(Math.random() * session.results.length)
+                : targetIndex;
+              const payload = buildGifResultPayload(session.id || sessionId, reqIdx);
+              return await interaction.editReply(payload);
+            }
+            return await interaction.followUp({
+              content: '-# <a:exclamation_outline1:1565666739356827759> Could not recover GIF session right now. Please run `!gif <query>` again.',
+              flags: MessageFlags.Ephemeral
+            }).catch(() => null);
+          }
+          return await interaction.reply({
+            content: '-# <a:exclamation_outline1:1565666739356827759> GIF search session expired. Please run a new `!gif <query>` command.',
+            flags: MessageFlags.Ephemeral
+          }).catch(() => null);
+        }
+
+        let nextIdx = targetIndex;
+        if (action === 'rand') {
+          nextIdx = Math.floor(Math.random() * session.results.length);
+          if (session.results.length > 1 && nextIdx === session.index) {
+            nextIdx = (nextIdx + 1) % session.results.length;
+          }
+        }
+        const payload = buildGifResultPayload(sessionId, nextIdx);
+        return await interaction.update(payload);
+      } catch (err) {
+        console.error('[GifInteraction Error]', err);
+        if (interaction.isRepliable()) {
+          const msg = '-# <a:04_cross_circle:1565665644806934639> Could not update GIF preview cleanly. Please try again.';
+          if (interaction.deferred || interaction.replied) {
+            await interaction.followUp({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => null);
+          } else {
+            await interaction.reply({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => null);
+          }
+        }
+      }
+      return;
+    }
+
+    // Member Introductions Interactive Panel, Modal & Wave Controls
+    if (interaction.customId && interaction.customId.startsWith('intro_')) {
+      try {
+        const { handleIntroInteraction } = await import('../commands/intro.js');
+        const handled = await handleIntroInteraction(interaction);
+        if (handled !== false) return;
+      } catch (err) {
+        console.error('[IntroInteraction Error]', err);
+        if (interaction.isRepliable()) {
+          const errMsg = '-# <a:04_cross_circle:1565665644806934639> Could not process introduction action right now. Please try again.';
+          if (interaction.deferred || interaction.replied) {
+            await interaction.followUp({ content: errMsg, flags: MessageFlags.Ephemeral }).catch(() => null);
+          } else {
+            await interaction.reply({ content: errMsg, flags: MessageFlags.Ephemeral }).catch(() => null);
+          }
         }
       }
       return;
@@ -3859,173 +4090,7 @@ export async function handleSecurityInteractions(interaction, guild) {
       }
     }
 
-    // Image Search Interactive Navigation Buttons
-    if (customId && (customId.startsWith('img:') || customId.startsWith('img_'))) {
-      try {
-        const {
-          buildImageResultPayload,
-          imageSessions,
-          getOrRecoverSession,
-          fetchFreshBatchForSession,
-          extractQueryFromMessage
-        } = await import('../utils/imageSearch.js');
-
-        let action = 'next';
-        let sessionId = '';
-        let targetIndex = 0;
-
-        if (customId.startsWith('img:')) {
-          const parts = customId.split(':');
-          action = parts[1] || 'next'; // 'prev', 'next', 'rand', 'fresh'
-          sessionId = parts[2] || '';
-          targetIndex = parseInt(parts[3]) || 0;
-        } else {
-          // Legacy format fallback
-          if (customId.startsWith('img_rand_')) {
-            action = 'rand';
-            sessionId = customId.replace('img_rand_', '');
-          } else if (customId.startsWith('img_prev_')) {
-            action = 'prev';
-            const rem = customId.replace('img_prev_', '');
-            const lastUnderscore = rem.lastIndexOf('_');
-            sessionId = rem.substring(0, lastUnderscore);
-            targetIndex = parseInt(rem.substring(lastUnderscore + 1)) || 0;
-          } else if (customId.startsWith('img_next_')) {
-            action = 'next';
-            const rem = customId.replace('img_next_', '');
-            const lastUnderscore = rem.lastIndexOf('_');
-            sessionId = rem.substring(0, lastUnderscore);
-            targetIndex = parseInt(rem.substring(lastUnderscore + 1)) || 0;
-          }
-        }
-
-        const fallbackQuery = extractQueryFromMessage(interaction.message);
-
-        // Fresh Batch requested: fetch brand new pictures from web with next offset
-        if (action === 'fresh') {
-          await interaction.deferUpdate().catch(() => null);
-          const session = await fetchFreshBatchForSession(sessionId, fallbackQuery);
-          if (session && session.results.length > 0) {
-            const payload = buildImageResultPayload(session.id || sessionId, 0);
-            return interaction.editReply(payload);
-          }
-          return interaction.followUp({
-            content: '-# Unable to fetch a fresh batch of images at this moment.',
-            flags: MessageFlags.Ephemeral
-          });
-        }
-
-        // Check if session is already cached in memory
-        let session = imageSessions.get(sessionId);
-
-        // Transparent session recovery if lost / bot restarted
-        if (!session || !session.results || session.results.length === 0) {
-          if (fallbackQuery) {
-            await interaction.deferUpdate().catch(() => null);
-            session = await getOrRecoverSession(sessionId, fallbackQuery);
-            if (session && session.results.length > 0) {
-              const reqIdx = action === 'rand'
-                ? Math.floor(Math.random() * session.results.length)
-                : targetIndex;
-              const payload = buildImageResultPayload(sessionId, reqIdx);
-              return interaction.editReply(payload);
-            }
-          }
-          return interaction.reply({
-            content: '-# Image search session expired. Please run a new `!image <query>` command.',
-            flags: MessageFlags.Ephemeral
-          });
-        }
-
-        // Session exists in memory: instant response without defer lag
-        if (action === 'rand') {
-          let randIndex = Math.floor(Math.random() * session.results.length);
-          if (session.results.length > 1 && randIndex === session.index) {
-            randIndex = (randIndex + 1) % session.results.length;
-          }
-          const payload = buildImageResultPayload(sessionId, randIndex);
-          return interaction.update(payload);
-        } else {
-          const payload = buildImageResultPayload(sessionId, targetIndex);
-          return interaction.update(payload);
-        }
-      } catch (err) {
-        console.error('[ImageInteraction Error]', err);
-      }
-    }
-
-    // Federated GIF Search Interactive Navigation Buttons
-    if (customId && customId.startsWith('gif:')) {
-      try {
-        const {
-          buildGifResultPayload,
-          gifSessions,
-          getOrRecoverGifSession,
-          fetchFreshBatchForGifSession,
-          extractQueryFromGifMessage,
-          extractMetadataFromGifMessage
-        } = await import('../utils/gifSearch.js');
-
-        const parts = customId.split(':');
-        const action = parts[1] || 'next'; // 'prev', 'next', 'rand', 'fresh'
-        const sessionId = parts[2] || '';
-        const targetIndex = parseInt(parts[3]) || 0;
-
-        const meta = extractMetadataFromGifMessage(interaction.message);
-        const fallbackQuery = meta.query || extractQueryFromGifMessage(interaction.message);
-
-        // Fresh Batch requested: fetch brand new GIFs with next offset
-        if (action === 'fresh') {
-          await interaction.deferUpdate().catch(() => null);
-          const session = await fetchFreshBatchForGifSession(sessionId, fallbackQuery, meta);
-          if (session && session.results.length > 0) {
-            const payload = buildGifResultPayload(session.id || sessionId, 0);
-            return interaction.editReply(payload);
-          }
-          return interaction.followUp({
-            content: `-# <a:exclamation_outline1:1565666739356827759> Unable to fetch a fresh batch of GIFs at this moment.`,
-            flags: MessageFlags.Ephemeral
-          });
-        }
-
-        // Check if session is already cached in memory
-        let session = gifSessions.get(sessionId);
-
-        // Transparent session recovery if lost / bot restarted
-        if (!session || !session.results || session.results.length === 0) {
-          if (fallbackQuery) {
-            await interaction.deferUpdate().catch(() => null);
-            session = await getOrRecoverGifSession(sessionId, fallbackQuery, meta);
-            if (session && session.results.length > 0) {
-              const reqIdx = action === 'rand'
-                ? Math.floor(Math.random() * session.results.length)
-                : targetIndex;
-              const payload = buildGifResultPayload(sessionId, reqIdx);
-              return interaction.editReply(payload);
-            }
-          }
-          return interaction.reply({
-            content: `-# <a:exclamation_outline1:1565666739356827759> GIF search session expired. Please run a new \`!gif <query>\` command.`,
-            flags: MessageFlags.Ephemeral
-          });
-        }
-
-        // Session exists in memory: instant response without defer lag
-        if (action === 'rand') {
-          let randIndex = Math.floor(Math.random() * session.results.length);
-          if (session.results.length > 1 && randIndex === session.index) {
-            randIndex = (randIndex + 1) % session.results.length;
-          }
-          const payload = buildGifResultPayload(sessionId, randIndex);
-          return interaction.update(payload);
-        } else {
-          const payload = buildGifResultPayload(sessionId, targetIndex);
-          return interaction.update(payload);
-        }
-      } catch (err) {
-        console.error('[GifInteraction Error]', err);
-      }
-    }
+    // Image, GIF & Casino interactions (`img:*` and `gif:*` also handled early for DM compatibility)
 
     // Casino, Minesweeper & OwO Interactive Buttons (`cas:*`)
     if (customId && customId.startsWith('cas:')) {

@@ -15,6 +15,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
  */
 export const CHANGELOG_ENTRIES = [
   {
+    date: '12 December 2026',
+    version: 'v4.1.19',
+    author: 'Dev Prince',
+    headline: 'Custom Member Intro Card Artwork (!intro) & Notification/Image Button Fixes',
+    summary: 'Launched a streamlined 1-step 5-question Community Introductions system (!intro) rendering custom Hidden-Leaf portrait artwork with each member avatar inside the top-left emblem wreath, plus fixed Athena Notification DM buttons (Ack, Reply Owner, Block Server) and Web Image / GIF pagination buttons across servers and DMs.',
+    whatsNew: [
+      { title: 'Member Intro Card Artwork & Persistent Panel (src/commands/intro.js & introCard.js)', desc: 'Added !intro / /intro with a crisp 1-step 5-field modal (Name, Age & Pronouns, Birthday, Interests & Games, One-Line Vibe), custom Canvas artwork composition clipping member PFP inside the top-left wreath (assets/intro_card_template.jpg), interactive Wave Hello reactions, auto-sticky channel panel, and DB-ID persistence.' }
+    ],
+    improvements: [
+      { title: 'Cross-Restart Image & GIF Pagination Recovery (imageSearch.js, gifSearch.js & interactionCreate.js)', desc: 'Updated extractQueryFromMessage() / extractQueryFromGifMessage() to unwrap discord.js v14 ContainerComponent/TextDisplayComponent payloads cleanly, sanitized Link URLs to prevent length/character ValidationErrors, and enabled img:/gif: navigation in both Guilds and DMs.' }
+    ],
+    fixes: [
+      { title: 'Fixed Athena Notification DM Buttons (Ack, Reply Owner, Block Server Messages)', desc: 'Replaced invalid non-CV2 content updates on IsComponentsV2 DM notifications (which caused Discord HTTP 400 interaction failures) with CV2 Container updates, eliminated slow dynamic discord.js modal imports, and added early ephemeral deferReply in ping_modal_reply_ to prevent 3s modal timeouts.' }
+    ]
+  },
+  {
     date: '09 December 2026',
     version: 'v4.1.18',
     author: 'Dev Prince',

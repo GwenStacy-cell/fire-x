@@ -1,5 +1,6 @@
 import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, NAV_EMOJI_IDS } from './emojis.js';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'discord.js';
+import { sanitizeCV2Payload } from '../cv2.js';
 
 // Cache for active image search sessions (sessionId -> session)
 export const imageSessions = new Map();
@@ -12,7 +13,7 @@ setInterval(() => {
       imageSessions.delete(id);
     }
   }
-}, 10 * 60 * 1000);
+}, 10 * 60 * 1000).unref?.();
 
 /**
  * Generates clean alphanumeric session IDs without colons or underscores
@@ -313,7 +314,23 @@ export async function fetchFreshBatchForSession(sessionId, query) {
 }
 
 /**
- * Extracts query from a Discord Components V2 message
+ * Normalizes a URL for Discord ButtonBuilder / MediaGallery components (must be valid http/https <= maxLen).
+ */
+function sanitizeButtonUrl(rawUrl, fallbackQuery = 'image', maxLen = 512) {
+  const fallback = `https://www.google.com/search?q=${encodeURIComponent(String(fallbackQuery || 'image').slice(0, 120))}`;
+  if (!rawUrl || typeof rawUrl !== 'string') return fallback;
+  const cleaned = rawUrl.trim().replace(/\s+/g, '%20');
+  if (!/^https?:\/\//i.test(cleaned) || cleaned.length > maxLen) return fallback;
+  try {
+    const parsed = new URL(cleaned);
+    return parsed.href.length <= maxLen ? parsed.href : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * Extracts query from a Discord Components V2 message (supports raw REST objects AND discord.js v14 Components)
  */
 export function extractQueryFromMessage(message) {
   if (!message) return null;
@@ -324,12 +341,15 @@ export function extractQueryFromMessage(message) {
   const scan = (comps) => {
     if (!Array.isArray(comps)) return null;
     for (const c of comps) {
-      if (typeof c.content === 'string') {
-        const m = c.content.match(/\*\*Query:\*\*\s*`([^`]+)`/i);
+      if (!c || typeof c !== 'object') continue;
+      const raw = typeof c.toJSON === 'function' ? (() => { try { return c.toJSON(); } catch { return null; } })() : null;
+      const node = raw || (c.data && typeof c.data === 'object' ? { ...c.data, components: c.components || c.data.components } : c);
+      if (typeof node.content === 'string') {
+        const m = node.content.match(/\*\*Query:\*\*\s*`([^`]+)`/i);
         if (m) return m[1];
       }
-      if (c.components) {
-        const res = scan(c.components);
+      if (node.components) {
+        const res = scan(node.components);
         if (res) return res;
       }
     }
@@ -344,7 +364,7 @@ export function extractQueryFromMessage(message) {
 export function buildImageResultPayload(sessionId, index = 0) {
   const session = imageSessions.get(sessionId);
   if (!session || !session.results || session.results.length === 0) {
-    return {
+    return sanitizeCV2Payload({
       components: [
         {
           type: 17,
@@ -357,7 +377,7 @@ export function buildImageResultPayload(sessionId, index = 0) {
         }
       ],
       flags: MessageFlags.IsComponentsV2
-    };
+    });
   }
 
   const total = session.results.length;
@@ -368,9 +388,11 @@ export function buildImageResultPayload(sessionId, index = 0) {
   const prevIndex = (clampedIndex - 1 + total) % total;
   const nextIndex = (clampedIndex + 1) % total;
 
-  const safeUrl = (current.url && current.url.startsWith('http'))
+  const rawSourceUrl = (current.url && current.url.startsWith('http'))
     ? current.url
     : ((current.originalImage && current.originalImage.startsWith('http')) ? current.originalImage : current.image);
+  const safeImageUrl = sanitizeButtonUrl(current.image || current.originalImage || current.thumbnail, session.query, 2000);
+  const safeUrl = sanitizeButtonUrl(rawSourceUrl, session.query, 512);
 
   const actionRow = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
@@ -412,14 +434,14 @@ export function buildImageResultPayload(sessionId, index = 0) {
     components: [
       {
         type: 12,
-        items: [{ media: { url: current.image } }]
+        items: [{ media: { url: safeImageUrl } }]
       },
       {
         type: 10,
         content: `# ${getRandomHeadingGlyph()} Web Image Retrieval | <a:03_tick_circle:1565665642084827206>\n` +
                  `> -# <a:uptime:1552608831060844575> **Query:** \`${session.query}\` • **Result:** \`${clampedIndex + 1} of ${total}\`\n` +
-                 `> -# • **Title:** \`${cleanTitle}\`\n` +
-                 `> -# • **Source Domain:** [${sourceDomain}](${safeUrl})`
+                 `> -# <a:target_blink:1565667466984554588> **Title:** \`${cleanTitle}\`\n` +
+                 `> -# <a:target_blink:1565667466984554588> **Source Domain:** [${sourceDomain}](${safeUrl})`
       },
       { type: 14, divider: true },
       actionRow.toJSON(),
@@ -428,8 +450,8 @@ export function buildImageResultPayload(sessionId, index = 0) {
     ]
   };
 
-  return {
+  return sanitizeCV2Payload({
     components: [container],
     flags: MessageFlags.IsComponentsV2
-  };
+  });
 }

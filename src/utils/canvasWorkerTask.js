@@ -7,6 +7,7 @@ import { renderSingleStockCard } from './stockMarket.js';
 import { generateCommandStatusBanner, generateAthenaClassicRankCardFromData } from './canvasCards.js';
 import { generateVoiceAnalyticsMatrix } from './voiceAnalyticsCanvas.js';
 import { generateHelpBanner } from './helpBannerCanvas.js';
+import { generateIntroCardFromData } from './introCard.js';
 
 if (!isMainThread && parentPort) {
   const sendBufferResult = (id, buf, extra = null) => {
@@ -106,6 +107,12 @@ if (!isMainThread && parentPort) {
 
         case 'helpBanner': {
           const buf = await generateHelpBanner(...args);
+          sendBufferResult(id, buf);
+          return;
+        }
+
+        case 'introCard': {
+          const buf = await generateIntroCardFromData(...args);
           sendBufferResult(id, buf);
           return;
         }

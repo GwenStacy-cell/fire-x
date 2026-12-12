@@ -2737,6 +2737,23 @@ export const DETAILED_COMMANDS = {
     example: '!pic cat'
   },
 
+  intro: {
+    name: 'intro',
+    aliases: ['introduce', 'intropanel', 'setintro', 'myintro', 'introcard'],
+    category: 'Community & Profiles',
+    clearance: '@everyone (View/Create) · Extra Owner (Setup/Panel)',
+    syntax: '!intro [create | view @user | setup #channel | config | disable]',
+    purpose: 'Streamlined 1-step community introduction system that collects 5 concise answers and renders a custom Hidden-Leaf anime intro artwork featuring the member avatar.',
+    architecture:
+`• **Concise 1-Step 5-Field Modal:**
+  - Eliminates multi-page intro forms by collecting strictly Name, Age & Pronouns, Birthday, Interests & Games, and One-Line Vibe in one fast popup.
+• **Canvas Artwork Composition (assets/intro_card_template.jpg):**
+  - Clips the member circular Discord avatar directly into the top-left golden-crimson emblem wreath, renders Cinzel display typography, custom vector icons, and join order metadata.
+• **Persistent Sticky Channel Panel & Interactive Wave Counter:**
+  - Admins bind an #introductions channel once via ID; cards post cleanly with Wave Hello reactions and an Introduce Yourself button that pre-fills existing answers for updates.`,
+    example: '!intro setup #introductions'
+  },
+
   stock: {
     name: 'stock',
     aliases: ['stocks', 'market', 'stockmarket', 'ticker', 'share', 'shares'],

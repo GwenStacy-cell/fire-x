@@ -160,6 +160,8 @@ const DEFAULT_SCHEMA = {
   botAnalytics: { joins: 0, leaves: 0, cmds: {} }, // global stats tracking
   welcome: {},        // guildId -> welcome config
   leave: {},          // guildId -> leave config
+  introConfigs: {},   // guildId -> { enabled, channelId, panelChannelId, panelMessageId, stickyPanel, updatedAt }
+  intros: {},         // guildId -> { userId -> { name, agePronouns, birthday, interests, vibe, createdAt, updatedAt, messageId, channelId, waves } }
   vcProtection: {},   // guildId -> [userIds]
   apps: {},           // guildId -> staff application config
   pingAlertBlocks: {},// userId -> [guildIds]
@@ -363,6 +365,8 @@ class Database {
         this.cache.botAnalytics   = this.cache.botAnalytics   || { joins: 0, leaves: 0, cmds: {} };
         this.cache.welcome        = this.cache.welcome        || {};
         this.cache.leave          = this.cache.leave          || {};
+        this.cache.introConfigs   = this.cache.introConfigs   || {};
+        this.cache.intros         = this.cache.intros         || {};
         this.cache.vcProtection   = this.cache.vcProtection   || {};
         this.cache.apps           = this.cache.apps           || {};
         this.cache.pingAlertBlocks = this.cache.pingAlertBlocks || {};
@@ -6125,6 +6129,83 @@ class Database {
       return { ok: false, reason: 'static_env_protected' };
     }
     return { ok: existed, reason: existed ? null : 'not_found' };
+  }
+
+  getIntroConfig(guildId) {
+    if (!guildId) return null;
+    if (!this.cache.introConfigs || typeof this.cache.introConfigs !== 'object') {
+      this.cache.introConfigs = {};
+    }
+    return this.cache.introConfigs[String(guildId)] || null;
+  }
+
+  setIntroConfig(guildId, data = {}) {
+    if (!guildId) return null;
+    const gid = String(guildId);
+    if (!this.cache.introConfigs || typeof this.cache.introConfigs !== 'object') {
+      this.cache.introConfigs = {};
+    }
+    const existing = this.cache.introConfigs[gid] || {};
+    this.cache.introConfigs[gid] = {
+      ...existing,
+      ...data,
+      updatedAt: Date.now()
+    };
+    this._touchDomain(`introConfigs:${gid}`);
+    this.flushSync();
+    return this.cache.introConfigs[gid];
+  }
+
+  getMemberIntro(guildId, userId) {
+    if (!guildId || !userId) return null;
+    return this.cache.intros?.[String(guildId)]?.[String(userId)] || null;
+  }
+
+  setMemberIntro(guildId, userId, entry = {}) {
+    if (!guildId || !userId) return null;
+    const gid = String(guildId);
+    const uid = String(userId);
+    if (!this.cache.intros || typeof this.cache.intros !== 'object') {
+      this.cache.intros = {};
+    }
+    if (!this.cache.intros[gid] || typeof this.cache.intros[gid] !== 'object') {
+      this.cache.intros[gid] = {};
+    }
+    const prev = this.cache.intros[gid][uid] || {};
+    const now = Date.now();
+    this.cache.intros[gid][uid] = {
+      ...prev,
+      ...entry,
+      waves: Array.isArray(entry.waves) ? entry.waves : (Array.isArray(prev.waves) ? prev.waves : []),
+      createdAt: prev.createdAt || entry.createdAt || now,
+      updatedAt: now
+    };
+    this._touchDomain(`intros:${gid}`);
+    this.flushSync();
+    return this.cache.intros[gid][uid];
+  }
+
+  toggleIntroWave(guildId, targetUserId, wavingUserId) {
+    if (!guildId || !targetUserId || !wavingUserId) return { ok: false, count: 0 };
+    const gid = String(guildId);
+    const tid = String(targetUserId);
+    const wid = String(wavingUserId);
+    if (!this.cache.intros?.[gid]?.[tid]) {
+      return { ok: false, count: 0, notFound: true };
+    }
+    const entry = this.cache.intros[gid][tid];
+    if (!Array.isArray(entry.waves)) entry.waves = [];
+    const idx = entry.waves.indexOf(wid);
+    let waved = false;
+    if (idx === -1) {
+      entry.waves.push(wid);
+      waved = true;
+    } else {
+      entry.waves.splice(idx, 1);
+      waved = false;
+    }
+    this.save();
+    return { ok: true, waved, count: entry.waves.length };
   }
 }
 const dbInstance = new Database();
