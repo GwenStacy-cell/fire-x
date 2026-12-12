@@ -16,6 +16,20 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '12 December 2026',
+    version: 'v4.1.20',
+    author: 'Dev Prince',
+    headline: 'Personal Ping Alert Unblock Manager (!pingalerts / !unblockpings) & Instant DM Unblock Button',
+    summary: 'Added 1-click Unblock Server Messages toggle directly on muted Athena Notification DM cards plus a public !pingalerts / !unblockpings / /pingalerts manager that works in both DMs and server chat so any user can view or unblock muted server ping notifications.',
+    whatsNew: [
+      { title: 'DM Block/Unblock Toggle & !pingalerts Manager (dm.js, database.js & interactionCreate.js)', desc: 'Added removePingAlertBlock() and clearPingAlertBlocks() in database.js, added inline Unblock Server Messages instructions + ping_unblock_<guildId> toggle buttons on blocked DM cards, added !pingalerts / !unblockpings (aliases: !unblockdm, !mutedservers, !pingblocks) with Select Menu + Unblock All buttons, and enabled DM command routing in messageCreate.js.' }
+    ],
+    improvements: [
+      { title: 'Help Matrix & Explainer Docs (utility.js & explainerRegistry.js)', desc: 'Documented !pingalerts / !unblockpings in !help Utilities and !explain dm / !explain pingalerts.' }
+    ],
+    fixes: []
+  },
+  {
+    date: '12 December 2026',
     version: 'v4.1.19',
     author: 'Dev Prince',
     headline: 'Custom Member Intro Card Artwork (!intro) & Notification/Image Button Fixes',

@@ -762,20 +762,76 @@ export default {
         return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Could not resolve server ID for alert block.', flags: MessageFlags.Ephemeral }).catch(() => null);
       }
       db.addPingAlertBlock(interaction.user.id, guildId);
+      const guildName = interaction.client.guilds?.cache?.get(guildId)?.name || `Server \`${guildId}\``;
       try {
         const payload = cv2.success(
           `Server Ping Alerts Blocked | <a:03_tick_circle:1565665642084827206>`,
-          `> <a:target_blink:1565667466984554588> **Muted Server ID:** \`${guildId}\`\n> <a:target_blink:1565667466984554588> You will no longer receive DM ping notifications from this server.`,
+          `> <a:target_blink:1565667466984554588> **Muted Server:** **${guildName}** (\`${guildId}\`)\n` +
+          `> <a:target_blink:1565667466984554588> You will no longer receive DM ping notifications from this server.\n` +
+          `> <a:target_blink:1565667466984554588> **How to Unblock:** Click **Unblock Server Messages** below anytime, or run \`!unblockpings ${guildId}\` / \`!pingalerts\` (in DMs or server chat).`,
           [],
           'Athena Prime Notification'
         );
+        const container = payload.components[0];
+        if (Array.isArray(container?.components)) {
+          container.components.splice(Math.max(1, container.components.length - 2), 0, { type: 14, divider: true }, {
+            type: 1,
+            components: [
+              { type: 2, style: 3, label: 'Unblock Server Messages', custom_id: `ping_unblock_${guildId}` }
+            ]
+          });
+        }
         await interaction.update({ ...payload, flags: MessageFlags.IsComponentsV2 });
       } catch (err) {
         if (!interaction.replied && !interaction.deferred) {
-          await interaction.reply({ content: '-# <a:03_tick_circle:1565665642084827206> Server ping notifications muted.', flags: MessageFlags.Ephemeral }).catch(() => null);
+          await interaction.reply({ content: `-# <a:03_tick_circle:1565665642084827206> Server ping notifications muted. Run \`!unblockpings ${guildId}\` anytime to unblock.`, flags: MessageFlags.Ephemeral }).catch(() => null);
         }
       }
       return;
+    }
+
+    if (interaction.isButton() && interaction.customId.startsWith('ping_unblock_')) {
+      const guildId = interaction.customId.split('_')[2];
+      if (!guildId) {
+        return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Could not resolve server ID to unblock.', flags: MessageFlags.Ephemeral }).catch(() => null);
+      }
+      db.removePingAlertBlock(interaction.user.id, guildId);
+      const guildName = interaction.client.guilds?.cache?.get(guildId)?.name || `Server \`${guildId}\``;
+      try {
+        const payload = cv2.success(
+          `Server Ping Alerts Unblocked | <a:03_tick_circle:1565665642084827206>`,
+          `> <a:target_blink:1565667466984554588> **Restored Server:** **${guildName}** (\`${guildId}\`)\n` +
+          `> <a:target_blink:1565667466984554588> You will receive DM ping notifications again whenever tagged in this server.\n` +
+          `> <a:target_blink:1565667466984554588> Manage all muted servers anytime via \`!pingalerts\` or \`!unblockpings\`.`,
+          [],
+          'Athena Prime Notification'
+        );
+        const container = payload.components[0];
+        if (Array.isArray(container?.components)) {
+          container.components.splice(Math.max(1, container.components.length - 2), 0, { type: 14, divider: true }, {
+            type: 1,
+            components: [
+              { type: 2, style: 2, label: 'Block Server Messages', custom_id: `ping_block_${guildId}` }
+            ]
+          });
+        }
+        await interaction.update({ ...payload, flags: MessageFlags.IsComponentsV2 });
+      } catch (err) {
+        if (!interaction.replied && !interaction.deferred) {
+          await interaction.reply({ content: `-# <a:03_tick_circle:1565665642084827206> Unblocked DM ping alerts for **${guildName}**.`, flags: MessageFlags.Ephemeral }).catch(() => null);
+        }
+      }
+      return;
+    }
+
+    if (interaction.customId && interaction.customId.startsWith('pingalerts_')) {
+      try {
+        const { handlePingAlertsInteraction } = await import('../commands/dm.js');
+        const handled = await handlePingAlertsInteraction(interaction);
+        if (handled !== false) return;
+      } catch (err) {
+        console.error('[PingAlertsInteraction Error]', err);
+      }
     }
 
     if (interaction.isButton() && interaction.customId.startsWith('ping_reply_')) {

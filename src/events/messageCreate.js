@@ -912,6 +912,12 @@ export default {
         return;
       }
 
+      // Personal DM Ping Alert Unblock / Manager (available to all users directly in DMs)
+      if (['pingalerts', 'pingblocks', 'mutedservers', 'unblockpings', 'unblockping', 'unblockdm', 'dmunblock', 'mypings'].includes(cmdName) && cmd?.executePrefix) {
+        await cmd.executePrefix(message, args).catch(() => null);
+        return;
+      }
+
       // ----------------------------------------------------
       // BOT OWNER FULL DM ACCESS & AUTO-REMOTE CONTROL
       // ----------------------------------------------------

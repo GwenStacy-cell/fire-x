@@ -3224,8 +3224,22 @@ export const DETAILED_COMMANDS = {
     syntax: '!dm [on|off|status]',
     purpose: 'Toggles automated Athena direct message notifications sent when members are tagged or mentioned in chat channels.',
     architecture: 
-`• **Mention DM Interceptor:** Controls the \`messageCreate\` mention dispatch pipeline. Turning off disables all Athena mention/ping DM alerts across the server while keeping official moderation notices (warns, timeouts, bans) completely active.`,
+`• **Mention DM Interceptor:** Controls the \`messageCreate\` mention dispatch pipeline. Turning off disables all Athena mention/ping DM alerts across the server while keeping official moderation notices (warns, timeouts, bans) completely active.
+• **Individual User Unblock:** Members who clicked \`Block Server Messages\` in their DM can unblock anytime via the \`Unblock Server Messages\` button or \`!pingalerts\` / \`!unblockpings\`.`,
     example: '!dm off'
+  },
+
+  pingalerts: {
+    name: 'pingalerts',
+    aliases: ['unblockpings', 'unblockping', 'unblockdm', 'dmunblock', 'pingblocks', 'mutedservers', 'mypings'],
+    category: 'Utility & Notifications',
+    clearance: '@everyone (Standard User · Works in DMs & Servers)',
+    syntax: '!pingalerts [unblock <serverId|all> | block <serverId>] (or !unblockpings [serverId|all])',
+    purpose: 'Lets any member view all servers where they muted Athena mention DM notifications and unblock them via 1-click dropdown, Unblock All button, or command.',
+    architecture:
+`• **1-Click DM Toggle Card:** Clicking \`Block Server Messages\` on any Athena Notification DM updates the card with clear unblock instructions and an instant \`Unblock Server Messages\` button (\`ping_unblock_<guildId>\`).
+• **DM & Server Access:** Works directly inside DMs with Athena as well as any server channel via \`!pingalerts\`, \`!unblockpings [serverId|all]\`, or \`/pingalerts\`.`,
+    example: '!unblockpings all'
   },
 
   botwhitelist: {

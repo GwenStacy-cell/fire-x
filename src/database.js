@@ -3044,6 +3044,32 @@ class Database {
       return false;
     }
 
+    removePingAlertBlock(userId, guildId) {
+      if (!userId || !guildId || !this.cache.pingAlertBlocks?.[userId]) return false;
+      const uid = String(userId);
+      const gid = String(guildId);
+      const list = this.cache.pingAlertBlocks[uid];
+      if (!Array.isArray(list)) return false;
+      const next = list.filter((id) => String(id) !== gid);
+      if (next.length === list.length) return false;
+      if (next.length === 0) {
+        delete this.cache.pingAlertBlocks[uid];
+      } else {
+        this.cache.pingAlertBlocks[uid] = next;
+      }
+      this.save();
+      return true;
+    }
+
+    clearPingAlertBlocks(userId) {
+      if (!userId || !this.cache.pingAlertBlocks?.[userId]) return 0;
+      const uid = String(userId);
+      const prevCount = Array.isArray(this.cache.pingAlertBlocks[uid]) ? this.cache.pingAlertBlocks[uid].length : 0;
+      delete this.cache.pingAlertBlocks[uid];
+      if (prevCount > 0) this.save();
+      return prevCount;
+    }
+
     isTagDmEnabled(guildId) {
       const cfg = this.getGuildConfig(guildId);
       if (cfg.tagDmNotifications !== undefined) return Boolean(cfg.tagDmNotifications);
