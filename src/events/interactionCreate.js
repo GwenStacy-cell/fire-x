@@ -632,7 +632,8 @@ export default {
     }
 
     if (interaction.isButton() && interaction.customId === 'dash_weblogin') {
-      const { getGuildClearance, getAccessibleGuilds, createMagicLoginToken } = await import('../web/auth.js');
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => null);
+      const { getGuildClearance, getAccessibleGuilds, createMagicLoginToken, resolvePublicDashboardUrl } = await import('../web/auth.js');
       const { buildPrivateMagicCard } = await import('../commands/weblogin.js');
       const user = interaction.user;
       const guild = interaction.guild || null;
@@ -642,17 +643,15 @@ export default {
         if (accessible.length > 0) clearance = { roleLabel: accessible[0].roleLabel };
       }
       if (!clearance) {
-        return interaction.reply({
-          ...cv2.danger('Access Denied', `${formatUserLink(user, guild)} Web Dashboard login is strictly limited by Athena Ownership Mode to **Server Owners**, **Extra Owners**, and **Bot Owners**.`),
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
-        }).catch(() => null);
+        return interaction.editReply(cv2.danger(
+          'Access Denied | <a:04_cross_circle:1565665644806934639>',
+          `${formatUserLink(user, guild)} Web Dashboard login is strictly limited by Athena Ownership Mode to **Server Owners**, **Extra Owners**, and **Bot Owners**.`
+        )).catch(() => null);
       }
+      const diag = await resolvePublicDashboardUrl({ allowTunnel: process.env.WEBLOGIN_AUTO_TUNNEL !== '0' });
       const magic = createMagicLoginToken(user.id, guild?.id || null);
-      const payload = buildPrivateMagicCard(user, guild, magic, clearance);
-      return interaction.reply({
-        ...payload,
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
-      }).catch(() => null);
+      const payload = buildPrivateMagicCard(user, guild, magic, clearance, diag);
+      return interaction.editReply(payload).catch(() => null);
     }
 
     // ==========================================

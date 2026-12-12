@@ -1,6 +1,20 @@
 import crypto from 'node:crypto';
 import db, { isRootBotOwnerId, getPrimaryBotOwnerId } from '../database.js';
-export { getPrimaryBotOwnerId };
+import {
+  resolveWebPort,
+  recordOriginFromRequest,
+  getDashboardBaseUrl,
+  resolvePublicDashboardUrl,
+  getDashboardUrlDiagnostics
+} from './publicUrl.js';
+export {
+  getPrimaryBotOwnerId,
+  resolveWebPort,
+  recordOriginFromRequest,
+  getDashboardBaseUrl,
+  resolvePublicDashboardUrl,
+  getDashboardUrlDiagnostics
+};
 
 export const SESSION_COOKIE_NAME = 'athena_dash_session';
 export const OWNER_COOKIE_NAME = 'athena_owner_vault';
@@ -14,61 +28,6 @@ const OWNER_LOCKOUT_MS = 15 * 60 * 1000;
 // In-memory store keyed by SHA-256 hex digest of raw token
 const magicTokens = new Map();
 const ownerUnlockAttempts = new Map();
-
-let lastKnownOrigin = null;
-
-/**
- * Resolves the unified HTTP port used by Athena's Express web server.
- * Prioritizes Pterodactyl's SERVER_PORT allocation alongside explicit PORT/WEBSUB_PORT overrides.
- */
-export function resolveWebPort() {
-  const candidates = [
-    process.env.DASHBOARD_PORT,
-    process.env.SERVER_PORT,
-    process.env.PORT,
-    process.env.WEBSUB_PORT
-  ];
-  for (const val of candidates) {
-    const parsed = Number.parseInt(String(val || '').trim(), 10);
-    if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) {
-      return parsed;
-    }
-  }
-  return 3000;
-}
-
-/**
- * Records a validated request origin (scheme + host[:port]) as fallback base URL
- * when DASHBOARD_BASE_URL / PUBLIC_URL is not explicitly configured in .env.
- */
-export function recordOriginFromRequest(req) {
-  if (!req || typeof req.get !== 'function') return;
-  const host = String(req.get('host') || '').trim();
-  // Validate host[:port] strictly to guard against malformed Host headers
-  if (!host || !/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host)) return;
-  const forwardedProto = String(req.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
-  const proto = (req.secure || forwardedProto === 'https') ? 'https' : 'http';
-  lastKnownOrigin = `${proto}://${host}`;
-}
-
-/**
- * Returns the public base URL used when issuing !weblogin magic links.
- */
-export function getDashboardBaseUrl() {
-  const configured =
-    process.env.DASHBOARD_BASE_URL ||
-    process.env.PUBLIC_URL ||
-    process.env.TUNNEL_URL ||
-    process.env.CINEMA_BASE_URL ||
-    process.env.WEBSUB_URL;
-  if (configured && /^https?:\/\//i.test(String(configured).trim())) {
-    return String(configured).trim().replace(/\/+$/, '');
-  }
-  if (lastKnownOrigin) {
-    return lastKnownOrigin;
-  }
-  return `http://localhost:${resolveWebPort()}`;
-}
 
 function getSessionSecret() {
   const envSecret = process.env.DASHBOARD_SESSION_SECRET || process.env.SESSION_SECRET;

@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '12 December 2026',
+    version: 'v4.1.21',
+    author: 'Dev Prince',
+    headline: 'Self-Healing Web Dashboard URL Discovery, Cloudflare Tunnel Fallback & !weblogin Diagnostics',
+    summary: 'Fixed !weblogin / /weblogin opening an unreachable dead/mismatched WEBSUB_URL (such as 54.147.2.50:3000) when Express binds SERVER_PORT or PORT:8080, added live /health self-probing with host public-IP discovery and automatic Cloudflare Quick Tunnel HTTPS fallback, plus !weblogin status, seturl, and tunnel management commands.',
+    whatsNew: [
+      { title: 'Self-Healing Public URL Resolver & Quick Tunnel Fallback (src/web/publicUrl.js)', desc: 'Probes configured/rebound-port and auto-detected public IPv4 endpoints against /health before emitting magic links, ignores loopback probes in browser origin learning, enables Express trust proxy for HTTPS reverse-proxy cookies, and launches a managed Cloudflare Quick Tunnel automatically whenever inbound ports are firewalled or NATed.' },
+      { title: '!weblogin Status, Custom URL Override & Tunnel Controls (weblogin.js & database.js)', desc: 'Added !weblogin status diagnostics card (active port, SERVER_PORT/PORT/WEBSUB_PORT mismatch detection, /health probe results), Bot-Owner !weblogin seturl <url|reset> backed by MongoDB/disk persistence, !weblogin tunnel [start|restart|stop], and safe deferReply handling for /weblogin and !dashboard login buttons.' }
+    ],
+    improvements: [
+      { title: 'Early Non-Blocking Boot Verification (src/utils/websub.js & auth.js)', desc: 'Records the bound Express port on startup and resolves the live reachable dashboard URL asynchronously without delaying Discord gateway startup.' }
+    ],
+    fixes: [
+      { title: 'Eliminated Stale WEBSUB_URL & Port Mismatch Hangs', desc: 'Stopped getDashboardBaseUrl() from blindly serving an unverified WEBSUB_URL ahead of live browser origins, rebound ports, public host auto-detection, or HTTPS tunnel endpoints.' }
+    ]
+  },
+  {
+    date: '12 December 2026',
     version: 'v4.1.20',
     author: 'Dev Prince',
     headline: 'Personal Ping Alert Unblock Manager (!pingalerts / !unblockpings) & Instant DM Unblock Button',

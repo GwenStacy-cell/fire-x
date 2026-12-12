@@ -5,6 +5,7 @@ import chalk from 'chalk';
 import { sendYouTubeNotification } from './youtubeNotifier.js';
 import { registerCinemaRoutes } from './cinemaEngine.js';
 import { registerWebPlatform, resolveWebPort, getDashboardBaseUrl } from '../web/server.js';
+import { setActiveWebPort, resolvePublicDashboardUrl } from '../web/publicUrl.js';
 
 const app = express();
 const xmlParser = new XMLParser({ ignoreAttributes: false });
@@ -17,6 +18,9 @@ export function initWebSub(client) {
   if (webInitialized) return;
   webInitialized = true;
   const port = resolveWebPort();
+
+  // Trust reverse proxy headers (Cloudflare Tunnel / Nginx / Pterodactyl reverse proxy)
+  app.set('trust proxy', 1);
   
   // YouTube sends WebSub payloads as application/atom+xml
   app.use(express.text({ type: ['application/atom+xml', 'application/xml', 'text/xml'] }));
@@ -91,8 +95,25 @@ export function initWebSub(client) {
   registerWebPlatform(app, client);
 
   app.listen(port, '0.0.0.0', () => {
-    console.log(chalk.green(`[Web] Athena Web Platform, Cinema & WebSub listening on 0.0.0.0:${port} (Public Base: ${getDashboardBaseUrl()})`));
+    setActiveWebPort(port, null);
+    console.log(chalk.green(`[Web] Athena Web Platform, Cinema & WebSub listening on 0.0.0.0:${port} (Initial Base: ${getDashboardBaseUrl()})`));
+    // Probe candidate public endpoints and launch Cloudflare Quick Tunnel automatically if inbound port is closed
+    resolvePublicDashboardUrl({
+      port,
+      allowTunnel: process.env.WEBLOGIN_AUTO_TUNNEL !== '0'
+    })
+      .then((diag) => {
+        if (diag.reachable) {
+          console.log(chalk.cyan(`[Web] Verified Live Dashboard URL: ${diag.baseUrl} (${diag.source})`));
+        } else {
+          console.warn(chalk.yellow(`[Web] Live URL unverified (${diag.baseUrl}, source=${diag.source}). Run !weblogin status or set DASHBOARD_BASE_URL.`));
+        }
+      })
+      .catch((err) => {
+        console.warn(chalk.yellow(`[Web] Public URL resolution error: ${err?.message || err}`));
+      });
   }).on('error', (err) => {
+    setActiveWebPort(port, err?.message || 'listen failed');
     console.error(chalk.red(`[Web] Failed to bind 0.0.0.0:${port}:`), err.message);
   });
 }

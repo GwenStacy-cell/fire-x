@@ -207,6 +207,7 @@ const DEFAULT_SCHEMA = {
   guildPersonas: {},        // guildId -> { persona, customTone, updatedAt }
   serverSoundboard: {},     // guildId -> [ { name, url, addedBy, duration } ]
   botOwners: {},            // userId -> { userId, addedBy, addedAt, note } (managed strictly by Primary Bot Owner)
+  dashboardConfig: { publicUrl: null, updatedAt: null, updatedBy: null }, // Persistent optional custom Web Control Plane base URL
   _domainUpdatedAt: {},     // domain -> monotonic epoch ms for conflict-safe local vs MongoDB hydration
   maintenanceMode: { enabled: false, reason: '', enabledAt: null, enabledBy: null },
   disabledCommands: [],     // globally disabled command names (lowercase)
@@ -6232,6 +6233,24 @@ class Database {
     }
     this.save();
     return { ok: true, waved, count: entry.waves.length };
+  }
+
+  getDashboardPublicUrlOverride() {
+    const raw = this.cache?.dashboardConfig?.publicUrl;
+    return typeof raw === 'string' && raw.trim() ? raw.trim().replace(/\/+$/, '') : null;
+  }
+
+  setDashboardPublicUrlOverride(publicUrl, userId = null) {
+    const clean = typeof publicUrl === 'string' && publicUrl.trim() ? publicUrl.trim().replace(/\/+$/, '') : null;
+    if (!this.cache.dashboardConfig || typeof this.cache.dashboardConfig !== 'object') {
+      this.cache.dashboardConfig = { publicUrl: null, updatedAt: null, updatedBy: null };
+    }
+    this.cache.dashboardConfig.publicUrl = clean;
+    this.cache.dashboardConfig.updatedAt = Date.now();
+    this.cache.dashboardConfig.updatedBy = userId ? String(userId) : null;
+    this._touchDomain('dashboardConfig');
+    this.flushSync();
+    return { ...this.cache.dashboardConfig };
   }
 }
 const dbInstance = new Database();
