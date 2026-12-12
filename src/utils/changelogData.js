@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '12 December 2026',
+    version: 'v4.1.23',
+    author: 'Dev Prince',
+    headline: 'Extra Owner BotAdd Guard Enforcement, Strict !enuke Clearance & Deleted Media Persistence',
+    summary: 'Locked Extra Owner immunity to exempt antiBotAdd so inviting unwhitelisted bots remains strictly Server Owner / Bot Owner only, hardened AI self-awareness & explainer documentation so !enuke is never confused with Server-Owner commands, and upgraded msgDeletes logs to capture, embed, and store deleted images and videos with permanent log CDN URLs.',
+    whatsNew: [
+      { title: 'Deleted Image & Video Archive Engine (src/utils/deletedMediaCache.js)', desc: 'Pre-caches non-bot image and video attachments (and embed GIF/video media) within a 40 MB global RAM budget as messages arrive, attaches files directly to msgDeletes logs using Components V2 MediaGallery, and records both original attachment URLs and permanent saved CDN URLs.' }
+    ],
+    improvements: [
+      { title: 'Strict !enuke & Extra Owner AI Awareness (personaEngine, athenaSelfState, commandDirectory, explainerRegistry)', desc: 'Clarified across all AI prompts, knowledge bases, and !explain docs that !enuke / !emergencynuke is strictly Bot Owner ONLY (never Server Owner or Extra Owner), and that Extra Owners are immune to Anti-Nuke/AutoMod/RaidMode except Bot Addition (antiBotAdd).' },
+      { title: 'Full Media & Saved URLs in Delete, Purge & AutoMod Logs (messageDelete, messageCreate, moderation, serverLogger)', desc: 'Updated single deletes, ghost ping logs, AutoMod deletions, and !purge bulk deletes to preserve deleted media, replace raw <@id> pings with clickable user profile links, and append saved attachment CDN URLs in-place via logServerEvent().' }
+    ],
+    fixes: [
+      { title: 'Closed Extra Owner BotAdd Immunity Bypasses (database, antinuke, guildMemberAdd, fastWiretap)', desc: 'Updated db.isWhitelisted(), condemn(), cascadeToInviter(), directStrike(), guildMemberAdd, and fastWiretap so Extra Owners remain whitelisted/immune to all protections (including RaidMode quarantine) EXCEPT antiBotAdd — unauthorized bot invites by Extra Owners now condemn and ban both the bot and inviter.' }
+    ]
+  },
+  {
+    date: '12 December 2026',
     version: 'v4.1.22',
     author: 'Dev Prince',
     headline: 'Fixed 1st-Warning AutoMod Timeouts & Unified Warning Threshold Escalation',

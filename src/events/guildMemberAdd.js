@@ -99,9 +99,8 @@ export default {
           trackInFlightPunishment(guild.id, botBanPromise);
         }
 
-        const isInviterExtraOwner = inviterId ? db.isExtraOwner(guild.id, inviterId) : false;
-        if (inviterId && inviterId !== guild.ownerId && !isBotOwnerSync(inviterId) && !isInviterExtraOwner && !isCondemned(guild.id, inviterId)) {
-          condemn(guild.id, inviterId);
+        if (inviterId && inviterId !== guild.ownerId && !isBotOwnerSync(inviterId) && !isCondemned(guild.id, inviterId)) {
+          condemn(guild.id, inviterId, { allowExtraOwner: true });
           const invBanPromise = rawBan(guild.id, inviterId, guild.client.token, `[ATHENA ANTINUKE] Unauthorized Bot Addition: Added rogue bot (${member.id})`, { actionType: 'BOT_ADD_INVITER' });
           trackInFlightPunishment(guild.id, invBanPromise);
           db.addExploitTaint(guild.id, inviterId, `Invited unauthorized bot (${member.id}) into server`);
@@ -462,7 +461,7 @@ export default {
     // 2. RAIDMODE ACTIVE ENFORCEMENT
     // ==========================================
     const isRaidModeActive = Boolean(config.raidMode || db.getGuildConfig(guild.id)?.raidMode);
-    if (isRaidModeActive) {
+    if (isRaidModeActive && !isBotOwnerSync(member.id) && !db.isExtraOwner(guild.id, member.id)) {
       const reason = 'Automated Anti-Raid: Guild is currently under Lockdown / Raid Mode.';
       await executeQuarantine(guild, member, guild.members.me, reason);
       

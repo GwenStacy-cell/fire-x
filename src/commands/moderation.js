@@ -4,7 +4,8 @@ import db from '../database.js';
 import cv2 from '../cv2.js';
 import { parseDuration, canModerate, logToSecurityChannel, isBotOwnerSync, isExtraOwner, getUserTierName, cleanDisplayName, renderSleekProgressBar, sendGuildMemberDM, formatChannelLink } from '../utils/helpers.js';
 import { executeQuarantine, executeUnquarantine } from './security.js';
-import { logServerEvent } from '../utils/serverLogger.js';
+import { logServerEvent, isServerLogModuleEnabled } from '../utils/serverLogger.js';
+import { attachDeletedMediaToPayload } from '../utils/deletedMediaCache.js';
 import { markPendingSelfCreate, restorationRegistry } from '../utils/antinuke.js';
 
 export const commands = [
@@ -2443,7 +2444,12 @@ async function handlePurge(guild, channel, moderator, amount, triggerMessage = n
       flags: 32768
     };
 
-    logServerEvent(guild, 'msgDeletes', payload);
+    if (isServerLogModuleEnabled(guild.id, 'msgDeletes')) {
+      const purgedMsgs = [...deleted.values()].filter(m => m && m.id !== triggerMessage?.id && !m.author?.bot);
+      await attachDeletedMediaToPayload(purgedMsgs, payload, guild);
+    }
+
+    await logServerEvent(guild, 'msgDeletes', payload);
 
     return resEmbed;
   } catch (error) {

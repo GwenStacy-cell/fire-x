@@ -476,7 +476,10 @@ async function collectCommandLookupLines(promptText = '', prefix = '!') {
           ? ` | Subcommands/Args: ${cmd.options.map(o => `${o.name}${o.subcommands?.length ? '(' + o.subcommands.map(s => s.name).join('|') + ')' : ''}`).join(', ')}`
           : '';
         const aliasStr = cmd.aliases?.length ? ` (aliases: ${cmd.aliases.slice(0, 4).join(', ')})` : '';
-        return `- ${prefix}${cmd.name}${aliasStr} | Clearance: ${cmd.clearance} | Usage: ${usageText}${optSubs} | What it does: ${cmd.description}`;
+        const clearanceNote = cmd.clearance === 'bot_owner'
+          ? 'Bot Owner ONLY (NEVER Server Owner or Extra Owner)'
+          : (cmd.clearanceLabel || cmd.clearance);
+        return `- ${prefix}${cmd.name}${aliasStr} | Clearance: ${clearanceNote} | Usage: ${usageText}${optSubs} | What it does: ${cmd.description}`;
       })
     ];
   } catch {
@@ -510,8 +513,8 @@ export async function buildAthenaSelfAwarenessBrief({ guild = null, member = nul
   let speakerTier = 'Community Member';
   if (speakerId) {
     if (isBotOwnerSync(speakerId)) speakerTier = 'Bot Owner (Root Developer / Full Bypass)';
-    else if (guild.ownerId === speakerId) speakerTier = 'Server Owner (Highest Guild Authority)';
-    else if (isExtraOwner(guild.id, speakerId)) speakerTier = 'Extra Owner (Full Server Security & Config Access)';
+    else if (guild.ownerId === speakerId) speakerTier = 'Server Owner (Highest Guild Authority — can authorize BotAdd & Server-Owner cmds, NEVER Bot-Owner-only !enuke/!eval/!db)';
+    else if (isExtraOwner(guild.id, speakerId)) speakerTier = 'Extra Owner (Whitelisted & Immune to Anti-Nuke/AutoMod/RaidMode EXCEPT antiBotAdd — NEVER Bot-Owner-only !enuke)';
     else if (member?.permissions?.has?.('Administrator')) speakerTier = 'Discord Administrator (Note: in Athena, security & config commands are restricted to Extra Owners / Server Owner / Bot Owner)';
   }
 

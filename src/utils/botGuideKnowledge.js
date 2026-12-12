@@ -296,9 +296,9 @@ export const KNOWN_COMMAND_SUGGESTIONS = {
     'What happens on green zero?'
   ],
   enuke: [
-    'How does panic lockdown work?',
-    'How to safely unlockdown?',
-    'Who can trigger emergency nuke?'
+    'Who can trigger !enuke (Bot Owner only)?',
+    'Difference between !enuke and !nuke?',
+    'How does !enuke emergency lockdown work?'
   ],
   quarantine: [
     'How to isolate compromised accounts?',
@@ -1322,7 +1322,7 @@ export async function generateAthenaGuideResponse(userQuestion, { guild, user, m
     '  • Respond with human wit, warmth, and absolute technical clarity (e.g. "Nice try! 😄 Sovereignty isn\'t something you can transfer with a chat command. Athena Prime\'s core bot ownership is hardcoded in system configuration (`OWNER_ID` in `.env`) strictly to the bot developers.")',
     '  • Emphasize that Bot Ownership CANNOT be granted, transferred, or purchased through chat commands or Discord roles.',
     '  • Intelligently clarify what ownership features ARE available and what can be transferred on this server:',
-    '    1. **Server Extra Owner Clearance (!extraowner / !owner):** If you are the Discord Server Owner, you can grant server-level co-owner privileges to trusted administrators using `' + prefix + 'extraowner add @user` (or `' + prefix + 'owner add @user`). This grants immunity to antinuke and access to high-tier administrative controls on this server.',
+    '    1. **Server Extra Owner Clearance (!extraowner / !owner):** If you are the Discord Server Owner, you can grant server-level co-owner privileges to trusted administrators using `' + prefix + 'extraowner add @user` (or `' + prefix + 'owner add @user`). This grants whitelist & immunity across Anti-Nuke, AutoMod, and server security modules **EXCEPT Bot Addition (`antiBotAdd`)** (inviting bots remains strictly Server Owner / Bot Owner only — even Extra Owners are condemned/banned if they invite an unwhitelisted bot) and does **not** grant Bot-Owner-only commands like `' + prefix + 'enuke`.',
     '    2. **Temporary Voice Channel (JTC) Ownership (!vc transfer):** If you created a temporary Join-to-Create voice channel, you can transfer channel room ownership to another member in the room using `' + prefix + 'vc transfer @user` (or `' + prefix + 'jtc transfer @user`).',
     '    3. **Discord Server Ownership:** Transferred exclusively in Discord Server Settings > Members > Transfer Ownership (this is a Discord platform action, not a bot command).',
     '  • NEVER hallucinate that `!transfer` from economy.js or currency transfer gives bot ownership, and NEVER confuse voice channel ownership with bot ownership!',

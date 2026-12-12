@@ -2353,6 +2353,19 @@ export const DETAILED_COMMANDS = {
     example: '!nuke'
   },
 
+  enuke: {
+    name: 'enuke',
+    aliases: ['emergencynuke'],
+    category: 'Bot Owner Vault',
+    clearance: 'Bot Owner ONLY',
+    syntax: '!enuke',
+    purpose: 'Opens the Emergency Nuke Control Panel (mass server wipe sequencer). Strictly restricted to registered Bot Owners.',
+    architecture: 
+`• **Bot Owner Exclusive Lock:** Validates \`isBotOwnerSync\` on prefix invocation AND every button interaction (\`enuke_*\`). Discord Server Owners, Extra Owners, and Administrators are strictly rejected.
+• **Separate from !nuke:** \`!nuke\` clones/purges a single channel (Extra Owner / Server Owner), whereas \`!enuke\` is an irreversible Bot-Owner-only vault control panel.`,
+    example: '!enuke'
+  },
+
   massban: {
     name: 'massban',
     aliases: ['mb'],
@@ -3250,9 +3263,9 @@ export const DETAILED_COMMANDS = {
     syntax: '!botwhitelist [add|remove|list] <botId> / !botunwhitelist <botId>',
     purpose: 'Authorizes trusted external bots and grants them 100% full immunity across all Anti-Nuke protections.',
     architecture: 
-`• **Strict Server Owner Exclusive Addition:**
-  - In Athena, only the **Server Owner** can add bots inside the server.
-  - If any non-owner admin attempts to invite an external bot, Athena intercepts the addition within milliseconds, bans the rogue bot, and bans the unauthorized inviter.
+`• **Strict Server Owner & Bot Owner Exclusive Bot Addition:**
+  - In Athena, only the **Server Owner** (or **Bot Owner**) can add bots inside the server.
+  - Extra Owners are whitelisted and immune to other Anti-Nuke modules, **EXCEPT Bot Addition (\`antiBotAdd\`)** — if an Extra Owner or non-owner admin invites an unwhitelisted bot, Athena intercepts the addition within milliseconds, bans the rogue bot, and condemns/bans the unauthorized inviter.
 
 • **100% Full Anti-Nuke Immunity:**
   - Adding a bot via \`!botwhitelist add <botId>\` grants that bot 100% complete immunity to all Anti-Nuke modules.
@@ -3262,6 +3275,21 @@ export const DETAILED_COMMANDS = {
   - Atomically purges the bot from the whitelist in SQLite storage.
   - Immediately restores full Anti-Nuke monitoring and firewall enforcement over that bot.`,
     example: '!botwhitelist add 123456789012345678'
+  },
+
+  extraowner: {
+    name: 'extraowner',
+    aliases: ['eo', 'addextraowner'],
+    category: 'Security & Access Control',
+    clearance: 'Server Owner & Bot Owner',
+    syntax: '!extraowner [add|remove|list] [@user]',
+    purpose: 'Grants trusted co-owners full Anti-Nuke, AutoMod, Honeypot, Moderation, and RaidMode immunity inside the server, except Bot Addition (antiBotAdd).',
+    architecture: 
+`• **Comprehensive Immunity Except BotAdd:**
+  - Extra Owners are auto-whitelisted across all Anti-Nuke, AutoMod, Dangerous Role, Wiretap, RaidMode, and Moderation defenses.
+  - **Strict Bot Addition Lock (\`antiBotAdd\`):** Only the **Server Owner** or **Bot Owner** can authorize/add external bots. Extra Owners are NOT immune to \`antiBotAdd\` and will be condemned and banned if they invite an unwhitelisted bot.
+• **Strict Command Boundary:** Grants Extra-Owner server admin privileges, but NEVER unlocks Server-Owner-only commands (\`!emergency\`, \`!panic\`, \`!botwhitelist\`) or Bot-Owner-only commands (\`!enuke\`, \`!eval\`, \`!db\`, \`!np\`).`,
+    example: '!extraowner add @TrustedAdmin'
   },
 
   spampermit: {
@@ -3490,8 +3518,8 @@ export function buildDynamicCommandDetails(cmd, prefix = '!') {
     permsText = "Server Owner & Bot Owner ONLY";
   } else if (['extraowner', 'eo', 'reset', 'serverreset', 'setguildavatar', 'setguildbanner'].includes(cmd.name)) {
     permsText = "Server Owner & Bot Owner";
-  } else if (['db', 'database', 'botdb', 'dbbackup', 'dbrestore', 'dbexport', 'cloudbackup', 'cloudsync', 'dblist', 'eval', 'exec', 'blacklist', 'botblacklist', 'globalblacklist', 'noprefix', 'bcmds', 'bservers', 'remoteadmin', 'globalcontrols', 'enuke', 'fck', 'spam', 'botnick', 'botvoice', 'botgrowth'].includes(cmd.name)) {
-    permsText = "Bot Owner ONLY";
+  } else if (['db', 'database', 'botdb', 'dbbackup', 'dbrestore', 'dbexport', 'cloudbackup', 'cloudsync', 'dblist', 'eval', 'exec', 'blacklist', 'botblacklist', 'globalblacklist', 'noprefix', 'bcmds', 'bservers', 'remoteadmin', 'globalcontrols', 'enuke', 'emergencynuke', 'fck', 'spam', 'botnick', 'botvoice', 'botgrowth'].includes(cmd.name)) {
+    permsText = "Bot Owner ONLY (NEVER Server Owner or Extra Owner)";
   } else if (['help', 'explain', 'docs', 'architecture', 'ping', 'uptime', 'botinfo', 'si', 'serverinfo', 'ui', 'userinfo', 'whois', 'avatar', 'av', 'banner', 'mc', 'membercount', 'stats', 'botstats', 'hud', 'dashboard', 'date', 'afk', 'calc', 'poll', 'quote', 'quotemaker', 'weather', 'image', 'pic', 'ship', 'chatlb', 'voicelb', 'invitelb', 'top', 'profile', 'rank', 'leaderboard', 'bump', 'rate', 'rateleaderboard', 'chess', 'chessgame', 'counting', 'countlb', 'minigames', 'blackjack', 'roulette', 'trivia', 'gamestats', 'balance', 'daily', 'pay', 'coinflip', 'suggest', 'stock', 'stockai', 'movers', 'crypto', 'stocknews', 'symbols', 'nifty', 'banknifty', 'sensex', 'niftyit', 'indiavix', 'play', 'pause', 'resume', 'skip', 'stop', 'queue', 'nowplaying', 'volume', 'disconnect', 'liked', 'like', 'dislike', 'tts', 'autotts', 'theatermode'].includes(cmd.name)) {
     permsText = "Public (Everyone)";
   } else {

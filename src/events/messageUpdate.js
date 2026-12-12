@@ -1,13 +1,18 @@
 import { EmbedBuilder } from 'discord.js';
 import { scanImageForScam, flaggedMessages } from '../utils/antiScam.js';
 import { logToSecurityChannel } from '../utils/helpers.js';
-import { logServerEvent } from '../utils/serverLogger.js';
+import { logServerEvent, isServerLogModuleEnabled } from '../utils/serverLogger.js';
+import { precacheMessageMedia } from '../utils/deletedMediaCache.js';
 import embed from '../embed.js';
 export default {
   name: 'messageUpdate',
   async execute(oldMessage, newMessage) {
     if (newMessage.author?.bot || newMessage.webhookId) return;
     if (!newMessage.guild) return;
+
+    if ((newMessage.attachments?.size > 0 || newMessage.embeds?.length > 0) && isServerLogModuleEnabled(newMessage.guild.id, 'msgDeletes')) {
+      precacheMessageMedia(newMessage, { force: true });
+    }
 
     // ==========================================
     // SERVER LOGS: Message Edit

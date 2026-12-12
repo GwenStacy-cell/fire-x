@@ -1320,7 +1320,7 @@ export const commands = [
   {
     name: 'extraowner',
     aliases: ['eo', 'addextraowner'],
-    description: 'Manages extra owners who are immune to all moderation and can use all bot commands.',
+    description: 'Manages extra owners who are whitelisted and immune to Anti-Nuke & AutoMod (except Bot Add). Does not grant Bot-Owner-only commands.',
     category: 'security',
     permissions: [],
     slashHidden: true,

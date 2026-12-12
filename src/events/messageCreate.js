@@ -9,7 +9,8 @@ import { executeQuarantine } from '../commands/security.js';
 import { handleEzal, handleBackup, activeEzalSessions } from '../commands/ezal.js';
 import statsDB from '../statsDB.js';
 import { canModerate, logToSecurityChannel, isAuthorized, isBotOwnerSync, isPrimaryBotOwnerId, getPrimaryBotOwnerId, getBotOwnerIds, getPresenceStatus, findClosestCommand, getUserTierName, cleanDisplayName, checkCommandClearance, PUBLIC_COMMANDS, formatUserLink, formatChannelLink } from '../utils/helpers.js';
-import { logServerEvent } from '../utils/serverLogger.js';
+import { logServerEvent, isServerLogModuleEnabled } from '../utils/serverLogger.js';
+import { precacheMessageMedia, attachDeletedMediaToPayload } from '../utils/deletedMediaCache.js';
 import { isBotAuthorized, rawDeleteWebhook, rawBan, condemn, isCondemned, setGuildUnderAttack, trackInFlightPunishment, waitForInFlightPunishments } from '../utils/antinuke.js';
 import { calculateLevel, getRandomXp, getRoleMultiplier, processLevelUp } from '../utils/xpEngine.js';
 import { Client } from 'nekos-best.js';
@@ -563,6 +564,11 @@ export default {
 
     // Ignore bots and webhooks
     if (message.author.bot || message.webhookId) return;
+
+    // Pre-cache attached images & videos before potential deletion when msgDeletes logging is active
+    if (message.guild && (message.attachments?.size > 0 || message.embeds?.length > 0) && isServerLogModuleEnabled(message.guild.id, 'msgDeletes')) {
+      precacheMessageMedia(message);
+    }
 
     // --- CHESS ENGINE INTERCEPTOR ---
     if (message.client.chessGames && message.client.chessGames.has(message.author.id)) {
@@ -1356,10 +1362,14 @@ export default {
           delInnerComps.push({ type: 14, divider: true });
           delInnerComps.push({ type: 10, content: `-# **Athena Diagnostic Logs**` });
 
-          await logServerEvent(message.guild, 'msgDeletes', {
+          const inviteDelPayload = {
             components: [{ type: 17, components: delInnerComps }],
             flags: 32768
-          });
+          };
+          if (isServerLogModuleEnabled(message.guild.id, 'msgDeletes')) {
+            await attachDeletedMediaToPayload(message, inviteDelPayload, message.guild);
+            await logServerEvent(message.guild, 'msgDeletes', inviteDelPayload);
+          }
 
           await applyWarning(`Deleted invite promotion from member. Detected: ${inviteList}`, `Posted Discord Invite`, 'Warned Sending Invites');
           return;
@@ -1458,10 +1468,14 @@ export default {
           delInnerComps.push({ type: 14, divider: true });
           delInnerComps.push({ type: 10, content: `-# **Athena Diagnostic Logs**` });
 
-          await logServerEvent(message.guild, 'msgDeletes', {
+          const inviteDelPayload = {
             components: [{ type: 17, components: delInnerComps }],
             flags: 32768
-          });
+          };
+          if (isServerLogModuleEnabled(message.guild.id, 'msgDeletes')) {
+            await attachDeletedMediaToPayload(message, inviteDelPayload, message.guild);
+            await logServerEvent(message.guild, 'msgDeletes', inviteDelPayload);
+          }
 
           await applyWarning(`Deleted message containing URL(s): ${urlList}`, `Posted Links: ${urlList}`, 'Warned URL Filter', detectedUrls);
           return;
@@ -1485,7 +1499,7 @@ export default {
                await message.delete().catch(() => null);
 
                const authorTier = getUserTierName(message.guild, message.member || message.author);
-               await logServerEvent(message.guild, 'msgDeletes', {
+               const hiddenUrlDelPayload = {
                  components: [{
                    type: 17,
                    components: [
@@ -1500,7 +1514,11 @@ export default {
                    ]
                  }],
                  flags: 32768
-               });
+               };
+               if (isServerLogModuleEnabled(message.guild.id, 'msgDeletes')) {
+                 await attachDeletedMediaToPayload(message, hiddenUrlDelPayload, message.guild);
+                 await logServerEvent(message.guild, 'msgDeletes', hiddenUrlDelPayload);
+               }
 
                await applyWarning(`Deceptive/Hidden hyperlink markdown detected: \`||${deceptiveUrl}||\``, `Posted Hidden URL: \`||${deceptiveUrl}||\``, 'Warned Hidden URL', [deceptiveUrl]);
                return;
@@ -1594,10 +1612,14 @@ export default {
             delInnerComps.push({ type: 14, divider: true });
             delInnerComps.push({ type: 10, content: `-# **Athena Diagnostic Logs**` });
 
-            await logServerEvent(message.guild, 'msgDeletes', {
+            const wordDelPayload = {
               components: [{ type: 17, components: delInnerComps }],
               flags: 32768
-            });
+            };
+            if (isServerLogModuleEnabled(message.guild.id, 'msgDeletes')) {
+              await attachDeletedMediaToPayload(message, wordDelPayload, message.guild);
+              await logServerEvent(message.guild, 'msgDeletes', wordDelPayload);
+            }
 
             await applyWarning(`Matched blacklisted phrase(s): ${wordList}`, `Used Swear Words`, 'Warned Using Swear Words');
             return;

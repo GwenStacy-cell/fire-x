@@ -88,6 +88,9 @@ const WHITELIST_EVENT_ALIAS = {
   'unauthorized webhook deletion': 'antiwebhooks',
   'unauthorized bot addition': 'antibotadd',
   'antibot': 'antibotadd',
+  'botadd': 'antibotadd',
+  'bot_add': 'antibotadd',
+  'bot addition': 'antibotadd',
   'server settings tampering': 'antiserverupdate',
   'vanity url hijacking / sniping': 'antivanitysteal',
   'vanity url tampering': 'antivanitysteal',
@@ -1306,14 +1309,16 @@ class Database {
     // All Bot Owners (primary, secondary, hardcoded) are ALWAYS whitelisted/immune
     if (isRootBotOwnerId(userId)) return true;
 
-    // Extra owners are always whitelisted/immune
-    if (this.isExtraOwner(guild.id, userId)) return true;
+    const rawEvt = String(eventType || 'all').toLowerCase().trim();
+    const canonicalEvt = WHITELIST_EVENT_ALIAS[rawEvt] || rawEvt;
+
+    // Extra owners are whitelisted/immune for everything EXCEPT bot addition (Server/Bot Owner only)
+    if (this.isExtraOwner(guild.id, userId)) {
+      return canonicalEvt !== 'antibotadd';
+    }
 
     const config = this.getGuildConfig(guild.id);
     if (!config.whitelist) return false;
-
-    const rawEvt = String(eventType || 'all').toLowerCase().trim();
-    const canonicalEvt = WHITELIST_EVENT_ALIAS[rawEvt] || rawEvt;
     const idx = this._getWhitelistIndex(guild.id, config.whitelist);
 
     const resolvedMember = (typeof memberOrId === 'object' && memberOrId?.roles)

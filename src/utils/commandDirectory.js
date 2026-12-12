@@ -299,7 +299,7 @@ function classifyClearance(cmd, helpSyntaxTag = '') {
   const tag = String(helpSyntaxTag || '').toLowerCase();
 
   if (allKeys.some(k => BOT_OWNER_COMMANDS.has(k)) || tag.includes('bot owner')) {
-    return { tier: 'bot_owner', group: 'owner', label: 'Bot Owner' };
+    return { tier: 'bot_owner', group: 'owner', label: 'Bot Owner ONLY' };
   }
   if (allKeys.some(k => SERVER_OWNER_COMMANDS.has(k)) || tag.includes('server owner') || tag.includes('server/extra')) {
     return { tier: 'server_owner', group: 'owner', label: 'Server Owner' };

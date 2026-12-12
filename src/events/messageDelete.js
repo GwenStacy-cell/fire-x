@@ -1,8 +1,9 @@
 import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI } from '../utils/emojis.js';
 import db from '../database.js';
-import { logServerEvent } from '../utils/serverLogger.js';
+import { logServerEvent, isServerLogModuleEnabled } from '../utils/serverLogger.js';
+import { prepareDeletedMediaForMessage, injectMediaIntoCV2Components } from '../utils/deletedMediaCache.js';
 import { AuditLogEvent } from 'discord.js';
-import { cleanDisplayName, formatChannelLink } from '../utils/helpers.js';
+import { cleanDisplayName, formatChannelLink, formatUserLink } from '../utils/helpers.js';
 
 export default {
   name: 'messageDelete',
@@ -40,9 +41,10 @@ if (!message.guild) return;
     let deletedBy = 'Unknown';
     let deletionReason = '';
 
-    const formatUser = (id) => {
-      if (!id) return 'Unknown';
-      return `<@${id}> (\`${id}\`)`;
+    const formatUser = (userOrId) => {
+      if (!userOrId) return 'Unknown';
+      const id = typeof userOrId === 'object' ? userOrId.id : userOrId;
+      return `${formatUserLink(userOrId, message.guild)} (\`${id}\`)`;
     };
 
     if (!message.author) {
@@ -57,26 +59,26 @@ if (!message.guild) return;
           const deleteLog = auditLogs.entries.first();
           if (deleteLog) {
             const { executor, target, createdTimestamp, extra, reason } = deleteLog;
-            if (target && target.id === message.author.id && extra.channel.id === message.channel.id && createdTimestamp > (Date.now() - 5000)) {
+            if (target && target.id === message.author.id && extra?.channel?.id === message.channel.id && createdTimestamp > (Date.now() - 5000)) {
               if (executor.id === message.client.user.id) {
-                deletedBy = `${formatUser(executor.id)} (Auto-Moderation / Blacklist)`;
+                deletedBy = `${formatUser(executor)} (Auto-Moderation / Blacklist)`;
               } else if (executor.bot) {
-                deletedBy = `${formatUser(executor.id)} (Bot)`;
+                deletedBy = `${formatUser(executor)} (Bot)`;
               } else {
-                deletedBy = `${formatUser(executor.id)}`;
+                deletedBy = `${formatUser(executor)}`;
               }
               if (reason) deletionReason = `\n-# **Reason:** ${reason}`;
             } else {
-              deletedBy = `${formatUser(message.author.id)} (Self-Deleted)`;
+              deletedBy = `${formatUser(message.author)} (Self-Deleted)`;
             }
           } else {
-            deletedBy = `${formatUser(message.author.id)} (Self-Deleted)`;
+            deletedBy = `${formatUser(message.author)} (Self-Deleted)`;
           }
         } else {
-          deletedBy = `${formatUser(message.author.id)} (Self-Deleted / Missing Audit Perms)`;
+          deletedBy = `${formatUser(message.author)} (Self-Deleted / Missing Audit Perms)`;
         }
       } catch (e) {
-        deletedBy = `${formatUser(message.author.id)} (Self-Deleted / Unknown)`;
+        deletedBy = `${formatUser(message.author)} (Self-Deleted / Unknown)`;
       }
     }
 
@@ -88,7 +90,7 @@ if (!message.guild) return;
     const isGhostPing = hasUserMentions || hasRoleMentions || hasEveryone;
 
     const title = isGhostPing ? '<a:st_Ghost:1543537892717105212> **GHOST PING DETECTED**' : '**Message Sniped**';
-    const authorMention = message.author ? formatUser(message.author.id) : 'System';
+    const authorMention = message.author ? formatUser(message.author) : 'System';
     
     let innerComps = [];
     
@@ -120,7 +122,7 @@ if (!message.guild) return;
 
     if (isGhostPing) {
       let pinged = [];
-      if (hasUserMentions) pinged.push(...message.mentions.users.filter(u => u.id !== authorId && !u.bot).map(u => formatUser(u.id)));
+      if (hasUserMentions) pinged.push(...message.mentions.users.filter(u => u.id !== authorId && !u.bot).map(u => formatUser(u)));
       if (hasRoleMentions) pinged.push(...message.mentions.roles.map(r => `@${r.name}`));
       if (hasEveryone) pinged.push('@everyone / @here');
       
@@ -138,9 +140,9 @@ if (!message.guild) return;
                 {
                   type: 10,
                   content: `# ${getRandomHeadingGlyph()} Ghost Ping Intercepted | <a:03_tick_circle:1565665642084827206>\n` +
-                           `> -# <a:uptime:1552608831060844575> **Sender:** <@${message.author.id}> (\`${message.author.tag || message.author.id}\`)\n` +
-                           `> -# • **Target(s):** ${pinged.join(', ').substring(0, 300)}\n` +
-                           `> -# • **Deleted Content:** ${content.substring(0, 350)}`
+                           `> -# <a:uptime:1552608831060844575> **Sender:** ${formatUserLink(message.author, message.guild)} (\`${message.author.tag || message.author.id}\`)\n` +
+                           `> -# ${BULLET_EMOJI} **Target(s):** ${pinged.join(', ').substring(0, 300)}\n` +
+                           `> -# ${BULLET_EMOJI} **Deleted Content:** ${content.substring(0, 350)}`
                 },
                 { type: 14, divider: true },
                 { type: 10, content: `-# **Athena Ghost Ping Sentry \u2022 Anti-Troll Defense**` }
@@ -153,22 +155,32 @@ if (!message.guild) return;
       }
     }
 
+    if (!isServerLogModuleEnabled(message.guild.id, 'msgDeletes')) return;
+
+    const mediaBundle = await prepareDeletedMediaForMessage(message);
+    if (mediaBundle?.firstVisualUrl && !imageUrl) {
+      const existingSnipe = message.client.snipeCache.get(message.channel.id);
+      if (existingSnipe) existingSnipe.image = mediaBundle.firstVisualUrl;
+    }
+
     // Footer
     innerComps.push({ type: 14, divider: true });
     innerComps.push({ type: 10, content: `-# **Athena Diagnostic Logs**` });
 
-    let payload = {
+    const payload = {
       components: [
         { type: 17, components: innerComps }
       ],
       flags: 32768
     };
 
-    if (imageUrl) {
-      innerComps.push({ type: 14, divider: true });
-      innerComps.push({ type: 10, content: `-# **Attachment:** [View Original File](${imageUrl})` });
+    if (mediaBundle?.hasMedia) {
+      injectMediaIntoCV2Components(innerComps, mediaBundle);
+      if (mediaBundle.files.length > 0) {
+        payload.files = mediaBundle.files;
+      }
     }
 
-    logServerEvent(message.guild, 'msgDeletes', payload);
+    await logServerEvent(message.guild, 'msgDeletes', payload);
   }
 };

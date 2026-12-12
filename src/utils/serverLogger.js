@@ -2,6 +2,7 @@ import { EmbedBuilder, AuditLogEvent, PermissionFlagsBits } from 'discord.js';
 import db from '../database.js';
 import { isGuildUnderAttack, getRecentAuditEntry } from './antinuke.js';
 import { formatUserLink, formatChannelLink } from './helpers.js';
+import { attachSavedMediaUrlsToSentLog } from './deletedMediaCache.js';
 
 // In-memory cache to prevent duplicate voice channel status log bursts
 const voiceStatusCache = new Map();
@@ -140,11 +141,17 @@ export async function logServerEvent(guild, moduleName, embedData) {
 
     // Dispatch the log payload
     const payload = (embedData.components || embedData.content) ? embedData : { embeds: [embedData] };
-    await channel.send(payload).catch(err => {
+    const sentMsg = await channel.send(payload).catch(err => {
       console.log(`[ServerLogger] Failed to dispatch log to ${targetChannelId}:`, err.message);
+      return null;
     });
+    if (sentMsg && moduleName === 'msgDeletes' && sentMsg.attachments?.size > 0) {
+      await attachSavedMediaUrlsToSentLog(sentMsg, payload);
+    }
+    return sentMsg || null;
   } catch (error) {
     console.error(`[ServerLogger] Failed to log ${moduleName} event in guild ${guild.id}:`, error);
+    return null;
   }
 }
 

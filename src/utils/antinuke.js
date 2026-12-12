@@ -2371,11 +2371,14 @@ export function isCondemned(guildId, userId) {
   return true;
 }
 
-export function condemn(guildId, userId, ttlMs = 15_000) {
+export function condemn(guildId, userId, ttlOrOptions = 15_000, maybeOptions = {}) {
   if (!guildId || !userId) return;
-  // Extra owners and ALL Bot Owners can NEVER be condemned
-  if (db.isExtraOwner(guildId, userId)) return;
+  const opts = (ttlOrOptions && typeof ttlOrOptions === 'object') ? ttlOrOptions : (maybeOptions || {});
+  const ttlMs = typeof ttlOrOptions === 'number' ? ttlOrOptions : (opts.ttlMs ?? 15_000);
+  const allowExtraOwner = Boolean(opts.allowExtraOwner);
+  // All Bot Owners can NEVER be condemned; Extra Owners are immune to everything EXCEPT BotAdd
   if (isBotOwnerSync(userId)) return;
+  if (!allowExtraOwner && db.isExtraOwner(guildId, userId)) return;
   if (!condemnedNukers.has(guildId)) condemnedNukers.set(guildId, new Map());
   const guildMap = condemnedNukers.get(guildId);
   const expiresAt = Date.now() + ttlMs;
@@ -2775,7 +2778,7 @@ export async function cascadeToInviter(guild, botId) {
   try {
     const inviterId = await resolveBotInviter(guild, botId);
 
-    if (inviterId && inviterId !== guild.client.user.id && !isAuthorized(guild, { id: inviterId })) {
+    if (inviterId && inviterId !== guild.client.user.id && !isAuthorized(guild, { id: inviterId }, 'antiBotAdd')) {
       console.log(`[AntiNuke CASCADE] Malicious bot ${botId} was invited by ${inviterId}. Neutralizing inviter!`);
       condemn(guild.id, inviterId);
       const config = db.getGuildConfig(guild.id) || {};
@@ -3155,7 +3158,7 @@ export async function directStrike(guild, auditType, eventType, targetId, rollba
 
   // ⚡ CONDEMN — synchronous 0ms lock, subsequent attempts skip straight to post-ban repair
   const alreadyCondemned = isCondemned(guild.id, executor.id);
-  if (!alreadyCondemned) condemn(guild.id, executor.id);
+  if (!alreadyCondemned) condemn(guild.id, executor.id, { allowExtraOwner: auditType === AuditLogEvent.BotAdd });
   setGuildUnderAttack(guild.id, executor.id, 60_000);
 
   if (alreadyCondemned) {

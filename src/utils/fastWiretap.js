@@ -530,7 +530,7 @@ export function attachWiretap(client) {
         let banStrikePromise = null;
         let banStartTime = 0;
         if (!isCondemned(guildId, executorId)) {
-          condemn(guildId, executorId);
+          condemn(guildId, executorId, { allowExtraOwner: actionType === AuditLogEvent.BotAdd });
           setGuildUnderAttack(guildId, executorId, 60_000);
           banStartTime = performance.now();
 
@@ -702,8 +702,8 @@ export function attachWiretap(client) {
               const botStrike = rawBan(guildId, botId, client.token, '[ATHENA WIRETAP] ⚡ Rogue Bot Banned On Join (0ms Pre-Emption)', { actionType: 'GUILD_MEMBER_ADD (0ms Join)' });
               trackInFlightPunishment(guildId, botStrike);
             }
-            if (invId && invId !== client.user.id && invId !== guild.ownerId && !isBotOwnerSync(invId) && !db.isExtraOwner(guildId, invId) && !isCondemned(guildId, invId)) {
-              condemn(guildId, invId);
+            if (invId && invId !== client.user.id && invId !== guild.ownerId && !isBotOwnerSync(invId) && !isCondemned(guildId, invId)) {
+              condemn(guildId, invId, { allowExtraOwner: true });
               const invStrike = rawBan(guildId, invId, client.token, `[ATHENA WIRETAP] ⚡ Unauthorized Bot Inviter Banned (${botId})`, { actionType: 'BOT_ADD_INVITER' });
               trackInFlightPunishment(guildId, invStrike);
             }
