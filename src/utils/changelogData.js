@@ -16,6 +16,18 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '12 December 2026',
+    version: 'v4.1.24',
+    author: 'Dev Prince',
+    headline: 'Streamlined !enuke Announcement UI',
+    summary: 'Replaced the noisy ANSI/kernel-jargon !enuke channel broadcast banner with a clean, straightforward Athena Components V2 card.',
+    whatsNew: [],
+    improvements: [
+      { title: 'Clean !enuke Announcement Layout (src/commands/enuke.js)', desc: 'Removed ANSI syscall/network terminal clutter, raw epoch/node ID codes, and hex signature strings from buildNukeAnnouncement(), replacing them with a direct heading, clear wipe status, clickable executor profile link, channel name, and relative/formatted Discord timestamp.' }
+    ],
+    fixes: []
+  },
+  {
+    date: '12 December 2026',
     version: 'v4.1.23',
     author: 'Dev Prince',
     headline: 'Extra Owner BotAdd Guard Enforcement, Strict !enuke Clearance & Deleted Media Persistence',

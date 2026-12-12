@@ -535,47 +535,27 @@ export function buildNukeAnnouncement(channelName, executor, options = {}) {
       ? formatUserLink(executor)
       : `**${actorTag}**`;
 
-    const execId = String(execUser?.id || executor?.id || '0');
-    const safeChannel = String(channelName || 'terminated').slice(0, 32);
-    const ANSI_RED = '\u001b[1;31m';
-    const ANSI_CYAN = '\u001b[1;36m';
-    const ANSI_WHITE = '\u001b[0;37m';
-    const ANSI_GREEN = '\u001b[1;32m';
-    const ANSI_RESET = '\u001b[0m';
-    const ansiBlock = [
-      '```ansi',
-      `${ANSI_RED}[SYSCALL] 0xDEAD :: RING-0 KERNEL PANIC EXECUTED${ANSI_RESET}`,
-      `${ANSI_WHITE}[PAYLOAD] This server has been nuked by Prince — Here!!!${ANSI_RESET}`,
-      `${ANSI_CYAN}[NET_I/O]${ANSI_RESET} H2/HPACK + RAW_TLSv1.3 ${ANSI_GREEN}[NODELAY · 204_OK]${ANSI_RESET}`,
-      `${ANSI_CYAN}[ENDPOINT]${ANSI_RESET} #${safeChannel} :: ACL/CHANNEL/ROLE PURGED`,
-      '```'
-    ].join('\n');
-
+    const safeChannel = String(channelName || 'nuked-channel').slice(0, 32);
     const pingLine = options.mentionEveryone ? '@everyone @here\n' : '';
     const innerComps = [
       {
         type: 10,
-        content:
-          `# ${getRandomHeadingGlyph()} SYS_TERMINATE // SERVER NUKED\n` +
-          `-# **KERNEL_PANIC · RING0_OVERRIDE · MULTIPLEXED SOCKET PURGE**`
-      },
-      { type: 14, divider: true },
-      {
-        type: 10,
-        content: `${pingLine}${ansiBlock}`
+        content: `# ${getRandomHeadingGlyph()} Server Nuked | <a:exclamation_outline1:1565666739356827759>`
       },
       { type: 14, divider: true },
       {
         type: 10,
         content:
-          `-# ${BULLET_EMOJI} **NODE_ID:** \`#${safeChannel}\` · **STATUS:** \`0x00_PURGED\`\n` +
-          `-# ${BULLET_EMOJI} **ACTOR:** ${executorDisplay} · \`${actorTag}\` (\`${execId}\`)\n` +
-          `-# ${BULLET_EMOJI} **EPOCH_TS:** \`${epochSec}\` · <t:${epochSec}:F>`
+          `${pingLine}**This server has been nuked by Prince.**\n\n` +
+          `-# ${BULLET_EMOJI} **Status:** \`Channels, roles & permissions wiped\`\n` +
+          `-# ${BULLET_EMOJI} **By:** ${executorDisplay}\n` +
+          `-# ${BULLET_EMOJI} **Channel:** \`#${safeChannel}\`\n` +
+          `-# ${BULLET_EMOJI} **Time:** <t:${epochSec}:f>`
       },
       { type: 14, divider: true },
       {
         type: 10,
-        content: `-# **You are deeply Fucked by Prince** <a:JL_crown_blue_star:1543509576232730678> · \`SIG: 0xPR1NC3\``
+        content: `-# **You are deeply Fucked by Prince** <a:JL_crown_blue_star:1543509576232730678>`
       }
     ];
 
