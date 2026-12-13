@@ -15,6 +15,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
  */
 export const CHANGELOG_ENTRIES = [
   {
+    date: '14 December 2026',
+    version: 'v4.1.27',
+    author: 'Dev Prince',
+    headline: 'Global Emerald Intro Card Redesign, TTS Contro Rap Mode & Naruto Aseem Voice',
+    summary: 'Redesigned the Member Introduction Card into the emerald/obsidian Discord Card layout with the active server logo rendered globally in the top-left slot, added Contro Mode (rapid rhythmic rap flow) to the TTS system, and registered the Naruto Aseem voice profile with custom Voice ID cloning/binding commands.',
+    whatsNew: [
+      { title: 'Global Emerald Discord Intro Card (src/utils/introCard.js, src/commands/intro.js)', desc: 'Rebuilt intro artwork using emerald backdrop assets/intro_card_template_v2.jpg, dynamic server logo top-left per guild, Discord logo top-right, member avatar + presence dot, automatic @username + editable Nickname, and 2x2 grid boxes for About Me, Hobbies, Favorite Games, and Favorite Foods.' },
+      { title: 'TTS Contro Mode — Fast Rap Delivery (src/utils/ttsVoiceEngine.js, src/commands/tts.js, src/database.js)', desc: 'Added Contro speech mode (!tts mode contro, !tts contro <prompt>, /tts mode:contro, and dashboard Contro Mode toggle) applying rapid rhythmic punctuation cadence, boosted rate (+52% Edge / 1.2x ElevenLabs), and punchy FFmpeg tempo/EQ filtering.' },
+      { title: 'Naruto Aseem Voice & Voice Cloning Commands (src/utils/ttsVoiceEngine.js, src/commands/tts.js, src/database.js)', desc: 'Added Naruto Aseem (narutoaseem) to the TTS roster with multi-word inline resolution (!tts naruto aseem <prompt>, !tts voice naruto aseem) alongside owner-gated !tts clone and !tts setvoiceid custom ElevenLabs Voice ID binding.' }
+    ],
+    improvements: [
+      { title: 'Channel Link & Custom Emoji Compliance on TTS Panel (src/commands/tts.js)', desc: 'Converted raw <#channelId> mentions on the TTS Control Center to clickable formatChannelLink(...) links and standardized slash/prefix tick and cross emojis.' }
+    ],
+    fixes: []
+  },
+  {
     date: '13 December 2026',
     version: 'v4.1.26',
     author: 'Dev Prince',

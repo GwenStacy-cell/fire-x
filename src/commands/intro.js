@@ -105,8 +105,8 @@ export function buildIntroPanelPayload(guild, cfg = {}) {
         type: 10,
         content:
           `# ${getRandomHeadingGlyph()} Community Introductions | ${TICK_EMOJI}\n` +
-          `> -# ${UPTIME_EMOJI} Introduce yourself to **${guild.name}** with a quick **1-step card** — your answers render into a custom profile artwork featuring your avatar.\n\n` +
-          `> ${BULLET_EMOJI} **5 Quick Fields:** \`Name\` · \`Age & Pronouns\` · \`Birthday\` · \`Interests & Games\` · \`One-Line Vibe\`\n` +
+          `> -# ${UPTIME_EMOJI} Introduce yourself to **${guild.name}** with a quick **1-step card** — your answers render into a **${guild.name}** Discord profile card featuring your server logo & avatar.\n\n` +
+          `> ${BULLET_EMOJI} **5 Quick Fields:** \`Nickname\` · \`About Me\` · \`Hobbies\` · \`Favorite Games\` · \`Favorite Foods\`\n` +
           `> ${BULLET_EMOJI} **Saved Profiles:** \`${totalIntros}\` member${totalIntros === 1 ? '' : 's'} introduced`
       },
       { type: 14, divider: true },
@@ -166,7 +166,7 @@ export async function buildIntroSetupPanel(guild, notice = null) {
     `> ${BULLET_EMOJI} **Intro Channel:** ${chDisplay}\n` +
     `> ${BULLET_EMOJI} **Auto-Sticky Panel:** \`${stickyOn ? 'Enabled (stays at bottom)' : 'Disabled'}\`\n` +
     `> ${BULLET_EMOJI} **Member Cards Created:** \`${totalIntros}\`\n` +
-    `> ${BULLET_EMOJI} **Questions Asked:** \`Name\`, \`Age & Pronouns\`, \`Birthday\`, \`Interests & Games\`, \`One-Line Vibe\``;
+    `> ${BULLET_EMOJI} **Questions Asked:** \`Nickname\`, \`About Me\`, \`Hobbies\`, \`Favorite Games\`, \`Favorite Foods\``;
 
   const container = {
     type: 17,
@@ -243,20 +243,33 @@ export function buildIntroShowcasePayload(guild, targetUserOrMember, entry, pngB
  */
 export async function renderMemberIntroBuffer(guild, memberOrUser, entry) {
   const user = memberOrUser?.user || memberOrUser;
-  const member = memberOrUser?.joinedTimestamp ? memberOrUser : await guild.members?.fetch?.(user.id).catch(() => null);
-  const avatarUrl = (member || user)?.displayAvatarURL?.({ extension: 'png', size: 256 }) || null;
+  const member = memberOrUser?.joinedTimestamp ? memberOrUser : await guild?.members?.fetch?.(user?.id).catch(() => null);
+  const avatarUrl = (member || user)?.displayAvatarURL?.({ extension: 'png', size: 512 }) || null;
+  const guildIconUrl = guild?.iconURL?.({ extension: 'png', size: 256 }) || null;
   const displayName = cleanDisplayName(member?.displayName || user?.globalName || user?.username || entry?.name || 'Member');
+  const nickname = cleanDisplayName(entry?.name || displayName);
   const username = user?.username || cleanDisplayName(entry?.name || 'member').toLowerCase().replace(/\s+/g, '');
+  const presenceStatus = member?.presence?.status || 'online';
+
+  // Graceful fallback for existing saved cards migrated from previous schema
+  const about = entry?.about || entry?.vibe || '';
+  const hobbies = entry?.hobbies || entry?.interests || '';
+  const games = entry?.games || '';
+  const foods = entry?.foods || '';
 
   return await generateIntroCard({
+    guildName: guild?.name || 'Discord Server',
+    guildIconUrl,
+    nickname,
     displayName,
+    name: nickname,
     username,
     avatarUrl,
-    name: entry?.name || displayName,
-    agePronouns: entry?.agePronouns || '',
-    birthday: entry?.birthday || '',
-    interests: entry?.interests || '',
-    vibe: entry?.vibe || '',
+    presenceStatus,
+    about,
+    hobbies,
+    games,
+    foods,
     joinedLabel: formatJoinDate(member?.joinedTimestamp || entry?.joinedAt || Date.now()),
     memberNumber: estimateMemberNumber(guild, member)
   });
@@ -271,8 +284,8 @@ function buildIntroModal(existing = null, defaultName = '') {
     new ActionRowBuilder().addComponents(
       new TextInputBuilder()
         .setCustomId('intro_name')
-        .setLabel('Name or Nickname')
-        .setPlaceholder('How should everyone call you?')
+        .setLabel('Nickname')
+        .setPlaceholder('Your server nickname or what everyone should call you')
         .setStyle(TextInputStyle.Short)
         .setRequired(true)
         .setMaxLength(28)
@@ -280,43 +293,43 @@ function buildIntroModal(existing = null, defaultName = '') {
     ),
     new ActionRowBuilder().addComponents(
       new TextInputBuilder()
-        .setCustomId('intro_age_pronouns')
-        .setLabel('Age & Pronouns (Optional)')
-        .setPlaceholder('e.g. 19 • He/Him or She/Her')
-        .setStyle(TextInputStyle.Short)
-        .setRequired(false)
-        .setMaxLength(28)
-        .setValue(String(existing?.agePronouns || '').slice(0, 28))
-    ),
-    new ActionRowBuilder().addComponents(
-      new TextInputBuilder()
-        .setCustomId('intro_birthday')
-        .setLabel('Birthday (Optional)')
-        .setPlaceholder('e.g. 28 Nov')
-        .setStyle(TextInputStyle.Short)
-        .setRequired(false)
-        .setMaxLength(20)
-        .setValue(String(existing?.birthday || '').slice(0, 20))
-    ),
-    new ActionRowBuilder().addComponents(
-      new TextInputBuilder()
-        .setCustomId('intro_interests')
-        .setLabel('Interests, Hobbies or Fav Games')
-        .setPlaceholder('e.g. Valorant, Anime, Music & Late Night VC')
-        .setStyle(TextInputStyle.Short)
+        .setCustomId('intro_about')
+        .setLabel('About Me')
+        .setPlaceholder('A few words about you, your vibe, or what brings you here...')
+        .setStyle(TextInputStyle.Paragraph)
         .setRequired(true)
-        .setMaxLength(75)
-        .setValue(String(existing?.interests || '').slice(0, 75))
+        .setMaxLength(160)
+        .setValue(String(existing?.about || existing?.vibe || '').slice(0, 160))
     ),
     new ActionRowBuilder().addComponents(
       new TextInputBuilder()
-        .setCustomId('intro_vibe')
-        .setLabel('One-Line Vibe or Invited By (Optional)')
-        .setPlaceholder('Short tagline or who invited you here...')
+        .setCustomId('intro_hobbies')
+        .setLabel('Hobbies (Comma separated)')
+        .setPlaceholder('e.g. Gaming, Anime, Music, Voice Chats')
         .setStyle(TextInputStyle.Short)
         .setRequired(false)
-        .setMaxLength(85)
-        .setValue(String(existing?.vibe || '').slice(0, 85))
+        .setMaxLength(90)
+        .setValue(String(existing?.hobbies || existing?.interests || '').slice(0, 90))
+    ),
+    new ActionRowBuilder().addComponents(
+      new TextInputBuilder()
+        .setCustomId('intro_games')
+        .setLabel('Favorite Games (Comma separated)')
+        .setPlaceholder('e.g. Valorant, GTA V, BGMI, Minecraft')
+        .setStyle(TextInputStyle.Short)
+        .setRequired(false)
+        .setMaxLength(90)
+        .setValue(String(existing?.games || '').slice(0, 90))
+    ),
+    new ActionRowBuilder().addComponents(
+      new TextInputBuilder()
+        .setCustomId('intro_foods')
+        .setLabel('Favorite Foods (Comma separated)')
+        .setPlaceholder('e.g. Biryani, Ramen, Pizza')
+        .setStyle(TextInputStyle.Short)
+        .setRequired(false)
+        .setMaxLength(90)
+        .setValue(String(existing?.foods || '').slice(0, 90))
     )
   );
 
@@ -458,10 +471,10 @@ export async function handleIntroInteraction(interaction) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => null);
 
     const name = interaction.fields.getTextInputValue('intro_name')?.trim() || cleanDisplayName(interaction.member?.displayName || interaction.user.username);
-    const agePronouns = interaction.fields.getTextInputValue('intro_age_pronouns')?.trim() || '';
-    const birthday = interaction.fields.getTextInputValue('intro_birthday')?.trim() || '';
-    const interests = interaction.fields.getTextInputValue('intro_interests')?.trim() || '';
-    const vibe = interaction.fields.getTextInputValue('intro_vibe')?.trim() || '';
+    const about = interaction.fields.getTextInputValue('intro_about')?.trim() || '';
+    const hobbies = interaction.fields.getTextInputValue('intro_hobbies')?.trim() || '';
+    const games = interaction.fields.getTextInputValue('intro_games')?.trim() || '';
+    const foods = interaction.fields.getTextInputValue('intro_foods')?.trim() || '';
 
     const cfg = db.getIntroConfig(guild.id) || {};
     const boundChannel = cfg.channelId ? await resolveTargetChannelById(guild, cfg.channelId) : null;
@@ -470,10 +483,10 @@ export async function handleIntroInteraction(interaction) {
     const entry = db.setMemberIntro(guild.id, interaction.user.id, {
       userId: interaction.user.id,
       name,
-      agePronouns,
-      birthday,
-      interests,
-      vibe,
+      about,
+      hobbies,
+      games,
+      foods,
       joinedAt: interaction.member?.joinedTimestamp || Date.now()
     });
 
@@ -716,8 +729,8 @@ export const commands = [
 
       const introChannel = cfg?.channelId ? await resolveTargetChannelById(guild, cfg.channelId) : null;
       const desc =
-        `> -# ${UPTIME_EMOJI} Click below to fill out your **5-field intro** in one clean popup and generate your custom **${guild.name}** card artwork with your avatar!\n\n` +
-        `> ${BULLET_EMOJI} **Questions:** \`Name\` · \`Age & Pronouns\` · \`Birthday\` · \`Interests & Games\` · \`One-Line Vibe\`\n` +
+        `> -# ${UPTIME_EMOJI} Click below to fill out your **5-field intro** in one clean popup and generate your **${guild.name}** Discord profile card!\n\n` +
+        `> ${BULLET_EMOJI} **Questions:** \`Nickname\` · \`About Me\` · \`Hobbies\` · \`Favorite Games\` · \`Favorite Foods\`\n` +
         (introChannel ? `> ${BULLET_EMOJI} **Showcase Channel:** ${formatChannelLink(introChannel, guild)}\n` : '') +
         `> ${BULLET_EMOJI} **Your Card:** \`${existing ? 'Saved (Ready to view or update)' : 'Not Created Yet'}\``;
 

@@ -3654,17 +3654,41 @@ class Database {
   }
 
   getTtsPrefs(userId) {
-    if (!this.cache.tts) this.cache.tts = { users: {}, autoTts: {} };
+    if (!this.cache.tts) this.cache.tts = { users: {}, autoTts: {}, autoVc: {}, customVoices: {} };
     if (!this.cache.tts.users[userId]) {
-      this.cache.tts.users[userId] = { lang: 'en' };
+      this.cache.tts.users[userId] = { lang: 'en', mode: 'normal' };
+    } else if (!this.cache.tts.users[userId].mode) {
+      this.cache.tts.users[userId].mode = 'normal';
     }
     return this.cache.tts.users[userId];
   }
 
   updateTtsPrefs(userId, prefs) {
-    if (!this.cache.tts) this.cache.tts = { users: {}, autoTts: {} };
+    if (!this.cache.tts) this.cache.tts = { users: {}, autoTts: {}, autoVc: {}, customVoices: {} };
     this.cache.tts.users[userId] = { ...this.getTtsPrefs(userId), ...prefs };
+    this._touchDomain?.('tts');
     this.save();
+  }
+
+  getCustomTtsVoiceId(voiceKey) {
+    const key = String(voiceKey || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!key) return null;
+    return this.cache.tts?.customVoices?.[key] || null;
+  }
+
+  setCustomTtsVoiceId(voiceKey, elevenLabsVoiceId) {
+    const key = String(voiceKey || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!key) return null;
+    if (!this.cache.tts) this.cache.tts = { users: {}, autoTts: {}, autoVc: {}, customVoices: {} };
+    if (!this.cache.tts.customVoices) this.cache.tts.customVoices = {};
+    if (!elevenLabsVoiceId) {
+      delete this.cache.tts.customVoices[key];
+    } else {
+      this.cache.tts.customVoices[key] = String(elevenLabsVoiceId).trim();
+    }
+    this._touchDomain?.('tts');
+    this.flushSync();
+    return this.cache.tts.customVoices[key] || null;
   }
 
   getAutoTtsUsers(guildId) {

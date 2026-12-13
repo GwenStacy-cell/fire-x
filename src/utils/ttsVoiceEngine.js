@@ -5,6 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
+import { BULLET_EMOJI } from './emojis.js';
 
 export const DEFAULT_ELEVENLABS_KEY = 'sk_845276d5fc9bc469f741269cf184beb48a9d44e03c104e04';
 
@@ -275,8 +276,41 @@ export const CELEBRITY_VOICES = {
     baseLang: 'en-US',
     description: 'Cute, energetic high-tech anime tactical AI operator voice with clean communication filter',
     filter: 'equalizer=f=3200:t=q:w=1.2:g=4,equalizer=f=8000:t=q:w=1.5:g=3,acompressor=threshold=-12dB:ratio=3:attack=10:release=70'
+  },
+
+  // --- CUSTOM & CREATOR VOICES ---
+  narutoaseem: {
+    id: 'narutoaseem',
+    aliases: ['narutoaseem', 'aseem', 'naruto_aseem', 'aseemnaruto'],
+    name: 'Naruto Aseem',
+    category: 'Custom & Creator Voices',
+    elevenLabsVoiceId: process.env.NARUTO_ASEEM_VOICE_ID || 'ErXwobaYiN019PkySvjV',
+    neuralVoice: 'en-IN-PrabhatNeural',
+    pitch: '+2Hz',
+    rate: '+4%',
+    baseLang: 'en-IN',
+    description: 'Naruto Aseem creator voice profile (supports live cloned ElevenLabs Voice ID binding)',
+    filter: 'highpass=f=85,equalizer=f=220:t=q:w=1.4:g=4.5,equalizer=f=2600:t=q:w=1.3:g=4,acompressor=threshold=-13dB:ratio=3.5:attack=10:release=70'
   }
 };
+
+export const CONTRO_RAP_ELEVEN_FILTER =
+  'atempo=1.38,highpass=f=95,equalizer=f=180:t=q:w=1.4:g=4.5,equalizer=f=3400:t=q:w=1.2:g=5.5,acompressor=threshold=-14dB:ratio=6:attack=3:release=35,alimiter=limit=0.95';
+export const CONTRO_RAP_EDGE_FILTER =
+  'atempo=1.22,highpass=f=95,equalizer=f=180:t=q:w=1.4:g=4.5,equalizer=f=3400:t=q:w=1.2:g=5.5,acompressor=threshold=-14dB:ratio=6:attack=3:release=35,alimiter=limit=0.95';
+
+/**
+ * Normalizes prompt punctuation so Contro Mode raps smoothly at high velocity without awkward long pauses.
+ */
+export function formatControRapText(text = '') {
+  const cleaned = String(text || '')
+    .replace(/[\r\n]+/g, ', ')
+    .replace(/\.{2,}/g, ', ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  return cleaned;
+}
 
 /**
  * Resolves user voice input to a canonical voice object.
@@ -292,6 +326,78 @@ export function resolveVoice(input) {
     }
   }
   return null;
+}
+
+/**
+ * Resolves either a 2-word voice name (e.g. "naruto aseem") or 1-word voice alias from prefix args.
+ */
+export function resolveMultiTokenVoice(args = []) {
+  if (!Array.isArray(args) || args.length === 0) return { voice: null, consumed: 0 };
+  if (args.length >= 2) {
+    const twoWord = resolveVoice(`${args[0] || ''} ${args[1] || ''}`);
+    if (twoWord) return { voice: twoWord, consumed: 2 };
+  }
+  const oneWord = resolveVoice(args[0]);
+  if (oneWord) return { voice: oneWord, consumed: 1 };
+  return { voice: null, consumed: 0 };
+}
+
+/**
+ * Clones a voice sample directly into ElevenLabs Instant Voice Cloning when API key has voices_write.
+ */
+export async function cloneElevenLabsVoice({
+  name = 'Naruto Aseem',
+  filePath = null,
+  audioBuffer = null,
+  filename = 'voice_sample.mp3',
+  description = 'Custom cloned voice for Athena Prime TTS'
+} = {}) {
+  const apiKey = process.env.ELEVENLABS_API_KEY || process.env.AI_VOICE_API_KEY || DEFAULT_ELEVENLABS_KEY;
+  if (!apiKey) {
+    return { ok: false, status: 400, error: 'Missing ElevenLabs API key.' };
+  }
+
+  let buf = audioBuffer;
+  if (!buf && filePath && fs.existsSync(filePath)) {
+    buf = await fs.promises.readFile(filePath);
+  }
+  if (!buf || !buf.length) {
+    return { ok: false, status: 400, error: 'No audio sample buffer or file found to clone.' };
+  }
+
+  const lowerName = String(filename || 'sample.mp3').toLowerCase();
+  const mime = lowerName.endsWith('.wav') ? 'audio/wav' : lowerName.endsWith('.ogg') ? 'audio/ogg' : 'audio/mpeg';
+
+  const form = new FormData();
+  form.append('name', String(name).slice(0, 60));
+  form.append('description', String(description).slice(0, 200));
+  form.append('remove_background_noise', 'true');
+  form.append('files', new Blob([buf], { type: mime }), filename);
+
+  const response = await fetch('https://api.elevenlabs.io/v1/voices/add', {
+    method: 'POST',
+    headers: { 'xi-api-key': apiKey },
+    body: form
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    const missingPerm = /missing_permissions|voices_write/i.test(errText);
+    return {
+      ok: false,
+      status: response.status,
+      missingPermission: missingPerm,
+      error: errText || `HTTP ${response.status}`
+    };
+  }
+
+  const data = await response.json().catch(() => ({}));
+  return {
+    ok: Boolean(data?.voice_id),
+    status: response.status,
+    voiceId: data?.voice_id || null,
+    name
+  };
 }
 
 /**
@@ -338,11 +444,16 @@ async function applyAudioFilter(inputBuffer, filterString) {
 /**
  * Synthesizes voice audio using ElevenLabs Flash v2.5 API.
  */
-async function generateElevenLabsAudio(text, voice) {
+async function generateElevenLabsAudio(text, voice, options = {}) {
   const apiKey = process.env.ELEVENLABS_API_KEY || process.env.AI_VOICE_API_KEY || DEFAULT_ELEVENLABS_KEY;
   if (!apiKey) return null;
 
-  const targetVoiceId = voice?.elevenLabsVoiceId || 'ErXwobaYiN019PkySvjV';
+  const isContro = options?.mode === 'contro';
+  const targetVoiceId = options?.clonedVoiceId || voice?.elevenLabsVoiceId || 'ErXwobaYiN019PkySvjV';
+
+  const voiceSettings = isContro
+    ? { stability: 0.35, similarity_boost: 0.85, style: 0.45, use_speaker_boost: true, speed: 1.2 }
+    : { stability: 0.5, similarity_boost: 0.85 };
 
   const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${targetVoiceId}`, {
     method: 'POST',
@@ -353,10 +464,7 @@ async function generateElevenLabsAudio(text, voice) {
     body: JSON.stringify({
       text: text.slice(0, 500).trim(),
       model_id: 'eleven_flash_v2_5',
-      voice_settings: {
-        stability: 0.5,
-        similarity_boost: 0.85
-      }
+      voice_settings: voiceSettings
     })
   });
 
@@ -371,14 +479,15 @@ async function generateElevenLabsAudio(text, voice) {
 /**
  * Synthesizes audio using Microsoft Edge Neural Speech engine with isolated per-request clients.
  */
-async function generateMsEdgeAudio(text, voice, customLang = 'en') {
+async function generateMsEdgeAudio(text, voice, customLang = 'en', options = {}) {
   const tts = new MsEdgeTTS();
+  const isContro = options?.mode === 'contro';
   const neuralVoice = voice?.neuralVoice || (customLang === 'en-IN' ? 'en-IN-PrabhatNeural' : 'en-US-JennyNeural');
   await tts.setMetadata(neuralVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
 
   const prosodyOptions = {
-    pitch: voice?.pitch || '+0Hz',
-    rate: voice?.rate || '+0%'
+    pitch: isContro ? '+3Hz' : (voice?.pitch || '+0Hz'),
+    rate: isContro ? '+52%' : (voice?.rate || '+0%')
   };
 
   const { audioStream } = tts.toStream(text, prosodyOptions);
@@ -422,30 +531,41 @@ async function generateGoogleTtsAudio(text, lang = 'en') {
 }
 
 /**
- * Generates speech audio buffer for specified text and voice profile.
+ * Generates speech audio buffer for specified text, voice profile, and delivery mode ('normal' | 'contro').
  * Automatically utilizes ElevenLabs Flash v2.5 AI Voice Cloning with fallback to Neural Speech.
  */
-export async function generateVoiceAudio(text, voiceOrCode, customLang = 'en') {
+export async function generateVoiceAudio(text, voiceOrCode, customLang = 'en', options = {}) {
   const voice = typeof voiceOrCode === 'object' ? voiceOrCode : resolveVoice(voiceOrCode);
-  const cleanText = text.slice(0, 500).trim();
+  const isContro = options?.mode === 'contro';
+  const preparedText = isContro ? formatControRapText(text) : String(text || '');
+  const cleanText = preparedText.slice(0, 500).trim();
+  if (!cleanText) throw new Error('Empty TTS text prompt');
+
+  const composeFilter = (rapFilter) => {
+    const parts = [];
+    if (voice?.filter) parts.push(voice.filter);
+    if (isContro && rapFilter) parts.push(rapFilter);
+    return parts.join(',');
+  };
+
   let rawBuffer = null;
 
   // 1. Primary: ElevenLabs Flash v2.5 AI Voice Synthesis
   try {
-    rawBuffer = await generateElevenLabsAudio(cleanText, voice);
+    rawBuffer = await generateElevenLabsAudio(cleanText, voice, options);
     if (rawBuffer && rawBuffer.length > 0) {
-      if (voice && voice.filter) {
-        return await applyAudioFilter(rawBuffer, voice.filter);
-      }
-      return rawBuffer;
+      const composite = composeFilter(CONTRO_RAP_ELEVEN_FILTER);
+      return composite ? await applyAudioFilter(rawBuffer, composite) : rawBuffer;
     }
   } catch (err) {
     console.warn('[ttsVoiceEngine] ElevenLabs synthesis notice:', err.message);
   }
 
   // 2. Secondary: Microsoft Edge Neural Speech
+  let usedEdge = false;
   try {
-    rawBuffer = await generateMsEdgeAudio(cleanText, voice, customLang);
+    rawBuffer = await generateMsEdgeAudio(cleanText, voice, customLang, options);
+    usedEdge = true;
   } catch (err) {
     // Graceful fallback to Google TTS when Edge TTS encounters WebSocket issues
     const fallbackLang = voice?.baseLang || customLang || 'en';
@@ -457,8 +577,9 @@ export async function generateVoiceAudio(text, voiceOrCode, customLang = 'en') {
     }
   }
 
-  if (voice && voice.filter && rawBuffer) {
-    return await applyAudioFilter(rawBuffer, voice.filter);
+  const fallbackFilter = composeFilter(usedEdge ? CONTRO_RAP_EDGE_FILTER : CONTRO_RAP_ELEVEN_FILTER);
+  if (fallbackFilter && rawBuffer) {
+    return await applyAudioFilter(rawBuffer, fallbackFilter);
   }
 
   return rawBuffer;
@@ -478,7 +599,7 @@ export function buildVoiceListContainer(prefix = '!') {
   for (const [catName, voices] of Object.entries(categories)) {
     let catContent = `### **${catName}**\n`;
     for (const v of voices) {
-      catContent += `-# • **${v.name}** (\`${v.id}\`): *${v.description}*\n`;
+      catContent += `-# ${BULLET_EMOJI} **${v.name}** (\`${v.id}\`): *${v.description}*\n`;
     }
     sections.push(catContent.trim());
   }
@@ -492,8 +613,10 @@ export function buildVoiceListContainer(prefix = '!') {
           `# Athena Voice Studio // Celebrity & Neural Roster | <a:03_tick_circle:1565665642084827206>\n` +
           `-# High-fidelity AI speech synthesis powered by ElevenLabs Flash v2.5 & Neural Voice Modeling.\n\n` +
           `> -# **__Engine Status:__** \`ElevenLabs Flash v2.5 AI Engine (Active)\`\n` +
-          `> -# **__How to Set Your Voice:__** \`${prefix}ttsvoice <name>\` or \`${prefix}tts voice <name>\` (e.g. \`${prefix}ttsvoice trump\`)\n` +
-          `> -# **__On-The-Fly Voice Speech:__** \`${prefix}tts <name> <message>\` (e.g. \`${prefix}tts mj Shamone! Hee hee!\`)\n` +
+          `> -# **__How to Set Your Voice:__** \`${prefix}ttsvoice <name>\` or \`${prefix}tts voice <name>\` (e.g. \`${prefix}ttsvoice naruto aseem\`)\n` +
+          `> -# **__On-The-Fly Speech:__** \`${prefix}tts <name> <message>\` (e.g. \`${prefix}tts naruto aseem Hello everyone!\`)\n` +
+          `> -# **__Contro Mode (Fast Rap):__** \`${prefix}tts contro <prompt>\` or \`${prefix}tts mode contro\`\n` +
+          `> -# **__Bind Cloned ElevenLabs ID:__** \`${prefix}tts clone narutoaseem\` or \`${prefix}tts setvoiceid narutoaseem <id>\`\n` +
           `> -# **__Reset to Default:__** \`${prefix}ttsvoice default\` or \`${prefix}tts voice default\``
       },
       { type: 14, divider: true },

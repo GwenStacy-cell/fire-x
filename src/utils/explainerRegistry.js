@@ -1500,34 +1500,20 @@ export const DETAILED_COMMANDS = {
     name: 'tts',
     aliases: ['voice', 'voices', 'speak', 'say'],
     category: 'Utilities & Voice Intelligence',
-    clearance: 'Public / Everyone',
-    syntax: '!tts <msg> / !tts voices / !tts voice <name> / !tts <voice> <msg> / !tts stop / !tts autovc',
-    purpose: 'Zero-latency celebrity and character Text-to-Speech voice synthesis broadcasting directly into voice channels with custom audio DSP filters.',
+    clearance: 'Public / Everyone · Bot/Server Owner (clone / setvoiceid)',
+    syntax: '!tts <msg> / !tts voices / !tts voice <name> / !tts mode <contro|normal> / !tts contro <msg> / !tts <voice> <msg> / !tts stop / !tts autovc',
+    purpose: 'Zero-latency celebrity and creator Text-to-Speech voice synthesis broadcasting directly into voice channels with ElevenLabs + Edge Neural synthesis, Contro rap delivery mode, and custom audio DSP filters.',
     architecture:
-`• **Celebrity & Character Voice Roster:**
-  - **Donald Trump (trump):** Resonant baritone, punchy cadence, aggressive pitch modulation.
-  - **Narendra Modi (modi):** Deliberate cadence, rich acoustic overtones, rhythmic inflection.
-  - **Barack Obama (obama):** Measured pacing, baritone warmth, signature rhythmic pauses.
-  - **Michael Jackson (mj):** High tenor, signature 6.2Hz vibrato filter, expressive presence.
-  - **Taylor Swift (taylor):** Bright crystal presence, acoustic warmth, signature tone.
-  - **Ariana Grande (ariana):** High soprano, gentle airy modulation, extended harmonic lift.
-  - **Sabrina Carpenter (sabrina):** Modern conversational pitch, crisp acoustic articulation.
-  - **Justin Bieber (bieber):** R&B melodic cadence, subtle vibrato, tenor resonance.
-  - **Elon Musk (elon):** Fast cadence, thoughtful pauses, tech-pitch modulation.
-  - **Darth Vader (vader):** Deep sub-bass growl, mechanical flanger, heavy resonance.
-  - **Chipmunk (chipmunk):** Ultra-high pitch shift (+8.5 semitones), energetic tempo boost.
-  - **Demon / Monster (demon):** Sub-octave growl (-9.5 semitones) with demonic chorus.
-  - **Robot / Cyber (robot):** 40Hz square-wave robotic flanger with vocoder tone.
-  - **Ghost / Spectral (ghost):** Ethereal tremolo, resonant echo, spatial spectral shimmer.
-• **Audio DSP Pipeline via FFmpeg:**
-  - Fast localized audio transformation using ffmpeg-static in sub-120ms without external API rate limits.
-  - Uses asetrate, atempo, 3-band parametric EQ, and vibrato/flanger modulation chains.
-• **Command Shortcuts & Features:**
-  - Interactive voice directory: !tts voices (Components V2 gallery).
-  - Lock your preferred default voice: !tts voice trump.
-  - Speak on-the-fly: !tts mj Shamone he he.
-  - Auto-read voice channel text: !tts autovc.`,
-    example: '!tts trump We are going to build the greatest Discord server!'
+`• **Celebrity & Creator Voice Roster (21 Voices):**
+  - Includes **Naruto Aseem** (creator Tamil/English profile with custom cloned Voice ID override support), **Donald Trump**, **Narendra Modi**, **Barack Obama**, **Michael Jackson**, **Taylor Swift**, **Ariana Grande**, **Sabrina Carpenter**, **Justin Bieber**, **Elon Musk**, **Darth Vader**, **Chipmunk**, **Demon**, **Robot**, **Ghost**, and more.
+• **Contro Mode (Fast Rap Flow):**
+  - Rapidly delivers prompts in tight rhythmic rap cadence (~1.52x+ paced cadence with punchy rap EQ & dynamic compression).
+  - Trigger via \`!tts mode contro\`, \`!tts contro <prompt>\`, \`!tts naruto aseem contro <prompt>\`, \`/tts mode:contro\`, or the dashboard **Contro Mode (Rap)** toggle button.
+• **Custom Voice Cloning & Binding:**
+  - Owner commands \`!tts clone [voice]\` (uploads sample audio via ElevenLabs \`/v1/voices/add\`) and \`!tts setvoiceid naruto aseem <Voice_ID>\` bind exact ElevenLabs clones directly in SQLite & MongoDB.
+• **Audio DSP Pipeline & VC Auto-TTS:**
+  - Localized FFmpeg filter processing (\`asetrate\`, \`atempo\`, 3-band EQ, vibrato/flanger/compressor) + \`!tts voices\`, \`!tts voice naruto aseem\`, \`!tts stop\`, \`!tts autovc\`.`,
+    example: '!tts naruto aseem contro Rapid fire beat drop across the voice channel!'
   },
 
   records: {
@@ -2756,14 +2742,14 @@ export const DETAILED_COMMANDS = {
     category: 'Community & Profiles',
     clearance: '@everyone (View/Create) · Extra Owner (Setup/Panel)',
     syntax: '!intro [create | view @user | setup #channel | config | disable]',
-    purpose: 'Streamlined 1-step community introduction system that collects 5 concise answers and renders a custom Hidden-Leaf anime intro artwork featuring the member avatar.',
+    purpose: 'Streamlined 1-step community introduction system collecting Nickname, About Me, Hobbies, Favorite Games, and Favorite Foods to render an emerald Discord intro card with the active server logo globally and the member avatar.',
     architecture:
 `• **Concise 1-Step 5-Field Modal:**
-  - Eliminates multi-page intro forms by collecting strictly Name, Age & Pronouns, Birthday, Interests & Games, and One-Line Vibe in one fast popup.
-• **Canvas Artwork Composition (assets/intro_card_template.jpg):**
-  - Clips the member circular Discord avatar directly into the top-left golden-crimson emblem wreath, renders Cinzel display typography, custom vector icons, and join order metadata.
+  - Collects Nickname (prefilled from server display name), About Me, Hobbies, Favorite Games, and Favorite Foods in one fast popup while automatically pulling the member's \`@username\`, avatar, and presence status from Discord.
+• **Global Emerald Card Composition (assets/intro_card_template_v2.jpg):**
+  - Renders the active guild's server icon dynamically in the top-left header, Discord brand badge top-right, glowing emerald portrait frame with live status indicator, and structured 2x2 chip grids for Hobbies, Favorite Games, and Favorite Foods.
 • **Persistent Sticky Channel Panel & Interactive Wave Counter:**
-  - Admins bind an #introductions channel once via ID; cards post cleanly with Wave Hello reactions and an Introduce Yourself button that pre-fills existing answers for updates.`,
+  - Admins bind an introductions channel once via ID; cards post cleanly with Wave Hello reactions and an Introduce Yourself button that pre-fills saved answers for updates.`,
     example: '!intro setup #introductions'
   },
 
