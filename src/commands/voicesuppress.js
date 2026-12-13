@@ -711,7 +711,12 @@ async function resolvePrefixTargets(message, args = []) {
 export const commands = [
   {
     name: 'voicesuppress',
-    aliases: ['suppress', 'vcsuppress', 'vs', 'suppression'],
+    aliases: [
+      'suppress', 'vcsuppress', 'suppressvc', 'suppressvoice',
+      'voicesuppression', 'vsuppression', 'suppression', 'vs',
+      'voicemute', 'mutevoice', 'quietvc', 'vcquiet',
+      'silencemic', 'shh', 'gag', 'reducevoice', 'voicelimit'
+    ],
     description: 'Suppress 1-25 users in Voice Channels (Server Mute) and Stage Channels (Suppress) via dropdown.',
     category: 'moderation',
     permissions: [PermissionFlagsBits.MuteMembers],
@@ -869,7 +874,11 @@ export const commands = [
   },
   {
     name: 'unsuppress',
-    aliases: ['unvoicesuppress', 'unvcsuppress', 'unvs'],
+    aliases: [
+      'unvoicesuppress', 'unvcsuppress', 'unsuppressvc', 'unvs',
+      'releasesuppress', 'releasevoice', 'unmutevoice', 'unquietvc',
+      'unsilencemic', 'unshh', 'ungag'
+    ],
     description: 'Release one or more users from Voice Suppression and unmute/unsuppress them in VC.',
     category: 'moderation',
     slashHidden: true,

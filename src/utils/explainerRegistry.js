@@ -1498,10 +1498,10 @@ export const DETAILED_COMMANDS = {
 
   tts: {
     name: 'tts',
-    aliases: ['voice', 'voices', 'speak', 'say'],
+    aliases: ['voice', 'voices', 'speak', 'say', 'ttsvoice', 'ttsvoices', 'contro', 'contromode', 'ttscontro', 'raptts', 'ttsmode'],
     category: 'Utilities & Voice Intelligence',
     clearance: 'Public / Everyone · Bot/Server Owner (clone / setvoiceid)',
-    syntax: '!tts <msg> / !tts voices / !tts voice <name> / !tts mode <contro|normal> / !tts contro <msg> / !tts <voice> <msg> / !tts stop / !tts autovc',
+    syntax: '!tts <msg> / !contro <msg> / !tts contro <msg> / !tts voices / !tts voice <name> / !tts mode <contro|normal> / !tts stop / !tts autovc',
     purpose: 'Zero-latency celebrity and creator Text-to-Speech voice synthesis broadcasting directly into voice channels with ElevenLabs + Edge Neural synthesis, Contro rap delivery mode, and custom audio DSP filters.',
     architecture:
 `• **Celebrity & Creator Voice Roster (21 Voices):**
@@ -2738,7 +2738,7 @@ export const DETAILED_COMMANDS = {
 
   intro: {
     name: 'intro',
-    aliases: ['introduce', 'intropanel', 'setintro', 'myintro', 'introcard'],
+    aliases: ['introduce', 'intropanel', 'setintro', 'myintro', 'introcard', 'introduction', 'introductions', 'editintro', 'viewintro', 'memberintro', 'discordcard'],
     category: 'Community & Profiles',
     clearance: '@everyone (View/Create) · Extra Owner (Setup/Panel)',
     syntax: '!intro [create | view @user | setup #channel | config | disable]',
@@ -3481,7 +3481,15 @@ export const DETAILED_COMMANDS = {
 
   voicesuppress: {
     name: 'voicesuppress',
-    aliases: ['suppress', 'vcsuppress', 'vs', 'suppression', 'unsuppress', 'unvoicesuppress', 'unvcsuppress', 'unvs'],
+    aliases: [
+      'suppress', 'vcsuppress', 'suppressvc', 'suppressvoice',
+      'voicesuppression', 'vsuppression', 'suppression', 'vs',
+      'voicemute', 'mutevoice', 'quietvc', 'vcquiet',
+      'silencemic', 'shh', 'gag', 'reducevoice', 'voicelimit',
+      'unsuppress', 'unvoicesuppress', 'unvcsuppress', 'unsuppressvc', 'unvs',
+      'releasesuppress', 'releasevoice', 'unmutevoice', 'unquietvc',
+      'unsilencemic', 'unshh', 'ungag'
+    ],
     category: 'Voice Grid Control & Security',
     clearance: 'Extra Owner (Bot Owner / Server Owner / Extra Owners)',
     syntax: '!voicesuppress / !suppress [@user1 @user2] / !suppress deafen @user / !unsuppress @user / /voicesuppress',

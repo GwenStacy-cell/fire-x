@@ -195,7 +195,15 @@ function getTagDragHelpOverride(cmdName, prefix) {
         `> ${BULLET_EMOJI} **Aliases:** \`${prefix}camvc\`, \`${prefix}camgate\`, \`${prefix}vccam\`, \`${prefix}forcecam\``
     };
   }
-  if (['voicesuppress', 'suppress', 'vcsuppress', 'vs', 'suppression', 'unsuppress', 'unvoicesuppress', 'unvcsuppress', 'unvs'].includes(cmdName)) {
+  if ([
+    'voicesuppress', 'suppress', 'vcsuppress', 'suppressvc', 'suppressvoice',
+    'voicesuppression', 'vsuppression', 'suppression', 'vs',
+    'voicemute', 'mutevoice', 'quietvc', 'vcquiet',
+    'silencemic', 'shh', 'gag', 'reducevoice', 'voicelimit',
+    'unsuppress', 'unvoicesuppress', 'unvcsuppress', 'unsuppressvc', 'unvs',
+    'releasesuppress', 'releasevoice', 'unmutevoice', 'unquietvc',
+    'unsilencemic', 'unshh', 'ungag'
+  ].includes(cmdName)) {
     return {
       usageText: `${prefix}suppress [@u1 @u2...] / ${prefix}suppress deafen @u1 / ${prefix}unsuppress @u1 / /voicesuppress`,
       descContent: `Multi-User Voice Suppression Matrix - Select **1 to 25 users** via an interactive Discord User Dropdown (or command arguments) to persistently suppress their voice across **Voice Channels** (\`Server Mute\` + optional \`Deafen\`) and **Stage Channels** (native \`Stage Suppress\`).\n\n` +
@@ -205,11 +213,44 @@ function getTagDragHelpOverride(cmdName, prefix) {
         `> -# **__How Suppression Enforces (Live + Persistence):__**\n` +
         `> ${BULLET_EMOJI} **Stage Channels:** Applies native Discord \`Stage Suppress\` automatically on target join, switch, or unauthorized unsuppress.\n` +
         `> ${BULLET_EMOJI} **Voice Channels:** Applies persistent \`Server Mute\` (or \`Mute + Deafen\`) across VC joins, hops, unauthorized unmutes, and bot restarts (Discord Bot API has no per-user VC volume slider).\n\n` +
-        `> -# **__Command Usage & Aliases:__**\n` +
-        `> ${BULLET_EMOJI} \`${prefix}suppress\` (or \`/voicesuppress\`) — Open the 1–25 Multi-User Dropdown control panel.\n` +
+        `> -# **__Command Usage & Panel Actions:__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}suppress\` (or \`/voicesuppress\`) — Open the 1–25 Multi-User Dropdown control panel (\`Suppress Voice\`, \`Suppress + Deafen\`, \`Release / Unsuppress\`, \`Disconnect VC\`, \`Load Active\`, \`Release All\`).\n` +
         `> ${BULLET_EMOJI} \`${prefix}suppress @u1 @u2\` / \`${prefix}suppress deafen @u1\` — Suppress or mute+deafen user(s) immediately.\n` +
-        `> ${BULLET_EMOJI} \`${prefix}unsuppress @u1 @u2\` / \`${prefix}suppress clear\` — Release user(s) or clear all active suppressions.\n` +
-        `> ${BULLET_EMOJI} **Aliases:** \`${prefix}voicesuppress\`, \`${prefix}suppress\`, \`${prefix}vcsuppress\`, \`${prefix}vs\`, \`${prefix}suppression\`, \`${prefix}unsuppress\``
+        `> ${BULLET_EMOJI} \`${prefix}unsuppress @u1 @u2\` / \`${prefix}suppress clear\` — Release user(s) or clear all active suppressions.\n\n` +
+        `> -# **__All Suppress Aliases (17):__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}suppress\`, \`${prefix}vcsuppress\`, \`${prefix}suppressvc\`, \`${prefix}suppressvoice\`, \`${prefix}voicesuppression\`, \`${prefix}vsuppression\`, \`${prefix}suppression\`, \`${prefix}vs\`, \`${prefix}voicemute\`, \`${prefix}mutevoice\`, \`${prefix}quietvc\`, \`${prefix}vcquiet\`, \`${prefix}silencemic\`, \`${prefix}shh\`, \`${prefix}gag\`, \`${prefix}reducevoice\`, \`${prefix}voicelimit\`\n` +
+        `> -# **__All Unsuppress Aliases (11):__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}unsuppress\`, \`${prefix}unvoicesuppress\`, \`${prefix}unvcsuppress\`, \`${prefix}unsuppressvc\`, \`${prefix}unvs\`, \`${prefix}releasesuppress\`, \`${prefix}releasevoice\`, \`${prefix}unmutevoice\`, \`${prefix}unquietvc\`, \`${prefix}unsilencemic\`, \`${prefix}unshh\`, \`${prefix}ungag\``
+    };
+  }
+  if (['intro', 'introduce', 'intropanel', 'setintro', 'myintro', 'introcard', 'introduction', 'introductions', 'editintro', 'viewintro', 'memberintro', 'discordcard'].includes(cmdName)) {
+    return {
+      usageText: `${prefix}intro [create | view @user | setup #channel | config | disable] / ${prefix}introcard / /intro`,
+      descContent: `Global Emerald Discord Intro Card System - 1-step 5-field member introduction generator rendering custom Discord profile cards with each server's live icon on the top-left, Discord emblem top-right, member avatar + presence orb, editable Nickname, automatic \`@username\`, and 2×2 pill grids.\n\n` +
+        `> -# <a:uptime:1552608831060844575> **__5 Quick Modal Fields (1-Step Form):__**\n` +
+        `> ${BULLET_EMOJI} **Fields Collected:** \`Nickname\` (auto-prefilled from server display name), \`About Me\`, \`Hobbies\`, \`Favorite Games\`, and \`Favorite Foods\` (with automatic Discord \`@username\` & avatar).\n` +
+        `> ${BULLET_EMOJI} **Global Server Branding:** Dynamically draws each server's logo on the top-left and \`{GUILD_NAME} • MEMBER INTRODUCTION\` header + footer.\n\n` +
+        `> -# **__Commands & Setup Usage:__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}intro\` / \`${prefix}intro create\` — Open your intro popup or view/update your saved card.\n` +
+        `> ${BULLET_EMOJI} \`${prefix}intro view [@user]\` — Render & preview a member's Discord Intro Card.\n` +
+        `> ${BULLET_EMOJI} \`${prefix}intro setup [#channel]\` / \`${prefix}intro config\` / \`${prefix}intro disable\` — Deploy sticky intro panel & manage channel binding \`[Extra Owner]\`.\n\n` +
+        `> -# **__All 11 Aliases:__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}introduce\`, \`${prefix}intropanel\`, \`${prefix}setintro\`, \`${prefix}myintro\`, \`${prefix}introcard\`, \`${prefix}introduction\`, \`${prefix}introductions\`, \`${prefix}editintro\`, \`${prefix}viewintro\`, \`${prefix}memberintro\`, \`${prefix}discordcard\``
+    };
+  }
+  if (['tts', 'speak', 'say', 'voice', 'ttsvoice', 'ttsvoices', 'voices', 'contro', 'contromode', 'ttscontro', 'raptts', 'ttsmode'].includes(cmdName)) {
+    return {
+      usageText: `${prefix}tts <msg> / ${prefix}tts contro <msg> / ${prefix}contro <msg> / ${prefix}tts voice <name> / /tts`,
+      descContent: `AI & Celebrity Text-to-Speech Engine featuring **21 Voices** (including deeply tuned **Naruto Aseem**), **Contro Mode** (rapid rhythmic rap flow), and owner voice cloning.\n\n` +
+        `> -# <a:uptime:1552608831060844575> **__Contro Mode (Fast Rap Flow):__**\n` +
+        `> ${BULLET_EMOJI} **Rapid Rap Delivery:** Compresses pauses and accelerates cadence with punchy rap EQ/compression (supports up to \`1,200\` chars per prompt).\n` +
+        `> ${BULLET_EMOJI} **Triggers:** \`${prefix}tts contro <msg>\`, \`${prefix}contro <msg>\`, \`${prefix}tts naruto aseem contro <msg>\`, \`${prefix}tts mode contro\`, \`/tts mode:contro\`, or the dashboard **Contro Mode (Rap)** button.\n\n` +
+        `> -# **__Naruto Aseem & 21-Voice Roster:__**\n` +
+        `> ${BULLET_EMOJI} **Voice Selection:** \`${prefix}tts voices\` / \`${prefix}tts voice naruto aseem\` / \`${prefix}tts naruto aseem <msg>\` (also supports \`trump\`, \`modi\`, \`obama\`, \`mj\`, \`taylor\`, \`ariana\`, \`sabrina\`, \`bieber\`, \`elon\`, \`vader\`, \`chipmunk\`, \`demon\`, \`robot\`, \`ghost\`).\n` +
+        `> ${BULLET_EMOJI} **Cloning & Binding \`[Owner]\`:** \`${prefix}tts clone [voice]\` (uploads sample audio) & \`${prefix}tts setvoiceid naruto aseem <Voice_ID>\` bind exact ElevenLabs clones.\n` +
+        `> ${BULLET_EMOJI} **VC Auto-TTS & Controls:** \`${prefix}tts autovc\` · \`${prefix}tts auto [@user]\` · \`${prefix}tts stop\` · \`${prefix}tts lang <code>\`.\n\n` +
+        `> -# **__All 11 Aliases:__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}speak\`, \`${prefix}say\`, \`${prefix}voice\`, \`${prefix}ttsvoice\`, \`${prefix}ttsvoices\`, \`${prefix}voices\`, \`${prefix}contro\`, \`${prefix}contromode\`, \`${prefix}ttscontro\`, \`${prefix}raptts\`, \`${prefix}ttsmode\``
     };
   }
   if (['sticky', 'stick', 'unsticky', 'removesticky', 'unsetsticky'].includes(cmdName)) {
@@ -3419,6 +3460,8 @@ export const helpModules = [
     "`!nuke` - Clone and wipe current channel `[Extra Owner]`",
     "`!muteall / !unmuteall` - Server mute/unmute current VC `[Extra Owner]`",
     "`!deafenall / !undeafenall` - Server deafen/undeafen current VC `[Extra Owner]`",
+    "`!voicesuppress / !suppress [@u1 @u2]` - 1–25 user dropdown VC Mute & Stage Suppress (`!vs`, `!suppressvc`, `!silencemic`, `!shh`, `!quietvc`, `!reducevoice`) `[Extra Owner]`",
+    "`!unsuppress [@u1 @u2]` / `!suppress clear` - Release suppression & unmute in VC (`!unvs`, `!releasevoice`, `!unshh`) `[Extra Owner]`",
     "`!cammode / !camvc <on|off|all|status> [#vc]` - Enforce unmuted audio & 3s camera gate in VC `[Server Owner]`",
     "`!hide / !unhide` - Hide or unhide channel `[Extra Owner]`",
     "`!sync / !syncall` - Sync permissions with category `[Extra Owner]`",
@@ -3662,8 +3705,10 @@ export const helpModules = [
     "-# <a:target_blink:1565667466984554588> Roles purchased via shop are fulfilled and audited instantly by Role ID."
   ] },
   { id: 'voice', category: 'VOICE & MEDIA', shortLabel: 'Voice', label: 'Voice Utilities', emoji: 'voice', commands: [
-    "`!tts [msg | <voice> <msg>]` - AI & Celebrity TTS panel or speak directly in VC `[Public]`",
-    "`!tts voices / !tts voice <name>` - Browse 14 voices or lock default (`trump`, `modi`, `taylor`, etc.) `[Public]`",
+    "`!tts [msg | <voice> <msg>]` - AI & Celebrity TTS panel or speak directly (`!speak`, `!say`) `[Public]`",
+    "`!tts contro <msg> / !contro <msg> / !tts mode contro` - **Contro Mode** rapid fast-rap TTS delivery (`!contromode`, `!ttscontro`, `!raptts`, `!ttsmode`) `[Public]`",
+    "`!tts voices / !tts voice <name>` - Browse 21 voices incl. **Naruto Aseem** (`naruto aseem`, `trump`, `modi`, `taylor`) `[Public]`",
+    "`!tts clone [voice]` / `!tts setvoiceid <voice> <id>` - Clone or bind custom ElevenLabs Voice IDs `[Owner]`",
     "`!tts autovc / !tts stop` - Toggle VC Auto-TTS `[Extra Owner]` or stop speech playback `[Public]`",
     "`!voiceanalytics / !va` - 24h voice telemetry matrix & top hubs/participants `[Public]`",
     "`!autovcstatus <on|off|shuffle|add|remove|list>` - Auto VC statuses (`!vcstatusauto`, `!randomvc`) `[Extra Owner]`",
@@ -3685,13 +3730,16 @@ export const helpModules = [
     "`!moveprotect <add|remove|list> <@user|ID>` - Protect user from unauthorized VC moves/drags `[Owner Only]`",
     "`!vclock / !vcunlock / !theatermode / !botvoice` - Lock VC, Theater Mode, or bot mute/deaf `[Extra Owner]`",
     "`!cammode <on|off|all|status> [#vc]` - Enforce undeafened/unmuted join + 3s camera ON in VC `[Owner Only]`",
-    "`!voicesuppress / !suppress [@u1 @u2]` - Multi-user (1–25) dropdown VC Mute & Stage Suppress `[Extra Owner]`",
+    "`!voicesuppress / !suppress [@u1 @u2]` - 1–25 user dropdown VC Mute & Stage Suppress `[Extra Owner]`",
     "`!unsuppress [@u1 @u2]` / `!suppress clear` - Release voice suppression & unmute in VC `[Extra Owner]`",
     "",
-    "-# **Server Tag Auto-VC Drag & Voice Aliases**",
+    "-# **Server Tag Auto-VC Drag, Voice Suppression & TTS Aliases**",
     "-# <a:target_blink:1565667466984554588> **!tagdrag Aliases (14):** `!tdrag`, `!servertagdrag`, `!dragtag`, `!vcdragtag`, `!tagvcdrag`, `!autotagdrag`, `!tagloop`, `!clandrag`, `!dragbytag`, `!vctagdrag`, `!stdrag`, `!tagvc`, `!servertag`, `!stagdrag`",
     "-# <a:target_blink:1565667466984554588> **Stop/Resume Aliases (8):** `!tdragstop`, `!stoptagdrag`, `!pausetagdrag`, `!tagstop`, `!tdragresume`, `!resumetagdrag`, `!unpausetagdrag`, `!tagresume`",
-    "-# <a:target_blink:1565667466984554588> **Other Voice Aliases:** `!normaljtc`, `!jtcstandard`, `!tieredjtc`, `!jtcsuite`, `!jointocreate`, `!tempvc`, `!voicechannel`, `!myvc`, `!vstats`, `!voicestats`, `!vcheatmap`, `!lockvc`, `!vclockdown`, `!vcl`, `!vcunl`, `!vcdeafenall`, `!serverdeafenall`, `!vcundeafenall`, `!serverundeafenall`, `!protectvc`, `!antimute`, `!antideafen`, `!vcshield`, `!antimove`, `!vclockdownprotection`, `!mp`, `!theater`, `!tm`, `!bv`, `!botmute`, `!botdeafen`, `!camvc`, `!camgate`, `!vccam`, `!forcecam`, `!vcsuppress`, `!vs`, `!suppression`, `!unvoicesuppress`, `!unvcsuppress`, `!unvs`",
+    "-# <a:target_blink:1565667466984554588> **!voicesuppress Aliases (17):** `!suppress`, `!vcsuppress`, `!suppressvc`, `!suppressvoice`, `!voicesuppression`, `!vsuppression`, `!suppression`, `!vs`, `!voicemute`, `!mutevoice`, `!quietvc`, `!vcquiet`, `!silencemic`, `!shh`, `!gag`, `!reducevoice`, `!voicelimit`",
+    "-# <a:target_blink:1565667466984554588> **!unsuppress Aliases (11):** `!unvoicesuppress`, `!unvcsuppress`, `!unsuppressvc`, `!unvs`, `!releasesuppress`, `!releasevoice`, `!unmutevoice`, `!unquietvc`, `!unsilencemic`, `!unshh`, `!ungag`",
+    "-# <a:target_blink:1565667466984554588> **!tts & Contro Aliases (11):** `!speak`, `!say`, `!voice`, `!ttsvoice`, `!ttsvoices`, `!voices`, `!contro`, `!contromode`, `!ttscontro`, `!raptts`, `!ttsmode`",
+    "-# <a:target_blink:1565667466984554588> **Other Voice Aliases:** `!normaljtc`, `!jtcstandard`, `!tieredjtc`, `!jtcsuite`, `!jointocreate`, `!tempvc`, `!voicechannel`, `!myvc`, `!vstats`, `!voicestats`, `!vcheatmap`, `!lockvc`, `!vclockdown`, `!vcl`, `!vcunl`, `!vcdeafenall`, `!serverdeafenall`, `!vcundeafenall`, `!serverundeafenall`, `!protectvc`, `!antimute`, `!antideafen`, `!vcshield`, `!antimove`, `!vclockdownprotection`, `!mp`, `!theater`, `!tm`, `!bv`, `!botmute`, `!botdeafen`, `!camvc`, `!camgate`, `!vccam`, `!forcecam`",
     "-# <a:target_blink:1565667466984554588> **0ms Engine & JTC:** Tag drag fires at 0ms on VC join or `userUpdate`, stops on tag change, and obeys Extra Owner stop/resume."
   ] },
   { id: 'soundboard', category: 'VOICE & MEDIA', shortLabel: 'Soundboard', label: 'Soundboard & Lo-Fi Radio', emoji: 'soundboard', commands: [
@@ -3700,8 +3748,8 @@ export const helpModules = [
     "`!radio [lofi|synthwave|anime|coffee]` - 24/7 continuous low-latency background music streams in VC `[Public]`",
     "`!uploadsound <name> <url>` - Register custom soundboard audio for your server `[Extra Owner]`",
     "`!stopsound / !stopradio` - Immediately halt audio playback and disconnect Athena from VC `[Public]`",
-    "`!tts <message>` - Broadcast celebrity or character AI Text-to-Speech in VC `[Public]`",
-    "`!tts voices` - Explore 14 celebrity AI voices (`trump`, `modi`, `mj`, `taylor`, `ariana`, `sabrina`, `bieber`) `[Public]`",
+    "`!tts <message>` / `!tts contro <message>` / `!contro <message>` - Broadcast celebrity, **Naruto Aseem**, or **Contro Mode** fast-rap TTS in VC `[Public]`",
+    "`!tts voices` / `!tts mode contro|normal` - Explore all 21 voices or toggle Contro rapid-rap TTS mode `[Public]`",
     "",
     "-# **__Soundboard & Radio Features:__**",
     "-# <a:target_blink:1565667466984554588> **__Built-in SFX Library (12 Sounds):__** `airhorn`, `vineboom`, `bruh`, `tada`, `quack`, `applause`, `crickets`, `fart`, `rimshot`, `sad_trombone`, `drumroll`, `bell`.",
@@ -3723,7 +3771,7 @@ export const helpModules = [
     "`!setmedia / !unsetmedia` - Bind Auto Media Downloader to channel `[Extra Owner]`",
     "`!ship @user1 @user2` - Calculate love compatibility between two users `[Public]`",
     "`!birthday` - Set your birthday and view upcoming birthdays `[Public]`",
-    "`!intro / !introduce [view @user | setup #channel]` - 1-step member intro artwork card with PFP emblem & wave counter `[Public / Extra Owner setup]`",
+    "`!intro / !introcard [create | view @user | setup #channel | config]` - 1-step Global Emerald Discord Intro Card with server logo, avatar, `@username`, Nickname, About Me, Hobbies, Games & Foods (`!introduce`, `!intropanel`, `!introduction`, `!discordcard`, `!viewintro`, `!editintro`) `[Public / Extra Owner setup]`",
     "`!quote / !q <msg_id>` - Quote a message beautifully `[Public]`",
     "`!quote setchannel / !setquote <#channel|none>` - Bind Auto-Quote channel to turn typed messages into quotes `[Extra Owner]`",
     "`!unsetquote` - Disable dedicated Auto-Quote channel `[Extra Owner]`",
@@ -3863,7 +3911,8 @@ export const helpModules = [
     "`!shortcuts / !sc on|off` - Toggle command shortcuts `[Public]`",
     "`!calculator / !calc` - Interactive button calculator `[Public]`",
     "`!pingalerts / !unblockpings [serverId|all]` - View or unblock servers where you muted mention DM alerts (DMs & servers) `[Public]`",
-    "`!tts / !tts voices` - AI & Celebrity TTS Voice Center `[Public]`",
+    "`!tts / !tts contro <msg> / !contro <msg>` - AI & Celebrity TTS (`21` voices incl. **Naruto Aseem** & **Contro Rap Mode**) `[Public]`",
+    "`!intro / !introcard [view @user | setup #channel]` - 1-step Global Emerald Discord Intro Card (`Nickname`, `About Me`, `Hobbies`, `Games`, `Foods`) `[Public / Extra Owner setup]`",
     "`!qrcode / !qrc <link>` - Generate high-res QR code `[Public]`",
     "`!steal / !stealemoji <emoji>` - Steal emoji to this server `[Extra Owner]`",
     "`!emojis / !emojilist` - Emoji inventory with IDs & codes `[Server Owner]`",

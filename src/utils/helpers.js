@@ -134,7 +134,7 @@ export const PUBLIC_COMMANDS = new Set([
   
   // User Utilities & Fun
   'afk', 'calc', 'poll', 'quote', 'quotemaker', 'weather', 'image', 'pic', 'pinterest', 'pin',
-  'intro', 'introduce', 'myintro', 'introcard',
+  'intro', 'introduce', 'intropanel', 'setintro', 'myintro', 'introcard', 'introduction', 'introductions', 'editintro', 'viewintro', 'memberintro', 'discordcard',
   'pingalerts', 'unblockpings', 'unblockping', 'unblockdm', 'dmunblock', 'pingblocks', 'mutedservers', 'mypings',
   'media', 'mp3', 'dl', 'download', 'vid', 'video',
   'ship', 'chatlb', 'voicelb', 'invitelb', 'top', 'profile', 'rank', 'leaderboard', 
@@ -195,7 +195,7 @@ export const PUBLIC_COMMANDS = new Set([
 
   // Public Music Commands
   'play', 'pause', 'resume', 'skip', 'stop', 'queue', 'nowplaying',
-  'volume', 'disconnect', 'liked', 'like', 'dislike', 'tts', 'autotts', 'theatermode',
+  'volume', 'disconnect', 'liked', 'like', 'dislike', 'tts', 'speak', 'say', 'voice', 'ttsvoice', 'ttsvoices', 'voices', 'contro', 'contromode', 'ttscontro', 'raptts', 'ttsmode', 'autotts', 'theatermode',
 
   // Ticket Operations (Permissions strictly enforced inside ticket handler)
   'close', 'ticketclose', 'resolve', 'ticketexport', 'tickettranscript', 'transcript',

@@ -584,7 +584,10 @@ export async function handleIntroInteraction(interaction) {
 export const commands = [
   {
     name: 'intro',
-    aliases: ['introduce', 'intropanel', 'setintro', 'myintro', 'introcard'],
+    aliases: [
+      'introduce', 'intropanel', 'setintro', 'myintro', 'introcard',
+      'introduction', 'introductions', 'editintro', 'viewintro', 'memberintro', 'discordcard'
+    ],
     description: 'Create custom member introduction card artwork or setup the server intro panel',
     category: 'utility',
     permissions: [],

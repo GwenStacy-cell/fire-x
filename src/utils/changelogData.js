@@ -16,6 +16,20 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '14 December 2026',
+    version: 'v4.1.30',
+    author: 'Dev Prince',
+    headline: 'Expanded Voice Suppression, Intro & TTS Contro Aliases and !help Documentation',
+    summary: 'Expanded command aliases across !voicesuppress, !unsuppress, !intro, and !tts (including direct !contro / !ttscontro / !raptts / !ttsmode shortcuts), and updated !help category pages, command inspections, and Athena AI explainers to surface Voice Suppression, Global Intro Card, Naruto Aseem, and TTS Contro Mode.',
+    whatsNew: [],
+    improvements: [
+      { title: 'Expanded Voice Suppression & Unsuppress Aliases (src/commands/voicesuppress.js, src/commands/loader.js)', desc: 'Registered voicesuppress/unsuppress in loader.js and added 12 more suppress aliases (suppressvc, suppressvoice, voicesuppression, vsuppression, voicemute, mutevoice, quietvc, vcquiet, silencemic, shh, gag, reducevoice, voicelimit) plus 8 more unsuppress aliases (unsuppressvc, releasesuppress, releasevoice, unmutevoice, unquietvc, unsilencemic, unshh, ungag).' },
+      { title: 'Direct TTS Contro & Mode Shortcuts + Expanded Intro Aliases (src/commands/tts.js, src/commands/intro.js, src/utils/helpers.js)', desc: 'Added !contro, !contromode, !ttscontro, !raptts, and !ttsmode direct command aliases routing straight into Contro Mode rap delivery and mode toggling, plus 6 additional !intro aliases (introduction, introductions, editintro, viewintro, memberintro, discordcard) registered in PUBLIC_COMMANDS.' },
+      { title: 'Full !help & AI Explainer Coverage (src/commands/utility.js, src/utils/explainerRegistry.js)', desc: 'Added dedicated !help inspection entries and updated Voice, Soundboard, Moderation, Community, and Utilities !help pages to document Voice Suppression + all 28 suppress/unsuppress aliases, Global Emerald Intro Card, Naruto Aseem, and TTS Contro Mode.' }
+    ],
+    fixes: []
+  },
+  {
+    date: '14 December 2026',
     version: 'v4.1.29',
     author: 'Dev Prince',
     headline: 'Deep Acoustic Calibration for Naruto Aseem TTS Voice',

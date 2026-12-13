@@ -524,7 +524,10 @@ export async function handleTtsInteraction(interaction) {
 export const commands = [
   {
     name: 'tts',
-    aliases: ['speak', 'say', 'voice', 'ttsvoice', 'ttsvoices', 'voices'],
+    aliases: [
+      'speak', 'say', 'voice', 'ttsvoice', 'ttsvoices', 'voices',
+      'contro', 'contromode', 'ttscontro', 'raptts', 'ttsmode'
+    ],
     description: 'Broadcast spoken text into your voice channel with AI & celebrity voices.',
     category: 'utilities',
     options: [
@@ -582,6 +585,13 @@ export const commands = [
 
         db.updateTtsPrefs(message.author.id, { voice: resolved.id, lang: resolved.baseLang });
         return message.reply(cv2.success(`TTS Voice Updated | ${TICK_EMOJI}`, `Your voice preference has been locked to **${resolved.name}**!\nAll future TTS speech will speak in this voice.`));
+      }
+
+      // Direct handling for !contro / !contromode / !ttscontro / !raptts and !ttsmode
+      if (['contro', 'contromode', 'ttscontro', 'raptts'].includes(firstWord)) {
+        args = ['contro', ...args];
+      } else if (firstWord === 'ttsmode') {
+        args = ['mode', ...args];
       }
 
       // If no args or interface keyword, open interactive Control Center Dashboard
