@@ -287,14 +287,19 @@ export const CELEBRITY_VOICES = {
     elevenLabsVoiceId: process.env.NARUTO_ASEEM_VOICE_ID || null,
     elevenLabsModel: 'eleven_multilingual_v2',
     preferNeuralVoice: !process.env.NARUTO_ASEEM_VOICE_ID,
-    neuralVoice: 'ta-IN-ValluvarNeural',
-    pitch: '+3Hz',
-    rate: '+6%',
+    geminiVoice: 'Puck',
+    geminiStyle:
+      'Audio Profile: Young South Indian Tamil male in his early-to-mid 20s sending a relaxed, warm, conversational voice note to a friend on Discord. Natural South-Indian Tamil-English cadence, authentic casual inflections and gentle upward lifts on ending phrases, smooth mid-chest warmth, no dramatic announcer voice.',
+    geminiControStyle:
+      'Audio Profile: Young South Indian Tamil hip-hop rapper delivering tight, rapid-fire rhythmic bars over a fast beat. Continuous energetic rap cadence, punchy clear consonants, minimal pauses, natural swagger.',
+    neuralVoice: 'en-IN-PrabhatNeural',
+    pitch: '+6Hz',
+    rate: '+5%',
     baseLang: 'en-IN',
-    description: 'Deeply tuned South-Indian/Tamil Naruto Aseem voice (~158Hz, 614Hz warmth curve + cloned ID support)',
-    // Matched to 53.95s Naruto Aseem sample: f0=157.7Hz (mean 162Hz, 8.27st), centroid=614Hz, F1=500Hz, F2=1594Hz, smooth >4kHz
-    filter: 'highpass=f=95,equalizer=f=185:t=q:w=1.2:g=-3.0,equalizer=f=720:t=q:w=1.1:g=4.8,equalizer=f=1560:t=q:w=1.2:g=5.0,equalizer=f=3200:t=q:w=1.2:g=-1.2,lowpass=f=6800,acompressor=threshold=-14dB:ratio=3.2:attack=8:release=60',
-    clonedMasterFilter: 'highpass=f=85,acompressor=threshold=-14dB:ratio=2.8:attack=10:release=70'
+    description: 'Gemini AI generative Tamil-English Naruto Aseem voice (~Puck + clean warm studio mastering & cloned ID support)',
+    // Non-destructive transparent mastering chain (no boxy 720Hz/1560Hz telephone boosts)
+    filter: 'highpass=f=80,equalizer=f=450:t=q:w=1.2:g=-1.5,equalizer=f=8000:t=q:w=1.5:g=1.0,acompressor=threshold=-16dB:ratio=2:attack=25:release=110',
+    clonedMasterFilter: 'highpass=f=80,equalizer=f=450:t=q:w=1.2:g=-1.5,acompressor=threshold=-16dB:ratio=2:attack=25:release=110'
   }
 };
 
@@ -302,6 +307,8 @@ export const CONTRO_RAP_ELEVEN_FILTER =
   'atempo=1.38,highpass=f=95,equalizer=f=180:t=q:w=1.4:g=4.5,equalizer=f=3400:t=q:w=1.2:g=5.5,acompressor=threshold=-14dB:ratio=6:attack=3:release=35,alimiter=limit=0.95';
 export const CONTRO_RAP_EDGE_FILTER =
   'atempo=1.22,highpass=f=95,equalizer=f=180:t=q:w=1.4:g=4.5,equalizer=f=3400:t=q:w=1.2:g=5.5,acompressor=threshold=-14dB:ratio=6:attack=3:release=35,alimiter=limit=0.95';
+export const CONTRO_RAP_GEMINI_FILTER =
+  'atempo=1.08,highpass=f=80,equalizer=f=450:t=q:w=1.2:g=-1.5,equalizer=f=3200:t=q:w=1.3:g=2.0,acompressor=threshold=-15dB:ratio=2.8:attack=15:release=85,alimiter=limit=0.95';
 
 /**
  * Normalizes prompt punctuation so Contro Mode raps smoothly at high velocity without awkward long pauses.
@@ -482,6 +489,111 @@ async function generateElevenLabsAudio(text, voice, options = {}) {
   return Buffer.from(await response.arrayBuffer());
 }
 
+async function convertL16PcmToMp3(pcmBuffer, sampleRate = 24000, filterString = '') {
+  const tmpId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const tmpIn = path.join(os.tmpdir(), `tts_pcm_in_${tmpId}.pcm`);
+  const tmpOut = path.join(os.tmpdir(), `tts_pcm_out_${tmpId}.mp3`);
+
+  try {
+    await fs.promises.writeFile(tmpIn, pcmBuffer);
+    const args = ['-y', '-f', 's16le', '-ar', String(sampleRate), '-ac', '1', '-i', tmpIn];
+    if (filterString) args.push('-af', filterString);
+    args.push('-b:a', '128k', tmpOut);
+
+    await new Promise((resolve, reject) => {
+      const proc = spawn(ffmpegPath, args);
+      const timer = setTimeout(() => {
+        try { proc.kill(); } catch {}
+        reject(new Error('PCM conversion timeout'));
+      }, 8000);
+
+      proc.on('close', (code) => {
+        clearTimeout(timer);
+        code === 0 ? resolve() : reject(new Error('PCM convert exited ' + code));
+      });
+      proc.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+
+    if (fs.existsSync(tmpOut)) {
+      return await fs.promises.readFile(tmpOut);
+    }
+    throw new Error('Missing converted MP3 output');
+  } finally {
+    try { await fs.promises.unlink(tmpIn); } catch {}
+    try { await fs.promises.unlink(tmpOut); } catch {}
+  }
+}
+
+let geminiTtsCooldownUntil = 0;
+
+/**
+ * Synthesizes expressive generative speech using Gemini 2.5 Flash TTS with style conditioning.
+ */
+async function generateGeminiTtsAudio(text, voice, options = {}) {
+  const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.GEMINI_KEY;
+  if (!geminiKey || !voice?.geminiVoice) return null;
+  if (Date.now() < geminiTtsCooldownUntil) return null;
+
+  const isContro = options?.mode === 'contro';
+  const stylePrompt = (isContro ? voice.geminiControStyle : voice.geminiStyle) ||
+    'Speak clearly and naturally in a conversational human tone.';
+
+  const promptText = `${stylePrompt}\n\nSpeak strictly and only this exact text verbatim without reading instructions or adding extra commentary:\n${text}`;
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 14000);
+  let res;
+  try {
+    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${geminiKey}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: promptText }] }],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: voice.geminiVoice }
+            }
+          }
+        }
+      }),
+      signal: controller.signal
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    if (res.status === 429) {
+      const secMatch = errText.match(/retry in (\d+(?:\.\d+)?)s/i);
+      const waitMs = secMatch ? Math.min(120_000, Math.ceil(Number(secMatch[1]) * 1000)) : 45_000;
+      geminiTtsCooldownUntil = Date.now() + waitMs;
+    }
+    throw new Error(`Gemini TTS ${res.status}: ${errText.slice(0, 220)}`);
+  }
+
+  const data = await res.json().catch(() => null);
+  const inline = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+  if (!inline?.data) {
+    throw new Error('Gemini TTS returned no inline audio payload');
+  }
+
+  const srMatch = String(inline.mimeType || '').match(/rate=(\d+)/i);
+  const sampleRate = srMatch ? Number(srMatch[1]) : 24000;
+  const pcmBuffer = Buffer.from(inline.data, 'base64');
+  if (!pcmBuffer.length) {
+    throw new Error('Gemini TTS returned empty PCM buffer');
+  }
+
+  const filterStr = isContro ? CONTRO_RAP_GEMINI_FILTER : (voice.filter || '');
+  return await convertL16PcmToMp3(pcmBuffer, sampleRate, filterStr);
+}
+
 /**
  * Synthesizes audio using Microsoft Edge Neural Speech engine with isolated per-request clients.
  */
@@ -557,9 +669,10 @@ export async function generateVoiceAudio(text, voiceOrCode, customLang = 'en', o
 
   let rawBuffer = null;
 
-  // 1. Primary: ElevenLabs AI Synthesis (skipped for accent-tuned neural profiles unless a real cloned Voice ID is bound)
-  const shouldTryElevenLabs = Boolean(options?.clonedVoiceId || voice?.elevenLabsVoiceId || !voice?.preferNeuralVoice);
-  if (shouldTryElevenLabs) {
+  // 1. Cloned Voice / Direct ElevenLabs Voices
+  const hasExplicitClone = Boolean(options?.clonedVoiceId || voice?.elevenLabsVoiceId);
+  const shouldTryElevenFirst = hasExplicitClone || (!voice?.geminiVoice && !voice?.preferNeuralVoice);
+  if (shouldTryElevenFirst) {
     try {
       rawBuffer = await generateElevenLabsAudio(cleanText, voice, options);
       if (rawBuffer && rawBuffer.length > 0) {
@@ -572,7 +685,19 @@ export async function generateVoiceAudio(text, voiceOrCode, customLang = 'en', o
     }
   }
 
-  // 2. Microsoft Edge Neural Speech (also primary path for accent-matched uncloned voices like Naruto Aseem)
+  // 2. Gemini 2.5 Flash Generative TTS (authentic style-steered voices like Naruto Aseem)
+  if (voice?.geminiVoice) {
+    try {
+      const gemMp3 = await generateGeminiTtsAudio(cleanText, voice, options);
+      if (gemMp3 && gemMp3.length > 0) {
+        return gemMp3;
+      }
+    } catch (err) {
+      console.warn('[ttsVoiceEngine] Gemini TTS notice (falling back):', err.message);
+    }
+  }
+
+  // 3. Microsoft Edge Neural Speech
   let usedEdge = false;
   try {
     rawBuffer = await generateMsEdgeAudio(cleanText, voice, customLang, options);

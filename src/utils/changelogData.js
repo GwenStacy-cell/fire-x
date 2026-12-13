@@ -16,6 +16,20 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '14 December 2026',
+    version: 'v4.1.31',
+    author: 'Dev Prince',
+    headline: 'Generative AI Recalibration for Naruto Aseem Voice (Gemini 2.5 Flash TTS + Clean Mastering)',
+    summary: 'Audited the Naruto Aseem voice sample with Gemini 3.5 Flash multimodal audio diagnostics, eliminated robotic Edge ValluvarNeural and boxy 720Hz/1560Hz EQ boosts, and upgraded uncloned Naruto Aseem TTS to style-steered Gemini 2.5 Flash Generative TTS (Puck) with transparent studio mastering.',
+    whatsNew: [
+      { title: 'Gemini 2.5 Flash Generative TTS Synthesis (src/utils/ttsVoiceEngine.js)', desc: 'Integrated generateGeminiTtsAudio() and convertL16PcmToMp3() so uncloned Naruto Aseem speaks in natural South-Indian Tamil-English cadence (Normal and Contro fast-rap styles) instead of robotic IVR synthesis.' }
+    ],
+    improvements: [
+      { title: 'Non-Destructive Transparent Audio Mastering (src/utils/ttsVoiceEngine.js)', desc: 'Replaced +4.8dB @ 720Hz / +5.0dB @ 1560Hz telephone-EQ and heavy -14dB compression with a transparent mastering chain (80Hz highpass, -1.5dB @ 450Hz warmth cleanup, +1dB air, ratio 2:1 compressor), keeping clean en-IN-PrabhatNeural fallback and ElevenLabs eleven_multilingual_v2 cloned handoff.' }
+    ],
+    fixes: []
+  },
+  {
+    date: '14 December 2026',
     version: 'v4.1.30',
     author: 'Dev Prince',
     headline: 'Expanded Voice Suppression, Intro & TTS Contro Aliases and !help Documentation',
