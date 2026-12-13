@@ -2849,7 +2849,7 @@ export const commands = [
       { name: 'emoji6', description: 'Paste an emoji to steal', type: 3, required: false }
     ],
     async executePrefix(message, args) {
-      await this._processSteal(message.content, message, message.guild, args);
+      await this._processSteal(args.join(' '), message, message.guild, args);
     },
     async executeSlash(interaction) {
       try {
@@ -3009,19 +3009,27 @@ export const commands = [
         });
       }
 
-      // 5. Discord emoji CDN links
-      const LINK_RE = /https:\/\/cdn\.discordapp\.com\/emojis\/(\d+)\.(png|gif|webp)/g;
+      // 5. Discord emoji CDN links (supports png/gif/webp and animated=true query param)
+      const LINK_RE = /https?:\/\/(?:cdn\.discordapp\.com|media\.discordapp\.net)\/emojis\/(\d+)\.(png|gif|webp|avif)(\?[^\s<>"']*)?/gi;
       const linkMatches = [...(input || '').matchAll(LINK_RE)];
+      const customSingleNameArg = args.find(a => a && !/^https?:\/\//i.test(a) && !a.startsWith('<'));
       for (const m of linkMatches) {
+        const fullMatchedUrl = m[0];
         const id = m[1];
-        const ext = m[2];
-        let nameMatch = (input || '').match(new RegExp(`([a-zA-Z0-9_]+)\\s+https:\/\/cdn\\.discordapp\\.com\/emojis\/` + id));
-        let name = nameMatch ? nameMatch[1] : `emoji_${id.substring(0, 5)}`;
+        const rawExt = (m[2] || 'png').toLowerCase();
+        const query = m[3] || '';
+        const isAnimated = /animated=true/i.test(query) || rawExt === 'gif';
+        const ext = isAnimated ? 'gif' : rawExt;
+        const nameBeforeMatch = (input || '').match(new RegExp(`([a-zA-Z0-9_]+)\\s+https?:\\/\\/(?:cdn\\.discordapp\\.com|media\\.discordapp\\.net)\\/emojis\\/${id}`));
+        const name = nameBeforeMatch
+          ? nameBeforeMatch[1]
+          : (linkMatches.length === 1 && customSingleNameArg ? customSingleNameArg : `emoji_${id.substring(0, 5)}`);
         addItem({
           type: 'emoji',
           id,
           name: cleanEmojiName(name),
-          url: `https://cdn.discordapp.com/emojis/${id}.${ext}?size=128&quality=lossless`
+          url: `https://cdn.discordapp.com/emojis/${id}.${ext}?size=128&quality=lossless`,
+          fallbackUrl: fullMatchedUrl
         });
       }
 
@@ -3030,7 +3038,7 @@ export const commands = [
       const urlMatches = [...(input || '').matchAll(URL_RE)];
       for (const m of urlMatches) {
         const fullUrl = m[1];
-        if (fullUrl.includes('cdn.discordapp.com/emojis/')) continue;
+        if (/(?:cdn\.discordapp\.com|media\.discordapp\.net)\/emojis\//i.test(fullUrl)) continue;
         let urlName = 'stolen_emoji';
         try {
           const parsed = new URL(fullUrl);
@@ -3082,6 +3090,9 @@ export const commands = [
       const added = [];
       const failed = [];
 
+      const { isExtraOwnerOrHigher } = await import('../utils/helpers.js');
+      const isOwner = isExtraOwnerOrHigher(user.id, guild);
+
       for (const item of items) {
         const name = item.name;
 
@@ -3090,15 +3101,16 @@ export const commands = [
           continue;
         }
 
-        const { isBotOwnerSync } = await import('../utils/helpers.js');
-        const isOwner = isBotOwnerSync(user.id);
         if (!isOwner && guild.emojis.cache.some(e => e.name === name)) {
           failed.push(`\`${name}\` - name \`${name}\` already in use`);
           continue;
         }
 
         try {
-          const response = await fetch(item.url);
+          let response = await fetch(item.url);
+          if (!response.ok && item.fallbackUrl && item.fallbackUrl !== item.url) {
+            response = await fetch(item.fallbackUrl);
+          }
           if (!response.ok) throw new Error(`Download failed (HTTP ${response.status})`);
 
           const arrayBuffer = await response.arrayBuffer();

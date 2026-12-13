@@ -2267,7 +2267,7 @@ export default {
       return message.reply(greetingPayload).catch(() => null);
     }
 
-    const args = preResolvedRpNp ? preResolvedRpNp.args : rawAfterPrefix.split(/ +/);
+    const args = preResolvedRpNp ? preResolvedRpNp.args : rawAfterPrefix.split(/\s+/);
     let commandName = preResolvedRpNp ? preResolvedRpNp.commandName : (args.shift() || '').toLowerCase();
     if (!commandName) return;
     

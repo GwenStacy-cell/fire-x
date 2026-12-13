@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '13 December 2026',
+    version: 'v4.1.26',
+    author: 'Dev Prince',
+    headline: 'Fixed !steal Name Extraction, Animated .webp Emojis & Extra Owner Parity',
+    summary: 'Fixed the !steal bug where the command word (e.g. "Steal") was captured as the emoji name when pasting a Discord emoji CDN link, preserved animated .gif downloads for .webp?animated=true URLs, extended owner duplicate-name parity to Extra Owners, and made prefix argument splitting newline-safe.',
+    whatsNew: [],
+    improvements: [
+      { title: 'Animated .webp Emoji & Flexible Custom Naming Support (src/commands/utility.js)', desc: 'Updated !steal CDN link matching to detect ?animated=true on .webp emoji URLs (downloading animated .gif frames cleanly with fallback to original URL) and resolve optional custom names placed either before or after the URL.' },
+      { title: 'Newline-Safe Prefix Argument Splitting (src/events/messageCreate.js)', desc: 'Updated prefix tokenization from / +/ to /\\s+/ so placing a URL on a new line after a command (e.g. "! Steal\\nhttps://...") parses arguments cleanly.' }
+    ],
+    fixes: [
+      { title: 'Stopped !steal From Naming Emojis After the Command & Granted Extra Owner Parity (src/commands/utility.js)', desc: 'Passed stripped arguments (args.join(" ")) instead of raw message.content into _processSteal(), eliminating false "Steal" emoji names, and updated duplicate-name gate from isBotOwnerSync() to isExtraOwnerOrHigher(user.id, guild) so Extra Owners have the same steal behavior as Bot/Server Owners.' }
+    ]
+  },
+  {
+    date: '13 December 2026',
     version: 'v4.1.25',
     author: 'Dev Prince',
     headline: 'Eliminated Ban -> Unban -> Ban Self-Rollback Race & Added !vcdrag list / Live TagDrag Sweep Upgrade',
