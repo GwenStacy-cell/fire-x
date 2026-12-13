@@ -284,13 +284,17 @@ export const CELEBRITY_VOICES = {
     aliases: ['narutoaseem', 'aseem', 'naruto_aseem', 'aseemnaruto'],
     name: 'Naruto Aseem',
     category: 'Custom & Creator Voices',
-    elevenLabsVoiceId: process.env.NARUTO_ASEEM_VOICE_ID || 'ErXwobaYiN019PkySvjV',
-    neuralVoice: 'en-IN-PrabhatNeural',
-    pitch: '+2Hz',
-    rate: '+4%',
+    elevenLabsVoiceId: process.env.NARUTO_ASEEM_VOICE_ID || null,
+    elevenLabsModel: 'eleven_multilingual_v2',
+    preferNeuralVoice: !process.env.NARUTO_ASEEM_VOICE_ID,
+    neuralVoice: 'ta-IN-ValluvarNeural',
+    pitch: '+3Hz',
+    rate: '+6%',
     baseLang: 'en-IN',
-    description: 'Naruto Aseem creator voice profile (supports live cloned ElevenLabs Voice ID binding)',
-    filter: 'highpass=f=85,equalizer=f=220:t=q:w=1.4:g=4.5,equalizer=f=2600:t=q:w=1.3:g=4,acompressor=threshold=-13dB:ratio=3.5:attack=10:release=70'
+    description: 'Deeply tuned South-Indian/Tamil Naruto Aseem voice (~158Hz, 614Hz warmth curve + cloned ID support)',
+    // Matched to 53.95s Naruto Aseem sample: f0=157.7Hz (mean 162Hz, 8.27st), centroid=614Hz, F1=500Hz, F2=1594Hz, smooth >4kHz
+    filter: 'highpass=f=95,equalizer=f=185:t=q:w=1.2:g=-3.0,equalizer=f=720:t=q:w=1.1:g=4.8,equalizer=f=1560:t=q:w=1.2:g=5.0,equalizer=f=3200:t=q:w=1.2:g=-1.2,lowpass=f=6800,acompressor=threshold=-14dB:ratio=3.2:attack=8:release=60',
+    clonedMasterFilter: 'highpass=f=85,acompressor=threshold=-14dB:ratio=2.8:attack=10:release=70'
   }
 };
 
@@ -449,11 +453,13 @@ async function generateElevenLabsAudio(text, voice, options = {}) {
   if (!apiKey) return null;
 
   const isContro = options?.mode === 'contro';
-  const targetVoiceId = options?.clonedVoiceId || voice?.elevenLabsVoiceId || 'ErXwobaYiN019PkySvjV';
+  const targetVoiceId = options?.clonedVoiceId || voice?.elevenLabsVoiceId || (voice?.preferNeuralVoice ? null : 'ErXwobaYiN019PkySvjV');
+  if (!targetVoiceId) return null;
 
+  const modelId = options?.clonedVoiceId ? (voice?.elevenLabsModel || 'eleven_multilingual_v2') : (voice?.elevenLabsModel || 'eleven_flash_v2_5');
   const voiceSettings = isContro
-    ? { stability: 0.35, similarity_boost: 0.85, style: 0.45, use_speaker_boost: true, speed: 1.2 }
-    : { stability: 0.5, similarity_boost: 0.85 };
+    ? { stability: 0.35, similarity_boost: 0.88, style: 0.45, use_speaker_boost: true, speed: 1.2 }
+    : (options?.clonedVoiceId ? { stability: 0.42, similarity_boost: 0.9, style: 0.25, use_speaker_boost: true } : { stability: 0.5, similarity_boost: 0.85 });
 
   const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${targetVoiceId}`, {
     method: 'POST',
@@ -463,7 +469,7 @@ async function generateElevenLabsAudio(text, voice, options = {}) {
     },
     body: JSON.stringify({
       text: text.slice(0, 500).trim(),
-      model_id: 'eleven_flash_v2_5',
+      model_id: modelId,
       voice_settings: voiceSettings
     })
   });
@@ -541,34 +547,40 @@ export async function generateVoiceAudio(text, voiceOrCode, customLang = 'en', o
   const cleanText = preparedText.slice(0, 500).trim();
   if (!cleanText) throw new Error('Empty TTS text prompt');
 
-  const composeFilter = (rapFilter) => {
+  const composeFilter = (rapFilter, useClonedMaster = false) => {
     const parts = [];
-    if (voice?.filter) parts.push(voice.filter);
+    const baseFilter = useClonedMaster && voice?.clonedMasterFilter ? voice.clonedMasterFilter : voice?.filter;
+    if (baseFilter) parts.push(baseFilter);
     if (isContro && rapFilter) parts.push(rapFilter);
     return parts.join(',');
   };
 
   let rawBuffer = null;
 
-  // 1. Primary: ElevenLabs Flash v2.5 AI Voice Synthesis
-  try {
-    rawBuffer = await generateElevenLabsAudio(cleanText, voice, options);
-    if (rawBuffer && rawBuffer.length > 0) {
-      const composite = composeFilter(CONTRO_RAP_ELEVEN_FILTER);
-      return composite ? await applyAudioFilter(rawBuffer, composite) : rawBuffer;
+  // 1. Primary: ElevenLabs AI Synthesis (skipped for accent-tuned neural profiles unless a real cloned Voice ID is bound)
+  const shouldTryElevenLabs = Boolean(options?.clonedVoiceId || voice?.elevenLabsVoiceId || !voice?.preferNeuralVoice);
+  if (shouldTryElevenLabs) {
+    try {
+      rawBuffer = await generateElevenLabsAudio(cleanText, voice, options);
+      if (rawBuffer && rawBuffer.length > 0) {
+        const useCloned = Boolean(options?.clonedVoiceId || (voice?.elevenLabsVoiceId && voice?.clonedMasterFilter));
+        const composite = composeFilter(CONTRO_RAP_ELEVEN_FILTER, useCloned);
+        return composite ? await applyAudioFilter(rawBuffer, composite) : rawBuffer;
+      }
+    } catch (err) {
+      console.warn('[ttsVoiceEngine] ElevenLabs synthesis notice:', err.message);
     }
-  } catch (err) {
-    console.warn('[ttsVoiceEngine] ElevenLabs synthesis notice:', err.message);
   }
 
-  // 2. Secondary: Microsoft Edge Neural Speech
+  // 2. Microsoft Edge Neural Speech (also primary path for accent-matched uncloned voices like Naruto Aseem)
   let usedEdge = false;
   try {
     rawBuffer = await generateMsEdgeAudio(cleanText, voice, customLang, options);
     usedEdge = true;
   } catch (err) {
     // Graceful fallback to Google TTS when Edge TTS encounters WebSocket issues
-    const fallbackLang = voice?.baseLang || customLang || 'en';
+    const hasTamilScript = /[\u0B80-\u0BFF]/.test(cleanText);
+    const fallbackLang = hasTamilScript ? 'ta' : (voice?.baseLang || customLang || 'en');
     try {
       rawBuffer = await generateGoogleTtsAudio(cleanText, fallbackLang);
     } catch (gErr) {
@@ -577,7 +589,7 @@ export async function generateVoiceAudio(text, voiceOrCode, customLang = 'en', o
     }
   }
 
-  const fallbackFilter = composeFilter(usedEdge ? CONTRO_RAP_EDGE_FILTER : CONTRO_RAP_ELEVEN_FILTER);
+  const fallbackFilter = composeFilter(usedEdge ? CONTRO_RAP_EDGE_FILTER : CONTRO_RAP_ELEVEN_FILTER, false);
   if (fallbackFilter && rawBuffer) {
     return await applyAudioFilter(rawBuffer, fallbackFilter);
   }

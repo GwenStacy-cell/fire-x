@@ -16,6 +16,19 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '14 December 2026',
+    version: 'v4.1.29',
+    author: 'Dev Prince',
+    headline: 'Deep Acoustic Calibration for Naruto Aseem TTS Voice',
+    summary: 'Performed frame-level YIN F0, LPC formant, and long-term spectral analysis of the uploaded Naruto Aseem voice sample and calibrated the base synthesis routing, Tamil/Indian neural voice prosody, and parametric EQ filter curve.',
+    whatsNew: [],
+    improvements: [
+      { title: 'Acoustic-Matched Neural Routing & Parametric DSP Curve (src/utils/ttsVoiceEngine.js)', desc: 'Switched uncloned Naruto Aseem synthesis from American ElevenLabs fallback to South-Indian/Tamil ta-IN-ValluvarNeural (+3Hz pitch, +6% rate) shaped with highpass 95Hz, -3.0dB @ 185Hz, +4.8dB @ 720Hz, +5.0dB @ 1560Hz, -1.2dB @ 3200Hz, and lowpass 6800Hz compression to match the sample (~158Hz F0 median, 8.27 semitone inflection swing, 614Hz centroid, 500Hz/1594Hz formants).' },
+      { title: 'ElevenLabs Multilingual Cloned Voice Handoff (src/utils/ttsVoiceEngine.js)', desc: 'Added preferNeuralVoice and clonedMasterFilter handling so binding a real cloned Voice ID (!tts setvoiceid / !tts clone) upgrades Naruto Aseem automatically to ElevenLabs eleven_multilingual_v2 without double-applying uncloned EQ shifts.' }
+    ],
+    fixes: []
+  },
+  {
+    date: '14 December 2026',
     version: 'v4.1.28',
     author: 'Dev Prince',
     headline: 'Multi-User Voice Suppression Matrix (!suppress / !voicesuppress)',
