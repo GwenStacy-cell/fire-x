@@ -759,6 +759,7 @@ class Database {
         },
         voiceRoleId: null,
         camModeVcIds: [],
+        suppressedVoiceUsers: {},
         honeypotRoleId: null,
         gatekeeper: {
           enabled: false,
@@ -952,6 +953,10 @@ class Database {
       }
       if (cfg.honeypotRoleId === undefined) { cfg.honeypotRoleId = null; updated = true; }
       if (!Array.isArray(cfg.camModeVcIds)) { cfg.camModeVcIds = []; updated = true; }
+      if (!cfg.suppressedVoiceUsers || typeof cfg.suppressedVoiceUsers !== 'object' || Array.isArray(cfg.suppressedVoiceUsers)) {
+        cfg.suppressedVoiceUsers = {};
+        updated = true;
+      }
       if (!cfg.gatekeeper) {
         cfg.gatekeeper = { enabled: false, minAgeHours: 24, requireAvatar: false, action: 'quarantine' };
         updated = true;
@@ -1070,7 +1075,8 @@ class Database {
       restUpdates.botOwnerBypass !== undefined ||
       restUpdates.firewallRoleId !== undefined ||
       restUpdates.unbypassableRoleId !== undefined ||
-      restUpdates.athenaUnbypassableRoleId !== undefined
+      restUpdates.athenaUnbypassableRoleId !== undefined ||
+      restUpdates.suppressedVoiceUsers !== undefined
     );
 
     if (isCriticalSecurityUpdate) {
@@ -1156,6 +1162,93 @@ class Database {
     const next = current.filter(id => id !== cid);
     this.updateGuildConfig(guildId, { camModeVcIds: next });
     return { removed: true, removedIds: [cid], list: next };
+  }
+
+  getVoiceSuppressionMap(guildId) {
+    if (!guildId) return {};
+    const raw = this.getGuildConfig(guildId)?.suppressedVoiceUsers;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    return { ...raw };
+  }
+
+  getVoiceSuppressedUsers(guildId) {
+    const map = this.getVoiceSuppressionMap(guildId);
+    return Object.values(map)
+      .filter((e) => e && /^\d{15,22}$/.test(String(e.userId || '')))
+      .sort((a, b) => Number(b.addedAt || 0) - Number(a.addedAt || 0));
+  }
+
+  getVoiceSuppressionEntry(guildId, userId) {
+    if (!guildId || !userId) return null;
+    const uid = String(userId).trim();
+    const map = this.getGuildConfig(guildId)?.suppressedVoiceUsers;
+    if (!map || typeof map !== 'object') return null;
+    return map[uid] || null;
+  }
+
+  isVoiceSuppressed(guildId, userId) {
+    return Boolean(this.getVoiceSuppressionEntry(guildId, userId));
+  }
+
+  addVoiceSuppressions(guildId, userIds = [], meta = {}) {
+    if (!guildId) return { addedIds: [], updatedIds: [], list: [] };
+    const current = this.getVoiceSuppressionMap(guildId);
+    const mode = meta.mode === 'deafen' ? 'deafen' : 'mute';
+    const addedBy = meta.addedBy ? String(meta.addedBy) : null;
+    const reason = meta.reason ? String(meta.reason).slice(0, 180) : '';
+    const now = Date.now();
+    const addedIds = [];
+    const updatedIds = [];
+
+    for (const rawId of (Array.isArray(userIds) ? userIds : [userIds])) {
+      const uid = String(rawId || '').replace(/[<@!>]/g, '').trim();
+      if (!/^\d{15,22}$/.test(uid)) continue;
+      const existed = Boolean(current[uid]);
+      current[uid] = {
+        userId: uid,
+        mode,
+        addedBy: addedBy || current[uid]?.addedBy || null,
+        addedAt: current[uid]?.addedAt || now,
+        updatedAt: now,
+        reason: reason || current[uid]?.reason || ''
+      };
+      if (existed) updatedIds.push(uid);
+      else addedIds.push(uid);
+    }
+
+    if (addedIds.length > 0 || updatedIds.length > 0) {
+      this.updateGuildConfig(guildId, { suppressedVoiceUsers: current });
+    }
+    return { addedIds, updatedIds, list: this.getVoiceSuppressedUsers(guildId) };
+  }
+
+  removeVoiceSuppressions(guildId, userIds = []) {
+    if (!guildId) return { removedIds: [], list: [] };
+    const current = this.getVoiceSuppressionMap(guildId);
+    const removedIds = [];
+
+    for (const rawId of (Array.isArray(userIds) ? userIds : [userIds])) {
+      const uid = String(rawId || '').replace(/[<@!>]/g, '').trim();
+      if (uid && current[uid]) {
+        delete current[uid];
+        removedIds.push(uid);
+      }
+    }
+
+    if (removedIds.length > 0) {
+      this.updateGuildConfig(guildId, { suppressedVoiceUsers: current });
+    }
+    return { removedIds, list: this.getVoiceSuppressedUsers(guildId) };
+  }
+
+  clearVoiceSuppressions(guildId) {
+    if (!guildId) return { removedIds: [] };
+    const current = this.getVoiceSuppressionMap(guildId);
+    const removedIds = Object.keys(current).filter((k) => /^\d{15,22}$/.test(k));
+    if (removedIds.length > 0) {
+      this.updateGuildConfig(guildId, { suppressedVoiceUsers: {} });
+    }
+    return { removedIds };
   }
 
   // Reaction Roles

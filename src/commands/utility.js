@@ -195,6 +195,23 @@ function getTagDragHelpOverride(cmdName, prefix) {
         `> ${BULLET_EMOJI} **Aliases:** \`${prefix}camvc\`, \`${prefix}camgate\`, \`${prefix}vccam\`, \`${prefix}forcecam\``
     };
   }
+  if (['voicesuppress', 'suppress', 'vcsuppress', 'vs', 'suppression', 'unsuppress', 'unvoicesuppress', 'unvcsuppress', 'unvs'].includes(cmdName)) {
+    return {
+      usageText: `${prefix}suppress [@u1 @u2...] / ${prefix}suppress deafen @u1 / ${prefix}unsuppress @u1 / /voicesuppress`,
+      descContent: `Multi-User Voice Suppression Matrix - Select **1 to 25 users** via an interactive Discord User Dropdown (or command arguments) to persistently suppress their voice across **Voice Channels** (\`Server Mute\` + optional \`Deafen\`) and **Stage Channels** (native \`Stage Suppress\`).\n\n` +
+        `> -# <a:uptime:1552608831060844575> **__Clearance & Protections:__**\n` +
+        `> ${BULLET_EMOJI} **Controller Clearance:** \`Bot Owner, Server Owner, and Extra Owners\`.\n` +
+        `> ${BULLET_EMOJI} **Automatic Immunity:** Bots, Bot Owners, and Server Owner cannot be suppressed; \`Extra Owners\` & \`!vcprotect\` users are shielded from non-Root suppression.\n\n` +
+        `> -# **__How Suppression Enforces (Live + Persistence):__**\n` +
+        `> ${BULLET_EMOJI} **Stage Channels:** Applies native Discord \`Stage Suppress\` automatically on target join, switch, or unauthorized unsuppress.\n` +
+        `> ${BULLET_EMOJI} **Voice Channels:** Applies persistent \`Server Mute\` (or \`Mute + Deafen\`) across VC joins, hops, unauthorized unmutes, and bot restarts (Discord Bot API has no per-user VC volume slider).\n\n` +
+        `> -# **__Command Usage & Aliases:__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}suppress\` (or \`/voicesuppress\`) — Open the 1–25 Multi-User Dropdown control panel.\n` +
+        `> ${BULLET_EMOJI} \`${prefix}suppress @u1 @u2\` / \`${prefix}suppress deafen @u1\` — Suppress or mute+deafen user(s) immediately.\n` +
+        `> ${BULLET_EMOJI} \`${prefix}unsuppress @u1 @u2\` / \`${prefix}suppress clear\` — Release user(s) or clear all active suppressions.\n` +
+        `> ${BULLET_EMOJI} **Aliases:** \`${prefix}voicesuppress\`, \`${prefix}suppress\`, \`${prefix}vcsuppress\`, \`${prefix}vs\`, \`${prefix}suppression\`, \`${prefix}unsuppress\``
+    };
+  }
   if (['sticky', 'stick', 'unsticky', 'removesticky', 'unsetsticky'].includes(cmdName)) {
     return {
       usageText: `${prefix}sticky set [msgId/link | Title | msg] / ${prefix}sticky unset / ${prefix}unsticky`,
@@ -3668,11 +3685,13 @@ export const helpModules = [
     "`!moveprotect <add|remove|list> <@user|ID>` - Protect user from unauthorized VC moves/drags `[Owner Only]`",
     "`!vclock / !vcunlock / !theatermode / !botvoice` - Lock VC, Theater Mode, or bot mute/deaf `[Extra Owner]`",
     "`!cammode <on|off|all|status> [#vc]` - Enforce undeafened/unmuted join + 3s camera ON in VC `[Owner Only]`",
+    "`!voicesuppress / !suppress [@u1 @u2]` - Multi-user (1–25) dropdown VC Mute & Stage Suppress `[Extra Owner]`",
+    "`!unsuppress [@u1 @u2]` / `!suppress clear` - Release voice suppression & unmute in VC `[Extra Owner]`",
     "",
     "-# **Server Tag Auto-VC Drag & Voice Aliases**",
     "-# <a:target_blink:1565667466984554588> **!tagdrag Aliases (14):** `!tdrag`, `!servertagdrag`, `!dragtag`, `!vcdragtag`, `!tagvcdrag`, `!autotagdrag`, `!tagloop`, `!clandrag`, `!dragbytag`, `!vctagdrag`, `!stdrag`, `!tagvc`, `!servertag`, `!stagdrag`",
     "-# <a:target_blink:1565667466984554588> **Stop/Resume Aliases (8):** `!tdragstop`, `!stoptagdrag`, `!pausetagdrag`, `!tagstop`, `!tdragresume`, `!resumetagdrag`, `!unpausetagdrag`, `!tagresume`",
-    "-# <a:target_blink:1565667466984554588> **Other Voice Aliases:** `!normaljtc`, `!jtcstandard`, `!tieredjtc`, `!jtcsuite`, `!jointocreate`, `!tempvc`, `!voicechannel`, `!myvc`, `!vstats`, `!voicestats`, `!vcheatmap`, `!lockvc`, `!vclockdown`, `!vcl`, `!vcunl`, `!vcdeafenall`, `!serverdeafenall`, `!vcundeafenall`, `!serverundeafenall`, `!protectvc`, `!antimute`, `!antideafen`, `!vcshield`, `!antimove`, `!vclockdownprotection`, `!mp`, `!theater`, `!tm`, `!bv`, `!botmute`, `!botdeafen`, `!camvc`, `!camgate`, `!vccam`, `!forcecam`",
+    "-# <a:target_blink:1565667466984554588> **Other Voice Aliases:** `!normaljtc`, `!jtcstandard`, `!tieredjtc`, `!jtcsuite`, `!jointocreate`, `!tempvc`, `!voicechannel`, `!myvc`, `!vstats`, `!voicestats`, `!vcheatmap`, `!lockvc`, `!vclockdown`, `!vcl`, `!vcunl`, `!vcdeafenall`, `!serverdeafenall`, `!vcundeafenall`, `!serverundeafenall`, `!protectvc`, `!antimute`, `!antideafen`, `!vcshield`, `!antimove`, `!vclockdownprotection`, `!mp`, `!theater`, `!tm`, `!bv`, `!botmute`, `!botdeafen`, `!camvc`, `!camgate`, `!vccam`, `!forcecam`, `!vcsuppress`, `!vs`, `!suppression`, `!unvoicesuppress`, `!unvcsuppress`, `!unvs`",
     "-# <a:target_blink:1565667466984554588> **0ms Engine & JTC:** Tag drag fires at 0ms on VC join or `userUpdate`, stops on tag change, and obeys Extra Owner stop/resume."
   ] },
   { id: 'soundboard', category: 'VOICE & MEDIA', shortLabel: 'Soundboard', label: 'Soundboard & Lo-Fi Radio', emoji: 'soundboard', commands: [

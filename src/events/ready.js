@@ -201,7 +201,7 @@ export function clearRuntimePresenceOverride(client) {
 }
 
 export function buildGlobalSlashPayload() {
-  const prioritySlash = ['athena', 'ask', 'security', 'antinuke', 'news', 'ticket', 'ticketpanel', 'verify', 'welcome', 'autorole', 'cammode', 'panic', 'rate', 'stats'];
+  const prioritySlash = ['athena', 'ask', 'security', 'antinuke', 'news', 'ticket', 'ticketpanel', 'verify', 'welcome', 'autorole', 'cammode', 'voicesuppress', 'panic', 'rate', 'stats'];
   const eligibleSlash = allCommands.filter(cmd => !cmd.hidden && !cmd.slashHidden && typeof cmd.executeSlash === 'function');
   eligibleSlash.sort((a, b) => {
     const aPri = prioritySlash.indexOf(a.name);
@@ -855,6 +855,11 @@ export default {
     // Sweep any active Cam-Mode VCs after boot
     import('../commands/cammode.js')
       .then((m) => m.enforceAllCamModeVcs?.(client))
+      .catch(() => null);
+
+    // Sweep any active Voice Suppressions across VCs / Stage channels after boot
+    import('../commands/voicesuppress.js')
+      .then((m) => m.enforceAllVoiceSuppressions?.(client))
       .catch(() => null);
 
     // JTC Orphan Room Sweeper & Live VC Elapsed Timing Updater (Every 45s)

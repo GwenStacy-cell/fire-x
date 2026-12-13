@@ -2908,6 +2908,10 @@ export default {
         const { handleCamModeInteraction } = await import('../commands/cammode.js');
         return handleCamModeInteraction(interaction);
       }
+      if (interaction.customId.startsWith('vs_')) {
+        const { handleVoiceSuppressionInteraction } = await import('../commands/voicesuppress.js');
+        return handleVoiceSuppressionInteraction(interaction);
+      }
       if (interaction.customId.startsWith('autoreact_')) {
 
         const { handleAutoReactButton, handleAutoReactMenu } = await import('../commands/autoreact.js');

@@ -4,6 +4,7 @@ import { connectToHomeVc, updateBotVcStatus } from '../utils/voice.js';
 import { getVoiceConnection } from '@discordjs/voice';
 import { buildControlPanel, buildSharedPanel, setVoiceChannelStatus, scheduleJtcLobbyStatusSync, cleanupJtcRoomIfEmpty, cleanupAnyJtcRoomIfEmpty, buildJtcRoomStatus, syncJtcRoomTiming } from '../commands/jtc.js';
 import { handleCamModeVoiceState } from '../commands/cammode.js';
+import { handleVoiceSuppressionState } from '../commands/voicesuppress.js';
 import { evaluateTagDragForMember, updateUserPrimaryGuildCache, isUserInDragSession } from '../commands/vcdrag.js';
 import { PACHA_ARROW } from '../utils/emojis.js';
 import statsDB from '../statsDB.js';
@@ -154,6 +155,11 @@ export default {
     // ==========================================
     handleCamModeVoiceState(oldState, newState).catch(() => null);
 
+    // ==========================================
+    // VOICE SUPPRESSION ENFORCEMENT (Stage Suppress + Persistent VC Mute)
+    // ==========================================
+    handleVoiceSuppressionState(oldState, newState).catch(() => null);
+
     const theaterVcId = guildCfg?.theaterModeVcId;
     if (theaterVcId && member && !member.user.bot) {
       import('../utils/helpers.js').then(async ({ isAuthorized }) => {
@@ -278,7 +284,7 @@ export default {
     // ==========================================
     // VC PROTECTION INTERCEPTOR (Mute & Deafen)
     // ==========================================
-    if (newState.channelId && db.isVcProtected(guild.id, userId)) {
+    if (newState.channelId && db.isVcProtected(guild.id, userId) && !db.isVoiceSuppressed(guild.id, userId)) {
       const becameMuted = Boolean(newState.serverMute && (!oldState.serverMute || !oldState.channelId));
       const becameDeafened = Boolean(newState.serverDeaf && (!oldState.serverDeaf || !oldState.channelId));
 

@@ -3479,6 +3479,20 @@ export const DETAILED_COMMANDS = {
     example: '!cammode on #CameraVC'
   },
 
+  voicesuppress: {
+    name: 'voicesuppress',
+    aliases: ['suppress', 'vcsuppress', 'vs', 'suppression', 'unsuppress', 'unvoicesuppress', 'unvcsuppress', 'unvs'],
+    category: 'Voice Grid Control & Security',
+    clearance: 'Extra Owner (Bot Owner / Server Owner / Extra Owners)',
+    syntax: '!voicesuppress / !suppress [@user1 @user2] / !suppress deafen @user / !unsuppress @user / /voicesuppress',
+    purpose: 'Multi-user voice suppression matrix supporting 1-25 user dropdown selection to persistently enforce Stage Suppress in Stage Channels and Server Mute (+ optional Deafen) in Voice Channels.',
+    architecture:
+`• **Multi-User UserSelectMenu (1–25 Targets):** Interactive Components V2 panel (\`vs_select_users\`) lets moderators pick up to 25 users simultaneously and apply **Suppress Voice**, **Suppress + Deafen**, **Release / Unsuppress**, or **Disconnect VC**.
+• **Stage & VC Adaptive Enforcement:** Uses Discord \`setSuppressed(true)\` inside Stage Channels and persistent \`setMute(true)\` (+ optional \`setDeaf(true)\`) inside regular Voice Channels, re-applying at 0ms across channel joins, hops, and unauthorized unmutes via \`voiceStateUpdate.js\`.
+• **Hierarchy & Persistence:** Stored in \`suppressedVoiceUsers\` inside \`database.js\` with synchronous disk flush + MongoDB sync and boot-time sweep on \`ready.js\`, while protecting Bot Owner, Server Owner, Extra Owners, and \`vcprotect\` members against non-Root targeting.`,
+    example: '!suppress @user1 @user2'
+  },
+
   setup: {
     name: 'setup',
     aliases: ['setlogs', 'setquarantine', 'configsetup'],

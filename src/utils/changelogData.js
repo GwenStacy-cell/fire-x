@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '14 December 2026',
+    version: 'v4.1.28',
+    author: 'Dev Prince',
+    headline: 'Multi-User Voice Suppression Matrix (!suppress / !voicesuppress)',
+    summary: 'Built a persistent multi-user Voice Suppression control matrix with a 1–25 target Discord User Dropdown (UserSelectMenuBuilder) enforcing native Stage Suppress inside Stage Channels and persistent Server Mute (or Mute + Deafen) across regular Voice Channels, hops, and restarts.',
+    whatsNew: [
+      { title: 'Multi-User Voice Suppression Panel & Commands (src/commands/voicesuppress.js, src/database.js)', desc: 'Added !voicesuppress (!suppress, !vcsuppress, !vs, /voicesuppress) and !unsuppress with a multi-select UserSelectMenuBuilder (1–25 users), one-click Suppress Voice, Suppress + Deafen, Release / Unsuppress, Disconnect VC, Load Active, and Release All actions persisted per guild in suppressedVoiceUsers.' },
+      { title: 'Real-Time Stage Suppress & Anti-Unmute VC Enforcement (src/events/voiceStateUpdate.js, src/events/interactionCreate.js, src/events/ready.js)', desc: 'Added 0ms voiceStateUpdate suppression enforcement across VC joins, hops, and unauthorized unmutes (auto-yielding on manual Server/Bot Owner overrides and coordinating with vcprotect to avoid mute/unmute loops), plus boot-time enforcement in ready.js.' }
+    ],
+    improvements: [
+      { title: 'Help Directory & AI Explainer Coverage (src/commands/utility.js, src/utils/explainerRegistry.js)', desc: 'Added full usage docs, hierarchy/immunity notes, and Stage vs VC behavior details for !voicesuppress / !suppress / !unsuppress.' }
+    ],
+    fixes: []
+  },
+  {
+    date: '14 December 2026',
     version: 'v4.1.27',
     author: 'Dev Prince',
     headline: 'Global Emerald Intro Card Redesign, TTS Contro Rap Mode & Naruto Aseem Voice',
