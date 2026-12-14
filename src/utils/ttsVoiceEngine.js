@@ -5,6 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
+import { Client, handle_file } from '@gradio/client';
 import { BULLET_EMOJI } from './emojis.js';
 
 export const DEFAULT_ELEVENLABS_KEY = 'sk_845276d5fc9bc469f741269cf184beb48a9d44e03c104e04';
@@ -287,16 +288,25 @@ export const CELEBRITY_VOICES = {
     elevenLabsVoiceId: process.env.NARUTO_ASEEM_VOICE_ID || null,
     elevenLabsModel: 'eleven_multilingual_v2',
     preferNeuralVoice: !process.env.NARUTO_ASEEM_VOICE_ID,
+    zeroShotRef: 'data/voice_samples/naruto_aseem_ref_clean.wav',
+    zeroShotFallbackRef: 'data/voice_samples/naruto_aseem_sample.mp3',
+    zeroShotRefUrlEnv: 'NARUTO_ASEEM_REF_URL',
     geminiVoice: 'Puck',
     geminiStyle:
       'Audio Profile: Young South Indian Tamil male in his early-to-mid 20s sending a relaxed, warm, conversational voice note to a friend on Discord. Natural South-Indian Tamil-English cadence, authentic casual inflections and gentle upward lifts on ending phrases, smooth mid-chest warmth, no dramatic announcer voice.',
     geminiControStyle:
       'Audio Profile: Young South Indian Tamil hip-hop rapper delivering tight, rapid-fire rhythmic bars over a fast beat. Continuous energetic rap cadence, punchy clear consonants, minimal pauses, natural swagger.',
+    fallbackElevenVoiceId: 'ErXwobaYiN019PkySvjV', // Antoni on eleven_multilingual_v2 (warm human chest/fund balance)
+    fallbackElevenSettings: { stability: 0.40, similarity_boost: 0.78, style: 0.15, use_speaker_boost: true },
     neuralVoice: 'en-IN-PrabhatNeural',
     pitch: '+6Hz',
     rate: '+5%',
     baseLang: 'en-IN',
-    description: 'Gemini AI generative Tamil-English Naruto Aseem voice (~Puck + clean warm studio mastering & cloned ID support)',
+    description: 'Zero-shot neural voice clone of Naruto Aseem (Chatterbox/Qwen3-TTS -> Gemini Puck -> ElevenLabs Multilingual -> Edge fallback)',
+    zeroShotMasterFilter: 'highpass=f=80,equalizer=f=450:t=q:w=1.2:g=-1.2,acompressor=threshold=-16dB:ratio=2:attack=25:release=110',
+    zeroShotControFilter: 'atempo=1.22,highpass=f=85,equalizer=f=450:t=q:w=1.2:g=-1.0,acompressor=threshold=-15dB:ratio=2.5:attack=18:release=90,alimiter=limit=0.95',
+    fallbackElevenFilter: 'highpass=f=80,equalizer=f=450:t=q:w=1.2:g=-1.5,lowpass=f=8500,acompressor=threshold=-16dB:ratio=2:attack=25:release=110',
+    fallbackElevenControFilter: 'atempo=1.24,highpass=f=85,equalizer=f=450:t=q:w=1.2:g=-1.2,lowpass=f=9000,acompressor=threshold=-15dB:ratio=2.8:attack=15:release=85,alimiter=limit=0.95',
     // Non-destructive transparent mastering chain (no boxy 720Hz/1560Hz telephone boosts)
     filter: 'highpass=f=80,equalizer=f=450:t=q:w=1.2:g=-1.5,equalizer=f=8000:t=q:w=1.5:g=1.0,acompressor=threshold=-16dB:ratio=2:attack=25:release=110',
     clonedMasterFilter: 'highpass=f=80,equalizer=f=450:t=q:w=1.2:g=-1.5,acompressor=threshold=-16dB:ratio=2:attack=25:release=110'
@@ -455,18 +465,233 @@ async function applyAudioFilter(inputBuffer, filterString) {
 /**
  * Synthesizes voice audio using ElevenLabs Flash v2.5 API.
  */
+const ZERO_SHOT_PROVIDERS = [
+  {
+    id: 'ResembleAI/Chatterbox',
+    endpoint: '/generate_tts_audio',
+    timeoutMs: 18000,
+    buildArgs: (text, refHandle, isContro) => ({
+      text_input: text,
+      audio_prompt_path_input: refHandle,
+      exaggeration_input: isContro ? 0.65 : 0.55,
+      temperature_input: isContro ? 0.78 : 0.72,
+      seed_num_input: 0,
+      cfgw_input: isContro ? 0.44 : 0.48,
+      vad_trim_input: true
+    })
+  },
+  {
+    id: 'ResembleAI/chatterbox-turbo-demo',
+    endpoint: '/generate',
+    timeoutMs: 18000,
+    buildArgs: (text, refHandle, isContro) => ({
+      text,
+      audio_prompt_path: refHandle,
+      temperature: isContro ? 0.80 : 0.75,
+      seed_num: 0,
+      min_p: 0.05,
+      top_p: 0.95,
+      top_k: 1000,
+      repetition_penalty: 1.2,
+      norm_loudness: true
+    })
+  },
+  {
+    id: 'Qwen/Qwen3-TTS',
+    endpoint: '/generate_voice_clone',
+    timeoutMs: 20000,
+    buildArgs: (text, refHandle) => ({
+      ref_audio: refHandle,
+      ref_text: '',
+      target_text: text,
+      language: 'English',
+      use_xvector_only: true,
+      model_size: '0.6B'
+    })
+  }
+];
+
+const zeroGpuClientCache = new Map();
+const zeroGpuCooldowns = new Map();
+let geminiTtsCooldownUntil = 0;
+
+export function clearTtsCloneCooldowns() {
+  zeroGpuCooldowns.clear();
+  geminiTtsCooldownUntil = 0;
+}
+
+function withTimeout(promise, ms, label = 'operation') {
+  const safePromise = Promise.resolve(promise);
+  safePromise.catch(() => {});
+  let timer;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+  });
+  return Promise.race([safePromise, timeoutPromise]).finally(() => clearTimeout(timer));
+}
+
+async function transcodeAudioBufferToMp3(inputBuffer, inputExt = 'wav', filterChain = null) {
+  if (!ffmpegPath || !inputBuffer?.length) return inputBuffer;
+
+  const unique = `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+  const tmpIn = path.join(os.tmpdir(), `athena_zs_in_${unique}.${inputExt}`);
+  const tmpOut = path.join(os.tmpdir(), `athena_zs_out_${unique}.mp3`);
+
+  try {
+    await fs.promises.writeFile(tmpIn, inputBuffer);
+    await new Promise((resolve, reject) => {
+      const args = ['-y', '-i', tmpIn];
+      if (filterChain) {
+        args.push('-af', filterChain);
+      }
+      args.push('-codec:a', 'libmp3lame', '-b:a', '192k', '-ar', '44100', '-ac', '1', tmpOut);
+
+      const proc = spawn(ffmpegPath, args, { windowsHide: true });
+      let stderr = '';
+      proc.stderr?.on('data', chunk => {
+        if (stderr.length < 2000) stderr += chunk.toString();
+      });
+      proc.on('error', reject);
+      proc.on('close', code => {
+        if (code === 0) resolve();
+        else reject(new Error(`ffmpeg exited with code ${code}: ${stderr.slice(-300)}`));
+      });
+    });
+
+    const outBuf = await fs.promises.readFile(tmpOut);
+    return outBuf.length > 0 ? outBuf : inputBuffer;
+  } finally {
+    fs.promises.unlink(tmpIn).catch(() => {});
+    fs.promises.unlink(tmpOut).catch(() => {});
+  }
+}
+
+function resolveZeroShotRefSource(voice, options = {}) {
+  const candidates = [options?.zeroShotRef, voice?.zeroShotRef, voice?.zeroShotFallbackRef].filter(Boolean);
+  for (const relOrAbs of candidates) {
+    const resolved = path.isAbsolute(relOrAbs) ? relOrAbs : path.resolve(process.cwd(), relOrAbs);
+    if (fs.existsSync(resolved)) {
+      return { type: 'file', target: resolved };
+    }
+  }
+
+  const remoteUrl = voice?.zeroShotRefUrlEnv ? process.env[voice.zeroShotRefUrlEnv] : null;
+  if (remoteUrl && /^https?:\/\//i.test(remoteUrl.trim())) {
+    return { type: 'url', target: remoteUrl.trim() };
+  }
+  return null;
+}
+
+async function getGradioSpaceClient(spaceId, hfToken, timeoutMs) {
+  const cacheKey = `${spaceId}:${hfToken ? 'auth' : 'anon'}`;
+  if (!zeroGpuClientCache.has(cacheKey)) {
+    const connectPromise = Client.connect(spaceId, hfToken ? { token: hfToken } : undefined).catch(err => {
+      zeroGpuClientCache.delete(cacheKey);
+      throw err;
+    });
+    zeroGpuClientCache.set(cacheKey, connectPromise);
+  }
+  try {
+    return await withTimeout(zeroGpuClientCache.get(cacheKey), timeoutMs, `Connect ${spaceId}`);
+  } catch (err) {
+    zeroGpuClientCache.delete(cacheKey);
+    throw err;
+  }
+}
+
+async function generateZeroShotCloneAudio(text, voice, options = {}) {
+  const refSource = resolveZeroShotRefSource(voice, options);
+  if (!refSource) return null;
+
+  const isContro = options?.mode === 'contro';
+  const hfToken = process.env.HF_TOKEN || process.env.HUGGINGFACE_TOKEN || null;
+  const cleanPrompt = text.slice(0, 420).trim();
+  if (!cleanPrompt) return null;
+
+  const overallDeadline = Date.now() + (options?.zeroShotTimeoutMs || 24000);
+  const now = Date.now();
+
+  for (const provider of ZERO_SHOT_PROVIDERS) {
+    const cooldownUntil = zeroGpuCooldowns.get(provider.id) || 0;
+    if (now < cooldownUntil) continue;
+
+    const remainingMs = overallDeadline - Date.now();
+    if (remainingMs < 6000) break;
+    const stepTimeout = Math.min(provider.timeoutMs, remainingMs);
+
+    try {
+      const client = await getGradioSpaceClient(provider.id, hfToken, Math.min(stepTimeout, 12000));
+      const refHandle = handle_file(refSource.target);
+      const args = provider.buildArgs(cleanPrompt, refHandle, isContro);
+      const result = await withTimeout(
+        client.predict(provider.endpoint, args),
+        stepTimeout,
+        `Predict ${provider.id}`
+      );
+
+      const first = Array.isArray(result?.data) ? result.data[0] : result?.data;
+      const audioUrl = typeof first === 'string' ? first : (first?.url || first?.value?.url || null);
+      if (!audioUrl) {
+        throw new Error(`No audio URL returned by ${provider.id}`);
+      }
+
+      const isHfHost = /^https:\/\/[^/]*\.(hf\.space|huggingface\.co)(\/|$)/i.test(audioUrl);
+      const dlHeaders = hfToken && isHfHost ? { Authorization: `Bearer ${hfToken}` } : undefined;
+      const dlRes = await withTimeout(fetch(audioUrl, dlHeaders ? { headers: dlHeaders } : undefined), 10000, `Download ${provider.id}`);
+      if (!dlRes.ok) {
+        throw new Error(`Audio download HTTP ${dlRes.status} from ${provider.id}`);
+      }
+
+      const rawBuf = Buffer.from(await dlRes.arrayBuffer());
+      if (rawBuf.length < 1000) {
+        throw new Error(`Audio payload too small (${rawBuf.length}B) from ${provider.id}`);
+      }
+
+      const ext = /\.mp3(\?|$)/i.test(audioUrl) ? 'mp3' : (/\.ogg(\?|$)/i.test(audioUrl) ? 'ogg' : 'wav');
+      const filterChain = isContro
+        ? (voice?.zeroShotControFilter || 'atempo=1.22,highpass=f=85,acompressor=threshold=-15dB:ratio=2.5:attack=18:release=90,alimiter=limit=0.95')
+        : (voice?.zeroShotMasterFilter || null);
+      return await transcodeAudioBufferToMp3(rawBuf, ext, filterChain);
+    } catch (err) {
+      const msg = typeof err === 'string'
+        ? err
+        : (err?.message || err?.title || err?.detail || (typeof err === 'object' ? JSON.stringify(err) : String(err)));
+      const isHardError = /503|runtime|config|not found|404/i.test(msg);
+      const isQuotaOrLoad = /zerogpu|quota|limit|429|rate|queue|capacity|exceeded|timed out/i.test(msg);
+      if (isHardError || isQuotaOrLoad) {
+        zeroGpuCooldowns.set(provider.id, Date.now() + (isHardError ? 300000 : 120000));
+      }
+      if (/connect|timed out|503|socket|econnreset/i.test(msg)) {
+        const cacheKey = `${provider.id}:${hfToken ? 'auth' : 'anon'}`;
+        zeroGpuClientCache.delete(cacheKey);
+      }
+      console.warn(`[ttsVoiceEngine] Zero-shot (${provider.id}) fallback notice:`, msg);
+    }
+  }
+
+  return null;
+}
+
 async function generateElevenLabsAudio(text, voice, options = {}) {
   const apiKey = process.env.ELEVENLABS_API_KEY || process.env.AI_VOICE_API_KEY || DEFAULT_ELEVENLABS_KEY;
   if (!apiKey) return null;
 
   const isContro = options?.mode === 'contro';
-  const targetVoiceId = options?.clonedVoiceId || voice?.elevenLabsVoiceId || (voice?.preferNeuralVoice ? null : 'ErXwobaYiN019PkySvjV');
+  const targetVoiceId = options?.overrideElevenVoiceId || options?.clonedVoiceId || voice?.elevenLabsVoiceId || (voice?.preferNeuralVoice ? null : 'ErXwobaYiN019PkySvjV');
   if (!targetVoiceId) return null;
 
-  const modelId = options?.clonedVoiceId ? (voice?.elevenLabsModel || 'eleven_multilingual_v2') : (voice?.elevenLabsModel || 'eleven_flash_v2_5');
+  const modelId = (options?.clonedVoiceId || options?.overrideElevenVoiceId)
+    ? (voice?.elevenLabsModel || 'eleven_multilingual_v2')
+    : (voice?.elevenLabsModel || 'eleven_flash_v2_5');
   const voiceSettings = isContro
-    ? { stability: 0.35, similarity_boost: 0.88, style: 0.45, use_speaker_boost: true, speed: 1.2 }
-    : (options?.clonedVoiceId ? { stability: 0.42, similarity_boost: 0.9, style: 0.25, use_speaker_boost: true } : { stability: 0.5, similarity_boost: 0.85 });
+    ? (options?.overrideElevenVoiceId
+        ? { stability: 0.36, similarity_boost: 0.82, style: 0.35, use_speaker_boost: true, speed: 1.2 }
+        : { stability: 0.35, similarity_boost: 0.88, style: 0.45, use_speaker_boost: true, speed: 1.2 })
+    : (options?.overrideElevenVoiceId && voice?.fallbackElevenSettings
+        ? { ...voice.fallbackElevenSettings }
+        : (options?.clonedVoiceId
+            ? { stability: 0.42, similarity_boost: 0.9, style: 0.25, use_speaker_boost: true }
+            : { stability: 0.5, similarity_boost: 0.85 }));
 
   const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${targetVoiceId}`, {
     method: 'POST',
@@ -526,8 +751,6 @@ async function convertL16PcmToMp3(pcmBuffer, sampleRate = 24000, filterString = 
     try { await fs.promises.unlink(tmpOut); } catch {}
   }
 }
-
-let geminiTtsCooldownUntil = 0;
 
 /**
  * Synthesizes expressive generative speech using Gemini 2.5 Flash TTS with style conditioning.
@@ -669,9 +892,9 @@ export async function generateVoiceAudio(text, voiceOrCode, customLang = 'en', o
 
   let rawBuffer = null;
 
-  // 1. Cloned Voice / Direct ElevenLabs Voices
+  // 1. Explicit ElevenLabs Clone / Direct ElevenLabs Voices
   const hasExplicitClone = Boolean(options?.clonedVoiceId || voice?.elevenLabsVoiceId);
-  const shouldTryElevenFirst = hasExplicitClone || (!voice?.geminiVoice && !voice?.preferNeuralVoice);
+  const shouldTryElevenFirst = hasExplicitClone || (!voice?.geminiVoice && !voice?.preferNeuralVoice && !voice?.zeroShotRef);
   if (shouldTryElevenFirst) {
     try {
       rawBuffer = await generateElevenLabsAudio(cleanText, voice, options);
@@ -685,19 +908,53 @@ export async function generateVoiceAudio(text, voiceOrCode, customLang = 'en', o
     }
   }
 
-  // 2. Gemini 2.5 Flash Generative TTS (authentic style-steered voices like Naruto Aseem)
-  if (voice?.geminiVoice) {
+  // 2. Zero-Shot Exact Neural Voice Clone (Gradio Chatterbox / Chatterbox-Turbo / Qwen3-TTS)
+  const hasZeroShotRef = Boolean(options?.zeroShotRef || voice?.zeroShotRef);
+  if (hasZeroShotRef && !options?.skipZeroShot && process.env.NARUTO_ASEEM_PREFER_ZERO_SHOT !== 'false') {
+    try {
+      const clonedMp3 = await generateZeroShotCloneAudio(cleanText, voice, options);
+      if (clonedMp3 && clonedMp3.length > 0) {
+        return clonedMp3;
+      }
+    } catch (err) {
+      console.warn('[ttsVoiceEngine] Zero-shot clone notice (falling back):', err.message);
+    }
+  }
+
+  // 3. Gemini 2.5 Flash Generative TTS (authentic style-steered voices like Naruto Aseem)
+  if (voice?.geminiVoice && !options?.skipGemini && Date.now() >= geminiTtsCooldownUntil) {
     try {
       const gemMp3 = await generateGeminiTtsAudio(cleanText, voice, options);
       if (gemMp3 && gemMp3.length > 0) {
         return gemMp3;
       }
     } catch (err) {
+      if (Date.now() >= geminiTtsCooldownUntil && /429|resource_exhausted|quota|rate|limit/i.test(err?.message || '')) {
+        geminiTtsCooldownUntil = Date.now() + 90000;
+      }
       console.warn('[ttsVoiceEngine] Gemini TTS notice (falling back):', err.message);
     }
   }
 
-  // 3. Microsoft Edge Neural Speech
+  // 4. ElevenLabs Human Multilingual Fallback (avoids robotic Edge neural when ZeroGPU & Gemini hit quotas)
+  if (voice?.fallbackElevenVoiceId) {
+    try {
+      const fallbackBuf = await generateElevenLabsAudio(cleanText, voice, {
+        ...options,
+        overrideElevenVoiceId: voice.fallbackElevenVoiceId
+      });
+      if (fallbackBuf && fallbackBuf.length > 0) {
+        const fallbackFilter = options?.mode === 'contro'
+          ? (voice?.fallbackElevenControFilter || CONTRO_RAP_ELEVEN_FILTER)
+          : (voice?.fallbackElevenFilter || voice?.clonedMasterFilter || null);
+        return fallbackFilter ? await applyAudioFilter(fallbackBuf, fallbackFilter) : fallbackBuf;
+      }
+    } catch (err) {
+      console.warn('[ttsVoiceEngine] ElevenLabs multilingual fallback notice:', err.message);
+    }
+  }
+
+  // 5. Microsoft Edge Neural Speech
   let usedEdge = false;
   try {
     rawBuffer = await generateMsEdgeAudio(cleanText, voice, customLang, options);

@@ -1502,12 +1502,13 @@ export const DETAILED_COMMANDS = {
     category: 'Utilities & Voice Intelligence',
     clearance: 'Public / Everyone · Bot/Server Owner (clone / setvoiceid)',
     syntax: '!tts <msg> / !contro <msg> / !tts contro <msg> / !tts voices / !tts voice <name> / !tts mode <contro|normal> / !tts stop / !tts autovc',
-    purpose: 'Zero-latency celebrity and creator Text-to-Speech voice synthesis broadcasting directly into voice channels with ElevenLabs + Edge Neural synthesis, Contro rap delivery mode, and custom audio DSP filters.',
+    purpose: 'Zero-shot neural voice cloning & celebrity Text-to-Speech synthesis broadcasting directly into voice channels with Gradio Chatterbox/Qwen3-TTS zero-shot cloning, Gemini 2.5 Flash TTS, ElevenLabs Multilingual fallback, Contro rap delivery mode, and custom DSP mastering.',
     architecture:
 `• **Celebrity & Creator Voice Roster (21 Voices):**
-  - Includes **Naruto Aseem** (style-directed via Gemini 2.5 Flash Generative TTS \`Puck\` for lifelike South-Indian Tamil-English speech & clean studio mastering, with automatic ElevenLabs \`eleven_multilingual_v2\` cloned Voice ID upgrade), **Donald Trump**, **Narendra Modi**, **Barack Obama**, **Michael Jackson**, **Taylor Swift**, **Ariana Grande**, **Sabrina Carpenter**, **Justin Bieber**, **Elon Musk**, **Darth Vader**, **Chipmunk**, **Demon**, **Robot**, **Ghost**, and more.
+  - Includes **Naruto Aseem** powered by a 5-tier human voice cascade: (1) explicit ElevenLabs Clone ID, (2) direct **Zero-Shot Voice Cloning** via \`ResembleAI/Chatterbox\`, \`ResembleAI/chatterbox-turbo-demo\`, and \`Qwen/Qwen3-TTS\` using the real reference clip, (3) **Gemini 2.5 Flash Generative TTS** (\`Puck\`), (4) **ElevenLabs \`eleven_multilingual_v2\`** human fallback (preventing robotic Edge drops when free-tier quotas limit), and (5) Edge Neural fallback.
+  - Also includes **Donald Trump**, **Narendra Modi**, **Barack Obama**, **Michael Jackson**, **Taylor Swift**, **Ariana Grande**, **Sabrina Carpenter**, **Justin Bieber**, **Elon Musk**, **Darth Vader**, **Chipmunk**, **Demon**, **Robot**, **Ghost**, and more.
 • **Contro Mode (Fast Rap Flow):**
-  - Rapidly delivers prompts in tight rhythmic rap cadence (~1.52x+ paced cadence with punchy rap EQ & dynamic compression).
+  - Rapidly delivers prompts in tight rhythmic rap cadence (~1.22x-1.38x paced cadence with punchy clean compression & limiter).
   - Trigger via \`!tts mode contro\`, \`!tts contro <prompt>\`, \`!tts naruto aseem contro <prompt>\`, \`/tts mode:contro\`, or the dashboard **Contro Mode (Rap)** toggle button.
 • **Custom Voice Cloning & Binding:**
   - Owner commands \`!tts clone [voice]\` (uploads sample audio via ElevenLabs \`/v1/voices/add\`) and \`!tts setvoiceid naruto aseem <Voice_ID>\` bind exact ElevenLabs clones directly in SQLite & MongoDB.

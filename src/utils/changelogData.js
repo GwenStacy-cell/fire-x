@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '14 December 2026',
+    version: 'v4.1.32',
+    author: 'Dev Prince',
+    headline: 'True Zero-Shot Voice Cloning & 5-Tier Human Fallback Cascade for Naruto Aseem TTS',
+    summary: 'Upgraded Naruto Aseem TTS from generative-only fallback to true zero-shot voice cloning from the real human voice sample via ResembleAI Chatterbox, Chatterbox-Turbo, and Qwen3-TTS, plus an automatic ElevenLabs eleven_multilingual_v2 human fallback tier so rate limits never drop straight to a robotic Edge IVR voice.',
+    whatsNew: [
+      { title: 'Zero-Shot Exact Voice Cloning Pipeline (src/utils/ttsVoiceEngine.js)', desc: 'Added @gradio/client zero-shot synthesis (generateZeroShotCloneAudio) cloning Naruto Aseem directly from data/voice_samples/naruto_aseem_ref_clean.wav across ResembleAI/Chatterbox, ResembleAI/chatterbox-turbo-demo, and Qwen/Qwen3-TTS with per-Space ZeroGPU cooldowns, deadline guards, and FFmpeg Contro rap mastering.' }
+    ],
+    improvements: [
+      { title: 'ElevenLabs Multilingual Human Fallback Tier (src/utils/ttsVoiceEngine.js)', desc: 'Added fallbackElevenVoiceId (eleven_multilingual_v2) between Gemini 2.5 Flash TTS and Edge Neural so temporary ZeroGPU and Gemini 429 quota limits fall back to lifelike human speech rather than stiff en-IN-PrabhatNeural IVR audio.' }
+    ],
+    fixes: [
+      { title: 'Unified Cooldown Tracking & Unhandled Promise Guard (src/utils/ttsVoiceEngine.js)', desc: 'Consolidated Gemini cooldown tracking (clearTtsCloneCooldowns) and prevented Edge Neural preferNeuralVoice shortcuts from bypassing human ElevenLabs fallback tiers.' }
+    ]
+  },
+  {
+    date: '14 December 2026',
     version: 'v4.1.31',
     author: 'Dev Prince',
     headline: 'Generative AI Recalibration for Naruto Aseem Voice (Gemini 2.5 Flash TTS + Clean Mastering)',
