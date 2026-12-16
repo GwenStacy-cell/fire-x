@@ -3817,28 +3817,68 @@ class Database {
         updatedAt: null,
         reason: '',
         allowedUsers: [],
-        blockedUsers: []
+        blockedUsers: [],
+        lockedGuilds: {}
       };
     }
     const lock = this.cache.tts.accessLock;
     if (!Array.isArray(lock.allowedUsers)) lock.allowedUsers = [];
     if (!Array.isArray(lock.blockedUsers)) lock.blockedUsers = [];
+    if (!lock.lockedGuilds || typeof lock.lockedGuilds !== 'object' || Array.isArray(lock.lockedGuilds)) {
+      lock.lockedGuilds = {};
+    }
     lock.locked = Boolean(lock.locked);
     return lock;
   }
 
+  isGuildTtsLocked(guildId) {
+    const gid = String(guildId || '').trim();
+    if (!gid) return false;
+    const lock = this.getTtsAccessLock();
+    return Boolean(lock.lockedGuilds?.[gid]);
+  }
+
   /**
-   * Checks whether `userId` may execute TTS commands, interactions, or Auto-TTS.
-   * Primary Bot Owner (`getPrimaryBotOwnerId()`) is ALWAYS permitted even when globally stopped.
+   * Checks whether `userId` may execute TTS commands, interactions, or Auto-TTS (optionally scoped to `guildId`).
+   * Primary Bot Owner (`getPrimaryBotOwnerId()`) is ALWAYS permitted even when globally or server-locked.
    */
-  isUserAllowedTts(userId) {
+  isUserAllowedTts(userId, guildId = null) {
     const uid = String(userId || '').trim();
     if (!uid) return false;
     if (isPrimaryBotOwnerId(uid)) return true;
     const lock = this.getTtsAccessLock();
     if (lock.blockedUsers.includes(uid)) return false;
     if (lock.locked) return lock.allowedUsers.includes(uid);
+    const gid = guildId ? String(guildId).trim() : '';
+    if (gid && lock.lockedGuilds?.[gid]) return lock.allowedUsers.includes(uid);
     return true;
+  }
+
+  setTtsGuildLock(guildId, locked, actorId = null, reason = '', guildName = '') {
+    const gid = String(guildId || '').trim();
+    if (!/^\d{17,20}$/.test(gid)) return { ok: false, reason: 'invalid_id' };
+    const lock = this.getTtsAccessLock();
+    const shouldLock = Boolean(locked);
+    if (shouldLock) {
+      lock.lockedGuilds[gid] = {
+        lockedAt: Date.now(),
+        lockedBy: String(actorId || getPrimaryBotOwnerId()),
+        reason: String(reason || '').slice(0, 120),
+        guildName: String(guildName || '').slice(0, 100)
+      };
+    } else {
+      delete lock.lockedGuilds[gid];
+    }
+    lock.updatedBy = String(actorId || getPrimaryBotOwnerId());
+    lock.updatedAt = Date.now();
+    this._touchDomain('tts');
+    this.flushSync();
+    return {
+      ok: true,
+      gid,
+      locked: shouldLock,
+      entry: lock.lockedGuilds[gid] || null
+    };
   }
 
   setTtsGlobalLock(locked, actorId = null, reason = '') {
@@ -3888,13 +3928,35 @@ class Database {
     const lock = this.getTtsAccessLock();
     const clearedAllowed = lock.allowedUsers.length;
     const clearedBlocked = lock.blockedUsers.length;
+    const clearedGuilds = Object.keys(lock.lockedGuilds || {}).length;
     lock.allowedUsers = [];
     lock.blockedUsers = [];
+    lock.lockedGuilds = {};
     lock.updatedBy = String(actorId || getPrimaryBotOwnerId());
     lock.updatedAt = Date.now();
     this._touchDomain('tts');
     this.flushSync();
-    return { clearedAllowed, clearedBlocked };
+    return { clearedAllowed, clearedBlocked, clearedGuilds };
+  }
+
+  getGuildProfileConfig(guildId) {
+    const cfg = this.getGuildConfig(guildId);
+    const cur = cfg.serverProfile && typeof cfg.serverProfile === 'object' ? cfg.serverProfile : {};
+    return {
+      visibility: [1, 2, 3].includes(Number(cur.visibility)) ? Number(cur.visibility) : 1,
+      gameIds: Array.isArray(cur.gameIds) ? cur.gameIds : [],
+      traits: Array.isArray(cur.traits) ? cur.traits : [],
+      brandColor: cur.brandColor || null,
+      tag: cur.tag || null,
+      updatedAt: cur.updatedAt || null
+    };
+  }
+
+  updateGuildProfileConfig(guildId, patch = {}) {
+    const cur = this.getGuildProfileConfig(guildId);
+    const next = { ...cur, ...patch, updatedAt: Date.now() };
+    this.updateGuildConfig(guildId, { serverProfile: next });
+    return next;
   }
 
   getTtsPrefs(userId) {

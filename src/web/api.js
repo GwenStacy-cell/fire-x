@@ -463,8 +463,8 @@ export function registerDashboardRoutes(app, client) {
         bot: Boolean(m.user?.bot)
       }));
 
-    // Honeypot state
-    const incidents = db.getIncidents(guild.id, 50);
+    // Honeypot state (aligned with getHoneypotSnapshot)
+    const incidents = db.getIncidents(guild.id, 100);
     const honeypotChannel = resolveGuildChannelSummary(guild, cfg.honeypotChannelId);
     const honeypotRole = cfg.honeypotRoleId ? guild.roles.cache.get(cfg.honeypotRoleId) : null;
     const honeypotTriggers = incidents.filter(i => i.type === 'HONEYPOT_TRIGGER').length;

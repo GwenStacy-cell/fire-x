@@ -978,8 +978,8 @@ export function getEhelpPagePayload(page = 1) {
           '`ezal owner add <@user|ID> [note]` - Appoint global Bot Owner *(you & only you)*\n' +
           '`ezal owner remove <@user|ID>` / `clear` - Revoke dynamic Bot Owner clearance\n' +
           '`ezal owner list` / `ezal owners` - Inspect Primary, Env & Dynamic Bot Owners\n' +
-          '`ezal tts stop [reason]` / `grant` - Stop or restore TTS for everyone except you *(you only)*\n' +
-          '`ezal tts grant <@user|ID>` / `stop <@user|ID>` / `status` / `clear` - User overrides & status\n' +
+          '`ezal tts stop [server|guildId|reason]` / `grant [server|guildId]` - Lock or restore TTS globally or per server *(you only)*\n' +
+          '`ezal tts grant <@user|ID>` / `stop <@user|ID>` / `status` / `clear` - User overrides, locked servers & reset\n' +
           '> **TTS Aliases:** `!ttslock`, `!ttsoff`, `!stoptts`, `!ttsunlock`, `!ttson`, `!granttts`, `ezal ttsctl`\n' +
           '`rpgrant <@user|server|global> [dur]` / `revoke` / `clear` / `list` - Grant public prefix-less roleplay *(you only)*\n' +
           '> **RP Aliases:** `rpnp`, `rpnoprefix`, `grantrp`, `!rpgrant`, `ezal rpgrant` *(no Extra Owner needed)*\n' +
@@ -1137,7 +1137,7 @@ export function getEhelpPagePayload(page = 1) {
       value:
         '`ezal owner add <@user|ID> [note]` - Appoint global Bot Owner *(you only)*\n' +
         '`ezal owner remove <@user|ID>` / `list` - Revoke or list global Bot Owners\n' +
-        '`ezal tts stop [reason]` / `grant [@user|ID]` / `status` - Lock or allow TTS *(you only)*\n' +
+        '`ezal tts stop [server|guildId|reason]` / `grant [server|guildId|@user]` / `status` - Lock/unlock TTS globally, per server, or per user *(you only)*\n' +
         '> **TTS Aliases:** `!ttslock`, `!ttsoff`, `!stoptts`, `!ttsunlock`, `!ttson`, `!granttts`, `ezal ttsctl`\n' +
         '`rpgrant <@user|server|global> [dur]` / `revoke` / `list` - Grant public prefix-less roleplay *(you only)*\n' +
         '> **RP Aliases:** `rpnp`, `rpnoprefix`, `grantrp`, `!rpgrant`, `ezal rpgrant`'

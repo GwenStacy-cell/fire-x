@@ -15,6 +15,24 @@ import { sanitizeCV2Payload } from '../cv2.js';
  */
 export const CHANGELOG_ENTRIES = [
   {
+    date: '17 December 2026',
+    version: 'v4.1.35',
+    author: 'Dev Prince',
+    headline: 'Server Manager Hub, Unified Honeypot Telemetry, Health Grey Font & Per-Server TTS Locks',
+    summary: 'Launched the all-in-one interactive Server Manager console, synchronized Honeypot Canary tracking across the Web Dashboard and every security command, upgraded !health with full grey font formatting, and added per-server TTS locking.',
+    whatsNew: [
+      '**All-in-One Server Manager (`!servermanager` / `!smgr` / `/servermanager`)**: Added a 4-tab Components V2 server control panel + quick prefix subcommands covering server identity & visuals (name, description, icon, banner, invite/discovery splash, vanity URL, boost progress bar), Server Profile settings (Private Server toggle, live detectable Games catalog search & multi-select, up to 5 Traits/Vibe badges, Server Tag, and Brand Color), safety settings (verification, content filter, notifications, invite pause), and system/AFK channels with Anti-Nuke self-edit protection.',
+      '**Per-Server TTS Lock (`!ttslock server` / `!ttsunlock server`)**: Primary Bot Owner can now lock or unlock TTS per server (`!ttslock server [guildId] [reason]`, `!ttsunlock server [guildId]`, `ezal tts status`, `ezal tts clear`), immediately stopping active TTS sessions in locked servers with MongoDB persistence.'
+    ],
+    improvements: [
+      '**Upgraded `!health` Full Grey Font UI**: Redesigned `!health` (`!audit`) to render clean full grey `-#` telemetry lines with a composite integrity meter bar, hierarchy & permission diagnostics, Extra Owner/WL counts, AutoMod armor, Server/Security logs, and Dashboard-synced Honeypot data.',
+      '**Unified Honeypot Tracking (`!health`, `!automod`, `!security`, `!honeypot`, Dashboard)**: Consolidated all Honeypot deployment, custom channel binding, decoy role (`Athena Canary Sentinel`), punishment cycling (`Ban` / `Timeout` / `Kick`), and `HONEYPOT_TRIGGER` incident counts through `getHoneypotSnapshot` so Web Dashboard and bot commands stay 100% in sync.'
+    ],
+    fixes: [
+      '**Automod / Security / Modal Honeypot Drift**: Eliminated legacy inline honeypot creation and outdated timeout-only modal messaging in `security.js` and `interactionCreate.js`, and ensured reaction honeypot hits record `HONEYPOT_TRIGGER` incidents.'
+    ]
+  },
+  {
     date: '16 December 2026',
     version: 'v4.1.34',
     author: 'Dev Prince',

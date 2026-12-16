@@ -17,7 +17,7 @@ import {
   BULLET_EMOJI, 
   UPTIME_EMOJI 
 } from '../utils/emojis.js';
-import { isBotOwnerSync } from '../utils/helpers.js';
+import { isBotOwnerSync, formatChannelLink } from '../utils/helpers.js';
 
 export function isAuthorized(guild, member, userId) {
   if (isBotOwnerSync(userId)) return true;
@@ -26,45 +26,86 @@ export function isAuthorized(guild, member, userId) {
   return false;
 }
 
+export function getHoneypotStrikeLabel(punishment = 'ban') {
+  const p = String(punishment || 'ban').toLowerCase();
+  if (p === 'timeout') return '28-Day Maximum Timeout (<10ms)';
+  if (p === 'kick') return 'Instant Server Kick (<10ms)';
+  return 'Instant Direct Ban (<10ms)';
+}
+
+/**
+ * Unified single-source-of-truth resolver for Ghost Honeypot Sentinel state.
+ * Used identically by Dashboard, Web API, !honeypot, !health, 1-Click Auto-Fix, !security Matrix, and !automod.
+ */
+export function getHoneypotSnapshot(guild) {
+  if (!guild) {
+    return {
+      armed: false,
+      channel: null,
+      channelId: null,
+      role: null,
+      roleId: null,
+      punishment: 'ban',
+      strikeLabel: getHoneypotStrikeLabel('ban'),
+      triggersCount: 0
+    };
+  }
+  const cfg = db.getGuildConfig(guild.id) || {};
+  const channelId = cfg.honeypotChannelId || null;
+  const roleId = cfg.honeypotRoleId || null;
+  const channel = channelId ? (guild.channels?.cache?.get(channelId) || null) : null;
+  const role = roleId ? (guild.roles?.cache?.get(roleId) || null) : null;
+  const punishment = ['ban', 'timeout', 'kick'].includes(String(cfg.honeypotPunishment || '').toLowerCase())
+    ? String(cfg.honeypotPunishment).toLowerCase()
+    : 'ban';
+  const incidents = typeof db.getIncidents === 'function' ? db.getIncidents(guild.id, 100) : [];
+  const triggersCount = Array.isArray(incidents)
+    ? incidents.filter(i => i?.type === 'HONEYPOT_TRIGGER').length
+    : 0;
+
+  return {
+    armed: Boolean(channel),
+    channel,
+    channelId: channel?.id || channelId,
+    role,
+    roleId: role?.id || roleId,
+    punishment,
+    strikeLabel: getHoneypotStrikeLabel(punishment),
+    triggersCount
+  };
+}
+
 export function buildHoneypotPanel(guild) {
-  const cfg = db.getGuildConfig(guild.id);
-  const channelId = cfg.honeypotChannelId;
-  const roleId = cfg.honeypotRoleId;
-  const punishment = (cfg.honeypotPunishment || 'ban').toLowerCase();
+  const snap = getHoneypotSnapshot(guild);
+  const { armed: isArmed, channel, channelId, role, roleId, punishment, strikeLabel, triggersCount } = snap;
 
-  const channel = channelId ? guild.channels.cache.get(channelId) : null;
-  const role = roleId ? guild.roles.cache.get(roleId) : null;
-  const isArmed = Boolean(channelId && channel);
-
-  const incidents = db.getIncidents(guild.id, 50).filter(i => i.type === 'HONEYPOT_TRIGGER');
-
-  const statusBadge = isArmed 
-    ? `${UPTIME_EMOJI} **ARMED & SENTINEL ACTIVE**` 
+  const statusBadge = isArmed
+    ? `${UPTIME_EMOJI} **ARMED & SENTINEL ACTIVE**`
     : `${WARN_EMOJI} **DISARMED / STANDBY**`;
-
-  let strikeText = '`Instant Direct Ban (<10ms)`';
-  if (punishment === 'timeout') strikeText = '`28-Day Maximum Timeout (<10ms)`';
-  else if (punishment === 'kick') strikeText = '`Instant Server Kick (<10ms)`';
 
   const fields = [
     {
       name: 'Sentinel Channel Trap',
-      value: channel ? `<#${channel.id}> (\`${channel.id}\`)` : (channelId ? `\`${channelId}\` (Missing Channel)` : '`None (Unconfigured)`'),
+      value: channel
+        ? `${formatChannelLink(channel, guild)} (\`${channel.id}\`)`
+        : (channelId ? `\`${channelId}\` (Missing Channel)` : '`None (Unconfigured)`'),
       inline: true
     },
     {
       name: 'Decoy Canary Role',
-      value: role ? `<@&${role.id}> (\`${role.id}\`)` : (roleId ? `\`${roleId}\` (Missing Role)` : '`None (Unconfigured)`'),
+      value: role
+        ? `<@&${role.id}> (\`${role.id}\`)`
+        : (roleId ? `\`${roleId}\` (Missing Role)` : '`None (Unconfigured)`'),
       inline: true
     },
     {
       name: 'Counter-Measure Strike',
-      value: strikeText,
+      value: `\`${strikeLabel}\``,
       inline: true
     },
     {
       name: 'Intruders Neutralized',
-      value: `\`${incidents.length} Raiding Bots / Token Scrapers\``,
+      value: `\`${triggersCount} Raiding Bots / Token Scrapers\``,
       inline: true
     },
     {
@@ -112,7 +153,7 @@ export function buildHoneypotPanel(guild) {
   };
 }
 
-export async function setupHoneypot(guild, user, punishment = null) {
+export async function setupHoneypot(guild, user, punishment = null, customChannel = null) {
   const botMe = guild.members.me || (guild.members.fetchMe ? await guild.members.fetchMe().catch(() => null) : null);
   if (!botMe?.permissions.has(PermissionFlagsBits.ManageChannels)) {
     return { success: false, error: 'Athena lacks the `Manage Channels` permission to deploy the honeypot canary channel.' };
@@ -130,33 +171,38 @@ export async function setupHoneypot(guild, user, punishment = null) {
   }
   cfg.honeypotPunishment = selectedPunishment;
 
-  // 1. Clean existing decoy role if present
-  if (cfg.honeypotRoleId) {
-    const existingRole = guild.roles.cache.get(cfg.honeypotRoleId);
-    if (existingRole && existingRole.editable) {
-      await existingRole.delete('Athena Prime Honeypot Reconfiguration').catch(() => null);
-    }
+  let customTargetChannel = null;
+  if (customChannel) {
+    const cId = typeof customChannel === 'string' ? customChannel : customChannel.id;
+    customTargetChannel = guild.channels.cache.get(cId) || await guild.channels.fetch(cId).catch(() => null);
   }
 
-  // 2. Clean existing trap channel if present
-  if (cfg.honeypotChannelId) {
+  // 1. Reuse or ensure Honeypot Decoy Role (`Athena Canary Sentinel`)
+  let canaryRole = cfg.honeypotRoleId ? (guild.roles.cache.get(cfg.honeypotRoleId) || await guild.roles.fetch(cfg.honeypotRoleId).catch(() => null)) : null;
+  if (!customTargetChannel && canaryRole && canaryRole.editable) {
+    await canaryRole.delete('Athena Prime Honeypot Reconfiguration').catch(() => null);
+    canaryRole = null;
+  }
+
+  if (!canaryRole) {
+    canaryRole = await guild.roles.create({
+      name: 'Athena Canary Sentinel',
+      color: 0x2b2d31,
+      hoist: false,
+      mentionable: false,
+      permissions: [],
+      reason: `Ghost Honeypot Sentinel Role initialized by ${user?.tag || user?.id || 'System'}`
+    }).catch(() => null);
+  }
+
+  // 2. Clean old auto-created trap channel when re-deploying default trap (never delete a user-supplied customChannel)
+  if (!customTargetChannel && cfg.honeypotChannelId) {
     const existingChannel = guild.channels.cache.get(cfg.honeypotChannelId);
     if (existingChannel && existingChannel.deletable) {
       await existingChannel.delete('Athena Prime Honeypot Reconfiguration').catch(() => null);
     }
   }
 
-  // 3. Create Honeypot Decoy Role
-  const canaryRole = await guild.roles.create({
-    name: 'Athena Canary Sentinel',
-    color: 0x2b2d31,
-    hoist: false,
-    mentionable: false,
-    permissions: [],
-    reason: `Ghost Honeypot Sentinel Role initialized by ${user.tag || user.id}`
-  }).catch(() => null);
-
-  // 4. Create Honeypot Trap Channel
   let topicRule = 'immediate permanent ban';
   let bannerRule = 'instantly banned';
   if (selectedPunishment === 'timeout') {
@@ -167,27 +213,41 @@ export async function setupHoneypot(guild, user, punishment = null) {
     bannerRule = 'instantly kicked';
   }
 
-  const canaryChannel = await guild.channels.create({
-    name: 'canary-trap-sentinel',
-    type: ChannelType.GuildText,
-    topic: `Athena Prime Ghost Honeypot Sentinel. Any message or automated injection sent here triggers an ${topicRule}.`,
-    permissionOverwrites: [
-      {
-        id: guild.roles.everyone.id,
-        deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages]
-      },
-      {
-        id: botMe.id,
-        allow: [
-          PermissionFlagsBits.ViewChannel, 
-          PermissionFlagsBits.SendMessages, 
-          PermissionFlagsBits.ManageMessages, 
-          PermissionFlagsBits.ReadMessageHistory
-        ]
-      }
-    ],
-    reason: `Ghost Honeypot Sentinel Channel deployed by ${user.tag || user.id}`
-  }).catch(() => null);
+  let canaryChannel = customTargetChannel;
+  if (canaryChannel) {
+    await canaryChannel.permissionOverwrites?.edit?.(guild.roles.everyone.id, {
+      ViewChannel: false,
+      SendMessages: false
+    }).catch(() => null);
+    await canaryChannel.permissionOverwrites?.edit?.(botMe.id, {
+      ViewChannel: true,
+      SendMessages: true,
+      ManageMessages: true,
+      ReadMessageHistory: true
+    }).catch(() => null);
+  } else {
+    canaryChannel = await guild.channels.create({
+      name: 'canary-trap-sentinel',
+      type: ChannelType.GuildText,
+      topic: `Athena Prime Ghost Honeypot Sentinel. Any message or automated injection sent here triggers an ${topicRule}.`,
+      permissionOverwrites: [
+        {
+          id: guild.roles.everyone.id,
+          deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages]
+        },
+        {
+          id: botMe.id,
+          allow: [
+            PermissionFlagsBits.ViewChannel,
+            PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.ManageMessages,
+            PermissionFlagsBits.ReadMessageHistory
+          ]
+        }
+      ],
+      reason: `Ghost Honeypot Sentinel Channel deployed by ${user?.tag || user?.id || 'System'}`
+    }).catch(() => null);
+  }
 
   if (!canaryChannel) {
     return { success: false, error: 'Failed to create canary channel. Check guild channel limits.' };
@@ -196,22 +256,27 @@ export async function setupHoneypot(guild, user, punishment = null) {
   // 5. Commit IDs strictly into Database
   cfg.honeypotChannelId = canaryChannel.id;
   if (canaryRole) cfg.honeypotRoleId = canaryRole.id;
-  db.save();
+  db.updateGuildConfig(guild.id, {
+    honeypotChannelId: canaryChannel.id,
+    honeypotRoleId: canaryRole?.id || cfg.honeypotRoleId || null,
+    honeypotPunishment: selectedPunishment
+  });
+  db.flushSync?.();
 
   // Send sentinel banner inside honeypot channel
   const warningCard = cv2.danger(
     `Ghost Honeypot Sentinel Active | ${TICK_EMOJI}`,
     `> -# <a:uptime:1552608831060844575> **Tripwire Armed:** This is an isolated decoy containment room.\n` +
-    `> -# ${BULLET_EMOJI} **Channel ID:** \`${canaryChannel.id}\`\n` +
+    `> -# ${BULLET_EMOJI} **Channel:** ${formatChannelLink(canaryChannel, guild)} (\`${canaryChannel.id}\`)\n` +
     `> -# ${BULLET_EMOJI} **Decoy Role:** ${canaryRole ? `<@&${canaryRole.id}>` : '`None`'}\n` +
     `> -# ${BULLET_EMOJI} **Punishment:** \`${selectedPunishment.toUpperCase()}\`\n` +
     `> -# ${BULLET_EMOJI} **Rule:** Any automated selfbot or unauthorized user transmitting packets here will be **${bannerRule}** within <10ms.`
   );
   await canaryChannel.send(warningCard).catch(() => null);
 
-  return { 
-    success: true, 
-    channelId: canaryChannel.id, 
+  return {
+    success: true,
+    channelId: canaryChannel.id,
     roleId: canaryRole?.id || null,
     punishment: selectedPunishment
   };
@@ -362,7 +427,7 @@ export const commands = [
         }
         return message.reply(cv2.success(
           `Ghost Honeypot Sentinel Deployed | ${TICK_EMOJI}`,
-          `> -# **Sentinel Channel:** <#${res.channelId}> (\`${res.channelId}\`)\n` +
+          `> -# **Sentinel Channel:** ${formatChannelLink(res.channelId, guild)} (\`${res.channelId}\`)\n` +
           `> -# **Decoy Role:** ${res.roleId ? `<@&${res.roleId}> (\`${res.roleId}\`)` : '`None`'}\n` +
           `> -# **Punishment Strike:** \`${res.punishment.toUpperCase()}\` (<10ms execution)\n` +
           `> -# **Tripwire Status:** Active. Any selfbot or token scraper transmitting packets is eliminated on contact.`
@@ -419,7 +484,7 @@ export const commands = [
         }
         return interaction.editReply(cv2.success(
           `Ghost Honeypot Sentinel Deployed | ${TICK_EMOJI}`,
-          `> -# **Sentinel Channel:** <#${res.channelId}> (\`${res.channelId}\`)\n` +
+          `> -# **Sentinel Channel:** ${formatChannelLink(res.channelId, guild)} (\`${res.channelId}\`)\n` +
           `> -# **Decoy Role:** ${res.roleId ? `<@&${res.roleId}> (\`${res.roleId}\`)` : '`None`'}\n` +
           `> -# **Punishment Strike:** \`${res.punishment.toUpperCase()}\` (<10ms execution)\n` +
           `> -# **Tripwire Status:** Active. Any selfbot or token scraper transmitting packets is eliminated on contact.`

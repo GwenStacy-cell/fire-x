@@ -1461,18 +1461,28 @@ export const DETAILED_COMMANDS = {
     category: 'Security & Antinuke Defense',
     clearance: 'Extra Owner',
     syntax: '!health / !audit',
-    purpose: 'Runs real-time hierarchy, permission, persistence, and audit socket diagnostics with sleek Components V2 status matrix.',
+    purpose: 'Runs real-time hierarchy, permission, persistence, AutoMod, logging, and Dashboard-synced Honeypot diagnostics rendered in sleek full grey subtext (# -#) formatting.',
     architecture:
-`• **Interactive Diagnostics & Health Matrix:**
-  - Modern Components V2 status panel rendering composite health meter (0-100%).
-  - Telemetry metrics tracking health score (%), socket latency (ms), and core permissions (X/8).
-• **Hierarchy Integrity Check:** Compares bot's highest role position against all roles in the server. Scans for any roles above Athena that possess dangerous administrative permissions (Administrator, Manage Guild, Manage Roles, Manage Channels, Ban, Kick).
-• **Core Permissions Validation:** Verifies all 8 critical operational permissions (Administrator, Manage Guild, Manage Roles, Manage Channels, Ban Members, Kick Members, View Audit Log, Manage Webhooks).
-• **Defense Matrix Status:** Assesses live master antinuke engine, general security, raid mode, and auto join-velocity shield.
-• **Continuous Infrastructure Snapshot:** Reports tracked channels, roles, and snapshot freshness.
-• **Persistence Sentinel Roles:** Validates Athena Unbypassable and Athena Firewall roles.
-• **Audit Socket Latency:** Measures direct Undici keep-alive round-trip socket latency to Discord API in milliseconds.`,
+`• **Full Grey Font (# / -#) CV2 Audit Console:**
+  - Compact Components V2 status card rendering composite health integrity bar (0-100%) and telemetry across hierarchy, core permissions, AutoMod, logging, and tripwires.
+• **Dashboard-Synced Honeypot & Tripwires:** Pulls the exact live Honeypot Canary Sentinel snapshot (trap channel, decoy role, configured punishment action, and HONEYPOT_TRIGGER incident counter) shared with the Web Dashboard, !automod, !security, and !honeypot.
+• **Hierarchy & Permissions Validation:** Compares Athena's highest role against all roles above it with dangerous permissions and verifies all 8 critical operational permissions.
+• **Defense Matrix, Persistence & Audit Socket Latency:** Checks Master Anti-Nuke, Extra Owner/Whitelist counts, Sentinel roles, AutoMod armor, Server/Security logs, and direct Undici TLS latency.`,
     example: '!health'
+  },
+
+  servermanager: {
+    name: 'servermanager',
+    aliases: ['servermgr', 'guildmanager', 'editserver', 'serversettings', 'serverprofile', 'sprofile', 'smgr', 'manageserver'],
+    category: 'Server Management & Configuration',
+    clearance: 'Extra Owner / Server Owner',
+    syntax: '!servermanager [name|desc|avatar|banner|splash|discovery|boostbar|invites|verify|private|games|traits|tag|color|vanity] | /servermanager',
+    purpose: 'Unified 4-tab Components V2 server control panel for editing server identity, media, Server Profile features (Games, Private Server toggle, Traits/Vibe badges, Tag, Brand Color), safety settings, and system/AFK channels.',
+    architecture:
+`• **4-Tab CV2 Hub:** Identity & Media, Profile (Games/Private Server/Traits), Safety & Features, and System Channels with Anti-Nuke self-edit suppression so Athena never falsely reverts its own edits.
+• **Discord Server Profile Integration:** Syncs Private Server visibility toggle, detectable Games list (with live catalog search), up to 5 Traits/Vibe badges, Server Tag, and Brand Color via REST while honestly reporting any Discord API/Boost/Community restrictions.
+• **Media & Prefix Shortcuts:** Accepts uploaded attachments, direct image URLs, or Pinterest links for icon, banner, invite splash, and discovery splash.`,
+    example: '!servermanager'
   },
 
   qrmanager: {
@@ -2098,9 +2108,10 @@ export const DETAILED_COMMANDS = {
     category: 'Security & Access Control',
     clearance: 'Extra Owner / Server Owner',
     syntax: '!automod [config|bypass|advanced]',
-    purpose: 'Interactive configuration console for real-time link, invite, phishing, and word filter defenses.',
+    purpose: 'Interactive configuration console for real-time link, invite, phishing, word filter defenses, and unified Honeypot Canary Sentinel controls.',
     architecture: 
 `• **Multi-Tier Processing:** Synchronous message inspection across regular expression, unicode normalization, and domain whitelists.
+• **Unified Honeypot Canary Controls:** !automod config and !automod advanced mirror the exact same Honeypot channel, decoy role (Athena Canary Sentinel), punishment (Ban/Timeout/Kick), and HONEYPOT_TRIGGER telemetry as the Web Dashboard, !health, and !honeypot.
 • **Granular Role Bypass:** Allows specific trusted roles to bypass individual filter modules while enforcing rules on general members.`,
     example: '!automod config'
   },

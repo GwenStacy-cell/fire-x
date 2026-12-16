@@ -25,14 +25,50 @@ import cv2 from '../cv2.js';
 import { isBotOwnerOrServerOwnerStrict, formatUserLink, formatChannelLink } from '../utils/helpers.js';
 import { syncTtsToMongoNow } from '../utils/mongoSync.js';
 
-function buildTtsRestrictedPayload(guild) {
+function buildTtsRestrictedPayload(guild, userId = null) {
   const lock = db.getTtsAccessLock();
   const primaryLink = formatUserLink(getPrimaryBotOwnerId(), guild);
-  const reasonLine = lock.reason ? `\n> ${BULLET_EMOJI} **Reason:** \`${lock.reason}\`` : '';
+  const gid = guild?.id ? String(guild.id) : '';
+  const serverEntry = gid ? lock.lockedGuilds?.[gid] : null;
+  const isBlockedUser = userId && lock.blockedUsers.includes(String(userId));
+
+  let detailLine = `> ${BULLET_EMOJI} Text-to-Speech has been stopped for everyone except ${primaryLink}.`;
+  let reason = lock.reason || '';
+  if (isBlockedUser) {
+    detailLine = `> ${BULLET_EMOJI} Your account's Text-to-Speech access has been restricted by ${primaryLink}.`;
+  } else if (!lock.locked && serverEntry) {
+    detailLine = `> ${BULLET_EMOJI} Text-to-Speech is currently **locked in this server** (${guild?.name || gid}) by ${primaryLink}.`;
+    reason = serverEntry.reason || reason;
+  }
+
+  const reasonLine = reason ? `\n> ${BULLET_EMOJI} **Reason:** \`${reason}\`` : '';
   return cv2.danger(
     `TTS Access Locked | ${WRONG_EMOJI}`,
-    `> ${BULLET_EMOJI} Text-to-Speech has been stopped for everyone except ${primaryLink}.${reasonLine}`
+    `${detailLine}${reasonLine}`
   );
+}
+
+/**
+ * Halts queue and destroys active TTS playback session in a single guild (used when locking a server).
+ */
+export function stopGuildTtsSessions(guildId) {
+  const gid = String(guildId || '').trim();
+  const session = ttsSessions.get(gid);
+  if (!session) return 0;
+  try {
+    session.queue = [];
+    session.isPlaying = false;
+    if (session.timeout) {
+      clearTimeout(session.timeout);
+      session.timeout = null;
+    }
+    session.player?.stop?.(true);
+    if (session.connection && session.connection.state?.status !== VoiceConnectionStatus.Destroyed) {
+      session.connection.destroy();
+    }
+  } catch {}
+  ttsSessions.delete(gid);
+  return 1;
 }
 
 /**
@@ -147,7 +183,7 @@ async function playNext(guildId) {
 
 export async function queueTtsMessage(member, text, overrideVoice = null, options = {}) {
   const uid = member?.id || member?.user?.id;
-  if (!db.isUserAllowedTts(uid)) return false;
+  if (!db.isUserAllowedTts(uid, member?.guild?.id)) return false;
   const voiceChannel = member.voice.channel;
   if (!voiceChannel) return false;
 
@@ -380,8 +416,8 @@ export async function handleTtsInteraction(interaction) {
   const member = interaction.member;
   if (!guild || !member) return;
 
-  if (interaction.customId !== 'tts_close_btn' && !db.isUserAllowedTts(interaction.user.id)) {
-    return interaction.reply(cv2.asEphemeral(buildTtsRestrictedPayload(guild))).catch(() => null);
+  if (interaction.customId !== 'tts_close_btn' && !db.isUserAllowedTts(interaction.user.id, guild.id)) {
+    return interaction.reply(cv2.asEphemeral(buildTtsRestrictedPayload(guild, interaction.user.id))).catch(() => null);
   }
 
   if (interaction.isStringSelectMenu() && interaction.customId === 'tts_select_voice') {
@@ -555,8 +591,8 @@ export const commands = [
       }
     ],
     async executePrefix(message, args) {
-      if (!db.isUserAllowedTts(message.author.id)) {
-        return message.reply(buildTtsRestrictedPayload(message.guild)).catch(() => null);
+      if (!db.isUserAllowedTts(message.author.id, message.guild?.id)) {
+        return message.reply(buildTtsRestrictedPayload(message.guild, message.author.id)).catch(() => null);
       }
       const prefix = db.getGuildConfig(message.guild.id)?.prefix || '!';
       const cleanContent = message.content.trim();
@@ -892,8 +928,8 @@ export const commands = [
       message.react(TICK_EMOJI).catch(() => null);
     },
     async executeSlash(interaction) {
-      if (!db.isUserAllowedTts(interaction.user.id)) {
-        return interaction.reply(cv2.asEphemeral(buildTtsRestrictedPayload(interaction.guild))).catch(() => null);
+      if (!db.isUserAllowedTts(interaction.user.id, interaction.guild?.id)) {
+        return interaction.reply(cv2.asEphemeral(buildTtsRestrictedPayload(interaction.guild, interaction.user.id))).catch(() => null);
       }
       const msgOpt = interaction.options?.getString?.('message');
       const voiceOpt = interaction.options?.getString?.('voice');

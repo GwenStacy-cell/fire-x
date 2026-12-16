@@ -14,6 +14,7 @@ import {
   StringSelectMenuBuilder
 } from 'discord.js';
 import db, { ALL_ANTINUKE_MODULE_KEYS } from '../database.js';
+import { getHoneypotSnapshot } from './honeypot.js';
 import os from 'os';
 import {
   cleanDisplayName,
@@ -377,6 +378,8 @@ export async function buildDashboardConfigResponse(guild, client, actorUser = nu
   const camModeCount = db.getCamModeVcs?.(guild.id)?.length || 0;
   const stickyCount = db.getGuildStickyMessages?.(guild.id)?.length || 0;
   const allowedDomainsCount = Array.isArray(cfg.allowedLinks) ? cfg.allowedLinks.length : 0;
+  const hp = getHoneypotSnapshot(guild);
+  const hpStr = hp.armed ? `${formatChannelLink(hp.channel, guild)} (\`${hp.punishment.toUpperCase()}\` \u2022 \`${hp.triggersCount}\` hits)` : '`Disarmed`';
   const onOff = (b) => (b ? '`ON`' : '`OFF`');
 
   const feedbackBanner = feedbackLine ? `> ${TICK_EMOJI} ${feedbackLine}\n\n` : '';
@@ -386,6 +389,7 @@ export async function buildDashboardConfigResponse(guild, client, actorUser = nu
     `### **Core & Security Configuration**\n` +
     `> -# ${BULLET_EMOJI} **Prefix / Accent / Warn Limit:** \`${prefix}\` \u2022 \`${accentHex}\` \u2022 \`${maxWarns}\` max warns \u2022 Shortcuts ${onOff(cfg.shortcutsEnabled !== false)}\n` +
     `> -# ${BULLET_EMOJI} **Master Anti-Nuke:** ${isSecured ? `\`ARMED (${armedShields}/${ALL_ANTINUKE_MODULE_KEYS.length} shields)\`` : '`DISARMED`'} \u2022 Punishment: \`${cfg.antiNukePunishment || 'ban'}\`\n` +
+    `> -# ${BULLET_EMOJI} **Honeypot Canary Sentinel:** ${hpStr}\n` +
     `> -# ${BULLET_EMOJI} **Raid Auto-Shield:** ${onOff(cfg.raidAutoShield)} (\`${cfg.raidJoinThreshold ?? 8}\` joins / \`${Math.round((cfg.raidJoinWindowMs || 5000) / 1000)}s\`) \u2022 Manual Raid Lock: ${onOff(cfg.raidMode)}\n` +
     `> -# ${BULLET_EMOJI} **Anomaly Guard & Dual-Key:** Anomaly ${onOff(cfg.anomalyDetection?.enabled !== false)} \u2022 Dual-Key ${onOff(cfg.dualKey?.enabled)} \u2022 Anti-GhostPing ${onOff(cfg.antiGhostPing)}\n\n` +
     `### **AutoMod, Voice Shields & Automations**\n` +

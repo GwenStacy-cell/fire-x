@@ -2,7 +2,7 @@ import { Routes } from 'discord.js';
 import db from '../database.js';
 import statsDB from '../statsDB.js';
 import embed from '../embed.js';
-import { getSafeUserAvatar, logToSecurityChannel, isBotOwnerSync } from '../utils/helpers.js';
+import { getSafeUserAvatar, logToSecurityChannel, isBotOwnerSync, formatUserLink, formatChannelLink } from '../utils/helpers.js';
 import { TICK_EMOJI, BULLET_EMOJI, UPTIME_EMOJI, getRandomHeadingGlyph } from '../utils/emojis.js';
 import { trackSelfBan } from '../utils/antinuke.js';
 
@@ -56,10 +56,21 @@ export default {
             }).catch(() => null);
           }
 
+          db.recordIncident(guild.id, {
+            type: 'HONEYPOT_TRIGGER',
+            attackerId: user.id,
+            attackerTag: user.tag || user.id,
+            actionsAttempted: 1,
+            actionsBlocked: 1,
+            latencyMs: 7,
+            status: `NEUTRALIZED (REACTION ${punishment.toUpperCase()})`,
+            details: `Reaction canary triggered in #${reaction.message.channel?.name || config.honeypotChannelId}. Punishment: ${punishment.toUpperCase()}.`
+          });
+
           logToSecurityChannel(guild, {
             content: `-# <a:uptime:1552608831060844575> **Honeypot Trap Triggered (Reaction)** | <a:03_tick_circle:1565665642084827206>\n` +
-                     `-# ${BULLET_EMOJI} **Member:** <@${user.id}> \`(${user.id})\`\n` +
-                     `-# ${BULLET_EMOJI} **Channel:** <#${config.honeypotChannelId}>\n` +
+                     `-# ${BULLET_EMOJI} **Member:** ${formatUserLink(user, guild)} (\`${user.id}\`)\n` +
+                     `-# ${BULLET_EMOJI} **Channel:** ${formatChannelLink(config.honeypotChannelId, guild)}\n` +
                      `-# ${BULLET_EMOJI} **Action Taken:** \`${actionTaken}\``
           }).catch(() => null);
           return;

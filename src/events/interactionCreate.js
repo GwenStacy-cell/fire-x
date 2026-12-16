@@ -1250,6 +1250,21 @@ export default {
     }
 
     // ==========================================
+    // --- SERVER MANAGER INTERACTIONS ---
+    // ==========================================
+    if (interaction.customId && interaction.customId.startsWith('smgr_')) {
+      try {
+        const { handleServerManagerInteraction } = await import('../commands/servermanager.js');
+        if (handleServerManagerInteraction) {
+          const handled = await handleServerManagerInteraction(interaction);
+          if (handled) return;
+        }
+      } catch (e) {
+        console.error('[InteractionCreate] Error handling server manager interaction:', e);
+      }
+    }
+
+    // ==========================================
     // --- LEARN MODE & HEURISTICS INTERACTIONS ---
     // ==========================================
     if (interaction.customId && (interaction.customId.startsWith('learn_') || interaction.customId.startsWith('lambda_'))) {
@@ -2625,45 +2640,32 @@ export default {
         }
         const channelId = interaction.customId.replace('modal_honeypot_', '');
         const bannerUrl = interaction.fields.getTextInputValue('banner_url') || null;
-        let timeoutVal = interaction.fields.getTextInputValue('timeout_minutes');
-        let parsedTimeout = parseInt(timeoutVal);
-        if (isNaN(parsedTimeout) || parsedTimeout < 1) parsedTimeout = 15;
-        
+        let timeoutVal = interaction.fields.getTextInputValue('timeout_minutes')?.trim()?.toLowerCase() || '';
+        const selectedPunishment = ['ban', 'timeout', 'kick'].includes(timeoutVal) ? timeoutVal : null;
+        const parsedTimeout = parseInt(timeoutVal, 10);
+
         const db = (await import('../database.js')).default;
-        db.updateGuildConfig(interaction.guild.id, { honeypotChannelId: channelId, honeypotTimeoutMinutes: parsedTimeout });
-        
-        const config = db.getGuildConfig(interaction.guild.id);
-        const timeoutMinutes = config.honeypotTimeoutMinutes || 15;
-        
-        await interaction.deferUpdate().catch(() => null);
-        const { getAutoModPanel } = await import('../commands/security.js');
-        const panel = await getAutoModPanel(interaction.guild);
-        
-        await cv2.respond(interaction, panel, 7).catch(() => null);
-        
-        const trapChannel = interaction.guild.channels.cache.get(channelId);
-        if (trapChannel) {
-          const { ContainerBuilder, SectionBuilder, TextDisplayBuilder, EmbedBuilder, MessageFlags } = await import('discord.js');
-          
-          const container = new ContainerBuilder();
-          
-          const header = new SectionBuilder()
-            .addTextDisplayComponents(new TextDisplayBuilder().setContent(`**Athena | Note**`));
-            
-          container.addSectionComponents(header);
-          
-          const trapText = `-# **This is trap channel don't send any \`messages\` here \`${timeoutMinutes} minutes timeout will happen\` if you send any \`fucking messages\` here**`;
-          container.addTextDisplayComponents(new TextDisplayBuilder().setContent(trapText));
-          
-          const payload = { components: [container], flags: MessageFlags.IsComponentsV2 };
-          
-          if (bannerUrl) {
-            const embed = new EmbedBuilder().setImage(bannerUrl).setColor(config.accentColor || 0x2b2d31);
-            payload.embeds = [embed];
-          }
-          
-          trapChannel.send(payload).catch(() => null);
+        if (!isNaN(parsedTimeout) && parsedTimeout >= 1) {
+          db.updateGuildConfig(interaction.guild.id, { honeypotTimeoutMinutes: parsedTimeout });
         }
+
+        await interaction.deferUpdate().catch(() => null);
+        const { setupHoneypot } = await import('../commands/honeypot.js');
+        await setupHoneypot(interaction.guild, interaction.user, selectedPunishment, channelId).catch(() => null);
+
+        if (bannerUrl) {
+          const trapChannel = interaction.guild.channels.cache.get(channelId);
+          if (trapChannel) {
+            const { EmbedBuilder } = await import('discord.js');
+            const config = db.getGuildConfig(interaction.guild.id);
+            const embed = new EmbedBuilder().setImage(bannerUrl).setColor(config.accentColor || 0x2b2d31);
+            trapChannel.send({ embeds: [embed] }).catch(() => null);
+          }
+        }
+
+        const { getAdvancedConfigPanel } = await import('../commands/security.js');
+        const panel = await getAdvancedConfigPanel(interaction.guild);
+        await cv2.respond(interaction, panel, 7).catch(() => null);
         return;
       }
 
@@ -4899,6 +4901,31 @@ export async function handleSecurityInteractions(interaction, guild) {
         const newPanel = await getAdvancedConfigPanel(guild);
         return cv2.respond(interaction, newPanel, 7).catch(() => null);
       }
+      else if (customId === 'am_honeypot_deploy') {
+        await interaction.deferUpdate().catch(() => null);
+        const { setupHoneypot } = await import('../commands/honeypot.js');
+        await setupHoneypot(guild, interaction.user).catch(() => null);
+        const { getAdvancedConfigPanel } = await import('../commands/security.js');
+        const newPanel = await getAdvancedConfigPanel(guild);
+        return cv2.respond(interaction, newPanel, 7).catch(() => null);
+      }
+      else if (customId === 'am_honeypot_punish') {
+        await interaction.deferUpdate().catch(() => null);
+        const current = (config.honeypotPunishment || 'ban').toLowerCase();
+        const next = current === 'ban' ? 'timeout' : (current === 'timeout' ? 'kick' : 'ban');
+        db.updateGuildConfig(guild.id, { honeypotPunishment: next });
+        const { getAdvancedConfigPanel } = await import('../commands/security.js');
+        const newPanel = await getAdvancedConfigPanel(guild);
+        return cv2.respond(interaction, newPanel, 7).catch(() => null);
+      }
+      else if (customId === 'am_honeypot_remove') {
+        await interaction.deferUpdate().catch(() => null);
+        const { removeHoneypot } = await import('../commands/honeypot.js');
+        await removeHoneypot(guild).catch(() => null);
+        const { getAdvancedConfigPanel } = await import('../commands/security.js');
+        const newPanel = await getAdvancedConfigPanel(guild);
+        return cv2.respond(interaction, newPanel, 7).catch(() => null);
+      }
       else if (customId === 'am_back_to_main') {
         await interaction.deferUpdate().catch(() => null);
         const { getAutoModPanel } = await import('../commands/security.js');
@@ -4906,13 +4933,9 @@ export async function handleSecurityInteractions(interaction, guild) {
         return cv2.respond(interaction, newPanel, 7).catch(() => null);
       }
       else if (customId === 'am_timeout_cycle') {
-        const current = config.honeypotTimeoutMinutes || 15;
-        let next = 15;
-        if (current === 15) next = 60;
-        else if (current === 60) next = 1440;
-        else if (current === 1440) next = 5;
-        else next = 15;
-        db.updateGuildConfig(guild.id, { honeypotTimeoutMinutes: next });
+        const current = (config.honeypotPunishment || 'ban').toLowerCase();
+        const next = current === 'ban' ? 'timeout' : (current === 'timeout' ? 'kick' : 'ban');
+        db.updateGuildConfig(guild.id, { honeypotPunishment: next });
         updated = true;
       }
       else if (customId === 'am_save') {
@@ -4950,12 +4973,12 @@ export async function handleSecurityInteractions(interaction, guild) {
           .setRequired(false)
           .setPlaceholder('https://example.com/banner.png');
           
-                const timeoutInput = new TextInputBuilder()
+        const timeoutInput = new TextInputBuilder()
           .setCustomId('timeout_minutes')
-          .setLabel('Timeout Duration (Minutes)')
+          .setLabel('Strike Mode (ban / timeout / kick)')
           .setStyle(TextInputStyle.Short)
           .setRequired(false)
-          .setPlaceholder('15');
+          .setPlaceholder('ban, timeout, or kick');
           
         modal.addComponents(new ActionRowBuilder().addComponents(bannerInput), new ActionRowBuilder().addComponents(timeoutInput));
         return interaction.showModal(modal);

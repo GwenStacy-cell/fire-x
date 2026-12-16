@@ -1,6 +1,6 @@
 import { AuditLogEvent } from 'discord.js';
 import db from '../database.js';
-import { directStrike, isGuildUnderAttack, rawVanityReclaim, waitForInFlightPunishments } from '../utils/antinuke.js';
+import { directStrike, isGuildUnderAttack, isBotSelfGuildUpdating, rawVanityReclaim, waitForInFlightPunishments } from '../utils/antinuke.js';
 import { buildServerLogEmbed, logServerEvent, getAuditExecutorAndReason, isServerLogModuleEnabled } from '../utils/serverLogger.js';
 import { formatUserLink, formatChannelLink } from '../utils/helpers.js';
 
@@ -126,7 +126,8 @@ export default {
             notes.push(await rb());
           }
           return notes.join('; ');
-        }
+        },
+        { allowBlindAttackRollback: !isBotSelfGuildUpdating(newGuild.id) }
       ).catch(() => null);
     }
   }

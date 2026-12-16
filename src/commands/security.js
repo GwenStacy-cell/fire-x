@@ -37,6 +37,7 @@ import { auditAndNeutralizeOnboarding, CRITICAL_ONBOARDING_PERMS, hasCriticalOnb
 import { hasDangerousPerms, DANGEROUS_PERMS, isAuthorized, combatTelemetry, isGuildUnderAttack } from '../utils/antinuke.js';
 import { getHierarchyBlockingEntities } from '../utils/antiStrip.js';
 import { getRawTlsLaneStatus } from '../utils/rawTlsBanLane.js';
+import { getHoneypotSnapshot, setupHoneypot, removeHoneypot, buildHoneypotPanel } from './honeypot.js';
 import { performance } from 'perf_hooks';
 import { 
   dispatchTacticalAudioToVc, 
@@ -3939,35 +3940,41 @@ async function handleRaidMode(guild, moderator, mode = 'status', extraArgs = {})
 
 export async function getSecurityHealthPanel(guild) {
   const config = db.getGuildConfig(guild.id);
-  const me = guild.members.me;
+  const me = guild.members?.me || (typeof guild.members?.fetchMe === 'function' ? await guild.members.fetchMe().catch(() => null) : null);
 
   // 1. Hierarchy Check
-  const highestBotRole = me.roles.highest;
+  const highestBotRole = me?.roles?.highest || null;
+  const totalRolesCount = guild.roles?.cache?.size || 0;
+  const highestGuildPos = guild.roles?.cache ? Math.max(0, ...Array.from(guild.roles.cache.values()).map(r => r.position || 0)) : 0;
   const rolesAboveAthena = [];
   const dangerousRolesAbove = [];
 
-  for (const role of guild.roles.cache.values()) {
-    if (role.id === guild.id) continue;
-    if (role.position > highestBotRole.position) {
-      rolesAboveAthena.push(role);
-      if (hasDangerousPerms(role.permissions)) {
-        dangerousRolesAbove.push(role);
+  if (highestBotRole) {
+    for (const role of guild.roles.cache.values()) {
+      if (role.id === guild.id) continue;
+      if (role.position > highestBotRole.position) {
+        rolesAboveAthena.push(role);
+        if (hasDangerousPerms(role.permissions)) {
+          dangerousRolesAbove.push(role);
+        }
       }
     }
   }
 
-  let hierarchyStatus = '';
-  let hierarchyScore = 20;
-  if (dangerousRolesAbove.length === 0 && rolesAboveAthena.length === 0) {
-    hierarchyStatus = '`Optimal (Athena holds absolute highest role)`';
-    hierarchyScore = 20;
-  } else if (dangerousRolesAbove.length === 0) {
-    hierarchyStatus = `\`Safe (${rolesAboveAthena.length} cosmetic roles above Athena, 0 dangerous)\``;
-    hierarchyScore = 15;
-  } else {
-    const dangerousNames = dangerousRolesAbove.slice(0, 3).map(r => `\`${r.name}\``).join(', ');
-    hierarchyStatus = `\`VULNERABLE (${dangerousRolesAbove.length} dangerous roles above Athena: ${dangerousNames})\``;
-    hierarchyScore = 0;
+  let hierarchyStatus = '`Bot Member Uncached`';
+  let hierarchyScore = 0;
+  if (highestBotRole) {
+    if (dangerousRolesAbove.length === 0 && rolesAboveAthena.length === 0) {
+      hierarchyStatus = '`Optimal (Athena holds absolute highest role)`';
+      hierarchyScore = 20;
+    } else if (dangerousRolesAbove.length === 0) {
+      hierarchyStatus = `\`Safe (${rolesAboveAthena.length} cosmetic role(s) above Athena, 0 dangerous)\``;
+      hierarchyScore = 15;
+    } else {
+      const dangerousNames = dangerousRolesAbove.slice(0, 3).map(r => `\`${r.name}\``).join(', ');
+      hierarchyStatus = `\`VULNERABLE (${dangerousRolesAbove.length} dangerous role(s) above Athena: ${dangerousNames})\``;
+      hierarchyScore = 0;
+    }
   }
 
   // 2. Core Bot Permissions Check
@@ -3982,7 +3989,7 @@ export async function getSecurityHealthPanel(guild) {
     { flag: PermissionFlagsBits.ManageWebhooks, name: 'Manage Webhooks' }
   ];
 
-  const missingPerms = requiredPerms.filter(p => !me.permissions.has(p.flag));
+  const missingPerms = me ? requiredPerms.filter(p => !me.permissions?.has(p.flag)) : requiredPerms;
   const permScore = Math.round(((requiredPerms.length - missingPerms.length) / requiredPerms.length) * 25);
   const permStatus = missingPerms.length === 0
     ? '`Full Operational Clearance (8/8 Core Permissions)`'
@@ -3997,16 +4004,23 @@ export async function getSecurityHealthPanel(guild) {
     snap = infrastructureSnapshots.get(guild.id);
   }
   const snapChannels = snap?.channels?.size ?? guild.channels.cache.size;
-  const snapRoles = snap?.roles?.size ?? guild.roles.cache.size;
+  const snapRoles = snap?.roles?.size ?? totalRolesCount;
   const snapAge = snap?.lastUpdated ? `<t:${Math.floor(snap.lastUpdated / 1000)}:R>` : '`Just now`';
 
-  // 4. Persistence Roles Status
+  // 4. Persistence & Defense Shields Status
   const unbypassableRole = config.unbypassableRoleId ? (guild.roles.cache.get(config.unbypassableRoleId) || await guild.roles.fetch(config.unbypassableRoleId).catch(() => null)) : null;
   const firewallRole = config.firewallRoleId ? (guild.roles.cache.get(config.firewallRoleId) || await guild.roles.fetch(config.firewallRoleId).catch(() => null)) : null;
   const persistenceScore = (unbypassableRole && firewallRole) ? 20 : 0;
   const persistenceStatus = (unbypassableRole && firewallRole)
     ? '`Triple-Layer Persistence Active & Synced`'
     : '`Degraded (Run !setup persistence)`';
+
+  const modKeys = Object.keys(ANTI_NUKE_SERVER_MODULES || {});
+  const isSecured = Boolean(config.securityEnabled && config.antiNukeEnabled);
+  const armedShields = isSecured ? modKeys.filter(k => config.antinukeModules?.[k] !== false).length : 0;
+  const extraOwnersCount = db.getExtraOwners ? db.getExtraOwners(guild.id).length : 0;
+  const wlUsersCount = Object.keys(config.whitelist?.users || {}).length;
+  const botWlCount = Array.isArray(config.botWhitelist) ? config.botWhitelist.length : 0;
 
   // 5. Real-Time Audit Log Socket Latency Measurement
   let socketLatencyMs = 0;
@@ -4018,41 +4032,62 @@ export async function getSecurityHealthPanel(guild) {
     socketLatencyMs = 15;
   }
 
-  // 5. Raider Honeypot & Ghost Ping Sentries
-  const honeypotChannel = config.honeypotChannelId ? (guild.channels.cache.get(config.honeypotChannelId) || await guild.channels.fetch(config.honeypotChannelId).catch(() => null)) : null;
-  const honeypotScore = honeypotChannel ? 8 : 0;
+  // 6. Raider Honeypot & Ghost Ping Sentries (Synced with Dashboard / honeypot.js)
+  const hp = getHoneypotSnapshot(guild);
+  const honeypotChannel = hp.channel || (hp.channelId ? await guild.channels.fetch(hp.channelId).catch(() => null) : null);
+  const isHoneypotArmed = Boolean(honeypotChannel);
+  const honeypotScore = isHoneypotArmed ? 8 : 0;
   const ghostPingScore = config.antiGhostPing ? 7 : 0;
   const sentryScore = honeypotScore + ghostPingScore;
-  const sentryStatus = (honeypotChannel && config.antiGhostPing)
-    ? '`Both Honeypot Trap (<15ms) & Ghost Ping Sentry Armed`'
-    : honeypotChannel
-    ? '`Honeypot Trap Armed (Ghost Ping Sentry Inactive)`'
+  const sentryStatus = (isHoneypotArmed && config.antiGhostPing)
+    ? `\`Both Honeypot (${hp.punishment.toUpperCase()} <10ms) & Ghost Ping Sentry Armed\``
+    : isHoneypotArmed
+    ? `\`Honeypot Armed (${hp.punishment.toUpperCase()}) · Ghost Ping Sentry Inactive\``
     : config.antiGhostPing
-    ? '`Ghost Ping Sentry Active (Honeypot Trap Missing)`'
+    ? '`Ghost Ping Sentry Active (Honeypot Trap Disarmed)`'
     : '`Unarmed (Click 1-Click Auto-Fix to Deploy)`';
 
-  // 6. Raid Protection & Audit Telemetry
+  // 7. AutoMod, Logging & Raid Protection Telemetry
   const raidModeActive = Boolean(config.raidMode);
   const autoShieldActive = Boolean(config.raidAutoShield);
   const threshold = config.raidJoinThreshold || 8;
   const windowSec = Math.round((config.raidJoinWindowMs || 5000) / 1000);
-  const logChannel = config.securityLogChannelId ? (guild.channels.cache.get(config.securityLogChannelId) || await guild.channels.fetch(config.securityLogChannelId).catch(() => null)) : null;
-  const raidScore = (autoShieldActive ? 8 : 0) + (logChannel ? 7 : 0);
-  const antiNukeScore = (config.antiNukeEnabled && config.securityEnabled) ? 20 : 0;
+  const logChannel = (config.securityLogChannelId || config.logChannel)
+    ? (guild.channels.cache.get(config.securityLogChannelId || config.logChannel) || await guild.channels.fetch(config.securityLogChannelId || config.logChannel).catch(() => null))
+    : null;
+  const srvLogsCfg = config.serverLogs || {};
+  const srvLogsCh = srvLogsCfg.enabled && srvLogsCfg.defaultChannelId
+    ? (guild.channels.cache.get(srvLogsCfg.defaultChannelId) || await guild.channels.fetch(srvLogsCfg.defaultChannelId).catch(() => null))
+    : null;
 
+  const activeFilters = [
+    config.antiSpamMentionEnabled === true,
+    config.antiFloodEnabled !== false,
+    !(config.allowAllLinks === true) && config.antiLinkEnabled !== false,
+    !(config.allowInvitesGlobally === true) && config.antiInviteEnabled !== false,
+    config.wordFilterEnabled !== false,
+    config.bigFontsEnabled !== false,
+    config.hiddenUrlEnabled !== false,
+    config.fileCheckEnabled !== false,
+    config.selfbotDetectionEnabled !== false,
+    Boolean(config.aiToxicityEnabled)
+  ].filter(Boolean).length;
+
+  const raidScore = (autoShieldActive ? 8 : 0) + (logChannel ? 7 : 0);
+  const antiNukeScore = isSecured ? 20 : 0;
   const totalHealthScore = Math.min(100, permScore + hierarchyScore + persistenceScore + sentryScore + raidScore + antiNukeScore);
+  const scoreBar = renderSleekProgressBar(totalHealthScore, 100, 14);
 
   let healthGrade = '[S] OPTIMAL INTEGRITY';
-  let badgeColor = '#00ff88';
+  let statusEmoji = '<a:03_tick_circle:1565665642084827206>';
   if (totalHealthScore < 50) {
     healthGrade = '[C] ELEVATED RISK';
-    badgeColor = '#ef4444';
+    statusEmoji = '<a:exclamation_outline1:1565666739356827759>';
   } else if (totalHealthScore < 75) {
     healthGrade = '[B] MODERATE POSTURE';
-    badgeColor = '#eab308';
+    statusEmoji = '<a:exclamation_outline1:1565666739356827759>';
   } else if (totalHealthScore < 90) {
     healthGrade = '[A] REINFORCED DEFENSE';
-    badgeColor = '#00f0ff';
   }
 
   const healthActionRow = new ActionRowBuilder().addComponents(
@@ -4061,34 +4096,48 @@ export async function getSecurityHealthPanel(guild) {
     new ButtonBuilder().setCustomId('sec_matrix_jump').setLabel('Security Matrix').setStyle(ButtonStyle.Secondary)
   );
 
+  const hpChText = honeypotChannel
+    ? `${formatChannelLink(honeypotChannel, guild)} (\`${hp.strikeLabel}\`)`
+    : (hp.channelId ? `\`Missing (${hp.channelId})\`` : '`Disarmed`');
+  const hpRoleText = hp.role ? `<@&${hp.role.id}>` : '`None`';
+  const secLogText = logChannel ? formatChannelLink(logChannel, guild) : '`Unset`';
+  const srvLogText = srvLogsCfg.enabled
+    ? (srvLogTextLink(srvLogsCh, guild))
+    : '`Disabled`';
+
+  function srvLogTextLink(ch, g) {
+    return ch ? `\`Active\` (${formatChannelLink(ch, g)})` : '`Active (Per-Module)`';
+  }
+
   return {
     components: [
       {
         type: 17,
         components: [
-          { type: 10, content: `# ${getRandomHeadingGlyph()} Security Diagnostics & Hierarchy Health | <a:03_tick_circle:1565665642084827206>` },
-          { type: 14, divider: true },
           {
             type: 10,
             content:
-              `### 1. Hierarchy & Authority Verification\n` +
-              `> **Bot Highest Role:** ${highestBotRole} (\`Pos: ${highestBotRole.position}\`)\n` +
-              `> **Hierarchy Integrity:** ${hierarchyStatus}\n` +
-              `> **Core Permissions:** ${permStatus}\n\n` +
-              `### 2. Defense Matrix & Module Status\n` +
-              `> **Anti-Nuke Master:** ${config.antiNukeEnabled ? '`Armed (Sub-1ms Single-Shot Raw Ban Engine)`' : '`Disarmed`'}\n` +
-              `> **General Security:** ${config.securityEnabled ? '`Active`' : '`Inactive`'}\n` +
-              `> **Persistence Shield:** ${persistenceStatus}\n` +
-              `> **Audit Socket Latency:** \`${socketLatencyMs}ms\` *(12-Socket Raw TLS + Undici Pool)*\n\n` +
-              `### 3. Raider Tripwires & Sentries\n` +
-              `> **Honeypot Raider Trap:** ${honeypotChannel ? `<#${honeypotChannel.id}> (\`<15ms auto-ban\`)` : '`Disarmed`'}\n` +
-              `> **Anti-GhostPing Sentry:** ${config.antiGhostPing ? '`ACTIVE & MONITORING`' : '`Disabled`'}\n` +
-              `> **Tripwire Status:** ${sentryStatus}\n\n` +
-              `### 4. Infrastructure & Raid Matrix\n` +
-              `> **Snapshotted Channels:** \`${snapChannels}\` channels mapped\n` +
-              `> **Snapshotted Roles:** \`${snapRoles}\` roles mapped\n` +
-              `> **Security Logs:** ${logChannel ? `<#${logChannel.id}>` : '`Unset`'}\n` +
-              `> **Join-Velocity Auto-Shield:** ${autoShieldActive ? `\`ARMED (${threshold} joins / ${windowSec}s)\`` : '`Disabled (Manual only)`'}`
+              `# ${getRandomHeadingGlyph()} Security Diagnostics & Hierarchy Health | ${statusEmoji}\n` +
+              `> -# <a:uptime:1552608831060844575> **Integrity Index:** ${scoreBar} \`${totalHealthScore}%\` · **Grade:** \`${healthGrade}\`\n\n` +
+              `-# **1. Hierarchy & Authority Verification**\n` +
+              `> -# ${BULLET_EMOJI} **Bot Highest Role:** ${highestBotRole ? `${highestBotRole} (\`Pos: ${highestBotRole.position} / ${highestGuildPos}\`)` : '`Unavailable`'}\n` +
+              `> -# ${BULLET_EMOJI} **Hierarchy Integrity:** ${hierarchyStatus}\n` +
+              `> -# ${BULLET_EMOJI} **Core Permissions:** ${permStatus}\n\n` +
+              `-# **2. Defense Matrix & Module Status**\n` +
+              `> -# ${BULLET_EMOJI} **Anti-Nuke Master:** ${isSecured ? `\`Armed (${armedShields}/${modKeys.length || 32} Shields · ${String(config.antiNukePunishment || 'ban').toUpperCase()})\`` : '`Disarmed`'}\n` +
+              `> -# ${BULLET_EMOJI} **General Security:** ${config.securityEnabled ? '`Active`' : '`Inactive`'} · **Clearance:** \`${extraOwnersCount} Extra Owner(s)\` · \`${wlUsersCount} WL Users\` · \`${botWlCount} WL Bots\`\n` +
+              `> -# ${BULLET_EMOJI} **Persistence Shield:** ${persistenceStatus}\n` +
+              `> -# ${BULLET_EMOJI} **Audit Socket Latency:** \`${socketLatencyMs}ms\` *(12-Socket Raw TLS + Undici Pool)*\n\n` +
+              `-# **3. Raider Tripwires & Sentries (Dashboard Synced)**\n` +
+              `> -# ${BULLET_EMOJI} **Honeypot Canary Trap:** ${hpChText}\n` +
+              `> -# ${BULLET_EMOJI} **Honeypot Decoy Role & Hits:** ${hpRoleText} · \`${hp.triggersCount} Intruder(s) Neutralized\`\n` +
+              `> -# ${BULLET_EMOJI} **Anti-GhostPing Sentry:** ${config.antiGhostPing ? '`ACTIVE & MONITORING`' : '`Disabled`'} · **Anomaly Guard:** ${config.anomalyDetection?.enabled !== false ? '`Armed`' : '`Off`'}\n` +
+              `> -# ${BULLET_EMOJI} **Tripwire Summary:** ${sentryStatus}\n\n` +
+              `-# **4. AutoMod, Logging & Raid Matrix**\n` +
+              `> -# ${BULLET_EMOJI} **AutoMod Armor:** \`${activeFilters}/10 Filters Armed\` · **Max Warns:** \`${config.maxWarnings || 3}\` · **Dual-Key:** ${config.dualKey?.enabled ? '`Armed`' : '`Standby`'}\n` +
+              `> -# ${BULLET_EMOJI} **Security Logs:** ${secLogText} · **Server Logs:** ${srvLogText}\n` +
+              `> -# ${BULLET_EMOJI} **Join-Velocity Auto-Shield:** ${autoShieldActive ? `\`ARMED (${threshold} joins / ${windowSec}s)\`` : '`Disabled (Manual only)`'} · **Raid Mode:** ${raidModeActive ? '`ENGAGED`' : '`Standby`'}\n` +
+              `> -# ${BULLET_EMOJI} **Infrastructure Snapshot:** \`${snapChannels} channels\` · \`${snapRoles} roles\` *(Synced ${snapAge})*`
           },
           { type: 14, divider: true },
           healthActionRow.toJSON(),
@@ -6833,8 +6882,9 @@ export async function getAutoModPanel(guild) {
   const allowedChId = config.linkAllowedChannel || config.urlAllowedChannel || config.antiLinkAllowedChannel;
   const linkChannel = allowedChId ? formatChannelLink(allowedChId, guild) : 'None';
   const inviteChannel = config.inviteAllowedChannel ? formatChannelLink(config.inviteAllowedChannel, guild) : 'None';
-  const honeypotChannel = config.honeypotChannelId ? formatChannelLink(config.honeypotChannelId, guild) : 'None';
-  const honeypotTimeout = config.honeypotTimeoutMinutes || 15;
+  const hp = getHoneypotSnapshot(guild);
+  const honeypotChannel = hp.channel ? formatChannelLink(hp.channel, guild) : (hp.channelId ? `\`Missing (${hp.channelId})\`` : 'None');
+  const honeypotRole = hp.role ? `<@&${hp.role.id}>` : 'None';
 
   const bypasses = config.automodBypasses || {};
   let bypassText = '';
@@ -6904,17 +6954,18 @@ export async function getAutoModPanel(guild) {
     `-# **| Allow All Links (Global):** ${allowAllLinks ? TOGGLE_ON : TOGGLE_OFF}\n` +
     `-# **| Allow Invites (Global):** ${allowInvites ? TOGGLE_ON : TOGGLE_OFF}\n` +
     `-# **| Max Warnings Threshold:** ${config.maxWarnings || 3} (Use \`!maxwarnings <number>\` to modify)\n` +
-    `-# **| Honeypot Timeout:** ${honeypotTimeout}m`
+    `-# **| Honeypot Canary Trap:** ${hp.armed ? `Armed (\`${hp.punishment.toUpperCase()}\` • \`${hp.triggersCount}\` hits)` : 'Disarmed'}`
   ));
 
   panelContainer.addSeparatorComponents(new SeparatorBuilder().setDivider(true));
 
   panelContainer.addTextDisplayComponents(new TextDisplayBuilder().setContent(
-    `### **Bypass Settings:**\n` +
+    `### **Bypass & Trap Channels:**\n` +
     (bypassText.trim() ? bypassText.trim() + '\n' : '') +
     `-# **| Links / URL Allowed Channel:** ${linkChannel}\n` +
     `-# **| Invite Allowed Channel:** ${inviteChannel}\n` +
-    `-# **| Honeypot Channel:** ${honeypotChannel}`
+    `-# **| Honeypot Trap Channel:** ${honeypotChannel}\n` +
+    `-# **| Honeypot Decoy Role:** ${honeypotRole}`
   ));
 
   panelContainer.addSeparatorComponents(new SeparatorBuilder().setDivider(true));
@@ -7079,14 +7130,17 @@ export async function getAdvancedConfigPanel(guild) {
   
   const { ContainerBuilder, TextDisplayBuilder, MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelSelectMenuBuilder, ChannelType } = await import('discord.js');
   
-  const honeypotChannel = config.honeypotChannelId ? formatChannelLink(config.honeypotChannelId, guild) : 'None';
+  const hp = getHoneypotSnapshot(guild);
+  const honeypotChannel = hp.channel ? formatChannelLink(hp.channel, guild) : 'None';
+  const honeypotRole = hp.role ? `<@&${hp.role.id}>` : 'None';
 
   const c = new ContainerBuilder();
-  c.addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${getRandomHeadingGlyph()} AUTOMOD | ADVANCED GLOBAL SETTINGS\n` +
+  c.addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${getRandomHeadingGlyph()} AUTOMOD | ADVANCED GLOBAL & HONEYPOT SETTINGS\n` +
     `-# **| AI Toxicity & Sentiment Shield:** ${config.aiToxicityEnabled ? '<:on:1533844867191406672>' : '<:off:1533844858983157851>'}\n` +
     `-# **| Allow All Links (Global):** ${config.allowAllLinks ? '<:on:1533844867191406672>' : '<:off:1533844858983157851>'}\n` +
     `-# **| Allow Invites (Global):** ${config.allowInvitesGlobally ? '<:on:1533844867191406672>' : '<:off:1533844858983157851>'}\n` +
-    `-# **| Honeypot Channel:** ${honeypotChannel}`
+    `-# **| Honeypot Sentinel:** ${hp.armed ? '<:on:1533844867191406672> ARMED' : '<:off:1533844858983157851> DISARMED'} (\`${hp.punishment.toUpperCase()}\` · \`${hp.triggersCount}\` triggers)\n` +
+    `-# **| Honeypot Channel / Role:** ${honeypotChannel} · ${honeypotRole}`
   ));
   
   const row1 = new ActionRowBuilder().addComponents(
@@ -7098,11 +7152,14 @@ export async function getAdvancedConfigPanel(guild) {
   const row2 = new ActionRowBuilder().addComponents(
     new ChannelSelectMenuBuilder()
       .setCustomId('am_select_honeypot_channel')
-      .setPlaceholder('Select Honeypot Trap Channel...')
+      .setPlaceholder('Bind Existing Channel as Honeypot Trap...')
       .setChannelTypes(ChannelType.GuildText)
   );
 
   const row3 = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('am_honeypot_deploy').setLabel(hp.armed ? 'Re-Deploy Canary' : 'Deploy Canary Trap').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('am_honeypot_punish').setLabel(`Strike: ${hp.punishment.toUpperCase()}`).setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('am_honeypot_remove').setLabel('Disarm Trap').setStyle(ButtonStyle.Danger).setDisabled(!hp.armed),
       new ButtonBuilder().setCustomId('am_back_to_main').setLabel('Back to Automod').setStyle(ButtonStyle.Secondary)
   );
   
@@ -7533,7 +7590,7 @@ export async function handleAutonickModal(interaction) {
 }
 
 // ==========================================
-// 1. HONEYPOT RAIDER TRAP SENTRY
+// 1. HONEYPOT RAIDER TRAP SENTRY (Unified via honeypot.js)
 // ==========================================
 export async function handleHoneypotCommand(guild, moderator, action = 'status', customChannel = null) {
   const isAuthorized = isExtraOwnerOrHigher(moderator.id, guild);
@@ -7541,139 +7598,26 @@ export async function handleHoneypotCommand(guild, moderator, action = 'status',
     return cv2.danger('Access Denied | <a:04_cross_circle:1565665644806934639>', 'This command is strictly restricted to **Extra Owners** and the **Server Owner**.');
   }
 
-  const config = db.getGuildConfig(guild.id);
   const actionNormalized = String(action || 'status').toLowerCase();
 
   if (actionNormalized === 'deploy' || actionNormalized === 'setup' || actionNormalized === 'create' || actionNormalized === 'on') {
-    let targetChannel = null;
-    if (customChannel) {
-      const cId = typeof customChannel === 'string' ? customChannel : customChannel.id;
-      targetChannel = guild.channels.cache.get(cId) || await guild.channels.fetch(cId).catch(() => null);
+    const res = await setupHoneypot(guild, moderator, null, customChannel);
+    if (!res.success) {
+      return cv2.danger('Honeypot Deployment Failed', res.error || 'Could not deploy honeypot sentinel.');
     }
-
-    if (!targetChannel && config.honeypotChannelId) {
-      targetChannel = guild.channels.cache.get(config.honeypotChannelId) || await guild.channels.fetch(config.honeypotChannelId).catch(() => null);
-    }
-
-    if (!targetChannel) {
-      try {
-        targetChannel = await guild.channels.create({
-          name: '🍯・honeypot-trap',
-          type: ChannelType.GuildText,
-          topic: 'ATHENA PRIME TRIPWIRE SENTRY - DO NOT SEND ANY MESSAGES HERE (INSTANT AUTO-BAN)',
-          permissionOverwrites: [
-            {
-              id: guild.id, // @everyone
-              allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory]
-            },
-            {
-              id: guild.client.user.id,
-              allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.EmbedLinks]
-            }
-          ]
-        });
-      } catch (err) {
-        return cv2.danger('Honeypot Deployment Failed', `Could not create honeypot channel. Error: \`${err.message}\``);
-      }
-    }
-
-    db.updateGuildConfig(guild.id, { honeypotChannelId: targetChannel.id });
-
-    // Send deceptive tripwire warning embed inside the trap channel
-    targetChannel.send({
-      components: [
-        {
-          type: 17,
-          components: [
-            {
-              type: 10,
-              content: `# ${getRandomHeadingGlyph()} Honeypot Tripwire Armed | <a:03_tick_circle:1565665642084827206>\n` +
-                       `> -# <a:uptime:1552608831060844575> **Tripwire Enforcement:** Active\n` +
-                       `> -# ${BULLET_EMOJI} **Warning:** This channel is an automated Athena Prime security tripwire.\n` +
-                       `> -# ${BULLET_EMOJI} **Consequence:** Any non-whitelisted account that posts or sends any message here will be banned immediately in \`<15ms\`.\n` +
-                       `> -# ${BULLET_EMOJI} **Zero Tolerance:** Bans issued by this tripwire are logged permanently in the Security Black Box.`
-            },
-            { type: 14, divider: true },
-            { type: 10, content: `-# **Athena Prime Defense Matrix \u2022 Automated Trap System**` }
-          ]
-        }
-      ],
-      flags: MessageFlags.IsComponentsV2
-    }).catch(() => null);
-
-    return getHoneypotStatusPanel(guild, targetChannel.id, 'DEPLOYED');
+    return buildHoneypotPanel(guild);
   }
 
   if (actionNormalized === 'remove' || actionNormalized === 'disarm' || actionNormalized === 'disable' || actionNormalized === 'off') {
-    const existingId = config.honeypotChannelId;
-    db.updateGuildConfig(guild.id, { honeypotChannelId: null });
-
-    if (existingId) {
-      const ch = guild.channels.cache.get(existingId) || await guild.channels.fetch(existingId).catch(() => null);
-      if (ch) {
-        ch.delete('Athena Honeypot Trap Deactivated').catch(() => null);
-      }
-    }
-
-    return getHoneypotStatusPanel(guild, null, 'DISARMED');
+    await removeHoneypot(guild);
+    return buildHoneypotPanel(guild);
   }
 
-  return getHoneypotStatusPanel(guild, config.honeypotChannelId);
+  return buildHoneypotPanel(guild);
 }
 
-export async function getHoneypotStatusPanel(guild, honeypotChannelId, notice = null) {
-  const config = db.getGuildConfig(guild.id);
-  const targetId = honeypotChannelId || config.honeypotChannelId;
-  const isArmed = Boolean(targetId);
-  const targetChannel = isArmed ? (guild.channels.cache.get(targetId) || await guild.channels.fetch(targetId).catch(() => null)) : null;
-
-  const actionRow = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId('sec_honeypot_deploy')
-      .setLabel(isArmed ? 'Re-Deploy Trap' : 'Deploy Honeypot Trap')
-      .setStyle(isArmed ? ButtonStyle.Secondary : ButtonStyle.Success),
-    new ButtonBuilder()
-      .setCustomId('sec_honeypot_remove')
-      .setLabel('Disarm Trap')
-      .setStyle(ButtonStyle.Danger)
-      .setDisabled(!isArmed),
-    new ButtonBuilder()
-      .setCustomId('sec_matrix_jump')
-      .setLabel('Security Matrix')
-      .setStyle(ButtonStyle.Secondary)
-  );
-
-  let noticeBlock = '';
-  if (notice === 'DEPLOYED') {
-    noticeBlock = `> -# <a:uptime:1552608831060844575> **Status:** Honeypot tripwire deployed to ${formatChannelLink(targetId, guild)} and armed in database.\n\n`;
-  } else if (notice === 'DISARMED') {
-    noticeBlock = `> -# <a:uptime:1552608831060844575> **Status:** Honeypot tripwire disarmed and channel purged from database.\n\n`;
-  }
-
-  return {
-    components: [
-      {
-        type: 17,
-        components: [
-          {
-            type: 10,
-            content: `# ${getRandomHeadingGlyph()} Honeypot Raider Sentry | <a:03_tick_circle:1565665642084827206>\n` +
-                     noticeBlock +
-                     `> -# <a:uptime:1552608831060844575> **Tripwire Status:** ${isArmed ? '`ARMED & MONITORING`' : '`DISARMED`'}\n` +
-                     `> -# ${BULLET_EMOJI} **Active Trap Channel:** ${targetChannel ? `${formatChannelLink(targetChannel, guild)} (\`${targetChannel.id}\`)` : '`None`'}\n` +
-                     `> -# ${BULLET_EMOJI} **Neutralization Latency:** \`<15ms\` *(Pre-parsing gateway interceptor)*\n` +
-                     `> -# ${BULLET_EMOJI} **Enforcement Action:** Instant Permanent Ban + Message Vaporization\n` +
-                     `> -# ${BULLET_EMOJI} **Exemptions:** Server Owner, Extra Owners, Bot Owner, and Verified Whitelist`
-          },
-          { type: 14, divider: true },
-          actionRow.toJSON(),
-          { type: 14, divider: true },
-          { type: 10, content: `-# **Athena Prime Defense Matrix \u2022 Honeypot Sentry**` }
-        ]
-      }
-    ],
-    flags: MessageFlags.IsComponentsV2
-  };
+export async function getHoneypotStatusPanel(guild) {
+  return buildHoneypotPanel(guild);
 }
 
 // ==========================================
@@ -7922,25 +7866,9 @@ export async function handleAutoFixHealthVectors(guild, moderator) {
     updates.raidAutoShield = true;
   }
 
-  if (!config.honeypotChannelId) {
-    try {
-      const hp = await guild.channels.create({
-        name: '🍯・honeypot-trap',
-        type: ChannelType.GuildText,
-        topic: 'ATHENA PRIME TRIPWIRE SENTRY - DO NOT SEND ANY MESSAGES HERE (INSTANT AUTO-BAN)',
-        permissionOverwrites: [
-          {
-            id: guild.id,
-            allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory]
-          },
-          {
-            id: guild.client.user.id,
-            allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageMessages, PermissionFlagsBits.EmbedLinks]
-          }
-        ]
-      });
-      updates.honeypotChannelId = hp.id;
-    } catch {}
+  const hp = getHoneypotSnapshot(guild);
+  if (!hp.armed) {
+    await setupHoneypot(guild, moderator, hp.punishment || 'ban').catch(() => null);
   }
 
   if (!config.securityLogChannelId) {
@@ -8188,7 +8116,8 @@ export async function getSecurityMatrixHub(guild, moderator) {
   const config = db.getGuildConfig(guild.id);
   const defconState = db.getLockdownSnapshot(guild.id);
   const isAntiNukeArmed = Boolean(config.securityEnabled && config.antiNukeEnabled);
-  const isHoneypotArmed = Boolean(config.honeypotChannelId);
+  const hp = getHoneypotSnapshot(guild);
+  const isHoneypotArmed = hp.armed;
   const isGhostPingArmed = Boolean(config.antiGhostPing);
   const isRaidAutoShield = Boolean(config.raidAutoShield);
   const qRoleId = config.quarantineRoleId;
@@ -8200,7 +8129,7 @@ export async function getSecurityMatrixHub(guild, moderator) {
     .setPlaceholder('Select a Defense Vector to Configure...')
     .addOptions([
       { label: 'Anti-Nuke Single-Shot Raw Ban Engine', description: isAntiNukeArmed ? 'Status: ARMED (32 Shields)' : 'Status: DISARMED', value: 'mod_antinuke' },
-      { label: 'Honeypot Raider Trap Sentry', description: isHoneypotArmed ? 'Status: ACTIVE (<15ms auto-ban)' : 'Status: DISARMED', value: 'mod_honeypot' },
+      { label: 'Honeypot Raider Trap Sentry', description: isHoneypotArmed ? `Status: ACTIVE (${hp.punishment.toUpperCase()} · ${hp.triggersCount} hits)` : 'Status: DISARMED', value: 'mod_honeypot' },
       { label: 'Anti-GhostPing In-Channel Sentry', description: isGhostPingArmed ? 'Status: ARMED' : 'Status: DISABLED', value: 'mod_ghostping' },
       { label: 'Quarantine Vault & Containment', description: `Subjects in containment: ${qCount}`, value: 'mod_quarantine' },
       { label: 'DEFCON Emergency Lockdown', description: defconState ? `DEFCON ${defconState.tier} ACTIVE` : 'Status: STANDBY (Peace)', value: 'mod_defcon' },
@@ -8229,7 +8158,7 @@ export async function getSecurityMatrixHub(guild, moderator) {
                      `### Defense Layer Status\n` +
                      `> ${BULLET_EMOJI} **Anti-Nuke Dual Engine:** ${isAntiNukeArmed ? '`ARMED & SECURED`' : '`DISARMED`'}\n` +
                      `> ${BULLET_EMOJI} **DEFCON Readiness:** ${defconState ? `\`ELEVATED (Tier ${defconState.tier})\`` : '`STANDBY (Tier 0 Peace)`'}\n` +
-                     `> ${BULLET_EMOJI} **Honeypot Raider Trap:** ${isHoneypotArmed ? `${formatChannelLink(config.honeypotChannelId, guild)} (\`<15ms auto-ban\`)` : '`Disarmed`'}\n` +
+                     `> ${BULLET_EMOJI} **Honeypot Raider Trap:** ${isHoneypotArmed ? `${formatChannelLink(hp.channel, guild)} (\`${hp.strikeLabel}\` · \`${hp.triggersCount}\` hits)` : '`Disarmed`'}\n` +
                      `> ${BULLET_EMOJI} **Anti-GhostPing Sentry:** ${isGhostPingArmed ? '`ACTIVE & MONITORING`' : '`Disabled`'}\n` +
                      `> ${BULLET_EMOJI} **Quarantine Vault:** \`${qCount}\` isolated subject(s)\n` +
                      `> ${BULLET_EMOJI} **Join-Velocity Auto-Shield:** ${isRaidAutoShield ? '`ARMED`' : '`Disabled`'}\n` +

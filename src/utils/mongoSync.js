@@ -370,10 +370,13 @@ export function resolveCriticalDomainsWithPriority(db, localSnapshot, { coreDoc 
   if (!cache.tts.autoTts) cache.tts.autoTts = {};
   if (!cache.tts.autoVc) cache.tts.autoVc = {};
   if (!cache.tts.accessLock || typeof cache.tts.accessLock !== 'object') {
-    cache.tts.accessLock = { locked: false, updatedBy: null, updatedAt: null, reason: '', allowedUsers: [], blockedUsers: [] };
+    cache.tts.accessLock = { locked: false, updatedBy: null, updatedAt: null, reason: '', allowedUsers: [], blockedUsers: [], lockedGuilds: {} };
   }
   if (!Array.isArray(cache.tts.accessLock.allowedUsers)) cache.tts.accessLock.allowedUsers = [];
   if (!Array.isArray(cache.tts.accessLock.blockedUsers)) cache.tts.accessLock.blockedUsers = [];
+  if (!cache.tts.accessLock.lockedGuilds || typeof cache.tts.accessLock.lockedGuilds !== 'object' || Array.isArray(cache.tts.accessLock.lockedGuilds)) {
+    cache.tts.accessLock.lockedGuilds = {};
+  }
 
   // 3. Sticky Messages
   const localTsSticky = Number(localTs.stickyMessages || 0);

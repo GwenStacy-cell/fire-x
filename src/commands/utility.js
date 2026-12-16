@@ -299,6 +299,21 @@ function getTagDragHelpOverride(cmdName, prefix) {
         `> ${BULLET_EMOJI} \`${prefix}moveprotect\`, \`${prefix}antimove\`, \`${prefix}vclockdownprotection\`, \`${prefix}mp\``
     };
   }
+  if (['servermanager', 'servermgr', 'guildmanager', 'editserver', 'serversettings', 'serverprofile', 'sprofile', 'smgr', 'manageserver'].includes(cmdName)) {
+    return {
+      usageText: `${prefix}servermanager [subcommand] / /servermanager`,
+      descContent: `All-in-One Server Control Panel — Edit server identity, visuals, Server Profile settings (Games, Private Server toggle, Traits/Vibe badges, Server Tag & Brand Color), safety settings, and system/AFK channels from one interactive Components V2 console.\n\n` +
+        `> -# <a:uptime:1552608831060844575> **__Interactive Tabs (4-in-1 Control Hub):__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}servermanager\` / \`/servermanager\` — Open interactive console (**Identity & Media**, **Profile, Games & Privacy**, **Safety & Features**, **System Channels**).\n\n` +
+        `> -# **__Quick Prefix Subcommands:__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}servermanager name <new name>\` | \`desc <description>\` | \`avatar [url|attach]\` | \`banner [url|attach]\`\n` +
+        `> ${BULLET_EMOJI} \`${prefix}servermanager splash [url|attach]\` | \`discovery [url|attach]\` | \`boostbar <on|off>\` | \`invites <pause|resume>\`\n` +
+        `> ${BULLET_EMOJI} \`${prefix}servermanager verify <none|low|medium|high|veryhigh>\` | \`vanity <code>\` | \`private <on|off|recruit>\` | \`games [search <q>|add <name>|clear]\`\n` +
+        `> ${BULLET_EMOJI} \`${prefix}servermanager traits [add <emoji | label>|clear]\` | \`tag <tag|clear>\` | \`color <#hex>\`\n\n` +
+        `> -# **__Aliases:__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}servermanager\`, \`${prefix}servermgr\`, \`${prefix}guildmanager\`, \`${prefix}editserver\`, \`${prefix}serversettings\`, \`${prefix}serverprofile\`, \`${prefix}sprofile\`, \`${prefix}smgr\`, \`${prefix}manageserver\``
+    };
+  }
   return null;
 }
 
@@ -3609,6 +3624,7 @@ export const helpModules = [
     "`!autovcstatus / !randomvc [on|off|shuffle]` - Rotate statuses on regular VCs `[Extra Owner]`",
     "`!accent <hex>` - Set server global CV2 accent color `[Extra Owner]`",
     "`!prefix <new_prefix>` - Change server command prefix `[Extra Owner]`",
+    "`!servermanager / !smgr` - Interactive all-in-one server editor (identity, visuals, games, private server, traits, safety, channels) `[Extra Owner]`",
     "`!setguildavatar` - Change bot server icon `[Extra Owner]`",
     "`!setguildbanner` - Change bot server banner `[Extra Owner]`",
     "`!sethomevc / !unsethomevc` - Bind bot to 24/7 home VC `[Extra Owner]`",

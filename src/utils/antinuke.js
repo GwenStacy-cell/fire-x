@@ -1165,6 +1165,27 @@ export function isPendingSelfCreate(guildId, itemType, name, consume = false) {
 const inFlightChannelRestores = new Map(); // channelId -> expiryTimestamp
 const inFlightRoleRestores = new Map();    // roleId -> expiryTimestamp
 const guildReorderSuppressions = new Map(); // guildId -> expiryTimestamp
+const selfGuildUpdateSuppressions = new Map(); // guildId -> expiryTimestamp
+
+export function suppressSelfGuildUpdate(guildId, ttlMs = 15_000) {
+  if (!guildId) return;
+  const targetUntil = Date.now() + ttlMs;
+  const existing = selfGuildUpdateSuppressions.get(guildId) || 0;
+  if (targetUntil > existing) {
+    selfGuildUpdateSuppressions.set(guildId, targetUntil);
+  }
+}
+
+export function isBotSelfGuildUpdating(guildId) {
+  if (!guildId) return false;
+  const expiry = selfGuildUpdateSuppressions.get(guildId);
+  if (!expiry) return false;
+  if (Date.now() > expiry) {
+    selfGuildUpdateSuppressions.delete(guildId);
+    return false;
+  }
+  return true;
+}
 
 export function suppressGuildChannelReorder(guildId, ttlMs = 6000) {
   if (!guildId) return;

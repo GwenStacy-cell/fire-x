@@ -2239,7 +2239,7 @@ export default {
     }
 
     // --- AUTO TTS SYSTEM ---
-    if (usedPrefix === null && !message.author.bot && db.isUserAllowedTts(message.author.id)) {
+    if (usedPrefix === null && !message.author.bot && db.isUserAllowedTts(message.author.id, message.guild?.id)) {
       const autoTtsUsers = db.getAutoTtsUsers(message.guild.id);
       const autoTtsVc = db.getAutoTtsVc(message.guild.id);
       

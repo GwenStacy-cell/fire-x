@@ -1085,14 +1085,74 @@ export async function handleEzalTtsControl(message, action = 'tts', args = []) {
     };
 
     if (isClear) {
-      const { clearedAllowed, clearedBlocked } = db.clearTtsUserExceptions(message.author.id);
+      const { clearedAllowed, clearedBlocked, clearedGuilds } = db.clearTtsUserExceptions(message.author.id);
       const cloudSynced = await syncTts();
-      auditOwnerAction(message, 'tts_exceptions_clear', `allowed=${clearedAllowed}, blocked=${clearedBlocked}`, true);
+      auditOwnerAction(message, 'tts_exceptions_clear', `allowed=${clearedAllowed}, blocked=${clearedBlocked}, guilds=${clearedGuilds}`, true);
       return message.reply(cv2.success(
-        `TTS Exceptions Cleared | ${TICK_EMOJI}`,
-        `> ${BULLET_EMOJI} Cleared \`${clearedAllowed}\` granted exception(s) and \`${clearedBlocked}\` blocked user override(s).\n` +
+        `TTS Exceptions & Server Locks Cleared | ${TICK_EMOJI}`,
+        `> ${BULLET_EMOJI} Cleared \`${clearedAllowed}\` granted exception(s), \`${clearedBlocked}\` blocked user override(s), and \`${clearedGuilds}\` locked server(s).\n` +
         `-# ${cloudSynced ? 'Synced to MongoDB Cloud.' : 'Saved locally (MongoDB sync queued).'}`
       ));
+    }
+
+    // Per-server lock/unlock: `ttslock server [guildId] [reason]` | `ttslock this` | `ttslock <guildId> [reason]`
+    const firstToken = String(rest[0] || '').trim();
+    const firstLower = firstToken.toLowerCase();
+    const explicitlyServerKeyword = ['server', 'guild', 'this', 'here'].includes(firstLower);
+    const idCandidate = explicitlyServerKeyword
+      ? (/^\d{17,20}$/.test(String(rest[1] || '').trim()) ? String(rest[1]).trim() : message.guild?.id)
+      : (/^\d{17,20}$/.test(firstToken) ? firstToken : null);
+
+    let resolvedGuild = null;
+    if (explicitlyServerKeyword && idCandidate) {
+      resolvedGuild = message.client?.guilds?.cache?.get(idCandidate) ||
+        (typeof message.client?.guilds?.fetch === 'function' ? await message.client.guilds.fetch(idCandidate).catch(() => null) : null) ||
+        { id: idCandidate, name: `Server ${idCandidate}` };
+    } else if (idCandidate) {
+      resolvedGuild = message.client?.guilds?.cache?.get(idCandidate) || null;
+      if (!resolvedGuild && typeof message.client?.guilds?.fetch === 'function') {
+        const fetchedUser = await message.client.users?.fetch?.(idCandidate).catch(() => null);
+        if (!fetchedUser) {
+          resolvedGuild = await message.client.guilds.fetch(idCandidate).catch(() => null);
+        }
+      }
+    }
+
+    if (resolvedGuild) {
+      const targetGuildId = resolvedGuild.id;
+      const reasonStartIdx = explicitlyServerKeyword
+        ? (/^\d{17,20}$/.test(String(rest[1] || '').trim()) ? 2 : 1)
+        : 1;
+      const srvReason = rest.slice(reasonStartIdx).join(' ').trim();
+
+      if (isStop) {
+        db.setTtsGuildLock(targetGuildId, true, message.author.id, srvReason, resolvedGuild.name || '');
+        const { stopGuildTtsSessions } = await import('../commands/tts.js').catch(() => ({}));
+        const haltedSessions = typeof stopGuildTtsSessions === 'function' ? stopGuildTtsSessions(targetGuildId) : 0;
+        const cloudSynced = await syncTts();
+        auditOwnerAction(message, 'tts_server_stop', `guild=${targetGuildId} halted=${haltedSessions}${srvReason ? ` reason=${srvReason}` : ''} (cloud=${cloudSynced})`, true);
+        return message.reply(cv2.success(
+          `TTS Locked For Server | ${TICK_EMOJI}`,
+          `> ${BULLET_EMOJI} **Server:** **${resolvedGuild.name || targetGuildId}** (\`${targetGuildId}\`)\n` +
+          `> ${BULLET_EMOJI} **Permitted:** ${formatUserLink(getPrimaryBotOwnerId(), message.guild)} (+ granted user exceptions)\n` +
+          `> ${BULLET_EMOJI} **Active Sessions Halted:** \`${haltedSessions}\`\n` +
+          (srvReason ? `> ${BULLET_EMOJI} **Reason:** \`${srvReason}\`\n` : '') +
+          `-# ${cloudSynced ? 'Persisted to database & synced to MongoDB Cloud.' : 'Saved locally (MongoDB sync queued).'} Use \`!ttsunlock server ${targetGuildId}\` (or \`!ttsunlock server\`) to restore.`
+        ));
+      }
+
+      db.setTtsGuildLock(targetGuildId, false, message.author.id, '', resolvedGuild.name || '');
+      const cloudSynced = await syncTts();
+      auditOwnerAction(message, 'tts_server_grant', `guild=${targetGuildId} (cloud=${cloudSynced})`, true);
+      return message.reply(cv2.success(
+        `TTS Unlocked For Server | ${TICK_EMOJI}`,
+        `> ${BULLET_EMOJI} Restored TTS access for **${resolvedGuild.name || targetGuildId}** (\`${targetGuildId}\`).\n` +
+        `-# ${cloudSynced ? 'Persisted to database & synced to MongoDB Cloud.' : 'Saved locally (MongoDB sync queued).'}`
+      ));
+    }
+
+    if (explicitlyServerKeyword && !message.guild) {
+      return message.reply(cv2.warn(`Server ID Required | ${WARN_EMOJI}`, 'In DMs, specify the server ID: `!ttslock server <guildId> [reason]`.'));
     }
 
     // Per-user grant/stop when args[0] is an explicit user mention/ID
@@ -1159,6 +1219,15 @@ export async function handleEzalTtsControl(message, action = 'tts', args = []) {
   // Status display
   const lock = db.getTtsAccessLock();
   const primaryId = getPrimaryBotOwnerId();
+  const lockedGuildEntries = Object.entries(lock.lockedGuilds || {});
+  const lockedGuildLines = lockedGuildEntries.length > 0
+    ? lockedGuildEntries.map(([gid, info]) => {
+        const gObj = message.client?.guilds?.cache?.get(gid);
+        const gLabel = gObj?.name || info?.guildName || 'Unknown Server';
+        const reasonTag = info?.reason ? ` *(Reason: \`${info.reason}\`)*` : '';
+        return `> ${BULLET_EMOJI} **${gLabel}** (\`${gid}\`)${reasonTag}`;
+      }).join('\n')
+    : `> ${BULLET_EMOJI} None`;
   const allowedLines = lock.allowedUsers.length > 0
     ? lock.allowedUsers.map((id) => `> ${BULLET_EMOJI} ${formatUserLink(id, message.guild)} (\`${id}\`)`).join('\n')
     : `> ${BULLET_EMOJI} None *(Primary Owner only when locked)*`;
@@ -1166,14 +1235,18 @@ export async function handleEzalTtsControl(message, action = 'tts', args = []) {
     ? lock.blockedUsers.map((id) => `> ${BULLET_EMOJI} ${formatUserLink(id, message.guild)} (\`${id}\`)`).join('\n')
     : `> ${BULLET_EMOJI} None`;
 
+  const currentServerLocked = message.guild ? Boolean(lock.lockedGuilds?.[message.guild.id]) : false;
+
   return message.reply(cv2.info(
-    `Global TTS Access Control | ${lock.locked ? WARN_EMOJI : TICK_EMOJI}`,
-    `> ${BULLET_EMOJI} **Current State:** \`${lock.locked ? 'LOCKED (Stopped for Everyone Except Primary Owner)' : 'OPEN (Granted for Everyone)'}\`\n` +
+    `TTS Access Control Matrix | ${(lock.locked || currentServerLocked) ? WARN_EMOJI : TICK_EMOJI}`,
+    `> ${BULLET_EMOJI} **Global State:** \`${lock.locked ? 'LOCKED (Stopped for Everyone Except Primary Owner)' : 'OPEN (Granted Globally)'}\`\n` +
+    (message.guild ? `> ${BULLET_EMOJI} **This Server (${message.guild.name}):** \`${currentServerLocked ? 'LOCKED' : (lock.locked ? 'INHERITED GLOBAL LOCK' : 'OPEN')}\`\n` : '') +
     `> ${BULLET_EMOJI} **Exempt Authority:** ${formatUserLink(primaryId, message.guild)} (\`${primaryId}\`)\n` +
     (lock.updatedAt ? `> ${BULLET_EMOJI} **Last Changed:** <t:${Math.floor(lock.updatedAt / 1000)}:R>\n` : '') +
-    (lock.reason ? `> ${BULLET_EMOJI} **Reason:** \`${lock.reason}\`\n` : '') +
-    `\n**Granted Exceptions (${lock.allowedUsers.length})**\n${allowedLines}\n\n` +
+    (lock.reason ? `> ${BULLET_EMOJI} **Global Reason:** \`${lock.reason}\`\n` : '') +
+    `\n**Locked Servers (${lockedGuildEntries.length})**\n${lockedGuildLines}\n\n` +
+    `**Granted User Exceptions (${lock.allowedUsers.length})**\n${allowedLines}\n\n` +
     `**Explicitly Blocked Users (${lock.blockedUsers.length})**\n${blockedLines}\n\n` +
-    `-# Commands: \`ezal tts stop [reason]\`, \`ezal tts grant\`, \`ezal tts grant <@user|id>\`, \`ezal tts stop <@user|id>\`, \`ezal tts clear\``
+    `-# Commands: \`!ttslock server [guildId] [reason]\`, \`!ttsunlock server [guildId]\`, \`!ttslock [reason|@user]\`, \`!ttsunlock [@user]\`, \`ezal tts clear\``
   ));
 }
