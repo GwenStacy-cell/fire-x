@@ -3492,7 +3492,7 @@ export default {
             { type: 10, content: '-# Athena Bulletproof Security' }
           ]
         };
-        try { return await interaction.reply({ components: [container], flags: MessageFlags.IsComponentsV2, ephemeral: true }); } catch(err) { console.error("INTERACTION ERROR:", err); }
+        try { return await interaction.reply({ components: [container], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral }); } catch(err) { console.error("INTERACTION ERROR:", err); }
       }
 
       // EXTRACT MP3 FROM DELIVERED VIDEO BUTTON

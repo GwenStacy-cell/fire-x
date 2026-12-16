@@ -19,7 +19,7 @@ import {
 export const commands = [
   {
     name: 'wiretap',
-    aliases: ['feed', 'socialfeed', 'streamalert'],
+    aliases: ['socialfeed', 'streamalert'],
     description: 'Configure automated social media broadcaster for YouTube uploads and Reddit posts',
     category: 'utility',
     permissions: [PermissionFlagsBits.ManageGuild],

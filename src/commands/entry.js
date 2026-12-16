@@ -16,7 +16,7 @@ import { isServerAdmin, isBotOwnerSync, getBotOwnerIds } from '../utils/helpers.
 export const commands = [
   {
     name: 'entry',
-    aliases: ['gate', 'screening', 'gatekeeper', 'serverentry'],
+    aliases: ['gate', 'screening', 'serverentry'],
     description: 'Server Join Application & Gatekeeper system with Bot Owner Remote Acceptance.',
     category: 'security',
     async executePrefix(message, args) {
@@ -382,7 +382,7 @@ export const commands = [
         const collector = reply.createMessageComponentCollector({ time: 300000 });
         collector.on('collect', async i => {
           if (i.user.id !== message.author.id) {
-            return i.reply({ content: 'Only the command executor can use this panel.', ephemeral: true });
+            return i.reply({ content: 'Only the command executor can use this panel.', flags: 64 });
           }
 
           if (i.customId === 'entry_mngr_close') {

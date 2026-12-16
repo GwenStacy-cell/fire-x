@@ -165,7 +165,7 @@ export const commands = [
       }
     },
     async executeSlash(interaction) {
-      return interaction.reply({ content: 'Please use the prefix command `!buildserver` to execute this action.', ephemeral: true });
+      return interaction.reply({ content: 'Please use the prefix command `!buildserver` to execute this action.', flags: 64 });
     }
   }
 ];

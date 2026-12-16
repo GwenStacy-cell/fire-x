@@ -57,7 +57,7 @@ export async function checkBirthdays(client, targetGuildId = null) {
       if (targetGuildId && guildId !== targetGuildId) continue;
       if (!config.users || Object.keys(config.users).length === 0) continue;
 
-      const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
+      const guild = client.guilds.cache.get(guildId) || (typeof client.guilds?.fetch === 'function' ? await client.guilds.fetch(guildId).catch(() => null) : null);
       if (!guild) continue;
 
       let channel = null;

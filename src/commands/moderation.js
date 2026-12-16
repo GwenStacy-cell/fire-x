@@ -2,7 +2,7 @@ import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WRONG_EMOJI, WARN_EMOJ
 import { PermissionFlagsBits, ChannelType, EmbedBuilder, MessageFlags } from 'discord.js';
 import db from '../database.js';
 import cv2 from '../cv2.js';
-import { parseDuration, canModerate, logToSecurityChannel, isBotOwnerSync, isExtraOwner, getUserTierName, cleanDisplayName, renderSleekProgressBar, sendGuildMemberDM, formatChannelLink } from '../utils/helpers.js';
+import { parseDuration, canModerate, logToSecurityChannel, isBotOwnerSync, isExtraOwner, getUserTierName, cleanDisplayName, renderSleekProgressBar, sendGuildMemberDM, formatChannelLink, formatUserLink } from '../utils/helpers.js';
 import { executeQuarantine, executeUnquarantine } from './security.js';
 import { logServerEvent, isServerLogModuleEnabled } from '../utils/serverLogger.js';
 import { attachDeletedMediaToPayload } from '../utils/deletedMediaCache.js';
@@ -45,10 +45,10 @@ export const commands = [
     }
   },
 
-  // --- MUTE COMMAND ---
+  // --- VC MUTE COMMAND ---
   {
-    name: 'mute',
-    aliases: ['m', 'silence'],
+    name: 'vcmute',
+    aliases: ['servermute'],
     description: 'Server-mutes one or more members in voice channels.',
     category: 'moderation',
     permissions: [PermissionFlagsBits.MuteMembers],
@@ -59,7 +59,7 @@ export const commands = [
     ],
     async executePrefix(message) {
       const targets = message.mentions.members;
-      if (!targets.size) return message.reply(cv2.warn('Usage', `${message.author} Mention members to mute: \`!mute @user1\``));
+      if (!targets.size) return message.reply(cv2.warn('Usage', `${formatUserLink(message.author, message.guild)} Mention members to VC mute: \`!vcmute @user1\``));
       const result = await handleVcAction(message.guild, message.member, targets, 'mute');
       await message.reply(result);
     },
@@ -77,10 +77,10 @@ export const commands = [
     }
   },
 
-  // --- UNMUTE COMMAND ---
+  // --- VC UNMUTE COMMAND ---
   {
-    name: 'unmute',
-    aliases: ['unmutemember', 'unshutup'],
+    name: 'vcunmute',
+    aliases: ['serverunmute', 'unmutemember', 'unshutup'],
     description: 'Server-unmutes one or more members in voice channels.',
     category: 'moderation',
     permissions: [PermissionFlagsBits.MuteMembers],
@@ -91,7 +91,7 @@ export const commands = [
     ],
     async executePrefix(message) {
       const targets = message.mentions.members;
-      if (!targets.size) return message.reply(cv2.warn('Usage', `${message.author} Mention members to unmute: \`!unmute @user1\``));
+      if (!targets.size) return message.reply(cv2.warn('Usage', `${formatUserLink(message.author, message.guild)} Mention members to VC unmute: \`!vcunmute @user1\``));
       const result = await handleVcAction(message.guild, message.member, targets, 'unmute');
       await message.reply(result);
     },
@@ -1052,12 +1052,15 @@ export const commands = [
     async executePrefix(message, args) {
       const amount = parseInt(args[0]);
       if (!amount || isNaN(amount) || amount < 1 || amount > 100) {
-        return message.reply(cv2.warn('Command Error', `${message.author} Please specify a number between 1-100.\n\n**Usage:** \`!purge <1-100>\``));
+        return message.reply(cv2.warn('Command Error', `${formatUserLink(message.author, message.guild)} Please specify a number between 1-100.\n\n**Usage:** \`!purge <1-100>\``));
       }
       const result = await handlePurge(message.guild, message.channel, message.member, amount, message);
-      if (result.embed) {
-        const reply = await message.channel.send(result);
-        setTimeout(() => reply.delete().catch(() => null), 5000);
+      if (result) {
+        const reply = await message.channel.send(result).catch(err => {
+          console.error('[Purge] Failed to send confirmation reply:', err?.message || err);
+          return null;
+        });
+        if (reply) setTimeout(() => reply.delete().catch(() => null), 5000);
       }
     },
     async executeSlash(interaction) {
@@ -1193,14 +1196,14 @@ export const commands = [
     async executePrefix(message) {
       let channel = message.mentions.channels.first() || message.channel;
       if (!channel.parent) {
-        return message.reply({ embeds: [embed.warning('Error', 'This channel does not belong to a category.')] });
+        return message.reply(cv2.warn('Error', 'This channel does not belong to a category.'));
       }
       try {
         if (channel.permissionsLocked) {
-          return message.reply(cv2.info('Already Synced', `${channel} is already synced with its category.`));
+          return message.reply(cv2.info('Already Synced', `${formatChannelLink(channel, message.guild)} is already synced with its category.`));
         }
         await channel.lockPermissions();
-        await message.reply(cv2.success('Synced', `Successfully synced ${channel} with category **${channel.parent.name}**.`));
+        await message.reply(cv2.success('Synced', `Successfully synced ${formatChannelLink(channel, message.guild)} with category **${channel.parent.name}**.`));
       } catch (err) {
         await message.reply(cv2.danger('Error', 'Failed to sync permissions. Check my roles and hierarchy.'));
       }
@@ -1208,14 +1211,14 @@ export const commands = [
     async executeSlash(interaction) {
       let channel = interaction.channel;
       if (!channel.parent) {
-        return interaction.reply({ embeds: [embed.warning('Error', 'This channel does not belong to a category.')] });
+        return interaction.reply(cv2.warn('Error', 'This channel does not belong to a category.'));
       }
       try {
         if (channel.permissionsLocked) {
-          return interaction.reply(cv2.info('Already Synced', `${channel} is already synced with its category.`));
+          return interaction.reply(cv2.info('Already Synced', `${formatChannelLink(channel, interaction.guild)} is already synced with its category.`));
         }
         await channel.lockPermissions();
-        await interaction.reply(cv2.success('Synced', `Successfully synced ${channel} with category **${channel.parent.name}**.`));
+        await interaction.reply(cv2.success('Synced', `Successfully synced ${formatChannelLink(channel, interaction.guild)} with category **${channel.parent.name}**.`));
       } catch (err) {
         await interaction.reply(cv2.danger('Error', 'Failed to sync permissions. Check my roles and hierarchy.'));
       }
@@ -2375,8 +2378,23 @@ async function handlePurge(guild, channel, moderator, amount, triggerMessage = n
   try {
     if (!guild.client.ignoredDeletes) guild.client.ignoredDeletes = new Set();
 
-    let fetchAmount = amount;
-    if (triggerMessage) fetchAmount += 1;
+    const safeAmount = Math.max(1, Math.min(100, Number(amount) || 1));
+    let triggerDeletedSeparately = false;
+    let fetchAmount = safeAmount;
+
+    // Discord caps channel.messages.fetch({ limit }) at 100.
+    // For purge 100 with a prefix command message, delete the trigger separately first.
+    if (triggerMessage) {
+      if (safeAmount >= 100) {
+        guild.client.ignoredDeletes.add(triggerMessage.id);
+        setTimeout(() => guild.client.ignoredDeletes.delete(triggerMessage.id), 15000);
+        await triggerMessage.delete().catch(() => null);
+        triggerDeletedSeparately = true;
+        fetchAmount = 100;
+      } else {
+        fetchAmount = safeAmount + 1;
+      }
+    }
 
     const messages = await channel.messages.fetch({ limit: fetchAmount });
     messages.forEach(m => guild.client.ignoredDeletes.add(m.id));
@@ -2387,22 +2405,26 @@ async function handlePurge(guild, channel, moderator, amount, triggerMessage = n
       messages.forEach(m => guild.client.ignoredDeletes.delete(m.id));
     }, 15000);
 
-    const actualAmount = triggerMessage && deleted.has(triggerMessage.id) ? deleted.size - 1 : deleted.size;
+    const actualAmount = !triggerDeletedSeparately && triggerMessage && deleted.has(triggerMessage.id)
+      ? deleted.size - 1
+      : deleted.size;
     const modTier = getUserTierName(guild, moderator);
+    const modLink = formatUserLink(moderator, guild);
+    const chLink = formatChannelLink(channel, guild);
 
-    const resEmbed = cv2.success('Messages Purged', `Successfully deleted **${actualAmount}** messages from this channel.`, [
-      { name: 'Requested', value: `\`${amount}\``, inline: true },
+    const resEmbed = cv2.success('Messages Purged', `Successfully deleted **${actualAmount}** messages from ${chLink}.`, [
+      { name: 'Requested', value: `\`${safeAmount}\``, inline: true },
       { name: 'Deleted', value: `\`${actualAmount}\``, inline: true },
-      { name: 'Moderator', value: `${moderator}`, inline: true }
+      { name: 'Moderator', value: modLink, inline: true }
     ]);
 
     logToSecurityChannel(guild, cv2.log(
       'Messages Purged',
       `Moderator bulk-deleted messages.`,
       [
-        { name: 'Channel', value: `<#${channel.id}>`, inline: true },
+        { name: 'Channel', value: chLink, inline: true },
         { name: 'Count', value: `${actualAmount}`, inline: true },
-        { name: 'Moderator', value: `${moderator.user ? moderator.user.tag : moderator} [${modTier}]`, inline: true }
+        { name: 'Moderator', value: `${modLink} [${modTier}]`, inline: true }
       ]
     ));
 
@@ -2410,8 +2432,8 @@ async function handlePurge(guild, channel, moderator, amount, triggerMessage = n
     logComps.push({ type: 10, content: `-# **Message Sniped via Purge Command**` });
     logComps.push({ type: 14, divider: true });
     logComps.push({ type: 10, content: `-# **Action:** Bulk Delete (Purge)` });
-    logComps.push({ type: 10, content: `-# **Executed By:** [${cleanDisplayName(moderator.displayName || moderator.user?.username || 'Moderator')}](https://discord.com/users/${moderator.id || moderator}) [${modTier}]` });
-    logComps.push({ type: 10, content: `-# **Channel:** ${formatChannelLink(channel, guild)}` });
+    logComps.push({ type: 10, content: `-# **Executed By:** ${modLink} [${modTier}]` });
+    logComps.push({ type: 10, content: `-# **Channel:** ${chLink}` });
     logComps.push({ type: 10, content: `-# **Messages Purged:** ${actualAmount}` });
     
     if (triggerMessage) {
@@ -2427,7 +2449,7 @@ async function handlePurge(guild, channel, moderator, amount, triggerMessage = n
       const id = m.author ? m.author.id : 'Unknown';
       userCounts[id] = (userCounts[id] || 0) + 1;
       if (m.author && id !== 'Unknown') {
-        const mem = guild.members.cache.get(id);
+        const mem = guild.members?.cache?.get(id);
         userNames[id] = cleanDisplayName(mem?.displayName || m.author.globalName || m.author.username);
       }
     });
@@ -2444,18 +2466,19 @@ async function handlePurge(guild, channel, moderator, amount, triggerMessage = n
     logComps.push({ type: 14, divider: true });
     logComps.push({ type: 10, content: `-# **Athena Diagnostic Logs**` });
 
-
     let payload = {
       components: [{ type: 17, components: logComps }],
       flags: 32768
     };
 
-    if (isServerLogModuleEnabled(guild.id, 'msgDeletes')) {
-      const purgedMsgs = [...deleted.values()].filter(m => m && m.id !== triggerMessage?.id && !m.author?.bot);
-      await attachDeletedMediaToPayload(purgedMsgs, payload, guild);
-    }
-
-    await logServerEvent(guild, 'msgDeletes', payload);
+    // Dispatch delete logs without blocking the user confirmation reply
+    Promise.resolve().then(async () => {
+      if (isServerLogModuleEnabled(guild.id, 'msgDeletes')) {
+        const purgedMsgs = [...deleted.values()].filter(m => m && m.id !== triggerMessage?.id && !m.author?.bot);
+        await attachDeletedMediaToPayload(purgedMsgs, payload, guild);
+      }
+      await logServerEvent(guild, 'msgDeletes', payload);
+    }).catch(err => console.error('[PurgeLog]', err?.message || err));
 
     return resEmbed;
   } catch (error) {

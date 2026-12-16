@@ -145,7 +145,7 @@ export const commands = [
         const collector = reply.createMessageComponentCollector({ time: 60000 });
         collector.on('collect', async i => {
             if (i.customId === 'ccmd_close') {
-                if (i.user.id !== message.author.id) return i.reply({ content: 'Not your menu', ephemeral: true });
+                if (i.user.id !== message.author.id) return i.reply({ content: 'Not your menu', flags: 64 });
                 await reply.delete().catch(() => null);
             }
         });

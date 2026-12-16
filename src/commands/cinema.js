@@ -384,7 +384,7 @@ export const commands = [
       }
     },
 
-    async execute(message, args) {
+    async executePrefix(message, args) {
       const guild = message.guild;
       const member = message.member;
       const sub = (args[0] || '').toLowerCase();

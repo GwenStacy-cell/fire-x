@@ -532,7 +532,8 @@ export function buildServerStatsPanel(guild, stats, note = null) {
   const bots = guild.members.cache.filter(member => member.user?.bot).size;
   const humans = Math.max(0, total - bots);
   const boosters = guild.premiumSubscriptionCount || 0;
-  const voiceMembers = new Set(guild.voiceStates.cache.filter(vs => vs.channelId).map(vs => vs.id));
+  const voiceStatesCache = guild.voiceStates?.cache;
+  const voiceMembers = new Set(voiceStatesCache ? voiceStatesCache.filter(vs => vs.channelId).map(vs => vs.id) : []);
   const onlinePresences = guild.presences?.cache 
     ? guild.presences.cache.filter(p => p.status && p.status !== 'offline').size 
     : (guild.members.cache.filter(m => m.presence && m.presence.status !== 'offline').size || 0);
@@ -543,7 +544,7 @@ export function buildServerStatsPanel(guild, stats, note = null) {
   }
   const online = Math.max(cachedApprox?.online || 0, cacheOnline, voiceMembers.size, 1);
   const vcUsers = voiceMembers.size;
-  const activeVcs = new Set(guild.voiceStates.cache.map(vs => vs.channelId).filter(Boolean)).size;
+  const activeVcs = voiceStatesCache ? new Set(voiceStatesCache.map(vs => vs.channelId).filter(Boolean)).size : 0;
 
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()

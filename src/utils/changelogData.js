@@ -16,6 +16,24 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '16 December 2026',
+    version: 'v4.1.34',
+    author: 'Dev Prince',
+    headline: 'Global Command Delivery Repair, Purge/Clear Reply & Limit Fixes, Loader Overwrite Resolution & Runtime Safety Audit',
+    summary: 'Fixed silent reply swallowing and 100-message fetch overflow in !purge / !c, resolved runtime ReferenceError/TypeError crashes across !sync, !aiannounce, !ratelb, !raidmode, !autorole, !autoreact, !quarantinelist, !serverstats, !unquarantine, and !calc, fixed loader.js command overwrites (!kick, !hide, !marry, !divorce, !feed, !gatekeeper, !vcmute, !cinema), and hardened error/ephemeral reply handling in messageCreate & interactionCreate.',
+    whatsNew: [
+      { title: 'Explicit !rp <action> Fallback & Dedicated !vcmute / !vcunmute (src/commands/roleplay.js, src/commands/moderation.js)', desc: 'Added ACTION_MAP execution inside !rp <action> [@user] so roleplay actions like !rp kick and !rp hide remain accessible without shadowing real moderation commands, and split VC server-mute into !vcmute / !vcunmute so it no longer collides with text timeout (!mute / !unmute).' }
+    ],
+    improvements: [
+      { title: 'Guaranteed Error & Access-Denied Reply Delivery (src/events/messageCreate.js)', desc: 'Fixed command dispatch order so commands defining execute alongside executeSlash (!cinema) run cleanly for prefix invocation, added channel-send fallback if message.reply fails on Access Denied or Execution Error, and made purge diagnostic logging non-blocking.' }
+    ],
+    fixes: [
+      { title: 'Fixed !c / !purge Silent Failure & 100-Message Overflow (src/commands/moderation.js)', desc: 'Replaced broken if (result.embed) check (which dropped all Components V2 confirmations and errors), clamped bulk fetch limit at 100 by deleting !purge 100 trigger separately first, fixed !sync missing embed.warning reference, and replaced raw user/channel mentions with clickable links.' },
+      { title: 'Fixed Crashing Command Handlers & Database/UI Guards (src/commands/aiannounce.js, rateleaderboard.js, security.js, database.js, serverstats.js, autorole.js, autoreact.js, utility.js, birthday.js)', desc: 'Added missing getRandomHeadingGlyph/BULLET_EMOJI/formatChannelLink imports in aiannounce, imported EmbedBuilder in rateleaderboard, added db.getQuarantineData() for !raidmode, guarded qRole.members and guild.voiceStates?.cache in quarantinelist and serverstats, fixed result.embed || result in unquarantine, guarded displayAvatarURL and calculator msg.id, and fixed CV2 + ephemeral flag conflicts in news & interactionCreate.' },
+      { title: 'Resolved Command & Alias Overwrites in loader.js (src/commands/loader.js, wiretap.js, entry.js, cinema.js)', desc: 'Moved roleplayCmds before family, community, moderation, and hide modules so !kick, !hide, !marry, !divorce, and !flip never resolve to roleplay stubs, removed wiretap feed alias so !feed stays roleplay, and removed entry gatekeeper alias so !gatekeeper runs gatekeeper.js.' }
+    ]
+  },
+  {
+    date: '16 December 2026',
     version: 'v4.1.33',
     author: 'Dev Prince',
     headline: 'High-Speed Bot & Security Optimization, Custom Bot VC Status After Off, Reliable Server Logs & Zero Channel Shuffling',

@@ -153,14 +153,14 @@ export const commands = [
       const collector = reply.createMessageComponentCollector({ time: 300000 });
 
       collector.on('collect', async i => {
-        if (i.user.id !== message.author.id) return i.reply({ content: 'Only the command executor can use this panel.', ephemeral: true });
+        if (i.user.id !== message.author.id) return i.reply({ content: 'Only the command executor can use this panel.', flags: 64 });
         
         if (i.customId === 'quote_theme') {
           if (currentTheme === 'dark') currentTheme = 'light';
           else if (currentTheme === 'light') currentTheme = 'transparent';
           else currentTheme = 'dark';
           
-          return i.reply({ content: `Theme changed to **${currentTheme.toUpperCase()}**! Next quotes will use this theme.`, ephemeral: true });
+          return i.reply({ content: `Theme changed to **${currentTheme.toUpperCase()}**! Next quotes will use this theme.`, flags: 64 });
         }
 
         if (i.customId === 'quote_id') {
@@ -205,7 +205,7 @@ export async function handleQuoteModals(interaction) {
     const msgId = interaction.fields.getTextInputValue('msg_id');
     try {
       const targetMsg = await interaction.channel.messages.fetch(msgId);
-      if (!targetMsg) return interaction.reply({ content: 'Message not found.', ephemeral: true });
+      if (!targetMsg) return interaction.reply({ content: 'Message not found.', flags: 64 });
       const textContent = targetMsg.content || (targetMsg.embeds[0] ? targetMsg.embeds[0].description : 'No text content.');
       const member = targetMsg.member;
       
@@ -219,7 +219,7 @@ export async function handleQuoteModals(interaction) {
         member ? member.displayHexColor : '#FFFFFF', targetMsg.author.username);
       return interaction.editReply({ files: [new AttachmentBuilder(buffer, { name: 'quote.png' })] });
     } catch (e) {
-      return interaction.reply({ content: 'Invalid message ID or message not in this channel.', ephemeral: true });
+      return interaction.reply({ content: 'Invalid message ID or message not in this channel.', flags: 64 });
     }
   }
 
@@ -239,7 +239,7 @@ export async function handleQuoteModals(interaction) {
         targetUser.displayHexColor, targetUser.user.username);
       return interaction.editReply({ files: [new AttachmentBuilder(buffer, { name: 'quote.png' })] });
     } catch (e) {
-      return interaction.reply({ content: 'User not found. Please provide a valid User ID.', ephemeral: true });
+      return interaction.reply({ content: 'User not found. Please provide a valid User ID.', flags: 64 });
     }
   }
 }

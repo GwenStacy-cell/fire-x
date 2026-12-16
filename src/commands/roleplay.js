@@ -222,7 +222,18 @@ const masterRoleplayCommand = {
       return message.reply({ embeds: [embed] });
     }
 
-    // 8. Help Menu (Default)
+    // 8. Execute any roleplay action via `!rp <action> [@user]` (including conflicted names like `!rp kick`, `!rp hide`)
+    if (ACTION_MAP.has(sub)) {
+      let target = message.mentions.users.first();
+      if (!target && args[1]) {
+        const cleanId = args[1].replace(/[^0-9]/g, '');
+        if (cleanId) target = await message.client.users.fetch(cleanId).catch(() => null);
+      }
+      const payload = await buildRoleplayPayload(message.guild, message.author, target, sub);
+      return message.reply(payload);
+    }
+
+    // 9. Help Menu (Default)
     const helpEmbed = new EmbedBuilder()
       .setColor(0x5865F2)
       .setTitle(`${getRandomHeadingGlyph()} Athena Roleplay & Affinity Engine | ${TICK_EMOJI}`)

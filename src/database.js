@@ -2039,6 +2039,10 @@ class Database {
     return Object.entries(guild).map(([userId, record]) => ({ userId, ...record }));
   }
 
+  getQuarantineData(guildId) {
+    return this.cache.quarantines?.[guildId] || {};
+  }
+
   // Exploit Taint System (Permanent restriction on dangerous/iconic permissions)
   addExploitTaint(guildId, userId, reason = 'Exploit violation') {
     if (!this.cache.exploitTaints) this.cache.exploitTaints = {};

@@ -91,7 +91,7 @@ export const commands = [
       const collector = reply.createMessageComponentCollector({ time: 300000 });
 
       collector.on('collect', async i => {
-        if (i.user.id !== message.author.id) return i.reply({ content: 'Only the command executor can use this panel.', ephemeral: true });
+        if (i.user.id !== message.author.id) return i.reply({ content: 'Only the command executor can use this panel.', flags: 64 });
 
         if (i.customId === 'app_mngr_close') {
           await i.message.delete().catch(() => null);
@@ -124,7 +124,7 @@ export async function handleAppManagerModals(interaction) {
     const qText = interaction.fields.getTextInputValue('q_text');
     const config = db.getAppConfig(interaction.guild.id);
     if (config.questions.length >= 5) {
-      return interaction.reply({ content: 'You can only have 5 questions maximum!', ephemeral: true });
+      return interaction.reply({ content: 'You can only have 5 questions maximum!', flags: 64 });
     }
     config.questions.push(qText);
     db.updateAppConfig(interaction.guild.id, { questions: config.questions });

@@ -4957,7 +4957,9 @@ async function sendCalculator(context) {
     msg = await context.reply(payload);
   }
   
-  activeCalculators.set(msg.id, { equation: '0', owner: isInteraction ? context.user.id : context.author.id });
+  if (msg?.id) {
+    activeCalculators.set(msg.id, { equation: '0', owner: isInteraction ? context.user.id : context.author.id });
+  }
 }
 
 export async function handleCalculatorButton(interaction) {

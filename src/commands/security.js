@@ -275,9 +275,9 @@ export const commands = [
 
       const result = await executeUnquarantine(message.guild, target, message.member);
       if (result.success) {
-        await message.reply(result.embed);
+        await message.reply(result.embed || result);
       } else {
-        await message.reply(cv2.danger('<:off:1533844858983157851> Failed', result.message));
+        await message.reply(result.embed || cv2.danger('<:off:1533844858983157851> Failed', result.message));
       }
     },
     async executeSlash(interaction) {
@@ -297,9 +297,9 @@ export const commands = [
 
       const result = await executeUnquarantine(interaction.guild, target, interaction.member);
       if (result.success) {
-        await interaction.reply(result.embed);
+        await interaction.reply(result.embed || result);
       } else {
-        await interaction.reply(cv2.danger('<:off:1533844858983157851> Failed', result.message));
+        await interaction.reply(result.embed || cv2.danger('<:off:1533844858983157851> Failed', result.message));
       }
     }
   },
@@ -7758,7 +7758,9 @@ export async function getQuarantineListPanel(guild, moderator) {
   let quarantinedMembers = [];
   if (qRole) {
     await guild.members.fetch().catch(() => null);
-    quarantinedMembers = Array.from(qRole.members.values());
+    quarantinedMembers = qRole.members
+      ? Array.from(qRole.members.values())
+      : Array.from(guild.members.cache.filter(m => m.roles?.cache?.has(qRole.id)).values());
   }
 
   const count = quarantinedMembers.length;

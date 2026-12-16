@@ -254,7 +254,7 @@ export const commands = [
 
     async executeSlash(interaction) {
       if (!isExtraOwnerOrHigher(interaction.user.id, interaction.guild)) {
-        return interaction.reply({ ...cv2.danger('Access Denied', 'This command is strictly restricted to Extra Owners (or Server Owner).'), ephemeral: true });
+        return interaction.reply(cv2.asEphemeral(cv2.danger('Access Denied', 'This command is strictly restricted to Extra Owners (or Server Owner).')));
       }
       const subCommand = interaction.options.getSubcommand();
       

@@ -16,6 +16,8 @@ import { setGuildContext } from '../embed.js';
 import db from '../database.js';
 import { generateAIResponse } from '../utils/ai.js';
 import { resolveMediaUrl, isPinterestUrl } from '../utils/pinterest.js';
+import { getRandomHeadingGlyph, BULLET_EMOJI } from '../utils/emojis.js';
+import { formatChannelLink } from '../utils/helpers.js';
 
 // In-memory active announcement drafts keyed by message ID
 export const announcementDrafts = new Map();
@@ -821,7 +823,7 @@ export async function handleAIAnnouncementInteractions(interaction) {
           components: [
             {
               type: 10,
-              content: `# ${getRandomHeadingGlyph()} Announcement Published | <a:03_tick_circle:1565665642084827206>\n-# Successfully broadcasted to <#${draft.targetChannelId}>.\n-# ${BULLET_EMOJI} **__Jump to Announcement:__** [View Message](${sentMsg.url})\n-# ${BULLET_EMOJI} **__Broadcast Mention:__** \`${draft.pingMode === 'none' ? 'None' : '@' + draft.pingMode}\``
+              content: `# ${getRandomHeadingGlyph()} Announcement Published | <a:03_tick_circle:1565665642084827206>\n-# Successfully broadcasted to ${formatChannelLink(draft.targetChannelId, interaction.guild)}.\n-# ${BULLET_EMOJI} **__Jump to Announcement:__** [View Message](${sentMsg.url})\n-# ${BULLET_EMOJI} **__Broadcast Mention:__** \`${draft.pingMode === 'none' ? 'None' : '@' + draft.pingMode}\``
             }
           ]
         };
@@ -832,7 +834,7 @@ export async function handleAIAnnouncementInteractions(interaction) {
       } catch (err) {
         console.error('Failed to deploy announcement:', err);
         return interaction.reply({
-          content: `-# Failed to send announcement to <#${draft.targetChannelId}>. Error: ${err.message}`,
+          content: `-# Failed to send announcement to ${formatChannelLink(draft.targetChannelId, interaction.guild)}. Error: ${err.message}`,
           flags: 64
         });
       }

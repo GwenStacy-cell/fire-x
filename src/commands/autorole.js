@@ -100,7 +100,15 @@ export function getAutoRolePanel(guildId, client) {
         ],
         accessory: {
           type: 11,
-          media: { url: client?.guilds.cache.get(guildId)?.members.me?.displayAvatarURL({ extension: 'png' }) || client?.user?.displayAvatarURL({ extension: 'png' }) || 'https://cdn.discordapp.com/embed/avatars/0.png' }
+          media: {
+            url: (() => {
+              const g = client?.guilds?.cache?.get(guildId);
+              const me = g?.members?.me;
+              if (typeof me?.displayAvatarURL === 'function') return me.displayAvatarURL({ extension: 'png' });
+              if (typeof client?.user?.displayAvatarURL === 'function') return client.user.displayAvatarURL({ extension: 'png' });
+              return 'https://cdn.discordapp.com/embed/avatars/0.png';
+            })()
+          }
         }
       },
       { type: 14, divider: true },

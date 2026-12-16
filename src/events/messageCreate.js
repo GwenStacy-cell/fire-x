@@ -2405,12 +2405,16 @@ export default {
     // Native Discord 'Administrator' permissions DO NOT grant access to Athena commands.
     const clearance = checkCommandClearance(cmd.name || commandName, message.author.id, message.guild);
     if (!clearance.allowed) {
-      return message.reply(cv2.danger(
+      const deniedPayload = cv2.danger(
         'Access Denied | <a:04_cross_circle:1565665644806934639>',
         `You do not have permission to execute \`${usedPrefix}${commandName}\`.\n\n` +
         `> -# **Required Clearance:** **${clearance.requiredClearance}**\n` +
         `> -# **Athena Security Policy:** Native Discord \`Administrator\` permissions do NOT grant access to Athena management commands. Only the **Server Owner** and designated **Extra Owners** (\`!extraowner\`) can manage the server or security.`
-      )).catch(() => null);
+      );
+      return message.reply(deniedPayload).catch(() => message.channel.send(deniedPayload).catch(err => {
+        console.error('[AccessDeniedReply]', err?.message || err);
+        return null;
+      }));
     }
 
     try {
@@ -2458,13 +2462,13 @@ export default {
       }
 
       const execStart = performance.now();
-      if (!cmd.executePrefix && cmd.executeSlash) {
-        const mockInteraction = createMockInteraction(message, args, cmd);
-        await cmd.executeSlash(mockInteraction);
-      } else if (cmd.executePrefix) {
+      if (typeof cmd.executePrefix === 'function') {
         await cmd.executePrefix(message, args);
       } else if (typeof cmd.execute === 'function') {
         await cmd.execute(message, args);
+      } else if (typeof cmd.executeSlash === 'function') {
+        const mockInteraction = createMockInteraction(message, args, cmd);
+        await cmd.executeSlash(mockInteraction);
       }
 
       // Track successful command execution for NP analytics & LiveOps Telemetry
@@ -2500,7 +2504,10 @@ export default {
       recordCommandExecution(commandName, 'prefix', true);
       if (error.code !== 10008 && error.code !== 50035 && !error.message?.includes('Unknown message')) console.error(error);
       const errEmbed = cv2.danger('Execution Error', `An unexpected error occurred while executing this command.\n\n\`\`\`js\n${error.message}\n\`\`\``);
-      await message.reply(errEmbed).catch(() => null);
+      await message.reply(errEmbed).catch(() => message.channel.send(errEmbed).catch(err => {
+        console.error('[ExecErrorReply]', err?.message || err);
+        return null;
+      }));
     }
   }
 };

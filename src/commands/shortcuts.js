@@ -93,7 +93,7 @@ export const commands = [
       return message.reply({ components: [container], flags: MessageFlags.IsComponentsV2 });
     },
     async executeSlash(interaction) {
-      await interaction.reply({ content: 'Please use the prefix command `!shortcuts` for this feature.', ephemeral: true });
+      await interaction.reply({ content: 'Please use the prefix command `!shortcuts` for this feature.', flags: 64 });
     }
   }
 ];

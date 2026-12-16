@@ -163,6 +163,7 @@ export const allCommands = [
   ...memeCmds,
   ...arcadeCmds,
   ...casinoCmds,
+  ...roleplayCmds,
   ...familyCmds,
   ...soundboardCmds,
   ...wiretapCmds,
@@ -269,8 +270,7 @@ export const allCommands = [
   autoreactCmd,
   autoroleCmd,
   ...morningCmds,
-  ...dmCmds,
-  ...roleplayCmds
+  ...dmCmds
 ];
 
 export const commandMap = new Map();
