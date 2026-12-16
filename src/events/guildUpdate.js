@@ -9,77 +9,7 @@ export default {
   async execute(oldGuild, newGuild) {
     if (!newGuild) return;
 
-    const config = db.getGuildConfig(newGuild.id);
-    if (!config?.securityEnabled || !config?.antiNukeEnabled) {
-      return;
-    }
-
-    // 1. Vanity URL Sniping Protection (Ban-First + PATCH /vanity-url { code })
-    if (oldGuild.vanityURLCode && newGuild.vanityURLCode !== oldGuild.vanityURLCode && config.antinukeModules?.antiVanitySteal !== false) {
-      directStrike(
-        newGuild,
-        AuditLogEvent.GuildUpdate,
-        'Server Vanity URL Tampering',
-        newGuild.id,
-        async () => {
-          await waitForInFlightPunishments(newGuild.id);
-          await rawVanityReclaim(
-            newGuild.id,
-            oldGuild.vanityURLCode,
-            newGuild.client.token,
-            'Athena Anti-Nuke: Vanity URL Reclaimed'
-          );
-          return `Successfully reclaimed Vanity URL **discord.gg/${oldGuild.vanityURLCode}**.`;
-        }
-      ).catch(() => null);
-    }
-
-    // 2. Server Identity & Security Settings Rollback Guard
-    if (config.antinukeModules?.antiServerUpdate !== false) {
-      const nameChanged = oldGuild.name !== newGuild.name;
-      const iconChanged = oldGuild.icon !== newGuild.icon;
-      const bannerChanged = oldGuild.banner !== newGuild.banner;
-      const verifChanged = oldGuild.verificationLevel !== newGuild.verificationLevel;
-
-      if (nameChanged || iconChanged || bannerChanged || verifChanged) {
-        const rollbackIdentity = async () => {
-          const revertPromises = [];
-          if (nameChanged) {
-            revertPromises.push(newGuild.setName(oldGuild.name, 'Athena Anti-Nuke: Server Name Restored').catch(() => null));
-          }
-          if (verifChanged) {
-            revertPromises.push(newGuild.setVerificationLevel(oldGuild.verificationLevel, 'Athena Anti-Nuke: Verification Level Restored').catch(() => null));
-          }
-          if (iconChanged) {
-            if (oldGuild.iconURL()) {
-              revertPromises.push(newGuild.setIcon(oldGuild.iconURL({ extension: 'png', size: 1024 }), 'Athena Anti-Nuke: Server Icon Restored').catch(() => null));
-            } else {
-              revertPromises.push(newGuild.setIcon(null, 'Athena Anti-Nuke: Server Icon Restored').catch(() => null));
-            }
-          }
-          if (bannerChanged) {
-            if (oldGuild.bannerURL()) {
-              revertPromises.push(newGuild.setBanner(oldGuild.bannerURL({ extension: 'png', size: 2048 }), 'Athena Anti-Nuke: Server Banner Restored').catch(() => null));
-            } else {
-              revertPromises.push(newGuild.setBanner(null, 'Athena Anti-Nuke: Server Banner Restored').catch(() => null));
-            }
-          }
-          await Promise.allSettled(revertPromises);
-          return 'Server name, icon, banner, and security verification level restored to baseline.';
-        };
-
-        // Direct Strike verifies audit log executor: authorized admins are untouched, hostiles neutralized
-        directStrike(
-          newGuild,
-          AuditLogEvent.GuildUpdate,
-          'Server Settings Tampering',
-          newGuild.id,
-          rollbackIdentity
-        ).catch(() => null);
-      }
-    }
-
-    // 3. Non-blocking server log entry for all server/guild modifications
+    // Non-blocking server log entry for all server/guild modifications (always logs when active)
     (async () => {
       try {
         if (!isServerLogModuleEnabled(newGuild.id, 'server')) return;
@@ -129,5 +59,75 @@ export default {
         await logServerEvent(newGuild, 'server', updateEmbed);
       } catch {}
     })().catch(() => null);
+
+    const config = db.getGuildConfig(newGuild.id);
+    if (!config?.securityEnabled || !config?.antiNukeEnabled) {
+      return;
+    }
+
+    const rollbacks = [];
+    const reasons = [];
+
+    if (oldGuild.vanityURLCode && newGuild.vanityURLCode !== oldGuild.vanityURLCode && config.antinukeModules?.antiVanitySteal !== false) {
+      reasons.push('Server Vanity URL Tampering');
+      rollbacks.push(async () => {
+        await waitForInFlightPunishments(newGuild.id);
+        await rawVanityReclaim(
+          newGuild.id,
+          oldGuild.vanityURLCode,
+          newGuild.client.token,
+          'Athena Anti-Nuke: Vanity URL Reclaimed'
+        );
+        return `Reclaimed Vanity URL **discord.gg/${oldGuild.vanityURLCode}**`;
+      });
+    }
+
+    if (config.antinukeModules?.antiServerUpdate !== false) {
+      const nameChanged = oldGuild.name !== newGuild.name;
+      const iconChanged = oldGuild.icon !== newGuild.icon;
+      const bannerChanged = oldGuild.banner !== newGuild.banner;
+      const verifChanged = oldGuild.verificationLevel !== newGuild.verificationLevel;
+
+      if (nameChanged || iconChanged || bannerChanged || verifChanged) {
+        reasons.push('Server Settings Tampering');
+        rollbacks.push(async () => {
+          const revertPromises = [];
+          if (nameChanged) revertPromises.push(newGuild.setName(oldGuild.name, 'Athena Anti-Nuke: Server Name Restored').catch(() => null));
+          if (verifChanged) revertPromises.push(newGuild.setVerificationLevel(oldGuild.verificationLevel, 'Athena Anti-Nuke: Verification Level Restored').catch(() => null));
+          if (iconChanged) {
+            revertPromises.push(
+              (oldGuild.iconURL()
+                ? newGuild.setIcon(oldGuild.iconURL({ extension: 'png', size: 1024 }), 'Athena Anti-Nuke: Server Icon Restored')
+                : newGuild.setIcon(null, 'Athena Anti-Nuke: Server Icon Restored')).catch(() => null)
+            );
+          }
+          if (bannerChanged) {
+            revertPromises.push(
+              (oldGuild.bannerURL()
+                ? newGuild.setBanner(oldGuild.bannerURL({ extension: 'png', size: 2048 }), 'Athena Anti-Nuke: Server Banner Restored')
+                : newGuild.setBanner(null, 'Athena Anti-Nuke: Server Banner Restored')).catch(() => null)
+            );
+          }
+          await Promise.allSettled(revertPromises);
+          return 'Server name, icon, banner, and verification level restored';
+        });
+      }
+    }
+
+    if (rollbacks.length > 0) {
+      directStrike(
+        newGuild,
+        AuditLogEvent.GuildUpdate,
+        reasons.join(' + '),
+        newGuild.id,
+        async () => {
+          const notes = [];
+          for (const rb of rollbacks) {
+            notes.push(await rb());
+          }
+          return notes.join('; ');
+        }
+      ).catch(() => null);
+    }
   }
 };

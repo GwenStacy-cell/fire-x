@@ -576,19 +576,20 @@ export default {
     }
 
     // ==========================================
-    // 5. WELCOME MESSAGE
-    // ==========================================
-    await sendWelcomeMessage(member);
-
-    // ==========================================
-    // 5.1 WELCOME DM
+    // 5. WELCOME MESSAGE & NON-BLOCKING DM
     // ==========================================
     try {
+      await sendWelcomeMessage(member);
+    } catch (welcomeErr) {
+      console.error(`[Welcome] Failed in guild ${guild.id}:`, welcomeErr?.message || welcomeErr);
+    }
+
+    try {
       const getOrdinal = (n) => {
-        let s = ["th", "st", "nd", "rd"], v = n % 100;
+        let s = ['th', 'st', 'nd', 'rd'], v = n % 100;
         return n + (s[(v - 20) % 10] || s[v] || s[0]);
       };
-      
+
       const guildIcon = getSafeGuildIcon(guild);
       const welcomeDm = embed.build({
         title: `Welcome to ${guild.name}!`,
@@ -596,103 +597,111 @@ export default {
         color: config.accentColor || '#2b2d31',
         ...(guildIcon ? { thumbnail: guildIcon } : {})
       });
-      await member.send({ embeds: [welcomeDm] }).catch(() => null);
-    } catch (err) {
-      console.error('Failed to send welcome DM:', err);
-    }
+      member.send({ embeds: [welcomeDm] }).catch(() => null);
+    } catch {}
 
     // ==========================================
-    // 5.5 SERVER LOGS
+    // 5.5 SERVER LOGS ('joins')
     // ==========================================
     const accountAge = Date.now() - (member.user?.createdAt?.getTime() || member.user?.createdTimestamp || Date.now());
     const ageDays = Math.floor(accountAge / (1000 * 60 * 60 * 24));
     const userAvatar = getSafeUserAvatar(member, 256);
+    const joinUserLink = formatUserLink(member, guild);
     const joinEmbed = embed.build({
-      description: `__**Member Joined |**__ <a:uptime:1552608831060844575>\n> **User:** ${member.user?.tag || member.id} (<@${member.id}>)\n>  **Account Age:** ${ageDays} days old\n>  **Total Members:** ${guild.memberCount}`,
+      description: `__**Member Joined |**__ <a:uptime:1552608831060844575>\n> **User:** ${joinUserLink} (\`${member.id}\`)\n> **Account Age:** ${ageDays} days old\n> **Total Members:** ${guild.memberCount}`,
       color: '#2b2d31',
       thumbnail: userAvatar
     });
-    await logServerEvent(guild, 'joins', joinEmbed);
+    logServerEvent(guild, 'joins', joinEmbed).catch(() => null);
 
     // ==========================================
     // 6. INVITE TRACKING
     // ==========================================
     if (config.inviteChannelId) {
       try {
-        const newInvites = await guild.invites.fetch().catch(() => new Map());
-        const oldInvites = member.client.invites?.get(guild.id) || new Map();
-        
+        const newInvites = await guild.invites.fetch().catch((invErr) => {
+          console.warn(`[InviteTracker] Failed to fetch invites in guild ${guild.id}: ${invErr?.message || invErr}`);
+          return null;
+        });
+        if (!member.client.invites) member.client.invites = new Map();
+        const oldInvites = member.client.invites.get(guild.id) || new Map();
+
         let usedInvite = null;
-        const possibleInvites = [];
-
-        for (const [code, invite] of newInvites) {
-          if (oldInvites.has(code)) {
-            if (invite.uses > oldInvites.get(code)) {
-              possibleInvites.push(invite);
-            }
-          } else {
-            if (invite.uses > 0) {
+        if (newInvites) {
+          const possibleInvites = [];
+          for (const [code, invite] of newInvites) {
+            if (oldInvites.has(code)) {
+              if (invite.uses > oldInvites.get(code)) {
+                possibleInvites.push(invite);
+              }
+            } else if (invite.uses > 0 && oldInvites.size > 0) {
               possibleInvites.push(invite);
             }
           }
-        }
 
-        if (possibleInvites.length === 1) {
-          usedInvite = possibleInvites[0];
-        } else if (possibleInvites.length > 1) {
-          const withBaseline = possibleInvites.filter(i => oldInvites.has(i.code));
-          if (withBaseline.length === 1) {
-            usedInvite = withBaseline[0];
-          } else {
-            // Fallback: guess the most recently created invite among the candidates
-            possibleInvites.sort((a, b) => b.createdTimestamp - a.createdTimestamp);
+          if (possibleInvites.length === 1) {
             usedInvite = possibleInvites[0];
+          } else if (possibleInvites.length > 1) {
+            const withBaseline = possibleInvites.filter(i => oldInvites.has(i.code));
+            if (withBaseline.length === 1) {
+              usedInvite = withBaseline[0];
+            } else {
+              possibleInvites.sort((a, b) => (b.createdTimestamp || 0) - (a.createdTimestamp || 0));
+              usedInvite = possibleInvites[0];
+            }
           }
-        }
-        
-        // Update cache for next time
-        if (member.client.invites) {
+
           member.client.invites.set(guild.id, new Map(newInvites.map(i => [i.code, i.uses])));
         }
 
         if (usedInvite?.inviter) {
           statsDB.logInvite(guild.id, usedInvite.inviter.id, member.id);
         }
-        
-        const inviteChannel = guild.channels.cache.get(config.inviteChannelId);
-        if (inviteChannel) {
+
+        const inviteChannel = guild.channels.cache.get(config.inviteChannelId) ||
+          await guild.channels.fetch(config.inviteChannelId).catch(() => null);
+        if (inviteChannel && inviteChannel.isTextBased()) {
           const inviter = usedInvite?.inviter;
-          const inviterText = inviter ? `<@${inviter.id}> (${inviter.tag})` : 'Unknown / Vanity URL / Temp Invite';
-          const codeText = usedInvite ? usedInvite.code : 'Unknown';
+          const isVanity = !usedInvite && Boolean(guild.vanityURLCode);
+          const codeText = usedInvite ? usedInvite.code : (isVanity ? guild.vanityURLCode : 'Unknown');
           const usesText = usedInvite ? usedInvite.uses : 'N/A';
           const maxUses = usedInvite ? (usedInvite.maxUses === 0 ? 'Infinite' : usedInvite.maxUses) : 'N/A';
           const maxAge = usedInvite ? (usedInvite.maxAge === 0 ? 'Permanent' : `${usedInvite.maxAge} seconds`) : 'N/A';
           const createdTime = usedInvite?.createdTimestamp ? `<t:${Math.floor(usedInvite.createdTimestamp / 1000)}:F>` : 'N/A';
           const memberDisplayName = cleanDisplayName(member.nickname || member.user.displayName || member.user.username);
           const inviterDisplayName = inviter ? cleanDisplayName(inviter.displayName || inviter.username) : null;
-          const inviterLine = inviter ? `[${inviterDisplayName}](https://discord.com/users/${inviter.id})`
-            : 'Unknown / Vanity URL / Temp Invite';
+          const inviterLine = inviter
+            ? `[${inviterDisplayName}](https://discord.com/users/${inviter.id}) (\`${inviter.id}\`)`
+            : (isVanity ? `Server Vanity (\`discord.gg/${guild.vanityURLCode}\`)` : 'Unknown / Temp Invite');
 
-          
-            const inviteEmbed = {
-              type: 17,
-              components: [
-                { type: 10, content: `## **MEMBER JOINED**` },
-                { type: 14, divider: true },
-                { 
-                  type: 9, 
-                  components: [
-                    { type: 10, content: `**User Joined:** [${memberDisplayName}](https://discord.com/users/${member.id})\n**Account Created:** <t:${Math.floor(member.user.createdTimestamp / 1000)}:R>` }
-                  ],
-                  accessory: { type: 11, media: { url: getSafeUserAvatar(member, 256) } }
-                },
-                { type: 14, divider: true },
-                { type: 10, content: `**INVITE DETAILS**\n**Creator:** ${inviterLine}\n**Invite Code:** \`${codeText}\`\n**Total Uses:** ${usesText} / ${maxUses}\n**Duration:** ${maxAge}\n**Created At:** ${createdTime}` }
-              ]
-            };
-            
-            await inviteChannel.send({ components: inviteEmbed.components, flags: 32768 }).catch(() => null);
+          const safeAvatar = getSafeUserAvatar(member, 256);
+          const memberHeaderComp = safeAvatar && /^https?:\/\//i.test(safeAvatar)
+            ? {
+                type: 9,
+                components: [
+                  { type: 10, content: `**User Joined:** [${memberDisplayName}](https://discord.com/users/${member.id})\n**Account Created:** <t:${Math.floor((member.user?.createdTimestamp || Date.now()) / 1000)}:R>` }
+                ],
+                accessory: { type: 11, media: { url: safeAvatar } }
+              }
+            : {
+                type: 10,
+                content: `**User Joined:** [${memberDisplayName}](https://discord.com/users/${member.id})\n**Account Created:** <t:${Math.floor((member.user?.createdTimestamp || Date.now()) / 1000)}:R>`
+              };
 
+          const inviteEmbed = {
+            type: 17,
+            components: [
+              { type: 10, content: `## **MEMBER JOINED**` },
+              { type: 14, divider: true },
+              memberHeaderComp,
+              { type: 14, divider: true },
+              { type: 10, content: `**INVITE DETAILS**\n**Creator:** ${inviterLine}\n**Invite Code:** \`${codeText}\`\n**Total Uses:** ${usesText} / ${maxUses}\n**Duration:** ${maxAge}\n**Created At:** ${createdTime}` }
+            ]
+          };
+
+          await inviteChannel.send({ components: [inviteEmbed], flags: 32768 }).catch(err => {
+            console.warn(`[InviteTracker] Failed to send invite log in ${guild.id} -> ${config.inviteChannelId}: [${err?.code || 'ERR'}] ${err?.message}`);
+          });
         }
       } catch (err) {
         console.error('Failed to process invite tracking:', err);

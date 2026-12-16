@@ -158,7 +158,6 @@ function isBenignTransientError(error) {
     code === 10008 ||
     code === 40060 ||
     code === 50027 ||
-    code === 50035 ||
     code === 30013
   );
 }
@@ -248,9 +247,17 @@ events.forEach(event => {
     return;
   }
   if (event.once) {
-    client.once(event.name, (...args) => event.execute(...args));
+    client.once(event.name, (...args) => {
+      Promise.resolve(event.execute(...args)).catch(err => {
+        console.error(chalk.red(`[Event:${event.name}] Unhandled error:`), err);
+      });
+    });
   } else {
-    client.on(event.name, (...args) => event.execute(...args));
+    client.on(event.name, (...args) => {
+      Promise.resolve(event.execute(...args)).catch(err => {
+        console.error(chalk.red(`[Event:${event.name}] Unhandled error:`), err);
+      });
+    });
   }
   console.log(chalk.gray(`   ├─ Bound event: `) + chalk.cyan.bold(event.name));
 });
@@ -370,9 +377,9 @@ function pushDivider(comps) {
       pushDivider(comps);
     }
 
-    if (embedData.footer) {
-      const footerText = embedData.footer.text.replace(/^-#\s*/, '').replace(/\*([^*]+)\*/g, '$1');
-      comps.push({ type: 10, content: `-# **${footerText}**` });
+    if (embedData.footer && embedData.footer.text) {
+      const footerText = String(embedData.footer.text).replace(/^-#\s*/, '').replace(/\*([^*]+)\*/g, '$1');
+      if (footerText.trim()) comps.push({ type: 10, content: `-# **${footerText}**` });
     }
 
     // Remove any trailing divider at the bottom of the container
@@ -430,9 +437,15 @@ function stripAccentColors(obj, depth = 0) {
 }
 
 function interceptPayload(body) {
-    if (!body) return false;
+    if (!body || typeof body !== 'object') return false;
     const target = body.json?.data || body.json || body.data || body;
-    
+    if (!target || typeof target !== 'object') return false;
+
+    // Ultra-fast skip for non-message REST endpoints (e.g. /voice-status, /bans, /permissions)
+    if (!target.embeds && !target.components && !(target.flags & 32768) && !(body.flags & 32768) && !('accent_color' in target)) {
+      return false;
+    }
+
     // Fast path: avoid re-processing payload when post/patch calls request() internally
     if (target._cv2Done) return true;
 

@@ -436,13 +436,16 @@ function spawnH2Session() {
       finishConnect();
       const idx = h2Sessions.indexOf(session);
       if (idx !== -1) h2Sessions.splice(idx, 1);
+      h2ConsecutiveErrors = Math.min(h2ConsecutiveErrors + 1, 8);
       if (initialized && !shuttingDown) {
-        setTimeout(() => spawnH2Session(), 150).unref?.();
+        const retryDelay = Math.min(12_000, 350 * Math.pow(2, h2ConsecutiveErrors - 1));
+        setTimeout(() => spawnH2Session(), retryDelay).unref?.();
       }
     };
 
     session.once('connect', () => {
       finishConnect();
+      h2ConsecutiveErrors = 0;
       session.unref?.();
       if (shuttingDown || !initialized || session.closed || session.destroyed) {
         try { session.close(); } catch {}
@@ -461,6 +464,8 @@ function spawnH2Session() {
     finishConnect();
   }
 }
+
+let h2ConsecutiveErrors = 0;
 
 function getReadyH2Session() {
   if (!initialized || shuttingDown || h2Sessions.length === 0) return null;
@@ -498,18 +503,17 @@ export function initRawTlsLane(token) {
 
     heartbeatTimer = setInterval(() => {
       ensurePoolWarm();
-      // Round-robin keep-alive: ping only 1 oldest idle socket every ~833ms so >= 11/12 sockets remain instant-ready
+      // Keep-alive every 12s: keeps idle TCP/H2 NAT mappings warm without spinning every 800ms
       const oldest = idleSockets.shift();
       if (oldest) {
         sendHeartbeatPing(oldest);
       }
-      // Keep persistent HTTP/2 Cloudflare sessions warm
       for (const s of h2Sessions) {
         if (s && !s.closed && !s.destroyed) {
           try { s.ping(() => {}); } catch {}
         }
       }
-    }, Math.max(800, Math.floor(HEARTBEAT_MS / POOL_SIZE)));
+    }, Math.max(12_000, HEARTBEAT_MS));
     heartbeatTimer.unref?.();
   }
   ensurePoolWarm();

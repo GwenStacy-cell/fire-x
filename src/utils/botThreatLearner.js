@@ -321,11 +321,24 @@ async function dispatchFlawAlert(guild, entry, diagnosis) {
   }
 }
 
+const aiAutopsyCooldowns = new Map(); // `${guildId}:${executorId}` -> expiresAt
+
 /**
- * Spawns an asynchronous Lambda AI / Google Gemini 3.8 Flash forensic analysis.
+ * Spawns an asynchronous Lambda AI / Google Gemini forensic analysis (rate-limited per actor burst).
  */
 function spawnAIThreatAnalysis(guild, signatureId, signature) {
-  setTimeout(async () => {
+  const key = `${guild.id}:${signature.executorId}`;
+  const now = Date.now();
+  const blockedUntil = aiAutopsyCooldowns.get(key) || 0;
+  if (now < blockedUntil) return;
+  aiAutopsyCooldowns.set(key, now + 120_000);
+  if (aiAutopsyCooldowns.size > 500) {
+    for (const [k, exp] of aiAutopsyCooldowns.entries()) {
+      if (exp <= now) aiAutopsyCooldowns.delete(k);
+    }
+  }
+
+  const timer = setTimeout(async () => {
     try {
       const aiPrompt =
         `You are Athena Prime's Autonomous Defense Matrix (Lambda Neural Sentry). ` +
@@ -355,6 +368,7 @@ function spawnAIThreatAnalysis(guild, signatureId, signature) {
       console.error('[BotThreatLearner] Background AI autopsy error:', e);
     }
   }, 100);
+  timer.unref?.();
 }
 
 /**

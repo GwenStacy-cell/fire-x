@@ -3,6 +3,7 @@ import { scanImageForScam, flaggedMessages } from '../utils/antiScam.js';
 import { logToSecurityChannel } from '../utils/helpers.js';
 import { logServerEvent, isServerLogModuleEnabled } from '../utils/serverLogger.js';
 import { precacheMessageMedia } from '../utils/deletedMediaCache.js';
+import db from '../database.js';
 import embed from '../embed.js';
 export default {
   name: 'messageUpdate',
@@ -17,7 +18,7 @@ export default {
     // ==========================================
     // SERVER LOGS: Message Edit
     // ==========================================
-    if (oldMessage.content !== newMessage.content) {
+    if (oldMessage.content !== newMessage.content && isServerLogModuleEnabled(newMessage.guild.id, 'msgEdits')) {
       const oldContent = oldMessage.content ? (oldMessage.content.length > 1000 ? oldMessage.content.substring(0, 997) + '...' : oldMessage.content) : 'No old content';
       const newContent = newMessage.content ? (newMessage.content.length > 1000 ? newMessage.content.substring(0, 997) + '...' : newMessage.content) : 'No new content';
 
@@ -29,15 +30,22 @@ export default {
       logServerEvent(newMessage.guild, 'msgEdits', editEmbed);
     }
 
-    // We only care about late unfurled embeds or late added attachments
-    // If the old message didn't have embeds but the new one does:
+    const guildConfig = db.getGuildConfig(newMessage.guild.id);
+    if (!guildConfig?.securityEnabled) return;
+
+    const oldUrls = new Set();
+    if (oldMessage.embeds?.length > 0) {
+      oldMessage.embeds.forEach(e => {
+        if (e.image?.url) oldUrls.add(e.image.url);
+        if (e.thumbnail?.url) oldUrls.add(e.thumbnail.url);
+      });
+    }
+
     const urlsToScan = [];
-    
-    // Check Embeds
     if (newMessage.embeds && newMessage.embeds.length > 0) {
-      newMessage.embeds.forEach(embed => {
-        if (embed.image) urlsToScan.push(embed.image.url);
-        if (embed.thumbnail) urlsToScan.push(embed.thumbnail.url);
+      newMessage.embeds.forEach(e => {
+        if (e.image?.url && !oldUrls.has(e.image.url)) urlsToScan.push(e.image.url);
+        if (e.thumbnail?.url && !oldUrls.has(e.thumbnail.url)) urlsToScan.push(e.thumbnail.url);
       });
     }
 

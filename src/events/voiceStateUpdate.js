@@ -77,13 +77,16 @@ export default {
     // ==========================================
     // VOICE ANALYTICS DURATION TRACKING
     // ==========================================
-    const sessionKey = `${guild.id}-${userId}`;
+    const sessionKey = `${guild.id}:${userId}`;
+    const priorVcSession = client.vcSessions.get(sessionKey) || null;
     if (oldState.channelId && oldState.channelId !== newState.channelId) {
       recordVoiceTransition(guild.id, userId, oldState.channel, newState.channel);
-      const joinTime = client.vcSessions.get(sessionKey);
+      const joinTime = typeof priorVcSession === 'number' ? priorVcSession : priorVcSession?.joinTime;
       if (joinTime) {
         const elapsedMinutes = Math.max(1, Math.round((Date.now() - joinTime) / 60000));
         db.recordVoiceActivity(guild.id, oldState.channelId, userId, elapsedMinutes);
+      }
+      if (!newState.channelId) {
         client.vcSessions.delete(sessionKey);
       }
       scheduleJtcLobbyStatusSync(guild, oldState.channelId, 1500);
@@ -94,7 +97,7 @@ export default {
       }).catch(() => null);
     }
     if (newState.channelId && oldState.channelId !== newState.channelId) {
-      client.vcSessions.set(sessionKey, Date.now());
+      client.vcSessions.set(sessionKey, { channelId: newState.channelId, joinTime: Date.now() });
 
       if (newState.member?.user) {
         updateUserPrimaryGuildCache(newState.member.user);
@@ -466,11 +469,13 @@ export default {
         }
         // User left or switched channels
         if (oldChannelId) {
-          const session = client.vcSessions.get(userId);
-          if (session && session.channelId === oldChannelId) {
-            const seconds = Math.floor((Date.now() - session.joinTime) / 1000);
+          const prevSess = priorVcSession;
+          const prevJoinTime = typeof prevSess === 'number' ? prevSess : (prevSess?.channelId === oldChannelId ? prevSess.joinTime : null);
+          const seconds = prevJoinTime ? Math.max(1, Math.floor((Date.now() - prevJoinTime) / 1000)) : null;
+
+          if (seconds !== null) {
             statsDB.logVoice(guild.id, userId, oldChannelId, seconds);
-            
+
             // --- VOICE XP ---
             const xpSystem = db.getXpSystem(guild.id);
             if (xpSystem && xpSystem.enabled) {
@@ -478,11 +483,7 @@ export default {
               if (minutes > 0) {
                 const userXp = db.getUserXp(guild.id, userId);
                 const mult = getRoleMultiplier(guild.id, oldState.member || newState.member);
-                
-                // Award XP equivalent to typing a message every 2 minutes
-                // Example: 1 minute = (getRandomXp() / 2) * mult
                 const totalXpGained = Math.floor(minutes * (getRandomXp() / 1.5) * mult);
-                
                 userXp.xp += totalXpGained;
                 const newLevel = calculateLevel(userXp.xp);
                 if (newLevel > userXp.level) {
@@ -492,54 +493,97 @@ export default {
                 db.setUserXp(guild.id, userId, userXp);
               }
             }
-            // --- VOICE LOGGING (Leave) ---
-            if (guildCfg && guildCfg.voiceLogChannel) {
-              const logChannel = guild.channels.cache.get(guildCfg.voiceLogChannel);
-              if (logChannel) {
-                const s = seconds % 60;
-                const m = Math.floor(seconds / 60) % 60;
-                const h = Math.floor(seconds / 3600);
-                let durStr = '';
-                if (h > 0) durStr = `${h}h ${m}m ${s}s`;
-                else if (m > 0) durStr = `${m}m ${s}s`;
-                else durStr = `${s}s`;
-                
-                const userLink = formatUserLink(member || userId, guild);
-                const oldChannelLink = formatChannelLink(oldChannelId, guild);
-                const leaveEmbed = new EmbedBuilder()
-                  .setAuthor({ name: member.user.username, iconURL: getSafeUserAvatar(member, 128) })
-                  .setColor('#ff0000') // Pure red
-                  .setDescription(`${userLink} left voice channel ${oldChannelLink}. (lasted ${durStr})`)
-                  .setFooter({ text: guild.name, iconURL: getSafeGuildIcon(guild, 128) || undefined })
-                  .setTimestamp();
-                logChannel.send({ embeds: [leaveEmbed] }).catch(() => null);
-              }
+          }
+
+          let durStr = 'session started before restart';
+          if (seconds !== null) {
+            const s = seconds % 60;
+            const m = Math.floor(seconds / 60) % 60;
+            const h = Math.floor(seconds / 3600);
+            if (h > 0) durStr = `lasted ${h}h ${m}m ${s}s`;
+            else if (m > 0) durStr = `lasted ${m}m ${s}s`;
+            else durStr = `lasted ${s}s`;
+          }
+
+          const actorMember = member || oldState.member;
+          const actorName = actorMember?.user?.username || actorMember?.displayName || userId;
+          const userLink = formatUserLink(actorMember || userId, guild);
+          const oldChannelLink = formatChannelLink(oldChannelId, guild);
+
+          // --- VOICE LOGGING (Leave -> dedicated voiceLogChannel) ---
+          if (!newChannelId && guildCfg?.voiceLogChannel) {
+            const logChannel = guild.channels.cache.get(guildCfg.voiceLogChannel) || await guild.channels.fetch(guildCfg.voiceLogChannel).catch(() => null);
+            if (logChannel && logChannel.isTextBased()) {
+              const leaveEmbed = new EmbedBuilder()
+                .setAuthor({ name: actorName, ...(actorMember ? { iconURL: getSafeUserAvatar(actorMember, 128) } : {}) })
+                .setColor('#ff0000')
+                .setDescription(`${userLink} left voice channel ${oldChannelLink}. (${durStr})`)
+                .setFooter({ text: guild.name, iconURL: getSafeGuildIcon(guild, 128) || undefined })
+                .setTimestamp();
+              logChannel.send({ embeds: [leaveEmbed] }).catch(() => null);
             }
           }
-          client.vcSessions.delete(userId);
+
+          // --- SERVER LOGS ('voice' module: Leave or Switch) ---
+          import('../utils/serverLogger.js').then(async ({ isServerLogModuleEnabled, logServerEvent, buildServerLogEmbed }) => {
+            if (!isServerLogModuleEnabled(guild.id, 'voice')) return;
+            const isSwitch = Boolean(newChannelId);
+            const vcEmbed = buildServerLogEmbed({
+              title: isSwitch ? 'Voice channel switched' : 'Voice channel left',
+              color: isSwitch ? '#5865F2' : '#ED4245',
+              attributes: {
+                'Member': `${userLink} (\`${userId}\`)`,
+                ...(isSwitch
+                  ? { 'From': oldChannelLink, 'To': formatChannelLink(newChannelId, guild) }
+                  : { 'Channel': oldChannelLink }),
+                'Duration': durStr
+              },
+              client
+            });
+            await logServerEvent(guild, 'voice', vcEmbed);
+          }).catch(() => null);
         }
-        
+
         // User joined or switched to a new channel
         if (newChannelId) {
-          client.vcSessions.set(userId, {
+          client.vcSessions.set(sessionKey, {
             channelId: newChannelId,
             joinTime: Date.now()
           });
-          
-          // --- VOICE LOGGING (Join) ---
-          if (guildCfg && guildCfg.voiceLogChannel) {
-            const logChannel = guild.channels.cache.get(guildCfg.voiceLogChannel);
-            if (logChannel) {
-              const userLink = formatUserLink(member || userId, guild);
-              const newChannelLink = formatChannelLink(newChannelId, guild);
+
+          const actorMember = member || oldState.member;
+          const actorName = actorMember?.user?.username || actorMember?.displayName || userId;
+          const userLink = formatUserLink(actorMember || userId, guild);
+          const newChannelLink = formatChannelLink(newChannelId, guild);
+
+          // --- VOICE LOGGING (Join -> dedicated voiceLogChannel) ---
+          if (guildCfg?.voiceLogChannel) {
+            const logChannel = guild.channels.cache.get(guildCfg.voiceLogChannel) || await guild.channels.fetch(guildCfg.voiceLogChannel).catch(() => null);
+            if (logChannel && logChannel.isTextBased()) {
               const joinEmbed = new EmbedBuilder()
-                .setAuthor({ name: member.user.username, iconURL: getSafeUserAvatar(member, 128) })
-                .setColor('#00ff00') // Pure green
+                .setAuthor({ name: actorName, ...(actorMember ? { iconURL: getSafeUserAvatar(actorMember, 128) } : {}) })
+                .setColor('#00ff00')
                 .setDescription(`${userLink} joined voice channel ${newChannelLink}.`)
                 .setFooter({ text: guild.name, iconURL: getSafeGuildIcon(guild, 128) || undefined })
                 .setTimestamp();
               logChannel.send({ embeds: [joinEmbed] }).catch(() => null);
             }
+          }
+
+          if (!oldChannelId) {
+            import('../utils/serverLogger.js').then(async ({ isServerLogModuleEnabled, logServerEvent, buildServerLogEmbed }) => {
+              if (!isServerLogModuleEnabled(guild.id, 'voice')) return;
+              const vcEmbed = buildServerLogEmbed({
+                title: 'Voice channel joined',
+                color: '#43B581',
+                attributes: {
+                  'Member': `${userLink} (\`${userId}\`)`,
+                  'Channel': newChannelLink
+                },
+                client
+              });
+              await logServerEvent(guild, 'voice', vcEmbed);
+            }).catch(() => null);
           }
         }
       }
@@ -585,14 +629,14 @@ export default {
     }
 
     // ==========================================
-    // BOT HOME VC DYNAMIC STATUS SYNC
+    // BOT HOME VC DYNAMIC STATUS SYNC (only on VC joins/leaves/moves when enabled)
     // ==========================================
     const config = db.getGuildConfig(guild.id);
     const homeVcId = config.homeVcId;
-    if (homeVcId) {
+    if (homeVcId && config.vcStatusEnabled !== false && oldState.channelId !== newState.channelId) {
       const homeChannel = guild.channels.cache.get(homeVcId);
       if (homeChannel) {
-        updateBotVcStatus(homeChannel);
+        updateBotVcStatus(homeChannel).catch(() => null);
       }
     }
 

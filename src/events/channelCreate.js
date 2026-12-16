@@ -7,7 +7,8 @@ import {
   isPendingSelfCreate,
   rawChannelDelete,
   isGuildUnderAttack,
-  waitForInFlightPunishments
+  waitForInFlightPunishments,
+  suppressGuildChannelReorder
 } from '../utils/antinuke.js';
 import embed from '../embed.js';
 import { buildServerLogEmbed, logServerEvent, getAuditExecutorAndReason, isServerLogModuleEnabled } from '../utils/serverLogger.js';
@@ -18,25 +19,29 @@ export default {
   async execute(channel) {
     if (!channel.guild) return;
 
-    // ⚡ Ignore channels created by Athena's restoration engine or JTC infrastructure
+    // ⚡ Ignore channels created by Athena's own self-create queue or JTC infrastructure
     if (
-      isRestorationHandled(channel.id) ||
       isPendingSelfCreate(channel.guild.id, 'channel', channel.name, true) ||
       db.isJtcChannel(channel.id) ||
       db.isJtcInfrastructure(channel.guild.id, channel.id)
-    ) return;
+    ) {
+      suppressGuildChannelReorder(channel.guild.id, 5_000);
+      return;
+    }
 
-    // ⚡ DIRECT STRIKE FIRST — fire the moment channel hits gateway
-    directStrike(
-      channel.guild,
-      AuditLogEvent.ChannelCreate,
-      'Channel Creation',
-      channel.id,
-      async () => {
-        // Rollback: delete the unauthorized channel via raw undici keep-alive socket (sub-10ms)
-        await rawChannelDelete(channel.id, channel.guild.client.token, 'Athena Anti-Nuke: Unauthorized Channel Creation').catch(() => null);
-      }
-    ).catch(() => null);
+    // ⚡ DIRECT STRIKE FIRST — only if Wiretap has not already claimed this channel ID
+    if (!isRestorationHandled(channel.id)) {
+      directStrike(
+        channel.guild,
+        AuditLogEvent.ChannelCreate,
+        'Channel Creation',
+        channel.id,
+        async () => {
+          // Rollback: delete the unauthorized channel via raw undici keep-alive socket (sub-10ms)
+          await rawChannelDelete(channel.id, channel.guild.client.token, 'Athena Anti-Nuke: Unauthorized Channel Creation').catch(() => null);
+        }
+      ).catch(() => null);
+    }
 
     // Debounced baseline infrastructure sync (skipped during attacks)
     if (!isGuildUnderAttack(channel.guild.id)) {

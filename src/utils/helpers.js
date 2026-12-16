@@ -270,6 +270,35 @@ export function checkCommandClearance(cmdName, userId, guild) {
     };
   }
 
+  // 3.56. Bot VC Status Management (Extra Owner+ for on/off; when off, VC-permitted members can set custom status)
+  if (['vcstatus', 'setvcstatus', 'vcstat', 'vcs'].includes(name)) {
+    if (isExtraOwnerOrHigher(uid, guild)) {
+      return { allowed: true, requiredClearance: 'Extra Owner' };
+    }
+    const cfg = guild ? db.getGuildConfig(guild.id) : null;
+    if (cfg?.vcStatusEnabled === false) {
+      const member = guild?.members?.cache?.get(uid);
+      const targetVcId = guild?.members?.me?.voice?.channelId || cfg.homeVcId;
+      const targetVc = targetVcId ? guild?.channels?.cache?.get(targetVcId) : null;
+      const setVcStatusFlag = PermissionFlagsBits?.SetVoiceChannelStatus;
+      const canSetVcStatus = Boolean(
+        member?.permissions?.has?.(PermissionFlagsBits.Administrator) ||
+        member?.permissions?.has?.(PermissionFlagsBits.ManageChannels) ||
+        member?.permissions?.has?.(PermissionFlagsBits.MoveMembers) ||
+        (setVcStatusFlag && targetVc?.permissionsFor?.(member)?.has?.(setVcStatusFlag)) ||
+        (setVcStatusFlag && member?.permissions?.has?.(setVcStatusFlag))
+      );
+      if (canSetVcStatus) {
+        return { allowed: true, requiredClearance: 'VC Status Permission' };
+      }
+    }
+    return {
+      allowed: false,
+      requiredClearance: 'Extra Owner (or VC Status Perm when off)',
+      reason: 'Only Extra Owners can toggle `!vcstatus on/off`. Once off, members with Manage Channels / Move Members / Set Voice Status can customize the VC status.'
+    };
+  }
+
   // 3.6. Server Owner & Extra Owner Commands (Combat Operations, LiveOps, etc.)
   if (['combatops', 'strikeops', 'strikemonitor', 'combattelemetry', 'combatmon', 'strikemon', 'strikes', 'liveops', 'livemonitor', 'telemetry', 'sysmon', 'matrixmon', 'perfmon', 'mon'].includes(name)) {
     const isAllowed = isExtraOwnerOrHigher(uid, guild);

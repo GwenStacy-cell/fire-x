@@ -15,6 +15,25 @@ import { sanitizeCV2Payload } from '../cv2.js';
  */
 export const CHANGELOG_ENTRIES = [
   {
+    date: '16 December 2026',
+    version: 'v4.1.33',
+    author: 'Dev Prince',
+    headline: 'High-Speed Bot & Security Optimization, Custom Bot VC Status After Off, Reliable Server Logs & Zero Channel Shuffling',
+    summary: 'Eliminated event-loop blocking on 20MB JSON writes by splitting cold backups into data/snapshots.json, fixed silent failures and self-wiping bindings across Invite/Leave/Delete/Voice/Channel/Role/Webhook logs, added custom bot VC status support after !vcstatus off, and prevented Anti-Nuke sibling ripples and type-bucket interleaving from reordering server channels.',
+    whatsNew: [
+      { title: 'Custom Bot VC Status After !vcstatus off (src/commands/utility.js, src/utils/voice.js, src/utils/helpers.js)', desc: 'Turning !vcstatus off now stops Athena from overwriting or clearing your VC status, allowing native Discord edits or !vcstatus set <text> / !vcstatus clear by Extra Owners and VC-permitted members (with JTC custom-status persistence).' },
+      { title: '13-Module Per-Channel Routing in !serverlogs (src/commands/serverlogs.js, src/database.js)', desc: 'Expanded serverlogs UI & !serverlogs module <name> <#channel|on|off|clear> to cover all 13 modules (joins, leaves, kicks, bans, msgDeletes, msgEdits, invites, channels, voice, roles, server, emojis, webhooks) with automatic config backfill.' }
+    ],
+    improvements: [
+      { title: 'Cold Snapshot Split & Non-Blocking DB + Batched SQLite Writes (src/database.js, src/statsDB.js)', desc: 'Split serverSnapshots, infraSnapshots, backups, and timeMachineSnapshots (~18.6 MB) into data/snapshots.json, switched hot mutators to non-blocking saveCritical(), batched Statbot activity SQLite writes every 2.5s with pre-compiled query statements, and deferred heavy startup scans.' },
+      { title: 'High-Speed Event Loop, Security & HTTP/2 Stability (src/utils/rawTlsBanLane.js, src/utils/antinuke.js, src/events/ready.js)', desc: 'Replaced triple-ban race with single primary TLS lane + 110ms fallback, added exponential backoff on H2 GOAWAY errors, added non-overlapping re-entrancy locks across all ready.js background sweeps and intervals, coalesced update strikes, compiled per-guild word-filter regexes, and bounded OCR/media fetch timeouts & caches.' }
+    ],
+    fixes: [
+      { title: 'Eliminated Accidental Server Channel Reordering (src/utils/antinuke.js, src/events/channelUpdate.js, src/utils/fastWiretap.js)', desc: 'Separated Text vs Voice position buckets inside reconcileGuildStructure() with diff-only PATCH payloads, removed sequential ch.setPosition() guild-wide fallback loops, suppressed sibling position ripples during JTC/restorations/legitimate edits, synced authorized channel deletions from baseline snapshots, and gated position rollbacks strictly on antiChannelReorder.' },
+      { title: 'Restored Invite, Leave, Kick, Ban, Delete & Voice Logging (src/utils/serverLogger.js, src/events/guildMemberAdd.js, src/events/guildMemberRemove.js, src/events/inviteCreate.js, src/events/voiceStateUpdate.js)', desc: 'Stopped serverLogger from wiping DB channels on transient timeouts/429s, kept non-churn logs (joins, leaves, kicks, bans, msgDeletes, invites, voice) active during attack cooldowns, moved log hooks above early security returns, fixed invite tracker card flags & fetch fallback, added bounded REST kick audit fallback, and fixed CV2 footer/component guards in index.js & messageDelete.js.' }
+    ]
+  },
+  {
     date: '14 December 2026',
     version: 'v4.1.32',
     author: 'Dev Prince',

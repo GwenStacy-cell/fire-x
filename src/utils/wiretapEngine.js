@@ -153,35 +153,40 @@ export function buildWiretapBroadcastPayload(item) {
 /**
  * Background loop checking all active wiretaps across guilds
  */
+let isPollingWiretaps = false;
+
 export async function pollWiretaps(client) {
-  const allGuilds = client.guilds.cache;
-  for (const [guildId, guild] of allGuilds.entries()) {
-    const list = db.getWiretaps(guildId);
-    if (!list || list.length === 0) continue;
+  if (isPollingWiretaps) return;
+  isPollingWiretaps = true;
+  try {
+    const allGuilds = client.guilds.cache;
+    for (const [guildId, guild] of allGuilds.entries()) {
+      const list = db.getWiretaps(guildId);
+      if (!list || list.length === 0) continue;
 
-    for (const wt of list) {
-      try {
-        let latest = null;
-        if (wt.platform === 'youtube') {
-          latest = await fetchLatestYoutubeVideo(wt.target);
-        } else if (wt.platform === 'reddit') {
-          latest = await fetchLatestRedditPost(wt.target);
-        }
-
-        if (latest && latest.id && latest.id !== wt.lastId) {
-          // New post detected!
-          if (wt.lastId !== null) { // Don't spam upon initial creation
-            const channel = guild.channels.cache.get(wt.channelId) || await guild.channels.fetch(wt.channelId).catch(() => null);
-            if (channel && typeof channel.send === 'function') {
-              const payload = buildWiretapBroadcastPayload(latest);
-              await channel.send(payload).catch(() => {});
-            }
+      for (const wt of list) {
+        try {
+          let latest = null;
+          if (wt.platform === 'youtube') {
+            latest = await fetchLatestYoutubeVideo(wt.target);
+          } else if (wt.platform === 'reddit') {
+            latest = await fetchLatestRedditPost(wt.target);
           }
-          db.updateWiretapLastId(guildId, wt.id, latest.id);
-        }
-      } catch (e) {
-        // Continue loop
+
+          if (latest && latest.id && latest.id !== wt.lastId) {
+            if (wt.lastId !== null) {
+              const channel = guild.channels.cache.get(wt.channelId) || await guild.channels.fetch(wt.channelId).catch(() => null);
+              if (channel && typeof channel.send === 'function') {
+                const payload = buildWiretapBroadcastPayload(latest);
+                await channel.send(payload).catch(() => {});
+              }
+            }
+            db.updateWiretapLastId(guildId, wt.id, latest.id);
+          }
+        } catch {}
       }
     }
+  } finally {
+    isPollingWiretaps = false;
   }
 }

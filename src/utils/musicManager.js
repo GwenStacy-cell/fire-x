@@ -684,15 +684,16 @@ async function playResource(guildId, song) {
        
        if (queue.progressInterval) clearInterval(queue.progressInterval);
        queue.progressInterval = setInterval(() => {
-          if (queue.isPlaying) updateNowPlayingEmbeds(guildId);
-       }, 10000);
+          if (queue.isPlaying && !queue.isUpdatingNowPlaying) updateNowPlayingEmbeds(guildId);
+       }, 15000);
+       queue.progressInterval.unref?.();
        
        updatePlayerUI(guildId);
        updateNowPlayingEmbeds(guildId);
     }
   } catch (error) {
     console.error(`Error streaming song:`, error);
-    fs.writeFileSync('music_error_log.txt', String(error?.stack || error));
+    fs.promises.writeFile('music_error_log.txt', String(error?.stack || error)).catch(() => null);
     
     if (global.client && queue.textChannel) {
       const channel = global.client.channels.cache.get(queue.textChannel);
@@ -729,7 +730,8 @@ function createTextProgressBar(currentMs, totalMs) {
 
 async function updateNowPlayingEmbeds(guildId) {
   const queue = getQueue(guildId);
-  if (!queue.current || !queue.isPlaying) return;
+  if (!queue.current || !queue.isPlaying || queue.isUpdatingNowPlaying) return;
+  queue.isUpdatingNowPlaying = true;
   
   const cfg = db.getGuildConfig(guildId);
   
@@ -740,8 +742,8 @@ async function updateNowPlayingEmbeds(guildId) {
   if (queue.player) {
      try {
        const guild = global.client.guilds.cache.get(guildId);
-       const vcId = guild.members.me.voice?.channelId;
-       const vc = guild.channels.cache.get(vcId);
+       const vcId = guild?.members?.me?.voice?.channelId;
+       const vc = vcId ? guild.channels.cache.get(vcId) : null;
        if (vc && vc.isTextBased()) {
          const nowPlayingEmbed = buildAddedToQueueMsg(queue.current, cfg.accentColor).embeds[0];
          nowPlayingEmbed.data.title = "🎶 Now Playing"; // Differentiate from "Added to Queue"
@@ -759,7 +761,7 @@ async function updateNowPlayingEmbeds(guildId) {
 
          if (queue.nowPlayingMsgVcId) {
             try {
-              const msg = await vc.messages.fetch(queue.nowPlayingMsgVcId);
+              const msg = vc.messages.cache.get(queue.nowPlayingMsgVcId) || await vc.messages.fetch(queue.nowPlayingMsgVcId);
               if (msg) await msg.edit({ embeds: embedsToSend });
             } catch (e) {
               const newMsg = await vc.send({ embeds: embedsToSend }).catch(()=>null);
@@ -771,6 +773,9 @@ async function updateNowPlayingEmbeds(guildId) {
          }
        }
      } catch (e) { console.error('Failed to update VC embed:', e); }
+     finally { queue.isUpdatingNowPlaying = false; }
+  } else {
+    queue.isUpdatingNowPlaying = false;
   }
 }
 

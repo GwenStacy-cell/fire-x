@@ -2660,17 +2660,31 @@ export const DETAILED_COMMANDS = {
     name: 'serverlogs',
     aliases: ['slogs', 'logchannel', 'auditlogs', 'serverlog'],
     category: 'Utility & Logging',
-    clearance: 'Administrator',
-    syntax: '!serverlogs <setup|bind <#channel>|test|disable>',
-    purpose: 'Automated server modification and voice channel status audit logger with auto-creation and custom channel binding.',
+    clearance: 'Extra Owner',
+    syntax: '!serverlogs <setup|bind <#channel>|module <name> <#channel|on|off|clear>|test|disable>',
+    purpose: 'Automated 13-module server audit logger (joins, leaves, kicks, bans, message deletes/edits, invites, channels, voice, roles, server, emojis, webhooks) with auto-creation and per-module routing.',
     architecture: 
-`• **Dual Deployment Options:** 
-  - Auto-Create (\`!serverlogs setup\`): Automatically deploys a private staff-only channel \`📁・server-logs\` under category \`╭・Logs\` with instant permissions configuration.
-  - Bind Existing (\`!serverlogs bind <#channel>\`): Binds any pre-existing text channel to route all live server modifications.
-• **Comprehensive Modification Coverage:** Logs channel creations/updates/deletions, voice channel status subtitle changes, role creations/updates/deletions/permission diffs, server identity changes, emoji/sticker updates, webhooks, and invites.
-• **High-Accuracy Attribution:** Fast-path audit ring buffer and non-blocking REST fallback attributing exact executors using nickname markdown links.
-• **Combat Rate-Limit Shield:** Automatically suspends routine logging during active attacks to preserve 100% gateway API throughput for instant bans.`,
-    example: '!serverlogs setup'
+`• **Dual Deployment & Routing:** 
+  - Auto-Create (\`!serverlogs setup\`): Deploys a private staff-only \`server-logs\` channel under \`Logs\` and enables logging immediately.
+  - Bind Existing (\`!serverlogs bind <#channel>\`): Binds any pre-existing text channel for default routing.
+  - Per-Module Routing (\`!serverlogs module <name> <#channel|on|off|clear>\`): Route specific modules (e.g. \`leaves\`, \`invites\`, \`msgDeletes\`, \`joins\`, \`voice\`) independently or toggle them.
+• **Reliable Delivery & Attribution:** Never wipes log channels on transient Discord HTTP 429/500 timeouts, keeps critical logs (\`joins\`, \`leaves\`, \`invites\`, \`bans\`, \`kicks\`, \`msgDeletes\`) flowing cleanly, and attributes executors with nickname links.
+• **Combat Rate-Limit Shield:** Pauses noisy structural churn (\`channels\`, \`roles\`, \`webhooks\`, \`server\`) during active anti-nuke lockdowns without blacking out member/moderation telemetry.`,
+    example: '!serverlogs module leaves #leave-logs'
+  },
+
+  vcstatus: {
+    name: 'vcstatus',
+    aliases: ['setvcstatus', 'vcstat', 'vcs'],
+    category: 'Voice & Utility',
+    clearance: 'Extra Owner (or VC-permitted users when off)',
+    syntax: '!vcstatus <on|off|set <text>|clear>',
+    purpose: 'Controls Athena\'s automatic rotating Home VC status and lets authorized VC users set their own custom status once auto-updates are turned off.',
+    architecture:
+`• **Auto Mode (\`!vcstatus on\`):** Rotates server health, ping, and uptime subtitles on Athena\'s active Voice Channel automatically.
+• **Manual / Custom Mode (\`!vcstatus off\`):** Stops Athena from modifying or wiping your Voice Channel status so you can edit it natively in Discord or lock in a custom status.
+• **Custom Bot VC Status (\`!vcstatus set <text>\` / \`!vcstatus <text>\` / \`!vcstatus clear\`):** Once turned off, any Extra Owner or member with Voice Status / Move / Manage Channel permissions can set or clear a persistent custom status on Athena\'s VC.`,
+    example: '!vcstatus set Late Night Hangout'
   },
 
   pinterest: {

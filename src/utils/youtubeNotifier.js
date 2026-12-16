@@ -299,15 +299,27 @@ export async function checkAllYouTubeFeeds(client) {
   }
 }
 
+let _ytNotifierStarted = false;
+let _ytSweepRunning = false;
+
 /**
- * Starts the YouTube notification polling loop.
+ * Starts the YouTube notification polling loop cleanly (non-overlapping).
  */
 export function startYouTubeNotifier(client) {
+  if (_ytNotifierStarted) return;
+  _ytNotifierStarted = true;
   console.log('[YouTube Notifier] Starting YouTube video polling engine (90s interval)...');
 
-  // Initial check 5 seconds after startup
-  setTimeout(() => checkAllYouTubeFeeds(client), 5000);
+  const runTick = async () => {
+    if (_ytSweepRunning) return;
+    _ytSweepRunning = true;
+    try {
+      await checkAllYouTubeFeeds(client);
+    } finally {
+      _ytSweepRunning = false;
+    }
+  };
 
-  // Polling loop every 90 seconds (cuts outbound HTTP polling by 66%)
-  setInterval(() => checkAllYouTubeFeeds(client), 90000);
+  setTimeout(runTick, 5000).unref?.();
+  setInterval(runTick, 90000).unref?.();
 }

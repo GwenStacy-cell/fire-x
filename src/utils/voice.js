@@ -131,7 +131,7 @@ export async function connectToHomeVc(guild, channelId, force = false) {
   // If already in target channel and Ready, guarantee keep-alive is spinning and return immediately
   if (currentVoiceChannelId === channel.id && connection && connection.state.status === VoiceConnectionStatus.Ready) {
     startSilenceKeepAlive(guild.id, connection);
-    updateBotVcStatus(channel).catch(() => null);
+    updateBotVcStatus(channel, { bypassCooldown: true }).catch(() => null);
     return { success: true, connection, alreadyConnected: true };
   }
 
@@ -181,7 +181,7 @@ export async function connectToHomeVc(guild, channelId, force = false) {
       });
       await entersState(connection, VoiceConnectionStatus.Ready, 10_000);
       startSilenceKeepAlive(guild.id, connection);
-      updateBotVcStatus(channel).catch(() => null);
+      updateBotVcStatus(channel, { bypassCooldown: true }).catch(() => null);
       return { success: true, connection };
     } catch (err) {
       console.warn(`[Athena Prime] Voice rejoin failed, re-establishing session:`, err.message);
@@ -248,7 +248,7 @@ export async function connectToHomeVc(guild, channelId, force = false) {
     startSilenceKeepAlive(guild.id, connection);
 
     // Synchronize voice channel status
-    updateBotVcStatus(channel).catch(() => null);
+    updateBotVcStatus(channel, { bypassCooldown: true }).catch(() => null);
 
     return { success: true, connection };
   } catch (error) {
@@ -289,22 +289,60 @@ export async function toggleBotDeafen(guild, deaf) {
 
 let vcStatusIndex = 0;
 let emojiIndex = 0;
+const vcStatusCooldowns = new Map(); // guildId -> lastUpdatedMs
+
+/**
+ * Sets or clears a custom status string directly on a voice channel.
+ */
+export async function setBotVcStatus(channel, statusText) {
+  if (!channel || !channel.isVoiceBased()) return false;
+  const clean = statusText ? String(statusText).trim().slice(0, 500) : null;
+  try {
+    await channel.client.rest.put(
+      `/channels/${channel.id}/voice-status`,
+      { body: { status: clean || null } }
+    );
+    vcStatusCooldowns.set(channel.guild.id, Date.now());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function clearBotVcStatus(channel) {
+  return await setBotVcStatus(channel, null);
+}
 
 /**
  * Dynamically updates the bot's Voice Channel Status with server statistics
- * and aesthetic emojis as requested by the user, rotating sequentially.
+ * and aesthetic emojis when enabled, without overwriting custom statuses when turned off.
  */
-export async function updateBotVcStatus(channel) {
-  if (!channel || !channel.isVoiceBased()) return;
-  
+export async function updateBotVcStatus(channel, { forceClear = false, bypassCooldown = false } = {}) {
+  if (!channel || !channel.isVoiceBased()) return false;
+
   const config = db.getGuildConfig(channel.guild.id);
   if (config.vcStatusEnabled === false) {
-    try {
-      await channel.client.rest.put(`/channels/${channel.id}/voice-status`, { body: { status: null } });
-    } catch (e) {}
-    return;
+    if (forceClear) {
+      return await setBotVcStatus(channel, null);
+    }
+    if (config.customBotVcStatus && bypassCooldown) {
+      return await setBotVcStatus(channel, config.customBotVcStatus);
+    }
+    return false;
   }
-  
+
+  const now = Date.now();
+  const lastAt = vcStatusCooldowns.get(channel.guild.id) || 0;
+  if (!bypassCooldown && now - lastAt < 3000) {
+    return false;
+  }
+  vcStatusCooldowns.set(channel.guild.id, now);
+  if (vcStatusCooldowns.size > 500) {
+    for (const [gid, ts] of vcStatusCooldowns.entries()) {
+      if (now - ts > 60_000) vcStatusCooldowns.delete(gid);
+    }
+  }
+
   const emojis = [
     '<a:a_fheartSpinWhite:1533844790314143955>',
     '<a:ArrowHeart:1544688958196158525>',
@@ -315,21 +353,21 @@ export async function updateBotVcStatus(channel) {
     '<a:nt:1445649701809684552>',
     '<a:MMMilkDance:1538515109146660956>'
   ];
-  
+
   const startEmoji = emojis[emojiIndex % emojis.length];
   const endEmoji = emojis[(emojiIndex + 1) % emojis.length];
   emojiIndex++;
 
   const guild = channel.guild;
   const vcMembers = channel.members;
-  
+
   const connected = vcMembers.size;
-  const muted = vcMembers.filter(m => m.voice.selfMute || m.voice.serverMute).size;
-  const deafened = vcMembers.filter(m => m.voice.selfDeaf || m.voice.serverDeaf).size;
-  
+  const muted = vcMembers.filter(m => m.voice?.selfMute || m.voice?.serverMute).size;
+  const deafened = vcMembers.filter(m => m.voice?.selfDeaf || m.voice?.serverDeaf).size;
+
   const totalMembers = guild.memberCount;
-  const totalBots = guild.members.cache.filter(m => m.user.bot).size;
-  const activeMembers = guild.members.cache.filter(m => m.voice.channelId).size;
+  const totalBots = guild.members.cache.filter(m => m.user?.bot).size;
+  const activeMembers = guild.members.cache.filter(m => m.voice?.channelId).size;
 
   const templates = [
     `${startEmoji} **Total Members : ${totalMembers}** ${endEmoji}`,
@@ -339,16 +377,17 @@ export async function updateBotVcStatus(channel) {
     `${startEmoji} **Total Bots : ${totalBots}** ${endEmoji} **!!**`,
     `<a:PI_nezurun:1538517600013783060> **Members : ${totalMembers} . <a:AnyaYay:1537513785718476850> Voice Chat : ${connected}**`
   ];
-  
+
   const finalStatus = templates[vcStatusIndex % templates.length];
   vcStatusIndex++;
-  
+
   try {
     await channel.client.rest.put(
       `/channels/${channel.id}/voice-status`,
       { body: { status: finalStatus } }
     );
-  } catch (error) {
-    // Gracefully ignore rate limits or permission errors
+    return true;
+  } catch {
+    return false;
   }
 }

@@ -129,12 +129,18 @@ function initDatabase() {
     );
     CREATE INDEX IF NOT EXISTS idx_server_activity_daily_date ON server_activity_daily(date);
 
-    -- Backfill messages and voice_seconds from user_activity if missing
-    INSERT OR IGNORE INTO server_activity_daily (guild_id, date, messages, voice_seconds)
-    SELECT guild_id, date, SUM(messages), SUM(voice_seconds)
-    FROM user_activity
-    GROUP BY guild_id, date;
+    -- Backfill messages and voice_seconds from user_activity ONLY when server_activity_daily is empty
   `);
+
+  const hasDailyRows = db.prepare(`SELECT 1 FROM server_activity_daily LIMIT 1`).get();
+  if (!hasDailyRows) {
+    db.exec(`
+      INSERT OR IGNORE INTO server_activity_daily (guild_id, date, messages, voice_seconds)
+      SELECT guild_id, date, SUM(messages), SUM(voice_seconds)
+      FROM user_activity
+      GROUP BY guild_id, date;
+    `);
+  }
 
   _logMessageUser = db.prepare(`
     INSERT INTO user_activity (guild_id, user_id, date, messages)
@@ -439,10 +445,121 @@ function initDatabase() {
   `);
 }
 
+// Buffered delta queues to batch SQLite writes into periodic transactions (50x+ fewer disk locks)
+const _bufUserActivity = new Map();
+const _bufChannelActivity = new Map();
+const _bufDailyActivity = new Map();
+const _statbotStmtCache = new Map();
+let _upsertUserDeltaStmt = null;
+let _upsertChanDeltaStmt = null;
+let _upsertDailyDeltaStmt = null;
+let _flushDeltaTx = null;
+let _flushInterval = null;
+
+function ensureDeltaPrepared() {
+  if (!db || !db.open || _flushDeltaTx) return;
+  _upsertUserDeltaStmt = db.prepare(`
+    INSERT INTO user_activity (guild_id, user_id, date, messages, voice_seconds, reactions, links)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(guild_id, user_id, date)
+    DO UPDATE SET
+      messages = messages + excluded.messages,
+      voice_seconds = voice_seconds + excluded.voice_seconds,
+      reactions = reactions + excluded.reactions,
+      links = links + excluded.links;
+  `);
+  _upsertChanDeltaStmt = db.prepare(`
+    INSERT INTO channel_activity (guild_id, user_id, channel_id, date, messages, voice_seconds, reactions, links)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(guild_id, user_id, channel_id, date)
+    DO UPDATE SET
+      messages = messages + excluded.messages,
+      voice_seconds = voice_seconds + excluded.voice_seconds,
+      reactions = reactions + excluded.reactions,
+      links = links + excluded.links;
+  `);
+  _upsertDailyDeltaStmt = db.prepare(`
+    INSERT INTO server_activity_daily (guild_id, date, messages, voice_seconds, reactions, links)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(guild_id, date)
+    DO UPDATE SET
+      messages = messages + excluded.messages,
+      voice_seconds = voice_seconds + excluded.voice_seconds,
+      reactions = reactions + excluded.reactions,
+      links = links + excluded.links;
+  `);
+  _flushDeltaTx = db.transaction((users, chans, dailies) => {
+    for (const u of users) {
+      _upsertUserDeltaStmt.run(u.guildId, u.userId, u.dateStr, u.msg, u.vc, u.rx, u.link);
+    }
+    for (const c of chans) {
+      _upsertChanDeltaStmt.run(c.guildId, c.userId, c.channelId, c.dateStr, c.msg, c.vc, c.rx, c.link);
+    }
+    for (const d of dailies) {
+      _upsertDailyDeltaStmt.run(d.guildId, d.dateStr, d.msg, d.vc, d.rx, d.link);
+    }
+  });
+}
+
+export function flushActivityBuffer() {
+  if (_bufUserActivity.size === 0 && _bufChannelActivity.size === 0 && _bufDailyActivity.size === 0) return;
+  try {
+    ensureDeltaPrepared();
+    if (!_flushDeltaTx) return;
+    const users = Array.from(_bufUserActivity.values());
+    const chans = Array.from(_bufChannelActivity.values());
+    const dailies = Array.from(_bufDailyActivity.values());
+    _bufUserActivity.clear();
+    _bufChannelActivity.clear();
+    _bufDailyActivity.clear();
+    _flushDeltaTx(users, chans, dailies);
+  } catch (e) {
+    console.error('[StatsDB] Error flushing activity buffer:', e);
+  }
+}
+
+function queueActivityDelta(guildId, userId, channelId, field, amount = 1) {
+  if (!guildId || !amount) return;
+  const dateStr = new Date().toISOString().slice(0, 10);
+
+  if (userId) {
+    const uKey = `${guildId}\0${userId}\0${dateStr}`;
+    let u = _bufUserActivity.get(uKey);
+    if (!u) {
+      u = { guildId, userId, dateStr, msg: 0, vc: 0, rx: 0, link: 0 };
+      _bufUserActivity.set(uKey, u);
+    }
+    u[field] += amount;
+  }
+
+  if (userId && channelId) {
+    const cKey = `${guildId}\0${userId}\0${channelId}\0${dateStr}`;
+    let c = _bufChannelActivity.get(cKey);
+    if (!c) {
+      c = { guildId, userId, channelId, dateStr, msg: 0, vc: 0, rx: 0, link: 0 };
+      _bufChannelActivity.set(cKey, c);
+    }
+    c[field] += amount;
+  }
+
+  const dKey = `${guildId}\0${dateStr}`;
+  let d = _bufDailyActivity.get(dKey);
+  if (!d) {
+    d = { guildId, dateStr, msg: 0, vc: 0, rx: 0, link: 0 };
+    _bufDailyActivity.set(dKey, d);
+  }
+  d[field] += amount;
+}
+
 // Initialize on load
 initDatabase();
+if (!_flushInterval) {
+  _flushInterval = setInterval(flushActivityBuffer, 2500);
+  _flushInterval.unref?.();
+}
 
 export function checkpoint() {
+  flushActivityBuffer();
   try {
     if (db && db.open) {
       db.pragma('wal_checkpoint(TRUNCATE)');
@@ -453,6 +570,13 @@ export function checkpoint() {
 }
 
 export function close() {
+  flushActivityBuffer();
+  if (_flushInterval) {
+    clearInterval(_flushInterval);
+    _flushInterval = null;
+  }
+  _flushDeltaTx = null;
+  _statbotStmtCache.clear();
   try {
     if (db && db.open) {
       checkpoint();
@@ -464,48 +588,26 @@ export function close() {
 }
 
 export function reopen() {
+  _flushDeltaTx = null;
+  _statbotStmtCache.clear();
   initDatabase();
 }
 
 export function logMessage(guildId, userId, channelId) {
-  try {
-    if (_logMessageTx) {
-      _logMessageTx(guildId, userId, channelId);
-    }
-  } catch (e) {
-    console.error('Error logging message stat:', e);
-  }
+  queueActivityDelta(guildId, userId, channelId, 'msg', 1);
 }
 
 export function logVoice(guildId, userId, channelId, seconds) {
   if (seconds <= 0) return;
-  try {
-    if (_logVoiceTx) {
-      _logVoiceTx(guildId, userId, channelId, seconds);
-    }
-  } catch (e) {
-    console.error('Error logging voice stat:', e);
-  }
+  queueActivityDelta(guildId, userId, channelId, 'vc', seconds);
 }
 
 export function logReaction(guildId, userId, channelId) {
-  try {
-    if (_logReactionTx) {
-      _logReactionTx(guildId, userId, channelId);
-    }
-  } catch (e) {
-    console.error('Error logging reaction stat:', e);
-  }
+  queueActivityDelta(guildId, userId, channelId, 'rx', 1);
 }
 
 export function logLink(guildId, userId, channelId) {
-  try {
-    if (_logLinkTx) {
-      _logLinkTx(guildId, userId, channelId);
-    }
-  } catch (e) {
-    console.error('Error logging link stat:', e);
-  }
+  queueActivityDelta(guildId, userId, channelId, 'link', 1);
 }
 
 export function pruneOldStats() {
@@ -518,6 +620,7 @@ export function pruneOldStats() {
 }
 
 export function getUserStats(guildId, userId) {
+  flushActivityBuffer();
   const row = _getUserStatsStmt ? _getUserStatsStmt.get(guildId, userId) : {};
   const data = row || {};
   return {
@@ -533,6 +636,7 @@ export function getUserStats(guildId, userId) {
 }
 
 export function getServerRanks(guildId, userId) {
+  flushActivityBuffer();
   const msgRankRow = _getServerRanksMsgStmt ? _getServerRanksMsgStmt.get(guildId, guildId, userId) : { rank: 0 };
   const vcRankRow = _getServerRanksVcStmt ? _getServerRanksVcStmt.get(guildId, guildId, userId) : { rank: 0 };
   const userCheck = _getUserCheckStmt ? _getUserCheckStmt.get(guildId, userId) : null;
@@ -544,6 +648,7 @@ export function getServerRanks(guildId, userId) {
 }
 
 export function getTopChannels(guildId, userId) {
+  flushActivityBuffer();
   const msgChannels = _getTopMsgChannelsStmt ? _getTopMsgChannelsStmt.all(guildId, userId) : [];
   const vcChannels = _getTopVcChannelsStmt ? _getTopVcChannelsStmt.all(guildId, userId) : [];
 
@@ -554,6 +659,7 @@ export function getTopChannels(guildId, userId) {
 }
 
 export function getChartData(guildId, userId) {
+  flushActivityBuffer();
   const rows = _getChartDataStmt ? _getChartDataStmt.all(guildId, userId) : [];
 
   const dataMap = {};
@@ -587,6 +693,7 @@ export function getChartData(guildId, userId) {
 }
 
 export function getServerOverviewStats(guildId) {
+  flushActivityBuffer();
   const statsRow = _getServerOverviewStatsStmt ? (_getServerOverviewStatsStmt.get(guildId) || {}) : {};
 
   // Top Members
@@ -691,7 +798,55 @@ export function logLeave(guildId, leavingUserId) {
   }
 }
 
+function getStatbotStmts(tfKey, dateClause) {
+  if (!_statbotStmtCache.has(tfKey) && db && db.open) {
+    _statbotStmtCache.set(tfKey, {
+      firstRow: db.prepare(`SELECT MIN(date) as first_date FROM server_activity_daily WHERE guild_id = ?`),
+      msg: db.prepare(`
+        SELECT COALESCE(SUM(messages), 0) as timeframe_msg,
+               COALESCE(SUM(CASE WHEN date = date('now') THEN messages ELSE 0 END), 0) as today_msg
+        FROM user_activity WHERE guild_id = ? AND ${dateClause}`),
+      vc: db.prepare(`
+        SELECT COALESCE(SUM(voice_seconds), 0) as timeframe_vc,
+               COALESCE(SUM(CASE WHEN date = date('now') THEN voice_seconds ELSE 0 END), 0) as today_vc
+        FROM user_activity WHERE guild_id = ? AND ${dateClause}`),
+      activeUser: db.prepare(`
+        SELECT COUNT(DISTINCT user_id) as active_count
+        FROM user_activity WHERE guild_id = ? AND ${dateClause} AND (messages > 0 OR voice_seconds > 0)`),
+      dailyActive: db.prepare(`
+        SELECT date, COUNT(DISTINCT user_id) as day_active
+        FROM user_activity WHERE guild_id = ? AND ${dateClause} AND (messages > 0 OR voice_seconds > 0)
+        GROUP BY date`),
+      topMsg: db.prepare(`
+        SELECT user_id, SUM(messages) as total FROM user_activity
+        WHERE guild_id = ? AND ${dateClause} AND messages > 0
+        GROUP BY user_id ORDER BY total DESC LIMIT 3`),
+      topVc: db.prepare(`
+        SELECT user_id, SUM(voice_seconds) as total FROM user_activity
+        WHERE guild_id = ? AND ${dateClause} AND voice_seconds > 0
+        GROUP BY user_id ORDER BY total DESC LIMIT 3`),
+      rx: db.prepare(`
+        SELECT COALESCE(SUM(reactions), 0) as timeframe_rx,
+               (SELECT COALESCE(SUM(reactions), 0) FROM server_activity_daily WHERE guild_id = ?) as all_rx
+        FROM server_activity_daily WHERE guild_id = ? AND ${dateClause}`),
+      link: db.prepare(`
+        SELECT COALESCE(SUM(links), 0) as timeframe_links,
+               (SELECT COALESCE(SUM(links), 0) FROM server_activity_daily WHERE guild_id = ?) as all_links
+        FROM server_activity_daily WHERE guild_id = ? AND ${dateClause}`),
+      member: db.prepare(`
+        SELECT COALESCE(SUM(joins), 0) as joined, COALESCE(SUM(leaves), 0) as left
+        FROM server_activity_daily WHERE guild_id = ? AND ${dateClause}`),
+      invFallback: db.prepare(`
+        SELECT COALESCE(SUM(regular), 0) as total_joined, COALESCE(SUM(leaves), 0) as total_left
+        FROM user_invites WHERE guild_id = ?`),
+      firstDate: db.prepare(`SELECT MIN(date) as first_date FROM user_activity WHERE guild_id = ?`)
+    });
+  }
+  return _statbotStmtCache.get(tfKey) || null;
+}
+
 export function getServerStatbotStats(guildId, timeframe = '7d') {
+  flushActivityBuffer();
   let dateClause = "date >= date('now', '-6 days')";
   let daysCount = 7;
   let tfKey = '7D';
@@ -707,7 +862,11 @@ export function getServerStatbotStats(guildId, timeframe = '7d') {
   } else if (timeframe === 'all') {
     dateClause = "1=1";
     tfKey = 'ALL';
-    const firstRow = db ? db.prepare("SELECT MIN(date) as first_date FROM server_activity_daily WHERE guild_id = ?").get(guildId) : null;
+  }
+
+  const stmts = getStatbotStmts(tfKey, dateClause);
+  if (timeframe === 'all') {
+    const firstRow = stmts ? stmts.firstRow.get(guildId) : null;
     if (firstRow && firstRow.first_date) {
       const diffMs = Date.now() - new Date(firstRow.first_date).getTime();
       daysCount = Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
@@ -717,113 +876,55 @@ export function getServerStatbotStats(guildId, timeframe = '7d') {
   }
 
   // 1. Messages
-  const msgRow = db ? (db.prepare(`
-    SELECT 
-      COALESCE(SUM(messages), 0) as timeframe_msg,
-      COALESCE(SUM(CASE WHEN date = date('now') THEN messages ELSE 0 END), 0) as today_msg
-    FROM user_activity
-    WHERE guild_id = ? AND ${dateClause}
-  `).get(guildId) || { timeframe_msg: 0, today_msg: 0 }) : { timeframe_msg: 0, today_msg: 0 };
+  const msgRow = stmts ? (stmts.msg.get(guildId) || { timeframe_msg: 0, today_msg: 0 }) : { timeframe_msg: 0, today_msg: 0 };
 
   const totalMsg = msgRow.timeframe_msg || 0;
   const todayMsg = msgRow.today_msg || 0;
   const avgMsg = Math.round(totalMsg / daysCount);
 
   // 2. Voice
-  const vcRow = db ? (db.prepare(`
-    SELECT 
-      COALESCE(SUM(voice_seconds), 0) as timeframe_vc,
-      COALESCE(SUM(CASE WHEN date = date('now') THEN voice_seconds ELSE 0 END), 0) as today_vc
-    FROM user_activity
-    WHERE guild_id = ? AND ${dateClause}
-  `).get(guildId) || { timeframe_vc: 0, today_vc: 0 }) : { timeframe_vc: 0, today_vc: 0 };
+  const vcRow = stmts ? (stmts.vc.get(guildId) || { timeframe_vc: 0, today_vc: 0 }) : { timeframe_vc: 0, today_vc: 0 };
 
   const totalVc = vcRow.timeframe_vc || 0;
   const todayVc = vcRow.today_vc || 0;
   const avgVc = Math.round(totalVc / daysCount);
 
   // 3. Active Users
-  const activeUserRow = db ? (db.prepare(`
-    SELECT COUNT(DISTINCT user_id) as active_count
-    FROM user_activity
-    WHERE guild_id = ? AND ${dateClause} AND (messages > 0 OR voice_seconds > 0)
-  `).get(guildId) || { active_count: 0 }) : { active_count: 0 };
-
-  const dailyActiveRows = db ? (db.prepare(`
-    SELECT date, COUNT(DISTINCT user_id) as day_active
-    FROM user_activity
-    WHERE guild_id = ? AND ${dateClause} AND (messages > 0 OR voice_seconds > 0)
-    GROUP BY date
-  `).all(guildId) || []) : [];
+  const activeUserRow = stmts ? (stmts.activeUser.get(guildId) || { active_count: 0 }) : { active_count: 0 };
+  const dailyActiveRows = stmts ? (stmts.dailyActive.all(guildId) || []) : [];
 
   const peakActive = dailyActiveRows.length > 0 ? Math.max(...dailyActiveRows.map(r => r.day_active)) : 0;
   const sumDailyActive = dailyActiveRows.reduce((acc, r) => acc + r.day_active, 0);
   const avgActive = (sumDailyActive / daysCount).toFixed(3);
 
   // 4. Top Message Members (Top 3)
-  const topMsgMembers = db ? (db.prepare(`
-    SELECT user_id, SUM(messages) as total
-    FROM user_activity
-    WHERE guild_id = ? AND ${dateClause} AND messages > 0
-    GROUP BY user_id
-    ORDER BY total DESC
-    LIMIT 3
-  `).all(guildId) || []) : [];
+  const topMsgMembers = stmts ? (stmts.topMsg.all(guildId) || []) : [];
 
   // 5. Top Voice Members (Top 3)
-  const topVcMembers = db ? (db.prepare(`
-    SELECT user_id, SUM(voice_seconds) as total
-    FROM user_activity
-    WHERE guild_id = ? AND ${dateClause} AND voice_seconds > 0
-    GROUP BY user_id
-    ORDER BY total DESC
-    LIMIT 3
-  `).all(guildId) || []) : [];
+  const topVcMembers = stmts ? (stmts.topVc.all(guildId) || []) : [];
 
   // 6. Reactions
-  const rxRow = db ? (db.prepare(`
-    SELECT 
-      COALESCE(SUM(reactions), 0) as timeframe_rx,
-      (SELECT COALESCE(SUM(reactions), 0) FROM server_activity_daily WHERE guild_id = ?) as all_rx
-    FROM server_activity_daily
-    WHERE guild_id = ? AND ${dateClause}
-  `).get(guildId, guildId) || { timeframe_rx: 0, all_rx: 0 }) : { timeframe_rx: 0, all_rx: 0 };
+  const rxRow = stmts ? (stmts.rx.get(guildId, guildId) || { timeframe_rx: 0, all_rx: 0 }) : { timeframe_rx: 0, all_rx: 0 };
 
   const totalRx = rxRow.timeframe_rx || 0;
   const allRx = rxRow.all_rx || 0;
   const avgRx = (totalRx / daysCount).toFixed(3);
 
   // 7. Links
-  const linkRow = db ? (db.prepare(`
-    SELECT 
-      COALESCE(SUM(links), 0) as timeframe_links,
-      (SELECT COALESCE(SUM(links), 0) FROM server_activity_daily WHERE guild_id = ?) as all_links
-    FROM server_activity_daily
-    WHERE guild_id = ? AND ${dateClause}
-  `).get(guildId, guildId) || { timeframe_links: 0, all_links: 0 }) : { timeframe_links: 0, all_links: 0 };
+  const linkRow = stmts ? (stmts.link.get(guildId, guildId) || { timeframe_links: 0, all_links: 0 }) : { timeframe_links: 0, all_links: 0 };
 
   const totalLinks = linkRow.timeframe_links || 0;
   const allLinks = linkRow.all_links || 0;
   const avgLinks = (totalLinks / daysCount).toFixed(3);
 
   // 8. Joins & Leaves
-  const memberRow = db ? (db.prepare(`
-    SELECT 
-      COALESCE(SUM(joins), 0) as joined,
-      COALESCE(SUM(leaves), 0) as left
-    FROM server_activity_daily
-    WHERE guild_id = ? AND ${dateClause}
-  `).get(guildId) || { joined: 0, left: 0 }) : { joined: 0, left: 0 };
+  const memberRow = stmts ? (stmts.member.get(guildId) || { joined: 0, left: 0 }) : { joined: 0, left: 0 };
 
   let joined = memberRow.joined || 0;
   let left = memberRow.left || 0;
 
-  if (joined === 0 && left === 0 && db) {
-    const invRow = db.prepare(`
-      SELECT COALESCE(SUM(regular), 0) as total_joined, COALESCE(SUM(leaves), 0) as total_left
-      FROM user_invites
-      WHERE guild_id = ?
-    `).get(guildId);
+  if (joined === 0 && left === 0 && stmts) {
+    const invRow = stmts.invFallback.get(guildId);
     if (invRow) {
       joined = invRow.total_joined || 0;
       left = invRow.total_left || 0;
@@ -831,9 +932,7 @@ export function getServerStatbotStats(guildId, timeframe = '7d') {
   }
 
   // 9. Tracking Since Date
-  const firstDateRow = db ? db.prepare(`
-    SELECT MIN(date) as first_date FROM user_activity WHERE guild_id = ?
-  `).get(guildId) : null;
+  const firstDateRow = stmts ? stmts.firstDate.get(guildId) : null;
   const trackingSince = firstDateRow?.first_date || new Date().toISOString().split('T')[0];
 
   return {

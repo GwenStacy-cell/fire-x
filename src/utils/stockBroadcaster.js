@@ -29,13 +29,21 @@ export function startDailyStockBroadcaster(client) {
   // Proactively discover and sync trending & new stocks on startup
   syncTrendingMarketSymbols().catch(() => null);
 
-  // Periodic discovery of new IPOs, active movers, and ticker changes every 2 hours
-  setInterval(() => {
-    syncTrendingMarketSymbols().catch(() => null);
-  }, 2 * 60 * 60 * 1000);
-
-  // Check every 60 seconds
+  let isTrendingSyncing = false;
   setInterval(async () => {
+    if (isTrendingSyncing) return;
+    isTrendingSyncing = true;
+    try {
+      await syncTrendingMarketSymbols();
+    } catch {}
+    finally { isTrendingSyncing = false; }
+  }, 2 * 60 * 60 * 1000).unref?.();
+
+  let isBroadcastTickRunning = false;
+  // Check every 60 seconds (non-overlapping)
+  setInterval(async () => {
+    if (isBroadcastTickRunning) return;
+    isBroadcastTickRunning = true;
     try {
       const now = new Date();
       // Target time: 14:30 UTC (09:30 AM EST - US Market Open Bell)
@@ -67,6 +75,8 @@ export function startDailyStockBroadcaster(client) {
       }
     } catch (e) {
       console.error('[StockBroadcaster] Error in daily broadcast cycle:', e);
+    } finally {
+      isBroadcastTickRunning = false;
     }
-  }, 60 * 1000);
+  }, 60 * 1000).unref?.();
 }

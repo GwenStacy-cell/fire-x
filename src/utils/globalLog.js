@@ -71,8 +71,8 @@ export async function postGlobalActionLog(client, opts) {
   for (const guild of client.guilds.cache.values()) {
     const cfg = db.getGuildConfig(guild.id);
     if (!cfg?.globalActionLogChannel) continue;
-    const channel = guild.channels.cache.get(cfg.globalActionLogChannel);
-    if (!channel) continue;
+    const channel = guild.channels.cache.get(cfg.globalActionLogChannel) || await guild.channels.fetch(cfg.globalActionLogChannel).catch(() => null);
+    if (!channel || !channel.isTextBased()) continue;
     channel.send(payload).catch(() => null);
   }
 }

@@ -563,7 +563,9 @@ export async function handleWelcomeManagerMenu(interaction) {
   const cfg = getConfig(guildId) || {};
   const selectedChannel = interaction.values[0];
 
-  setConfig(guildId, { ...cfg, channelId: selectedChannel });
+  const nextCfg = { ...cfg, channelId: selectedChannel };
+  if (nextCfg.enabled === undefined) nextCfg.enabled = true;
+  setConfig(guildId, nextCfg);
   syncWelcomeLeaveToMongoNow(db, guildId).catch(() => false);
 
   await interaction.update(getManagerPanel(guildId, typeStr));
@@ -592,7 +594,9 @@ export async function handleWelcomeManagerButton(interaction) {
   
   if (action === 'channel') {
     const selectedChannel = interaction.values[0];
-    setConfig(guildId, { ...cfg, channelId: selectedChannel });
+    const nextCfg = { ...cfg, channelId: selectedChannel };
+    if (nextCfg.enabled === undefined) nextCfg.enabled = true;
+    setConfig(guildId, nextCfg);
     syncWelcomeLeaveToMongoNow(db, guildId).catch(() => false);
     return interaction.update(getManagerPanel(guildId, typeStr));
   }

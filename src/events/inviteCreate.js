@@ -3,7 +3,7 @@ import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI } from '../utils/emojis
 import db from '../database.js';
 import { logToSecurityChannel, isBotOwnerSync, getUserTierName, formatUserLink, formatChannelLink } from '../utils/helpers.js';
 import { Routes, PermissionFlagsBits, MessageFlags } from 'discord.js';
-import { buildServerLogEmbed, logServerEvent } from '../utils/serverLogger.js';
+import { buildServerLogEmbed, logServerEvent, isServerLogModuleEnabled } from '../utils/serverLogger.js';
 
 export default {
   name: 'inviteCreate',
@@ -19,12 +19,40 @@ export default {
     
     guildInvites.set(invite.code, invite.uses || 0);
 
-    // ==========================================
-    // ZERO-DAY DEFENSE: DANGEROUS ROLE-BASED INVITE GUARD
-    // ==========================================
     const guild = invite.guild;
     if (!guild) return;
 
+    // Non-blocking server log entry for created invites (always logs when module active, even without Anti-Nuke)
+    (async () => {
+      try {
+        if (!isServerLogModuleEnabled(guild.id, 'invites')) return;
+        const creatorStr = invite.inviter
+          ? `${formatUserLink(invite.inviter, guild)} (\`${invite.inviter.id}\`)`
+          : 'Unknown';
+        const channelStr = invite.channel
+          ? formatChannelLink(invite.channel.id, guild)
+          : 'Unknown';
+
+        const invEmbed = buildServerLogEmbed({
+          title: 'Invite created',
+          color: '#43B581',
+          attributes: {
+            'Code': `\`${invite.code}\``,
+            'Channel': channelStr,
+            'Creator': creatorStr,
+            'Max Uses': invite.maxUses === 0 ? 'Infinite' : invite.maxUses,
+            'Expires': invite.maxAge === 0 ? 'Never' : `${invite.maxAge} seconds`,
+            'Temporary': invite.temporary ? 'Yes' : 'No'
+          },
+          client: guild.client
+        });
+        await logServerEvent(guild, 'invites', invEmbed);
+      } catch {}
+    })().catch(() => null);
+
+    // ==========================================
+    // ZERO-DAY DEFENSE: DANGEROUS ROLE-BASED INVITE GUARD
+    // ==========================================
     const config = db.getGuildConfig(guild.id);
     if (!config || !config.securityEnabled || !config.antiNukeEnabled) return;
 
@@ -154,32 +182,5 @@ export default {
     } catch (err) {
       console.error('[AntiNuke] Error in inviteCreate dangerous role inspection:', err);
     }
-
-    // Non-blocking server log entry for created invites
-    (async () => {
-      try {
-        const creatorStr = invite.inviter 
-          ? `${formatUserLink(invite.inviter, invite.guild)} (\`${invite.inviter.id}\`)`
-          : 'Unknown';
-        const channelStr = invite.channel 
-          ? formatChannelLink(invite.channel.id, invite.guild)
-          : 'Unknown';
-
-        const invEmbed = buildServerLogEmbed({
-          title: 'Invite created',
-          color: '#43B581',
-          attributes: {
-            'Code': `\`${invite.code}\``,
-            'Channel': channelStr,
-            'Creator': creatorStr,
-            'Max Uses': invite.maxUses === 0 ? 'Infinite' : invite.maxUses,
-            'Expires': invite.maxAge === 0 ? 'Never' : `${invite.maxAge} seconds`,
-            'Temporary': invite.temporary ? 'Yes' : 'No'
-          },
-          client: invite.guild?.client
-        });
-        await logServerEvent(invite.guild, 'invites', invEmbed);
-      } catch {}
-    })().catch(() => null);
   }
 };

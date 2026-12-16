@@ -84,13 +84,15 @@ export async function getAuditExecutorAndReason(guild, actionType, targetId) {
   return { executor: null, reason: null };
 }
 
+const HIGH_CHURN_MODULES = new Set(['channels', 'roles', 'webhooks', 'server']);
+
 /**
  * Fast synchronous check for whether server logging is active for a given module.
  * Prevents wasted REST audit-log fetches when logging is disabled.
  */
 export function isServerLogModuleEnabled(guildId, moduleName) {
   if (!guildId) return false;
-  if (isGuildUnderAttack(guildId)) return false;
+  if (HIGH_CHURN_MODULES.has(moduleName) && isGuildUnderAttack(guildId)) return false;
   const config = db.getGuildConfig(guildId);
   const serverLogs = config?.serverLogs;
   if (!serverLogs) return false;
@@ -109,40 +111,61 @@ export function isServerLogModuleEnabled(guildId, moduleName) {
  */
 export async function logServerEvent(guild, moduleName, embedData) {
   try {
-    if (!guild?.id) return;
-    // ⚡ Combat Rate-Limit Shield: Silence routine logging during active attacks
-    if (isGuildUnderAttack(guild.id)) return;
+    if (!guild?.id || !embedData) return null;
+    // ⚡ Combat Rate-Limit Shield: Only pause noisy structural churn during active attacks;
+    // keep joins, leaves, kicks, bans, invites, and deletes logging reliably.
+    if (HIGH_CHURN_MODULES.has(moduleName) && isGuildUnderAttack(guild.id)) return null;
     
     const config = db.getGuildConfig(guild.id);
     const serverLogs = config.serverLogs;
-    if (!serverLogs) return;
+    if (!serverLogs) return null;
 
     // Fast fail if module is explicitly disabled
     const moduleConfig = serverLogs.modules?.[moduleName];
-    if (moduleConfig && moduleConfig.enabled === false) return;
+    if (moduleConfig && moduleConfig.enabled === false) return null;
 
     // Resolve target channel: module-specific override OR master default channel
     const targetChannelId = moduleConfig?.channelId || (serverLogs.enabled ? serverLogs.defaultChannelId : null);
-    if (!targetChannelId) return;
+    if (!targetChannelId) return null;
 
-    // Fetch and validate channel
-    const channel = guild.channels.cache.get(targetChannelId) || await guild.channels.fetch(targetChannelId).catch(() => null);
+    // Fetch and validate channel — ONLY clear DB binding on explicit 10003 Unknown Channel
+    let channel = guild.channels.cache.get(targetChannelId) || null;
     if (!channel) {
-      if (moduleConfig?.channelId === targetChannelId) {
-        moduleConfig.channelId = null;
-        db.updateGuildConfig(guild.id, { serverLogs });
-      } else if (serverLogs.defaultChannelId === targetChannelId) {
-        serverLogs.defaultChannelId = null;
-        db.updateGuildConfig(guild.id, { serverLogs });
+      let deletedPermanently = false;
+      try {
+        channel = await guild.channels.fetch(targetChannelId);
+      } catch (fetchErr) {
+        if (fetchErr?.code === 10003) deletedPermanently = true;
       }
-      return;
+      if (!channel) {
+        if (deletedPermanently) {
+          if (moduleConfig?.channelId === targetChannelId) {
+            moduleConfig.channelId = null;
+            db.updateGuildConfig(guild.id, { serverLogs });
+          } else if (serverLogs.defaultChannelId === targetChannelId) {
+            serverLogs.defaultChannelId = null;
+            db.updateGuildConfig(guild.id, { serverLogs });
+          }
+        }
+        return null;
+      }
     }
-    if (!channel.isTextBased()) return;
+    if (!channel.isTextBased()) return null;
 
     // Dispatch the log payload
     const payload = (embedData.components || embedData.content) ? embedData : { embeds: [embedData] };
     const sentMsg = await channel.send(payload).catch(err => {
-      console.log(`[ServerLogger] Failed to dispatch log to ${targetChannelId}:`, err.message);
+      if (err?.code === 10003) {
+        if (moduleConfig?.channelId === targetChannelId) {
+          moduleConfig.channelId = null;
+          db.updateGuildConfig(guild.id, { serverLogs });
+        } else if (serverLogs.defaultChannelId === targetChannelId) {
+          serverLogs.defaultChannelId = null;
+          db.updateGuildConfig(guild.id, { serverLogs });
+        }
+      } else {
+        console.warn(`[ServerLogger] Failed to dispatch ${moduleName} log to ${targetChannelId} in ${guild.id}: [${err?.code || 'ERR'}] ${err?.message}`);
+      }
       return null;
     });
     if (sentMsg && moduleName === 'msgDeletes' && sentMsg.attachments?.size > 0) {
@@ -150,7 +173,7 @@ export async function logServerEvent(guild, moduleName, embedData) {
     }
     return sentMsg || null;
   } catch (error) {
-    console.error(`[ServerLogger] Failed to log ${moduleName} event in guild ${guild.id}:`, error);
+    console.error(`[ServerLogger] Failed to log ${moduleName} event in guild ${guild?.id}:`, error);
     return null;
   }
 }

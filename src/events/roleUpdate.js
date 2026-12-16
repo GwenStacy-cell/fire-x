@@ -101,66 +101,62 @@ export default {
 
     const secActive = Boolean(config.securityEnabled && config.antiNukeEnabled);
 
-    // 3. Universal Anti-Role Reorder & Hierarchy Enforcement
-    // Never trigger if Athena is currently actively reordering its supporting sentinels
-    if (oldRole.position !== newRole.position && !newRole.managed && !isPersistenceRole) {
-      if (isSyncingSupportingRoles(newRole.guild.id)) return;
-      if (secActive && config.antinukeModules?.antiRoleReorder !== false) {
-        const highestBotRole = newRole.guild.members.me.roles.highest;
-        const isShieldBreach = newRole.position >= highestBotRole.position && newRole.id !== highestBotRole.id;
+    // 3-5. Coalesce Role Reorder, Permission Escalation & Name Mod into ONE directStrike per event
+    if (secActive && !newRole.managed && !isPersistenceRole) {
+      const rollbacks = [];
+      const strikeLabels = [];
+
+      if (oldRole.position !== newRole.position && config.antinukeModules?.antiRoleReorder !== false) {
+        if (isSyncingSupportingRoles(newRole.guild.id)) return;
+        const highestBotRole = newRole.guild.members.me?.roles?.highest;
+        const isShieldBreach = Boolean(highestBotRole && newRole.position >= highestBotRole.position && newRole.id !== highestBotRole.id);
         if (isShieldBreach) {
           auditBotHierarchyExposure(newRole.guild, { reason: `Role "${newRole.name}" Moved >= Athena Pos ${highestBotRole.position}` }).catch(() => null);
         }
         const eventLabel = isShieldBreach ? 'Hierarchy Shield Wall Breach' : 'Role Reorder / Hierarchy Tampering';
-
-        directStrike(
-          newRole.guild,
-          AuditLogEvent.RoleUpdate,
-          eventLabel,
-          newRole.id,
-          async () => {
-            markRoleRestoring(newRole.id, 5000);
-            const restored = await triggerRoleStructureRestore(newRole.guild, `Athena Anti-Nuke: Reverted unauthorized ${eventLabel}`);
-            if (restored) {
-              return `Neutralized unauthorized role drag: Entire server role structure restored to baseline snapshot.`;
-            } else {
-              await newRole.setPosition(oldRole.position, { reason: 'Athena Anti-Nuke: Role Position Restored' }).catch(() => null);
-              return `Reverted role position for **${newRole.name}** back to position ${oldRole.position}.`;
-            }
+        strikeLabels.push(eventLabel);
+        rollbacks.push(async () => {
+          const restored = await triggerRoleStructureRestore(newRole.guild, `Athena Anti-Nuke: Reverted unauthorized ${eventLabel}`);
+          if (restored) {
+            return 'Entire server role hierarchy restored to baseline snapshot';
           }
-        ).catch(() => null);
+          await newRole.setPosition(oldRole.position, { reason: 'Athena Anti-Nuke: Role Position Restored' }).catch(() => null);
+          return `Reverted **${newRole.name}** to position ${oldRole.position}`;
+        });
       }
-    }
 
-    // 4. Dangerous Permission Escalation Guard (O(1) Bitmask Revert & Strike)
-    if (secActive && (config.antinukeModules?.antiRolePermUpdate !== false || config.antinukeModules?.antiRoleUpdate !== false)) {
-      const gainedDangerousPerm = DANGEROUS_PERMS.some(p => !oldRole.permissions.has(p) && newRole.permissions.has(p));
-
-      if (config.antinukeModules?.antiRolePermUpdate !== false && gainedDangerousPerm && !newRole.managed) {
-        directStrike(
-          newRole.guild,
-          AuditLogEvent.RoleUpdate,
-          'Role Permission Escalation',
-          newRole.id,
-          async () => {
-            markRoleRestoring(newRole.id, 5000);
+      if (config.antinukeModules?.antiRolePermUpdate !== false) {
+        const gainedDangerousPerm = DANGEROUS_PERMS.some(p => !oldRole.permissions.has(p) && newRole.permissions.has(p));
+        if (gainedDangerousPerm) {
+          strikeLabels.push('Role Permission Escalation');
+          rollbacks.push(async () => {
             await newRole.setPermissions(oldRole.permissions, 'Athena Anti-Nuke: Unauthorized Permission Escalation Reverted').catch(() => null);
-            return `Stripped unauthorized dangerous permissions from role **${newRole.name}**.`;
-          }
-        ).catch(() => null);
+            return `Stripped dangerous permissions from **${newRole.name}**`;
+          });
+        }
       }
 
-      // 5. Role Name Modification Guard
-      if (config.antinukeModules?.antiRoleUpdate !== false && oldRole.name !== newRole.name && !newRole.managed) {
+      if (config.antinukeModules?.antiRoleUpdate !== false && oldRole.name !== newRole.name) {
+        strikeLabels.push('Role Name Modification');
+        rollbacks.push(async () => {
+          await newRole.setName(oldRole.name, 'Athena Anti-Nuke: Role Name Restored').catch(() => null);
+          return `Restored role name **${oldRole.name}**`;
+        });
+      }
+
+      if (rollbacks.length > 0) {
         directStrike(
           newRole.guild,
           AuditLogEvent.RoleUpdate,
-          'Role Name Modification',
+          strikeLabels.join(' + '),
           newRole.id,
           async () => {
             markRoleRestoring(newRole.id, 5000);
-            await newRole.setName(oldRole.name, 'Athena Anti-Nuke: Role Name Restored').catch(() => null);
-            return `Restored role name **${oldRole.name}** from unauthorized modification.`;
+            const results = [];
+            for (const rb of rollbacks) {
+              results.push(await rb());
+            }
+            return results.join('; ');
           }
         ).catch(() => null);
       }

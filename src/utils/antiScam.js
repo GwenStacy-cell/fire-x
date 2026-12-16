@@ -71,85 +71,92 @@ export function scanTextForScam(text) {
   return calculateThreatScore(lowerText) >= 2;
 }
 
+const ocrUrlVerdictCache = new Map(); // normalizedUrl -> { isScam, exp }
+
 /**
- * Scans an image URL for scam text.
+ * Scans an image URL for scam text with fetch timeout, downscaling, and URL memoization.
  * @param {string} url - The URL of the image.
  * @returns {Promise<boolean>} - Returns true if scam text is detected.
  */
 export async function scanImageForScam(url) {
+  if (!url || typeof url !== 'string') return false;
+  const now = Date.now();
+  const cached = ocrUrlVerdictCache.get(url);
+  if (cached && now < cached.exp) return cached.isScam;
+
   const worker = await getWorker();
   if (!worker) return false;
   
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3500);
   try {
     const res = await fetch(url, {
-      headers: { 'User-Agent': 'DiscordBot (https://discord.com, 1.0.0)' }
+      headers: { 'User-Agent': 'DiscordBot (https://discord.com, 1.0.0)' },
+      signal: controller.signal
     });
     if (!res.ok) return false;
-    
-    const buffer = await res.arrayBuffer().then(buf => Buffer.from(buf));
-    
-    // Convert any image format (WebP/JPEG) to a standard PNG using Canvas
-    // so Tesseract doesn't crash on unsupported pixel buffers.
+    const contentLen = Number(res.headers?.get?.('content-length') || 0);
+    if (contentLen > 2_500_000) return false;
+
+    const buffer = Buffer.from(await res.arrayBuffer());
+    if (!buffer.length || buffer.length > 2_500_000) return false;
+
     const canvasPkg = await getCanvas();
     if (!canvasPkg) return false;
     const { createCanvas, loadImage } = canvasPkg;
 
     const img = await loadImage(buffer);
     if (img.width < 50 || img.height < 50) return false;
-    const canvas = createCanvas(img.width, img.height);
+    // Cap OCR canvas to max 560px wide so pixel processing stays < 2ms instead of millions of iterations
+    const maxW = 560;
+    const scale = img.width > maxW ? (maxW / img.width) : 1;
+    const w = Math.max(50, Math.round(img.width * scale));
+    const h = Math.max(50, Math.round(img.height * scale));
+    const canvas = createCanvas(w, h);
     const ctx = canvas.getContext('2d');
     
-    // Draw white background in case of transparent PNGs
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
     
-    ctx.drawImage(img, 0, 0);
-    
-    // Pre-process image: Convert to high-contrast Black & White
-    // We determine if it's dark mode by counting pixels, then ensure we output Black Text on White Background
-    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const imgData = ctx.getImageData(0, 0, w, h);
     const data = imgData.data;
     
     let lightPixels = 0;
     let darkPixels = 0;
-    
     for (let i = 0; i < data.length; i += 4) {
-      const avg = (data[i] + data[i+1] + data[i+2]) / 3;
+      const avg = (data[i] + data[i + 1] + data[i + 2]) / 3;
       if (avg > 128) lightPixels++;
       else darkPixels++;
     }
-    
     const isDarkMode = darkPixels > lightPixels;
-    
     for (let i = 0; i < data.length; i += 4) {
-      const avg = (data[i] + data[i+1] + data[i+2]) / 3;
-      let val;
-      if (isDarkMode) {
-        // Dark mode: invert so light text becomes black (0), dark bg becomes white (255)
-        val = avg > 128 ? 0 : 255;
-      } else {
-        // Light mode: dark text becomes black (0), light bg becomes white (255)
-        val = avg > 128 ? 255 : 0;
-      }
+      const avg = (data[i] + data[i + 1] + data[i + 2]) / 3;
+      const val = isDarkMode ? (avg > 128 ? 0 : 255) : (avg > 128 ? 255 : 0);
       data[i] = val;
-      data[i+1] = val;
-      data[i+2] = val;
+      data[i + 1] = val;
+      data[i + 2] = val;
     }
     ctx.putImageData(imgData, 0, 0);
     
     const pngBuffer = canvas.toBuffer('image/png');
-    
     const { data: { text } } = await worker.recognize(pngBuffer);
-    if (!text) return false;
-    
-    const lowerText = text.toLowerCase().replace(/\s+/g, ' ');
-    return calculateThreatScore(lowerText) >= 2;
+    const lowerText = text ? text.toLowerCase().replace(/\s+/g, ' ') : '';
+    const isScam = Boolean(lowerText && calculateThreatScore(lowerText) >= 2);
+    ocrUrlVerdictCache.set(url, { isScam, exp: Date.now() + 5 * 60_000 });
+    if (ocrUrlVerdictCache.size > 1000) {
+      const oldest = ocrUrlVerdictCache.keys().next().value;
+      if (oldest) ocrUrlVerdictCache.delete(oldest);
+    }
+    return isScam;
   } catch (error) {
     const msg = String(error);
-    if (!msg.includes('Unsupported image type') && !msg.includes('Image too small') && !msg.includes('Line cannot be recognized') && !msg.includes('FetchError') && !msg.includes('ECONNRESET')) {
+    if (!msg.includes('AbortError') && !msg.includes('Unsupported image type') && !msg.includes('Image too small') && !msg.includes('Line cannot be recognized') && !msg.includes('FetchError') && !msg.includes('ECONNRESET')) {
       console.error('OCR Scanning Error:', error);
     }
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

@@ -978,14 +978,14 @@ export async function hydrateFromMongo(db, statsDB = null, options = {}) {
         } catch {}
       }
 
-      // Write hydrated cache to local disk immediately for zero-delay offline resilience
-      try {
-        fs.writeFileSync(DB_FILE, JSON.stringify(db.cache), 'utf8');
-      } catch {}
-
-      // Re-initialize fast lookup sets
-      if (typeof db.load === 'function') {
-        db.load();
+      // Flush hydrated cache cleanly without double-serializing or re-reading entire DB from disk
+      if (typeof db.flushSync === 'function') {
+        db.flushSync();
+      } else {
+        try { fs.writeFileSync(DB_FILE, JSON.stringify(db.cache), 'utf8'); } catch {}
+      }
+      if (typeof db.rebuildFastLookups === 'function') {
+        db.rebuildFastLookups();
       }
 
       // Push any newer local domain mutations back up to MongoDB immediately only if MongoDB writes are explicitly opted in

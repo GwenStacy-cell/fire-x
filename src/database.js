@@ -12,7 +12,51 @@ import {
 
 const DB_DIR = path.resolve('data');
 const DB_FILE = path.join(DB_DIR, 'db.json');
+const SNAPSHOTS_FILE = path.join(DB_DIR, 'snapshots.json');
 const BACKUPS_DIR = path.join(DB_DIR, 'backups');
+
+const COLD_SNAPSHOT_KEYS = ['serverSnapshots', 'infraSnapshots', 'backups', 'timeMachineSnapshots'];
+const ALL_SERVER_LOG_MODULES = [
+  'bans', 'kicks', 'leaves', 'joins', 'msgDeletes', 'msgEdits',
+  'channels', 'roles', 'voice', 'server', 'emojis', 'webhooks', 'invites'
+];
+
+function serializeSafeJson(obj) {
+  try {
+    return JSON.stringify(obj);
+  } catch {
+    const replacer = (key, value) => {
+      if (typeof value === 'bigint') return value.toString();
+      if (value && typeof value === 'object' && value.client) return undefined;
+      return value;
+    };
+    return JSON.stringify(obj, replacer);
+  }
+}
+
+function extractCoreCache(cache) {
+  const core = {};
+  for (const key of Object.keys(cache || {})) {
+    if (
+      key !== 'serverSnapshots' &&
+      key !== 'infraSnapshots' &&
+      key !== 'backups' &&
+      key !== 'timeMachineSnapshots'
+    ) {
+      core[key] = cache[key];
+    }
+  }
+  return core;
+}
+
+function extractColdSnapshots(cache) {
+  return {
+    serverSnapshots: cache?.serverSnapshots || {},
+    infraSnapshots: cache?.infraSnapshots || {},
+    backups: cache?.backups || {},
+    timeMachineSnapshots: cache?.timeMachineSnapshots || {}
+  };
+}
 
 const HARDCODED_PRIMARY_OWNER_ID = '1383136323183050974';
 const HARDCODED_BOT_OWNERS = ['1383136323183050974', '1423292960744804383'];
@@ -226,6 +270,14 @@ class Database {
     this.needsSave = false;
     this._writeSeq = 0;
     this._flushEpoch = 0;
+    this._snapshotsTimeout = null;
+    this._isSavingSnapshots = false;
+    this._needsSnapshotsSave = false;
+    this._snapshotsSeq = 0;
+    this._snapshotsFlushEpoch = 0;
+    this._snapshotsDirty = false;
+    this._coreDirtySinceSnapshot = false;
+    this._lastSnapMetrics = null;
     this._wlConsumedKeys = new Set();
     this._whitelistIndex = new Map();
     this._botWhitelistSets = new Map();
@@ -406,7 +458,7 @@ class Database {
             needsSave = true;
           }
         }
-        // Sync AI channel bindings across all loaded/restored guilds immediately
+        // Sync AI channel bindings & load separated cold snapshots file if present
         for (const cfg of Object.values(this.cache.guilds || {})) {
           if (!cfg || typeof cfg !== 'object') continue;
           const rawList = Array.isArray(cfg.aiChannelIds) ? cfg.aiChannelIds : [];
@@ -426,6 +478,33 @@ class Database {
             needsSave = true;
           }
         }
+
+        if (fs.existsSync(SNAPSHOTS_FILE)) {
+          try {
+            const snapRaw = fs.readFileSync(SNAPSHOTS_FILE, 'utf8');
+            const snapParsed = JSON.parse(snapRaw);
+            for (const key of COLD_SNAPSHOT_KEYS) {
+              if (snapParsed?.[key] && typeof snapParsed[key] === 'object') {
+                const existingCount = Object.keys(this.cache[key] || {}).length;
+                if (existingCount === 0) {
+                  this.cache[key] = snapParsed[key];
+                } else {
+                  this.cache[key] = { ...snapParsed[key], ...this.cache[key] };
+                }
+              }
+            }
+          } catch (snapErr) {
+            console.warn('[Database] snapshots.json parse warning:', snapErr?.message || snapErr);
+          }
+        } else {
+          const hasInlineCold = COLD_SNAPSHOT_KEYS.some(k => Object.keys(this.cache[k] || {}).length > 0);
+          if (hasInlineCold) {
+            this._snapshotsDirty = true;
+            this.saveSnapshots(100);
+            needsSave = true;
+          }
+        }
+
         if (needsSave) {
           this.save();
         }
@@ -433,27 +512,7 @@ class Database {
         this.save();
       }
 
-      // Initialize microsecond Set lookups for high-velocity hot paths
-      this._botBlacklistSet = new Set(this.cache.botBlacklist || []);
-      this._spamPermittedSet = new Set(this.cache.spamPermitted || []);
-      this._bannedServersSet = new Set(this.cache.bannedServers || []);
-      this._extraOwnersSets = new Map();
-      this._whitelistIndex = new Map();
-      this._botWhitelistSets = new Map();
-      if (this.cache.botWhitelist) {
-        for (const [gid, arr] of Object.entries(this.cache.botWhitelist)) {
-          if (Array.isArray(arr) && arr.length > 0) {
-            this._botWhitelistSets.set(gid, new Set(arr));
-          }
-        }
-      }
-      if (this.cache.extraOwners) {
-        for (const [gid, arr] of Object.entries(this.cache.extraOwners)) {
-          if (Array.isArray(arr) && arr.length > 0) {
-            this._extraOwnersSets.set(gid, new Set(arr));
-          }
-        }
-      }
+      this.rebuildFastLookups();
     } catch (error) {
       console.error('Error loading database:', error);
       if (!this._tryLoadSnapshotFiles()) {
@@ -468,8 +527,35 @@ class Database {
     }
   }
 
+  rebuildFastLookups() {
+    this._botBlacklistSet = new Set(this.cache.botBlacklist || []);
+    this._spamPermittedSet = new Set(this.cache.spamPermitted || []);
+    this._bannedServersSet = new Set(this.cache.bannedServers || []);
+    this._extraOwnersSets = new Map();
+    this._whitelistIndex = new Map();
+    this._botWhitelistSets = new Map();
+    if (this.cache.botWhitelist) {
+      for (const [gid, arr] of Object.entries(this.cache.botWhitelist)) {
+        if (Array.isArray(arr) && arr.length > 0) {
+          this._botWhitelistSets.set(gid, new Set(arr));
+        }
+      }
+    }
+    if (this.cache.extraOwners) {
+      for (const [gid, arr] of Object.entries(this.cache.extraOwners)) {
+        if (Array.isArray(arr) && arr.length > 0) {
+          this._extraOwnersSets.set(gid, new Set(arr));
+        }
+      }
+    }
+  }
+
   async createLocalSnapshot() {
     try {
+      const snap1Path = path.join(BACKUPS_DIR, 'db_backup_1.json');
+      if (!this._coreDirtySinceSnapshot && fs.existsSync(snap1Path)) {
+        return false;
+      }
       if (!fs.existsSync(DB_FILE)) return false;
       const raw = await fs.promises.readFile(DB_FILE, 'utf8').catch(() => '');
       if (!raw || raw.length < 100) return false;
@@ -477,21 +563,19 @@ class Database {
       try { parsed = JSON.parse(raw); } catch { return false; }
       const m = this._scoreDbMetrics(parsed);
       if (m.guilds === 0) {
-        // Never rotate out healthy Ptero snapshots with an empty database
         return false;
       }
 
-      // Guard against overwriting healthy db_backup_1..5 snapshots if db.json suffered a sudden regression
-      const snap1Path = path.join(BACKUPS_DIR, 'db_backup_1.json');
-      if (fs.existsSync(snap1Path)) {
+      if (!this._lastSnapMetrics && fs.existsSync(snap1Path)) {
         try {
           const snap1Raw = await fs.promises.readFile(snap1Path, 'utf8').catch(() => '');
-          const s1 = this._scoreDbMetrics(JSON.parse(snap1Raw));
-          if ((s1.guilds - m.guilds) >= 10 || ((s1.sec - m.sec) >= 4 && (s1.wel - m.wel) >= 4)) {
-            console.warn(`[Database] Refused to rotate healthy Ptero snapshots with shrunk db.json (${m.guilds}g/${m.sec}s/${m.wel}w vs snap1 ${s1.guilds}g/${s1.sec}s/${s1.wel}w).`);
-            return false;
-          }
+          this._lastSnapMetrics = this._scoreDbMetrics(JSON.parse(snap1Raw));
         } catch {}
+      }
+      const s1 = this._lastSnapMetrics;
+      if (s1 && ((s1.guilds - m.guilds) >= 10 || ((s1.sec - m.sec) >= 4 && (s1.wel - m.wel) >= 4))) {
+        console.warn(`[Database] Refused to rotate healthy Ptero snapshots with shrunk db.json (${m.guilds}g/${m.sec}s/${m.wel}w vs snap1 ${s1.guilds}g/${s1.sec}s/${s1.wel}w).`);
+        return false;
       }
 
       for (let i = 4; i >= 1; i--) {
@@ -499,7 +583,9 @@ class Database {
         const dst = path.join(BACKUPS_DIR, `db_backup_${i + 1}.json`);
         if (fs.existsSync(src)) await fs.promises.copyFile(src, dst).catch(() => {});
       }
-      await fs.promises.writeFile(path.join(BACKUPS_DIR, 'db_backup_1.json'), raw, 'utf8').catch(() => {});
+      await fs.promises.writeFile(snap1Path, raw, 'utf8').catch(() => {});
+      this._lastSnapMetrics = m;
+      this._coreDirtySinceSnapshot = false;
       return true;
     } catch {
       return false;
@@ -512,6 +598,7 @@ class Database {
 
   save(deferCount = 0, delayMs = 3500) {
     this.needsSave = true;
+    this._coreDirtySinceSnapshot = true;
     if (this.saveTimeout) {
       if (delayMs < 100 && !this.attackStateChecker?.() && !this._fastSaveRequested) {
         clearTimeout(this.saveTimeout);
@@ -522,17 +609,14 @@ class Database {
     }
     this._fastSaveRequested = delayMs < 100;
 
-    // Debounce the save (3.5s normal batching, or ~25ms for critical security state when idle)
     this.saveTimeout = setTimeout(async () => {
       this.saveTimeout = null;
       this._fastSaveRequested = false;
-      // Combat Priority Shield: Avoid synchronous main-thread JSON.stringify blocking gateway packets mid-raid
       if (this.attackStateChecker?.() && deferCount < 6) {
         this.save(deferCount + 1);
         return;
       }
       if (this.isSaving) {
-        // If a save is currently writing to disk, try again next tick
         this.save();
         return;
       }
@@ -542,22 +626,11 @@ class Database {
       const startFlushEpoch = this._flushEpoch;
 
       try {
-        // Native C++ JSON.stringify first (~3x faster than callback replacer), replacer fallback only for BigInts/circulars
-        let dataStr;
-        try {
-          dataStr = JSON.stringify(this.cache);
-        } catch {
-          const replacer = (key, value) => {
-            if (typeof value === 'bigint') return value.toString();
-            if (value && typeof value === 'object' && value.client) return undefined;
-            return value;
-          };
-          dataStr = JSON.stringify(this.cache, replacer);
-        }
+        // Persist ONLY lean operational core (<1.7MB vs 20.3MB) so hot writes never stall the event loop
+        const dataStr = serializeSafeJson(extractCoreCache(this.cache));
         const tmpFile = `${DB_FILE}.${process.pid}.${++this._writeSeq}.tmp`;
         await fs.promises.writeFile(tmpFile, dataStr, 'utf8');
         if (this._flushEpoch !== startFlushEpoch) {
-          // A newer synchronous flushSync() happened while async stringify/write was running; discard stale write
           await fs.promises.unlink(tmpFile).catch(() => {});
           return;
         }
@@ -567,15 +640,81 @@ class Database {
           await fs.promises.writeFile(DB_FILE, dataStr, 'utf8');
           await fs.promises.unlink(tmpFile).catch(() => {});
         }
-        // Continuously stream updates to MongoDB Cloud
         triggerMongoSave(this);
       } catch (error) {
         console.error('Error saving database:', error);
       } finally {
         this.isSaving = false;
-        if (this.needsSave) this.save(); // Process any changes that happened during the async write
+        if (this.needsSave) this.save();
       }
     }, delayMs);
+  }
+
+  saveSnapshots(delayMs = 4500) {
+    this._snapshotsDirty = true;
+    this._needsSnapshotsSave = true;
+    if (this._snapshotsTimeout) return;
+    this._snapshotsTimeout = setTimeout(async () => {
+      this._snapshotsTimeout = null;
+      if (this.attackStateChecker?.()) {
+        this.saveSnapshots(8000);
+        return;
+      }
+      if (this._isSavingSnapshots) {
+        this.saveSnapshots(delayMs);
+        return;
+      }
+      this._isSavingSnapshots = true;
+      this._needsSnapshotsSave = false;
+      const startEpoch = this._snapshotsFlushEpoch;
+      try {
+        const snapStr = serializeSafeJson(extractColdSnapshots(this.cache));
+        const tmpFile = `${SNAPSHOTS_FILE}.${process.pid}.${++this._snapshotsSeq}.tmp`;
+        await fs.promises.writeFile(tmpFile, snapStr, 'utf8');
+        if (this._snapshotsFlushEpoch !== startEpoch) {
+          await fs.promises.unlink(tmpFile).catch(() => {});
+          return;
+        }
+        try {
+          await fs.promises.rename(tmpFile, SNAPSHOTS_FILE);
+        } catch {
+          await fs.promises.writeFile(SNAPSHOTS_FILE, snapStr, 'utf8');
+          await fs.promises.unlink(tmpFile).catch(() => {});
+        }
+        this._snapshotsDirty = false;
+      } catch (err) {
+        console.error('[Database] Snapshot save error:', err?.message || err);
+      } finally {
+        this._isSavingSnapshots = false;
+        if (this._needsSnapshotsSave) this.saveSnapshots(delayMs);
+      }
+    }, delayMs);
+    this._snapshotsTimeout.unref?.();
+  }
+
+  flushSnapshotsSync() {
+    if (this._snapshotsTimeout) {
+      clearTimeout(this._snapshotsTimeout);
+      this._snapshotsTimeout = null;
+    }
+    this._needsSnapshotsSave = false;
+    this._snapshotsFlushEpoch += 1;
+    try {
+      const snapStr = serializeSafeJson(extractColdSnapshots(this.cache));
+      const tmpFile = `${SNAPSHOTS_FILE}.${process.pid}.${++this._snapshotsSeq}.tmp`;
+      fs.writeFileSync(tmpFile, snapStr, 'utf8');
+      try {
+        fs.renameSync(tmpFile, SNAPSHOTS_FILE);
+      } catch {
+        fs.writeFileSync(SNAPSHOTS_FILE, snapStr, 'utf8');
+        try { fs.unlinkSync(tmpFile); } catch {}
+      }
+      this._snapshotsDirty = false;
+      return true;
+    } catch (error) {
+      console.error('[Database] flushSnapshotsSync error:', error);
+      return false;
+    }
   }
 
   /**
@@ -610,8 +749,8 @@ class Database {
   }
 
   /**
-   * Synchronously flushes in-memory cache to disk immediately.
-   * Safe against BigInts and circular references. Compact output (0 whitespace bloat).
+   * Synchronously flushes lean live core cache to disk immediately (and snapshots if dirty).
+   * Safe against BigInts and circular references.
    */
   flushSync() {
     if (this.saveTimeout) {
@@ -621,13 +760,9 @@ class Database {
     this._fastSaveRequested = false;
     this.needsSave = false;
     this._flushEpoch += 1;
+    this._coreDirtySinceSnapshot = true;
     try {
-      const replacer = (key, value) => {
-        if (typeof value === 'bigint') return value.toString();
-        if (value && typeof value === 'object' && value.client) return undefined;
-        return value;
-      };
-      const dataStr = JSON.stringify(this.cache, replacer);
+      const dataStr = serializeSafeJson(extractCoreCache(this.cache));
       const tmpFile = `${DB_FILE}.${process.pid}.${++this._writeSeq}.tmp`;
       fs.writeFileSync(tmpFile, dataStr, 'utf8');
       try {
@@ -635,6 +770,9 @@ class Database {
       } catch {
         fs.writeFileSync(DB_FILE, dataStr, 'utf8');
         try { fs.unlinkSync(tmpFile); } catch {}
+      }
+      if (this._snapshotsDirty) {
+        this.flushSnapshotsSync();
       }
       triggerMongoSave(this);
       return true;
@@ -741,16 +879,7 @@ class Database {
           enabled: false,
           defaultChannelId: null,
           categoryId: null,
-          modules: {
-            bans: { enabled: true, channelId: null },
-            kicks: { enabled: true, channelId: null },
-            leaves: { enabled: true, channelId: null },
-            joins: { enabled: true, channelId: null },
-            msgDeletes: { enabled: true, channelId: null },
-            msgEdits: { enabled: true, channelId: null },
-            channels: { enabled: true, channelId: null },
-            roles: { enabled: true, channelId: null }
-          }
+          modules: Object.fromEntries(ALL_SERVER_LOG_MODULES.map(k => [k, { enabled: true, channelId: null }]))
         },
         autonick: {
           enabled: false,
@@ -776,7 +905,9 @@ class Database {
         dualKey: {
           enabled: false,
           protectedCommands: ['unbanall', 'emergency', 'wipeemojis', 'lockdown', 'nuke']
-        }
+        },
+        vcStatusEnabled: true,
+        customBotVcStatus: null
       };
       this.save();
     } else {
@@ -921,24 +1052,28 @@ class Database {
       if (cfg.allowedLinks === undefined) { cfg.allowedLinks = []; updated = true; }
       if (cfg.accentColor === undefined) { cfg.accentColor = null; updated = true; }
       if (cfg.rrDmsEnabled === undefined) { cfg.rrDmsEnabled = true; updated = true; }
-      if (cfg.serverLogs === undefined) { 
+      if (cfg.serverLogs === undefined) {
         cfg.serverLogs = {
           enabled: false,
           defaultChannelId: null,
           categoryId: null,
-          modules: {
-            bans: { enabled: true, channelId: null },
-            kicks: { enabled: true, channelId: null },
-            leaves: { enabled: true, channelId: null },
-            joins: { enabled: true, channelId: null },
-            msgDeletes: { enabled: true, channelId: null },
-            msgEdits: { enabled: true, channelId: null },
-            channels: { enabled: true, channelId: null },
-            roles: { enabled: true, channelId: null }
+          modules: Object.fromEntries(ALL_SERVER_LOG_MODULES.map(k => [k, { enabled: true, channelId: null }]))
+        };
+        updated = true;
+      } else {
+        if (!cfg.serverLogs.modules || typeof cfg.serverLogs.modules !== 'object') {
+          cfg.serverLogs.modules = {};
+          updated = true;
+        }
+        for (const modKey of ALL_SERVER_LOG_MODULES) {
+          if (!cfg.serverLogs.modules[modKey] || typeof cfg.serverLogs.modules[modKey] !== 'object') {
+            cfg.serverLogs.modules[modKey] = { enabled: true, channelId: null };
+            updated = true;
           }
-        }; 
-        updated = true; 
+        }
       }
+      if (cfg.vcStatusEnabled === undefined) { cfg.vcStatusEnabled = true; updated = true; }
+      if (cfg.customBotVcStatus === undefined) { cfg.customBotVcStatus = null; updated = true; }
       if (cfg.musicChannelId === undefined) { cfg.musicChannelId = null; updated = true; }
       if (cfg.musicMessageId === undefined) { cfg.musicMessageId = null; updated = true; }
       if (cfg.musicCoverImage === undefined) { cfg.musicCoverImage = null; updated = true; }
@@ -1076,15 +1211,19 @@ class Database {
       restUpdates.firewallRoleId !== undefined ||
       restUpdates.unbypassableRoleId !== undefined ||
       restUpdates.athenaUnbypassableRoleId !== undefined ||
-      restUpdates.suppressedVoiceUsers !== undefined
+      restUpdates.suppressedVoiceUsers !== undefined ||
+      restUpdates.serverLogs !== undefined ||
+      restUpdates.inviteChannelId !== undefined ||
+      restUpdates.voiceLogChannel !== undefined ||
+      restUpdates.logChannel !== undefined ||
+      restUpdates.securityLogChannelId !== undefined ||
+      restUpdates.globalActionLogChannel !== undefined ||
+      restUpdates.vcStatusEnabled !== undefined ||
+      restUpdates.customBotVcStatus !== undefined
     );
 
     if (isCriticalSecurityUpdate) {
-      if (this.attackStateChecker?.()) {
-        this.saveCritical();
-      } else {
-        this.flushSync();
-      }
+      this.saveCritical();
       import('./utils/mongoSync.js').then((m) => m.syncGuildConfigToMongoNow?.(this, guildId)).catch(() => null);
     } else {
       this.save();
@@ -2052,6 +2191,7 @@ class Database {
     this.cache.backups[backupId] = data;
     this.cache.guildBackupMap[data.guildId] = backupId;
     this.save();
+    this.saveSnapshots();
   }
 
   getBackup(backupId) {
@@ -2069,6 +2209,7 @@ class Database {
       delete this.cache.guildBackupMap[backup.guildId];
       delete this.cache.backups[backupId];
       this.save();
+      this.saveSnapshots();
       return true;
     }
     return false;
@@ -2540,6 +2681,12 @@ class Database {
   setJtcTextChannel(channelId, textChannelId) {
     if (!this.cache.jtcChannels?.[channelId]) return;
     this.cache.jtcChannels[channelId].textChannelId = textChannelId;
+    this.save();
+  }
+
+  setJtcCustomStatus(channelId, enabled = true) {
+    if (!this.cache.jtcChannels?.[channelId]) return;
+    this.cache.jtcChannels[channelId].customStatus = Boolean(enabled);
     this.save();
   }
 
@@ -3294,7 +3441,7 @@ class Database {
       };
     }
     this._touchDomain('stickyMessages');
-    this.flushSync();
+    this.saveCritical();
     return true;
   }
 
@@ -3305,7 +3452,7 @@ class Database {
       this.cache.stickyMessages[guildId][channelId].footerText = footerText;
       this.cache.stickyMessages[guildId][channelId].lastSentAt = 0;
       this._touchDomain('stickyMessages');
-      this.flushSync();
+      this.saveCritical();
       return true;
     }
     return false;
@@ -3320,7 +3467,7 @@ class Database {
         delete this.cache.stickyMessages[guildId];
       }
       this._touchDomain('stickyMessages');
-      this.flushSync();
+      this.saveCritical();
       return true;
     }
     return false;
@@ -3334,7 +3481,7 @@ class Database {
     }));
     delete this.cache.stickyMessages[guildId];
     this._touchDomain('stickyMessages');
-    this.flushSync();
+    this.saveCritical();
     return removedEntries;
   }
 
@@ -4233,7 +4380,7 @@ class Database {
     const config = this.getCounting(guildId);
     this.cache.counting[guildId] = { ...config, ...data };
     this._touchDomain(`counting:${guildId}`);
-    this.flushSync();
+    this.saveCritical();
     import('./utils/mongoSync.js').then((m) => m.syncCountingToMongoNow?.(this, guildId)).catch(() => null);
     return this.cache.counting[guildId];
   }
@@ -4244,7 +4391,7 @@ class Database {
     config.lastUserId = null;
     config.lastMessageId = null;
     this._touchDomain(`counting:${guildId}`);
-    this.flushSync();
+    this.saveCritical();
     import('./utils/mongoSync.js').then((m) => m.syncCountingToMongoNow?.(this, guildId)).catch(() => null);
     return config;
   }
@@ -4270,8 +4417,7 @@ class Database {
     const eco = this.getUserEconomy(guildId, userId);
     this.cache.economy[guildId][userId] = { ...eco, ...data };
     this._touchDomain(`economy:${guildId}`);
-    if (this.attackStateChecker?.()) this.saveCritical();
-    else this.flushSync();
+    this.saveCritical();
     return this.cache.economy[guildId][userId];
   }
 
@@ -4279,8 +4425,7 @@ class Database {
     const eco = this.getUserEconomy(guildId, userId);
     eco.wallet = Math.max(0, (eco.wallet || 0) + Number(amount));
     this._touchDomain(`economy:${guildId}`);
-    if (this.attackStateChecker?.()) this.saveCritical();
-    else this.flushSync();
+    this.saveCritical();
     return eco.wallet;
   }
 
@@ -4289,8 +4434,7 @@ class Database {
     if ((eco.wallet || 0) < amount) return false;
     eco.wallet -= Number(amount);
     this._touchDomain(`economy:${guildId}`);
-    if (this.attackStateChecker?.()) this.saveCritical();
-    else this.flushSync();
+    this.saveCritical();
     return true;
   }
 
@@ -4686,7 +4830,7 @@ class Database {
     if (this.cache.timeMachineSnapshots[guildId].length > 100) {
       this.cache.timeMachineSnapshots[guildId] = this.cache.timeMachineSnapshots[guildId].slice(0, 100);
     }
-    this.save();
+    this.saveSnapshots();
     return record;
   }
 
@@ -4705,7 +4849,7 @@ class Database {
     if (!guildId || !this.cache.timeMachineSnapshots) return false;
     const initial = this.cache.timeMachineSnapshots[guildId] || [];
     this.cache.timeMachineSnapshots[guildId] = initial.filter(s => s.id !== snapshotId);
-    this.save();
+    this.saveSnapshots();
     return true;
   }
 
@@ -4772,7 +4916,7 @@ class Database {
       this.cache.serverSnapshots[guildId] = this.cache.serverSnapshots[guildId].slice(0, maxLimit);
     }
 
-    this.save();
+    this.saveSnapshots();
     return record;
   }
 
@@ -4786,7 +4930,7 @@ class Database {
       }
     }
     if (pruned > 0) {
-      this.save();
+      this.saveSnapshots();
     }
     return pruned;
   }
@@ -4827,7 +4971,7 @@ class Database {
     if (!guildId || !this.cache.serverSnapshots) return false;
     const initial = this.cache.serverSnapshots[guildId] || [];
     this.cache.serverSnapshots[guildId] = initial.filter(s => s.id !== snapshotId);
-    this.save();
+    this.saveSnapshots();
     return true;
   }
 
@@ -4988,7 +5132,7 @@ class Database {
     if (!guildId || !snapshotObj) return;
     if (!this.cache.infraSnapshots) this.cache.infraSnapshots = {};
     this.cache.infraSnapshots[guildId] = snapshotObj;
-    this.save();
+    this.saveSnapshots();
   }
 
   getInfraSnapshot(guildId) {
@@ -5756,7 +5900,7 @@ class Database {
     if (totalCoins > 0) {
       this.addWallet(guildId, userId, totalCoins);
     }
-    this.flushSync();
+    this.saveCritical();
     return { soldCount, totalCoins, soldDetails };
   }
 
@@ -5779,7 +5923,7 @@ class Database {
     if (intensive) entry.bond = Math.min(100, (entry.bond || 0) + 4);
     const lvlRes = this._applyPetXp(entry, gainedXp);
     z.points += lvlRes.leveledUp ? 45 : 15;
-    this.flushSync();
+    this.saveCritical();
     return {
       ok: true,
       name: key,
@@ -5814,7 +5958,7 @@ class Database {
     const gainedXp = 25 * qty;
     const lvlRes = this._applyPetXp(entry, gainedXp);
     z.points += 12 * qty;
-    this.flushSync();
+    this.saveCritical();
     return {
       ok: true,
       name: key,
@@ -5842,7 +5986,7 @@ class Database {
       .slice(0, 24);
     const isClear = ['clear', 'reset', 'none', 'off'].includes(cleaned.toLowerCase());
     z.animals[key].nickname = (isClear || !cleaned) ? null : cleaned;
-    this.flushSync();
+    this.saveCritical();
     return {
       ok: true,
       name: key,
@@ -5855,7 +5999,7 @@ class Database {
     const z = this.getUserZoo(guildId, userId);
     if (!Array.isArray(petQueries) || petQueries.length === 0 || (petQueries.length === 1 && String(petQueries[0]).toLowerCase() === 'auto')) {
       z.team = [];
-      this.flushSync();
+      this.saveCritical();
       return { ok: true, mode: 'auto', ...this.getZooBattleSquad(guildId, userId) };
     }
 
@@ -5870,7 +6014,7 @@ class Database {
       return { ok: false, reason: 'none_matched', unresolved };
     }
     z.team = picked;
-    this.flushSync();
+    this.saveCritical();
     return { ok: true, mode: 'custom', unresolved, ...this.getZooBattleSquad(guildId, userId) };
   }
 
@@ -5885,7 +6029,7 @@ class Database {
       const res = this._applyPetXp(entry, xpGain);
       if (res.leveledUp) leveled.push({ name: member.name, emoji: entry.emoji || '🐾', newLevel: res.newLevel });
     }
-    if (squad.length > 0) this.flushSync();
+    if (squad.length > 0) this.saveCritical();
     return leveled;
   }
 
@@ -5959,7 +6103,7 @@ class Database {
     const uid = String(userId);
     lot.tickets[uid] = (Number(lot.tickets[uid]) || 0) + bet;
     lot.pot += bet;
-    this.flushSync();
+    this.saveCritical();
     return { ok: true, pot: lot.pot, userTickets: lot.tickets[uid], totalTickets: Object.values(lot.tickets).reduce((a, b) => a + b, 0) };
   }
 
@@ -5985,7 +6129,7 @@ class Database {
       lot.draws += 1;
       lot.pot = 0;
       lot.tickets = {};
-      this.flushSync();
+      this.saveCritical();
       return { ok: true, solo: true, won: wonSolo, winnerId, payout: actualPay, totalWeight };
     }
 
@@ -6005,7 +6149,7 @@ class Database {
     lot.draws += 1;
     lot.pot = 0;
     lot.tickets = {};
-    this.flushSync();
+    this.saveCritical();
     return { ok: true, solo: false, won: true, winnerId, payout: totalPayout, entrants: entries.length, totalWeight };
   }
 

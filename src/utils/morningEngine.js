@@ -317,20 +317,26 @@ export async function checkAndDispatchAllMorningMessages(client) {
 }
 
 let isBroadcasterStarted = false;
+let isMorningSweepRunning = false;
 
 /**
- * Starts the background morning ticker (checks every 30 seconds)
+ * Starts the background morning ticker (non-overlapping 60s sweep)
  */
 export function startMorningBroadcaster(client) {
   if (isBroadcasterStarted) return;
   isBroadcasterStarted = true;
 
-  console.log('[MorningEngine] Morning Thought Broadcaster daemon initialized (60s sweep).');
-  // Initial check
-  checkAndDispatchAllMorningMessages(client).catch(() => null);
+  const runSweep = async () => {
+    if (isMorningSweepRunning) return;
+    isMorningSweepRunning = true;
+    try {
+      await checkAndDispatchAllMorningMessages(client);
+    } catch {}
+    finally { isMorningSweepRunning = false; }
+  };
 
-  // Periodic 60-second sweep
-  setInterval(() => {
-    checkAndDispatchAllMorningMessages(client).catch(() => null);
-  }, 60 * 1000);
+  console.log('[MorningEngine] Morning Thought Broadcaster daemon initialized (60s sweep).');
+  runSweep();
+
+  setInterval(runSweep, 60 * 1000).unref?.();
 }

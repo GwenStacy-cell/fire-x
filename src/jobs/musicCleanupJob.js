@@ -2,8 +2,11 @@ import { CronJob } from 'cron';
 import db from '../database.js';
 
 export function startMusicCleanupJob(client) {
-  // Run every 5 minutes
+  let isCleanupRunning = false;
+  // Run every 5 minutes (non-overlapping)
   const job = new CronJob('*/5 * * * *', async () => {
+    if (isCleanupRunning) return;
+    isCleanupRunning = true;
     try {
       const guilds = Object.keys(db.cache.guilds || {});
       for (const guildId of guilds) {
@@ -49,6 +52,8 @@ export function startMusicCleanupJob(client) {
       }
     } catch (error) {
       console.error('[MusicCleanupJob] Error:', error);
+    } finally {
+      isCleanupRunning = false;
     }
   });
 

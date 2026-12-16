@@ -7,10 +7,10 @@ const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.
 const VIDEO_EXTS = new Set(['.mp4', '.mov', '.webm', '.mkv', '.avi', '.m4v']);
 
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
-const MAX_PRECACHE_FILE_BYTES = 9_500_000; // ~9.5 MB (safe under Discord standard 10 MB cap)
-const MAX_TOTAL_CACHE_BYTES = 40 * 1024 * 1024; // 40 MB global memory budget
-const FETCH_TIMEOUT_MS = 6000;
-const INFLIGHT_WAIT_CAP_MS = 4000;
+const MAX_PRECACHE_FILE_BYTES = 4_000_000; // ~4 MB per eager message download to keep hot chat light
+const MAX_TOTAL_CACHE_BYTES = 24 * 1024 * 1024; // 24 MB global memory budget
+const FETCH_TIMEOUT_MS = 3500;
+const INFLIGHT_WAIT_CAP_MS = 2000;
 
 // Map<messageId, { createdAt, totalBufferBytes, items: Array<CachedMediaEntry> }>
 const mediaCache = new Map();

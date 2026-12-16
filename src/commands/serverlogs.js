@@ -22,14 +22,19 @@ import { buildServerLogEmbed, logServerEvent } from '../utils/serverLogger.js';
 import { markRestorationQueued } from '../utils/antinuke.js';
 
 export const LOG_MODULES = [
+  { id: 'joins', name: 'Member Joins', desc: 'New member arrivals, account age, and member counts' },
+  { id: 'leaves', name: 'Member Leaves', desc: 'Voluntary server departures' },
+  { id: 'kicks', name: 'Member Kicks', desc: 'Moderation kicks with executor and reason' },
+  { id: 'bans', name: 'Moderation & Bans', desc: 'Member bans, unbans, and security purges' },
+  { id: 'msgDeletes', name: 'Message Deletes & Ghost Pings', desc: 'Deleted messages, saved attachments, and ghost pings' },
+  { id: 'msgEdits', name: 'Message Edits', desc: 'Before/after diffs on edited messages' },
+  { id: 'invites', name: 'Invites & Vanity', desc: 'Server invite creations, deletions, and vanity updates' },
   { id: 'channels', name: 'Channel Events', desc: 'Create, delete, update, and permission modifications' },
-  { id: 'voice', name: 'Voice Status Subtitles', desc: 'Live voice channel activity status updates and moves' },
+  { id: 'voice', name: 'Voice & VC Statuses', desc: 'Voice channel joins, leaves, moves, and VC statuses' },
   { id: 'roles', name: 'Role & Perm Events', desc: 'Role create, delete, color, and permission diffs' },
   { id: 'server', name: 'Server Identity Events', desc: 'Server name, icon, banner, and security modifications' },
   { id: 'emojis', name: 'Emoji & Stickers', desc: 'Custom emoji and sticker additions and removals' },
-  { id: 'webhooks', name: 'Webhooks & Integrations', desc: 'Webhook creations, updates, and token modifications' },
-  { id: 'invites', name: 'Invites & Vanity', desc: 'Server invite creations, deletions, and vanity status' },
-  { id: 'bans', name: 'Moderation & Bans', desc: 'Member bans, unbans, kicks, and security purges' }
+  { id: 'webhooks', name: 'Webhooks & Integrations', desc: 'Webhook creations, updates, and token modifications' }
 ];
 
 /**
@@ -164,7 +169,8 @@ export function buildServerLogsPanel(guild, note = null) {
   const config = db.getGuildConfig(guild.id);
   const sl = config.serverLogs || { enabled: false, defaultChannelId: null, categoryId: null, modules: {} };
 
-  const isEnabled = Boolean(sl.enabled && sl.defaultChannelId);
+  const activeOverrideCount = LOG_MODULES.filter(m => sl.modules?.[m.id]?.enabled !== false && Boolean(sl.modules?.[m.id]?.channelId)).length;
+  const isEnabled = Boolean(sl.enabled && (sl.defaultChannelId || activeOverrideCount > 0));
   const defaultChannelLink = sl.defaultChannelId 
     ? formatChannelLink(sl.defaultChannelId, guild) 
     : '`None (Not Configured)`';
@@ -176,9 +182,11 @@ export function buildServerLogsPanel(guild, note = null) {
 
   const modulesList = LOG_MODULES.map(m => {
     const mCfg = sl.modules?.[m.id];
-    const isModActive = (mCfg?.enabled !== false) && isEnabled;
+    const resolvedChId = mCfg?.channelId || (sl.enabled ? sl.defaultChannelId : null);
+    const isModActive = (mCfg?.enabled !== false) && Boolean(resolvedChId);
     const statusPill = isModActive ? '`Active`' : '`Disabled`';
-    return `> ${BULLET_EMOJI} **${m.name}:** ${statusPill} — ${m.desc}`;
+    const overrideNote = mCfg?.channelId ? ` (${formatChannelLink(mCfg.channelId, guild)})` : '';
+    return `> ${BULLET_EMOJI} **${m.name}:** ${statusPill}${overrideNote} — ${m.desc}`;
   }).join('\n');
 
   const row = new ActionRowBuilder().addComponents(
@@ -204,7 +212,6 @@ export function buildServerLogsPanel(guild, note = null) {
 
   const container = {
     type: 17,
-    accent_color: isEnabled ? 0x43B581 : 0x5865F2,
     components: [
       {
         type: 10,
@@ -215,14 +222,15 @@ export function buildServerLogsPanel(guild, note = null) {
         type: 10,
         content:
           noteText +
-          `> -# ${UPTIME_EMOJI} **Master Switch:** \`${sl.enabled ? 'Active & Logging' : 'Disabled'}\`\n` +
-          `> -# ${BULLET_EMOJI} **Log Channel:** ${defaultChannelLink}\n` +
+          `> -# ${UPTIME_EMOJI} **Master Switch:** \`${isEnabled ? 'Active & Logging' : 'Disabled'}\`\n` +
+          `> -# ${BULLET_EMOJI} **Default Log Channel:** ${defaultChannelLink}\n` +
           `> -# ${BULLET_EMOJI} **Logs Category:** ${categoryLink}\n\n` +
-          `> -# **__Monitored Modification Suites:__**\n` +
+          `> -# **__Monitored Logging Modules:__**\n` +
           modulesList +
           `\n\n> -# **__Commands & Usage:__**\n` +
-          `> ${BULLET_EMOJI} \`!serverlogs setup\` — Automatically deploy \`Logs\` & \`server-logs\`.\n` +
-          `> ${BULLET_EMOJI} \`!serverlogs bind <#channel>\` — Bind an existing text channel for logs.\n` +
+          `> ${BULLET_EMOJI} \`!serverlogs setup\` — Auto-deploy \`Logs\` & \`server-logs\` for all events.\n` +
+          `> ${BULLET_EMOJI} \`!serverlogs bind <#channel>\` — Bind an existing channel for all server logs.\n` +
+          `> ${BULLET_EMOJI} \`!serverlogs module <name> <#channel|on|off>\` — Route or toggle any module (e.g. \`leaves\`, \`invites\`, \`msgDeletes\`).\n` +
           `> ${BULLET_EMOJI} \`!serverlogs test\` — Dispatch an immediate test verification embed.\n` +
           `> ${BULLET_EMOJI} \`!serverlogs disable\` — Toggle off or unbind logging.`
       },
@@ -417,6 +425,49 @@ export const commands = [
         sl.enabled = false;
         db.updateGuildConfig(message.guild.id, { serverLogs: sl });
         return message.reply(cv2.success(`Logging Disabled | ${TICK_EMOJI}`, 'Server modification logging has been turned off.'));
+      }
+
+      // 5. Module Override: !serverlogs module <name> <#channel|on|off|clear>
+      if (sub === 'module' || sub === 'mod') {
+        const rawMod = args[1]?.toLowerCase();
+        const modMatch = LOG_MODULES.find(m => m.id.toLowerCase() === rawMod);
+        if (!modMatch) {
+          return message.reply(cv2.warn(`Invalid Module | ${WARN_EMOJI}`, `Available modules:\n${LOG_MODULES.map(m => `\`${m.id}\``).join(', ')}`));
+        }
+        const optArg = args[2]?.toLowerCase();
+        const mentionedCh = message.mentions.channels.first() ||
+          (optArg && /^\d{17,21}$/.test(optArg.replace(/[^0-9]/g, ''))
+            ? (message.guild.channels.cache.get(optArg.replace(/[^0-9]/g, '')) || await message.guild.channels.fetch(optArg.replace(/[^0-9]/g, '')).catch(() => null))
+            : null);
+
+        const config = db.getGuildConfig(message.guild.id);
+        const sl = config.serverLogs || { enabled: true, defaultChannelId: null, categoryId: null, modules: {} };
+        if (!sl.modules || typeof sl.modules !== 'object') sl.modules = {};
+        if (!sl.modules[modMatch.id]) sl.modules[modMatch.id] = { enabled: true, channelId: null };
+
+        if (mentionedCh && mentionedCh.isTextBased()) {
+          sl.modules[modMatch.id].channelId = mentionedCh.id;
+          sl.modules[modMatch.id].enabled = true;
+          sl.enabled = true;
+          db.updateGuildConfig(message.guild.id, { serverLogs: sl });
+          return message.reply(cv2.success(`Module Channel Bound | ${TICK_EMOJI}`, `**${modMatch.name}** (\`${modMatch.id}\`) will now log to ${formatChannelLink(mentionedCh, message.guild)}.`));
+        }
+        if (optArg === 'on' || optArg === 'enable') {
+          sl.modules[modMatch.id].enabled = true;
+          db.updateGuildConfig(message.guild.id, { serverLogs: sl });
+          return message.reply(cv2.success(`Module Enabled | ${TICK_EMOJI}`, `**${modMatch.name}** (\`${modMatch.id}\`) is now enabled.`));
+        }
+        if (optArg === 'off' || optArg === 'disable') {
+          sl.modules[modMatch.id].enabled = false;
+          db.updateGuildConfig(message.guild.id, { serverLogs: sl });
+          return message.reply(cv2.success(`Module Disabled | ${TICK_EMOJI}`, `**${modMatch.name}** (\`${modMatch.id}\`) has been disabled.`));
+        }
+        if (optArg === 'clear' || optArg === 'reset') {
+          sl.modules[modMatch.id].channelId = null;
+          db.updateGuildConfig(message.guild.id, { serverLogs: sl });
+          return message.reply(cv2.success(`Override Cleared | ${TICK_EMOJI}`, `**${modMatch.name}** (\`${modMatch.id}\`) reset to use the default server log channel.`));
+        }
+        return message.reply(cv2.warn(`Usage | ${WARN_EMOJI}`, `Use \`!serverlogs module ${modMatch.id} <#channel | on | off | clear>\`.`));
       }
 
       // Default: Display interactive panel

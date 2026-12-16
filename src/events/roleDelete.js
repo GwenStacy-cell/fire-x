@@ -6,7 +6,9 @@ import {
   markRestorationQueued, 
   executeIntelligentRoleRepair,
   getRecentAuditEntry,
-  isGuildUnderAttack
+  isGuildUnderAttack,
+  removeRoleFromSnapshot,
+  triggerSnapshotSync
 } from '../utils/antinuke.js';
 import db from '../database.js';
 import { buildServerLogEmbed, logServerEvent, getAuditExecutorAndReason, isServerLogModuleEnabled } from '../utils/serverLogger.js';
@@ -51,26 +53,36 @@ export default {
 
     if (config.honeypotRoleId && role.id === config.honeypotRoleId) {
       config.honeypotRoleId = null;
-      db.save();
+      db.saveCritical();
     }
 
-    if (role.managed) return;
+    if (role.managed) {
+      removeRoleFromSnapshot(role.guild.id, role.id);
+      return;
+    }
+
+    if (!config?.securityEnabled || !config?.antiNukeEnabled) {
+      removeRoleFromSnapshot(role.guild.id, role.id);
+      if (config?.securityEnabled || db.getInfraSnapshot?.(role.guild.id)) {
+        triggerSnapshotSync(role.guild, 5_000);
+      }
+    }
 
     // ⚡ STEP 1: Cache rich camelCase role metadata FIRST (even if Wiretap already queued ID)
     cacheDeletedItem(role.id, role);
 
-    // ⚡ STEP 2: Synchronous Deduplication Lock
-    if (isRestorationHandled(role.id)) return;
-    markRestorationQueued(role.id);
+    // ⚡ STEP 2 & 3: Synchronous Deduplication Lock for Anti-Nuke strike (still logs to server logs below)
+    if (!isRestorationHandled(role.id)) {
+      markRestorationQueued(role.id);
 
-    // ⚡ STEP 3: Sub-1ms Direct Strike & Intelligent Hierarchy Repair
-    directStrike(
-      role.guild,
-      AuditLogEvent.RoleDelete,
-      'Role Deletion',
-      role.id,
-      () => executeIntelligentRoleRepair(role.guild, role.id, role)
-    ).catch(() => null);
+      directStrike(
+        role.guild,
+        AuditLogEvent.RoleDelete,
+        'Role Deletion',
+        role.id,
+        () => executeIntelligentRoleRepair(role.guild, role.id, role)
+      ).catch(() => null);
+    }
 
     // Non-blocking server logging (Silenced during attacks or when logs disabled)
     (async () => {

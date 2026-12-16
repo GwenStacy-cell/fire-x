@@ -1246,6 +1246,7 @@ export async function handleJtcModal(interaction) {
     if (!status.startsWith('<a:') && !status.startsWith('<:') && !status.startsWith('http')) {
       status = `${PACHA_ARROW} ${status}`.substring(0, 500);
     }
+    db.setJtcCustomStatus?.(vcChannel.id, true);
     await setVoiceChannelStatus(interaction.client, vcChannel.id, status);
     return interaction.reply(cv2.e.success(
       `Status Configured | ${TICK_EMOJI}`,

@@ -9,6 +9,28 @@ export default {
   async execute(channel) {
     if (!channel.guild) return;
     const guild = channel.guild;
+    // Non-blocking server log entry for webhooks (always logs even without Anti-Nuke or when last webhook was deleted)
+    (async () => {
+      try {
+        if (!isServerLogModuleEnabled(guild.id, 'webhooks')) return;
+        const { executor, reason } = await getAuditExecutorAndReason(guild, AuditLogEvent.WebhookCreate, null);
+        const executorStr = executor ? `${formatUserLink(executor, guild)} (\`${executor.id}\`)` : 'Unknown';
+
+        const whEmbed = buildServerLogEmbed({
+          title: 'Webhook updated',
+          color: '#5865F2',
+          attributes: {
+            'Channel': formatChannelLink(channel.id, guild),
+            'Channel ID': `\`${channel.id}\``,
+            'Executor': executorStr,
+            'Reason': reason
+          },
+          client: guild.client
+        });
+        await logServerEvent(guild, 'webhooks', whEmbed);
+      } catch {}
+    })().catch(() => null);
+
     const config = db.getGuildConfig(guild.id);
     if (!config?.securityEnabled || !config?.antiNukeEnabled) return;
     if (config?.antinukeModules?.antiWebhooks === false) return;
@@ -86,27 +108,5 @@ export default {
     } catch (err) {
       console.error('[Antinuke] Webhook Wiretap error:', err);
     }
-
-    // Non-blocking server log entry for webhooks
-    (async () => {
-      try {
-        if (!isServerLogModuleEnabled(guild.id, 'webhooks')) return;
-        const { executor, reason } = await getAuditExecutorAndReason(guild, AuditLogEvent.WebhookCreate, null);
-        const executorStr = executor ? `${formatUserLink(executor, guild)} (\`${executor.id}\`)` : 'Unknown';
-
-        const whEmbed = buildServerLogEmbed({
-          title: 'Webhook updated',
-          color: '#5865F2',
-          attributes: {
-            'Channel': formatChannelLink(channel.id, guild),
-            'Channel ID': `\`${channel.id}\``,
-            'Executor': executorStr,
-            'Reason': reason
-          },
-          client: guild.client
-        });
-        await logServerEvent(guild, 'webhooks', whEmbed);
-      } catch {}
-    })().catch(() => null);
   }
 };

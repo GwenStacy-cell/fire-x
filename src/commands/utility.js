@@ -4,7 +4,7 @@ import db from '../database.js';
 import cv2 from '../cv2.js';
 import { syncGuildConfigToMongoNow } from '../utils/mongoSync.js';
 import { processMp3Link, processMediaLink } from '../utils/mediaDownloader.js';
-import { isAuthorized, cleanDisplayName, checkCommandClearance, formatUserLink } from '../utils/helpers.js';
+import { isAuthorized, cleanDisplayName, checkCommandClearance, formatUserLink, formatChannelLink } from '../utils/helpers.js';
 import { combatTelemetry, dispatcher } from '../utils/antinuke.js';
 import { generatePingGraph } from '../utils/graph.js';
 import { generateHelpBanner } from '../utils/helpBannerCanvas.js';
@@ -3564,6 +3564,8 @@ export const helpModules = [
   { id: 'tracking', category: 'UTILITIES & INTEGRATIONS', shortLabel: 'Tracking', label: 'Tracking & Logs', emoji: 'tracking', commands: [
     "`!serverlogs / !slogs` - Server Modification & Voice Status Logging panel `[Extra Owner]`",
     "`!serverlogs setup / bind <#ch> / test / disable` - Auto-create or bind `#server-logs` `[Extra Owner]`",
+    "`!serverlogs module <name> <#ch|on|off|clear>` - Route/toggle individual log modules `[Extra Owner]`",
+    "`!vcstatus <on|off|set <text>|clear>` - Toggle auto VC stats or set custom bot VC status `[Extra Owner / VC Perm]`",
     "`!serveroverview / !so` - Statbot 8-panel Server Overview (9 tabs & timeframes) `[Public]`",
     "`!userinfo / !ui / !whois [@user]` - Member profile, perms, badges & telemetry `[Public]`",
     "`!serverinfo / !sinfo / !si` - Server stats, hierarchy & metrics `[Public]`",
@@ -3597,11 +3599,13 @@ export const helpModules = [
     "`!serverstats config <font>` - Change classic counter typography font `[Extra Owner]`",
     "`!serverstats disable` - Wipe statistics channels & `╭・Statistics` category `[Extra Owner]`",
     "`!serverlogs / !slogs` - Server Modification Logging dashboard `[Extra Owner]`",
-    "`!serverlogs setup / create` - Create `╭・Logs` category & `📁・server-logs` channel `[Extra Owner]`",
+    "`!serverlogs setup / create` - Create `Logs` category & `server-logs` channel `[Extra Owner]`",
     "`!serverlogs bind <#channel>` - Bind channel for server modification logs `[Extra Owner]`",
+    "`!serverlogs module <name> <#ch|on|off|clear>` - Route individual log modules `[Extra Owner]`",
     "`!serverlogs test` - Dispatch test log embed `[Extra Owner]`",
     "`!serverlogs disable` - Disable server modification logging `[Extra Owner]`",
     "`!autorole / !autorole-config` - AutoRole & vanity status reward engine `[Extra Owner]`",
+    "`!vcstatus <on|off|set <text>|clear>` - Toggle auto VC stats or set manual/custom bot VC status `[Extra Owner / VC Perm]`",
     "`!autovcstatus / !randomvc [on|off|shuffle]` - Rotate statuses on regular VCs `[Extra Owner]`",
     "`!accent <hex>` - Set server global CV2 accent color `[Extra Owner]`",
     "`!prefix <new_prefix>` - Change server command prefix `[Extra Owner]`",
@@ -4609,65 +4613,191 @@ commands.push({
   }
 });
 
+async function resolveBotVoiceChannelForStatus(guild, cfg) {
+  const vcId = guild.members?.me?.voice?.channelId || cfg?.homeVcId;
+  if (!vcId) return null;
+  const channel = guild.channels.cache.get(vcId) || await guild.channels.fetch(vcId).catch(() => null);
+  return channel && channel.isVoiceBased() ? channel : null;
+}
+
+function canSetCustomBotVcStatus(member, guild, cfg, targetChannel, isOwnerAuth) {
+  if (isOwnerAuth) return true;
+  if (cfg?.vcStatusEnabled !== false) return false;
+  const setVcStatusFlag = PermissionFlagsBits?.SetVoiceChannelStatus;
+  return Boolean(
+    member?.permissions?.has?.(PermissionFlagsBits.Administrator) ||
+    member?.permissions?.has?.(PermissionFlagsBits.ManageChannels) ||
+    member?.permissions?.has?.(PermissionFlagsBits.MoveMembers) ||
+    (setVcStatusFlag && targetChannel?.permissionsFor?.(member)?.has?.(setVcStatusFlag)) ||
+    (setVcStatusFlag && member?.permissions?.has?.(setVcStatusFlag))
+  );
+}
+
 commands.push({
   name: 'vcstatus',
   aliases: ['setvcstatus', 'vcstat', 'vcs'],
-  description: 'Toggle the Voice Channel live status text (Extra Owners only)',
+  description: 'Toggle Athena live VC stats or set your own custom bot VC status',
   type: 1, // CHAT_INPUT
-  default_member_permissions: String(PermissionFlagsBits.Administrator),
   options: [
     {
       name: 'state',
-      description: 'Enable or disable the status updates',
+      description: 'On, Off, Set a custom status, or Clear',
       type: 3, // STRING
       required: true,
       choices: [
-        { name: 'On', value: 'on' },
-        { name: 'Off', value: 'off' }
+        { name: 'On (Auto Rotating Stats)', value: 'on' },
+        { name: 'Off (Stop Auto-Updates)', value: 'off' },
+        { name: 'Set Custom VC Status', value: 'set' },
+        { name: 'Clear Custom VC Status', value: 'clear' }
       ]
+    },
+    {
+      name: 'status',
+      description: 'Custom status text for the bot VC (used with Set)',
+      type: 3, // STRING
+      required: false
     }
   ],
   async executePrefix(message, args) {
-    const { isAuthorized } = await import('../utils/helpers.js');
-    if (!await isAuthorized(message.author, message.guild)) {
-      return message.reply(cv2.danger('Access Denied', 'Only authorized owners can use this.'));
-    }
-    
-    const state = args[0]?.toLowerCase();
-    if (!['on', 'off'].includes(state)) {
-      return message.reply(cv2.warn('Invalid Usage', 'Please specify `on` or `off`. Example: `!vcstatus off`'));
-    }
-    
-    const enabled = state === 'on';
-    db.updateGuildConfig(message.guild.id, { vcStatusEnabled: enabled });
-    
-    const botVcId = message.guild.members.me?.voice?.channelId;
-    if (botVcId) {
-      const { updateBotVcStatus } = await import('../utils/voice.js');
-      const channel = message.guild.channels.cache.get(botVcId);
-      if (channel) await updateBotVcStatus(channel);
-    }
-    
-    return message.reply(cv2.success('Config Updated', `Voice Channel status updates have been turned **${state.toUpperCase()}**.`));
-  },
-  async executeSlash(interaction) {
-    const { isAuthorized } = await import('../utils/helpers.js');
-    if (!await isAuthorized(interaction.user, interaction.guild)) {
-      return interaction.reply(cv2.danger('Access Denied', 'Only authorized owners can use this.'));
+    const guild = message.guild;
+    const cfg = db.getGuildConfig(guild.id) || {};
+    const prefix = cfg.prefix || '!';
+    const isOwnerAuth = await isAuthorized(message.author, guild);
+
+    if (!args || args.length === 0) {
+      const targetCh = await resolveBotVoiceChannelForStatus(guild, cfg);
+      const canCustomize = canSetCustomBotVcStatus(message.member, guild, cfg, targetCh, isOwnerAuth);
+      if (!canCustomize) {
+        return message.reply(cv2.danger(`Access Denied | ${WRONG_EMOJI}`, 'Only Extra Owners (or VC-permitted users once `!vcstatus off` is enabled) can manage this.'));
+      }
+      const modeLabel = cfg.vcStatusEnabled === false ? '`Off (Manual / Custom Enabled)`' : '`On (Auto Rotating Stats)`';
+      const botVcLabel = targetCh ? formatChannelLink(targetCh, guild) : '`Not Connected`';
+      return message.reply(cv2.info(
+        `Bot VC Status | ${TICK_EMOJI}`,
+        `${BULLET_EMOJI} **Mode:** ${modeLabel}\n` +
+        `${BULLET_EMOJI} **Bot VC:** ${botVcLabel}\n` +
+        `${BULLET_EMOJI} **Saved Custom Status:** ${cfg.customBotVcStatus ? `\`${cfg.customBotVcStatus}\`` : '`None (Discord Manual Edit Allowed)`'}\n\n` +
+        `• \`${prefix}vcstatus on\` — Resume rotating server stats\n` +
+        `• \`${prefix}vcstatus off\` — Stop Athena from changing/wiping VC status\n` +
+        `• \`${prefix}vcstatus set <text>\` or \`${prefix}vcstatus <text>\` — Set your own custom status for the bot's VC\n` +
+        `• \`${prefix}vcstatus clear\` — Clear custom status (stays Off)`
+      ));
     }
 
-    const state = interaction.options.getString('state');
-    const enabled = state === 'on';
-    db.updateGuildConfig(interaction.guild.id, { vcStatusEnabled: enabled });
-    
-    const botVcId = interaction.guild.members.me?.voice?.channelId;
-    if (botVcId) {
-      const { updateBotVcStatus } = await import('../utils/voice.js');
-      const channel = interaction.guild.channels.cache.get(botVcId);
-      if (channel) await updateBotVcStatus(channel);
+    const firstToken = args[0]?.toLowerCase();
+    const { updateBotVcStatus, setBotVcStatus, clearBotVcStatus } = await import('../utils/voice.js');
+    const channel = await resolveBotVoiceChannelForStatus(guild, cfg);
+
+    if (firstToken === 'on' || firstToken === 'off') {
+      if (!isOwnerAuth) {
+        return message.reply(cv2.danger(`Access Denied | ${WRONG_EMOJI}`, 'Only Bot Owner, Server Owner, or Extra Owners can toggle `!vcstatus on/off`.'));
+      }
+      const enabled = firstToken === 'on';
+      db.updateGuildConfig(guild.id, { vcStatusEnabled: enabled, customBotVcStatus: null });
+      if (channel) {
+        if (enabled) await updateBotVcStatus(channel, { bypassCooldown: true });
+        else await updateBotVcStatus(channel, { forceClear: true });
+      }
+      const extraNote = enabled
+        ? 'Athena will now cycle live stats on the bot VC.'
+        : `Auto-updates stopped. You can now set your own VC status natively in Discord or via \`${prefix}vcstatus set <text>\`.`;
+      return message.reply(cv2.success(`Config Updated | ${TICK_EMOJI}`, `Voice Channel status updates turned **${firstToken.toUpperCase()}**.\n${BULLET_EMOJI} ${extraNote}`));
     }
-    
-    return interaction.reply(cv2.success('Config Updated', `Voice Channel status updates have been turned **${state.toUpperCase()}**.`));
+
+    if (firstToken === 'clear' || firstToken === 'reset') {
+      if (!canSetCustomBotVcStatus(message.member, guild, cfg, channel, isOwnerAuth)) {
+        return message.reply(cv2.danger(`Access Denied | ${WRONG_EMOJI}`, 'Turn auto-status off first (`!vcstatus off`) and ensure you have VC manage permissions.'));
+      }
+      db.updateGuildConfig(guild.id, { vcStatusEnabled: false, customBotVcStatus: null });
+      if (channel) await clearBotVcStatus(channel);
+      return message.reply(cv2.success(`VC Status Cleared | ${TICK_EMOJI}`, `Cleared custom VC status${channel ? ` on ${formatChannelLink(channel, guild)}` : ''}. Auto-rotation remains **OFF**.`));
+    }
+
+    // `set <text>` OR direct `!vcstatus <custom status>`
+    if (!isOwnerAuth && cfg.vcStatusEnabled !== false) {
+      return message.reply(cv2.warn(`Auto-Status Active | ${WARN_EMOJI}`, `An Extra Owner must run \`${prefix}vcstatus off\` first before setting a custom VC status.`));
+    }
+    if (!canSetCustomBotVcStatus(message.member, guild, cfg, channel, isOwnerAuth)) {
+      return message.reply(cv2.danger(`Access Denied | ${WRONG_EMOJI}`, 'You need Extra Owner clearance, Manage Channels, Move Members, or Set Voice Status permission.'));
+    }
+
+    const customText = (firstToken === 'set' ? args.slice(1).join(' ') : args.join(' ')).trim();
+    if (!customText) {
+      return message.reply(cv2.warn(`Missing Status Text | ${WARN_EMOJI}`, `Provide your custom status text. Example: \`${prefix}vcstatus set Vibing in VC\``));
+    }
+    if (customText.length > 500) {
+      return message.reply(cv2.danger(`Too Long | ${WRONG_EMOJI}`, 'Custom VC status must be 500 characters or fewer.'));
+    }
+
+    db.updateGuildConfig(guild.id, { vcStatusEnabled: false, customBotVcStatus: customText });
+    if (!channel) {
+      return message.reply(cv2.warn(`Saved (Bot Not In VC) | ${WARN_EMOJI}`, `Saved custom VC status \`${customText}\` and disabled auto-rotation. It will apply automatically when Athena joins its Home VC.`));
+    }
+
+    const ok = await setBotVcStatus(channel, customText);
+    if (!ok) {
+      return message.reply(cv2.danger(`Discord Rejected | ${WRONG_EMOJI}`, `Could not update status on ${formatChannelLink(channel, guild)}. Verify Athena has **Set Voice Channel Status** permission.`));
+    }
+    return message.reply(cv2.success(`Custom VC Status Set | ${TICK_EMOJI}`, `${BULLET_EMOJI} **Channel:** ${formatChannelLink(channel, guild)}\n${BULLET_EMOJI} **Status:** \`${customText}\``));
+  },
+  async executeSlash(interaction) {
+    const guild = interaction.guild;
+    const cfg = db.getGuildConfig(guild.id) || {};
+    const isOwnerAuth = await isAuthorized(interaction.user, guild);
+    const state = interaction.options.getString('state');
+    const statusText = (interaction.options.getString('status') || '').trim();
+    const { updateBotVcStatus, setBotVcStatus, clearBotVcStatus } = await import('../utils/voice.js');
+    const channel = await resolveBotVoiceChannelForStatus(guild, cfg);
+
+    if (state === 'on' || state === 'off') {
+      if (!isOwnerAuth) {
+        return interaction.reply(cv2.asEphemeral(cv2.danger(`Access Denied | ${WRONG_EMOJI}`, 'Only Bot Owner, Server Owner, or Extra Owners can toggle `/vcstatus on/off`.')));
+      }
+      const enabled = state === 'on';
+      db.updateGuildConfig(guild.id, { vcStatusEnabled: enabled, customBotVcStatus: null });
+      if (channel) {
+        if (enabled) await updateBotVcStatus(channel, { bypassCooldown: true });
+        else await updateBotVcStatus(channel, { forceClear: true });
+      }
+      return interaction.reply(cv2.success(
+        `Config Updated | ${TICK_EMOJI}`,
+        enabled
+          ? 'Voice Channel status updates have been turned **ON**.'
+          : 'Voice Channel status updates have been turned **OFF**. You can now set a custom status in Discord or via `/vcstatus state:set status:<text>`.'
+      ));
+    }
+
+    if (state === 'clear') {
+      if (!canSetCustomBotVcStatus(interaction.member, guild, cfg, channel, isOwnerAuth)) {
+        return interaction.reply(cv2.asEphemeral(cv2.danger(`Access Denied | ${WRONG_EMOJI}`, 'Turn auto-status off first (`!vcstatus off`) and ensure you have VC manage permissions.')));
+      }
+      db.updateGuildConfig(guild.id, { vcStatusEnabled: false, customBotVcStatus: null });
+      if (channel) await clearBotVcStatus(channel);
+      return interaction.reply(cv2.success(`VC Status Cleared | ${TICK_EMOJI}`, `Cleared custom VC status${channel ? ` on ${formatChannelLink(channel, guild)}` : ''}. Auto-rotation remains **OFF**.`));
+    }
+
+    if (!isOwnerAuth && cfg.vcStatusEnabled !== false) {
+      return interaction.reply(cv2.asEphemeral(cv2.warn(`Auto-Status Active | ${WARN_EMOJI}`, 'Run `/vcstatus state:off` first before setting a custom VC status.')));
+    }
+    if (!canSetCustomBotVcStatus(interaction.member, guild, cfg, channel, isOwnerAuth)) {
+      return interaction.reply(cv2.asEphemeral(cv2.danger(`Access Denied | ${WRONG_EMOJI}`, 'You need Extra Owner clearance, Manage Channels, Move Members, or Set Voice Status permission.')));
+    }
+    if (!statusText) {
+      return interaction.reply(cv2.asEphemeral(cv2.warn(`Missing Status Text | ${WARN_EMOJI}`, 'Please provide the `status` option text when selecting **Set Custom VC Status**.')));
+    }
+    if (statusText.length > 500) {
+      return interaction.reply(cv2.asEphemeral(cv2.danger(`Too Long | ${WRONG_EMOJI}`, 'Custom VC status must be 500 characters or fewer.')));
+    }
+
+    db.updateGuildConfig(guild.id, { vcStatusEnabled: false, customBotVcStatus: statusText });
+    if (!channel) {
+      return interaction.reply(cv2.warn(`Saved (Bot Not In VC) | ${WARN_EMOJI}`, `Saved custom VC status \`${statusText}\` and paused auto-rotation until Athena joins Home VC.`));
+    }
+    const ok = await setBotVcStatus(channel, statusText);
+    if (!ok) {
+      return interaction.reply(cv2.danger(`Discord Rejected | ${WRONG_EMOJI}`, `Failed to set status on ${formatChannelLink(channel, guild)}. Verify **Set Voice Channel Status** permission.`));
+    }
+    return interaction.reply(cv2.success(`Custom VC Status Set | ${TICK_EMOJI}`, `${BULLET_EMOJI} **Channel:** ${formatChannelLink(channel, guild)}\n${BULLET_EMOJI} **Status:** \`${statusText}\``));
   }
 });
 

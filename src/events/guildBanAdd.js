@@ -1,9 +1,9 @@
-import { AuditLogEvent } from 'discord.js';
+import { AuditLogEvent, PermissionFlagsBits } from 'discord.js';
 import { postGlobalActionLog } from '../utils/globalLog.js';
-import { directStrike, getRecentAuditEntry, isGuildUnderAttack, isRecentSelfBan, isCondemned, trackSelfUnban, clearSelfUnban } from '../utils/antinuke.js';
-import { logServerEvent } from '../utils/serverLogger.js';
+import { directStrike, getRecentAuditEntry, sharedFetchAuditLogs, isGuildUnderAttack, isRecentSelfBan, isCondemned, trackSelfUnban, clearSelfUnban } from '../utils/antinuke.js';
+import { logServerEvent, isServerLogModuleEnabled } from '../utils/serverLogger.js';
 import embed from '../embed.js';
-import { getSafeUserAvatar, getSafeGuildIcon } from '../utils/helpers.js';
+import { getSafeUserAvatar, getSafeGuildIcon, formatUserLink } from '../utils/helpers.js';
 
 export default {
   name: 'guildBanAdd',
@@ -32,46 +32,58 @@ export default {
       ).catch(() => null);
     }
 
-    // Non-blocking server logging & global action broadcast (Silenced during attack to reserve 100% throughput)
+    // Non-blocking server logging & global action broadcast (bans stay logged even after raid flag; skip waiting if bans log disabled)
     (async () => {
       try {
-        if (isGuildUnderAttack(ban.guild.id)) return;
-        const ring = getRecentAuditEntry(ban.guild.id, AuditLogEvent.MemberBanAdd, ban.user.id);
-        let executor = ring?.executor ? `${ring.executor.tag} (<@${ring.executor.id}>)` : 'Unknown (Native/Other Bot)';
-        let reason = ban.reason || 'No reason provided';
-        let executorId = ring?.executor?.id || null;
-        let executorTag = ring?.executor?.tag || null;
-
-        if (executor === 'Unknown (Native/Other Bot)') {
-          await new Promise(r => setTimeout(r, 2000));
-          const lateRing = getRecentAuditEntry(ban.guild.id, AuditLogEvent.MemberBanAdd, ban.user.id);
-          if (lateRing?.executor) {
-            executor = `${lateRing.executor.tag} (<@${lateRing.executor.id}>)`;
-            executorId = lateRing.executor.id;
-            executorTag = lateRing.executor.tag;
-            if (lateRing.reason) reason = lateRing.reason;
+        const banLogActive = isServerLogModuleEnabled(ban.guild.id, 'bans');
+        let ring = getRecentAuditEntry(ban.guild.id, AuditLogEvent.MemberBanAdd, ban.user.id);
+        if (!ring?.executor && banLogActive) {
+          await new Promise(r => setTimeout(r, 900));
+          ring = getRecentAuditEntry(ban.guild.id, AuditLogEvent.MemberBanAdd, ban.user.id);
+        }
+        if (!ring?.executor && banLogActive && !isGuildUnderAttack(ban.guild.id) && ban.guild.members?.me?.permissions?.has?.(PermissionFlagsBits.ViewAuditLog)) {
+          const auditData = await sharedFetchAuditLogs(ban.guild.id, ban.guild.client?.token, AuditLogEvent.MemberBanAdd, 3).catch(() => null);
+          const entry = auditData?.audit_log_entries?.find(e => e.target_id === ban.user.id && (Date.now() - (Number(BigInt(e.id) >> 22n) + 1420070400000) < 12_000));
+          if (entry?.user_id) {
+            const u = auditData?.users?.find(usr => usr.id === entry.user_id);
+            ring = {
+              executor: u ? { id: u.id, tag: u.username } : { id: entry.user_id, tag: `User (${entry.user_id})` },
+              reason: entry.reason || null
+            };
           }
         }
 
-        const logEmbed = embed.build({
-          description: `__**Member Banned |**__ <a:uptime:1552608831060844575>\n> **User:** ${ban.user.tag} (<@${ban.user.id}>)\n>  **Executor:** ${executor}\n>  **Reason:** ${reason}`,
-          color: '#2b2d31',
-          thumbnail: getSafeUserAvatar(ban.user, 256)
-        });
-        await logServerEvent(ban.guild, 'bans', logEmbed);
+        const executor = ring?.executor
+          ? `${formatUserLink(ring.executor, ban.guild)} (\`${ring.executor.id}\`)`
+          : 'Unknown (Native/Other Bot)';
+        const reason = ring?.reason || ban.reason || 'No reason provided';
+        const executorId = ring?.executor?.id || null;
+        const executorTag = ring?.executor?.tag || null;
+        const victimLink = formatUserLink(ban.user, ban.guild);
 
-        // Global Action Log — cross-server broadcast
-        postGlobalActionLog(ban.guild.client, {
-          action: 'BAN',
-          guildId: ban.guild.id,
-          guildName: ban.guild.name,
-          guildIconUrl: getSafeGuildIcon(ban.guild, 256),
-          targetId: ban.user.id,
-          targetTag: ban.user.tag,
-          executorId: executorId || ban.guild.client.user.id,
-          executorTag: executorTag || 'Anti-Nuke / Bot',
-          reason: reason
-        }).catch(() => null);
+        if (banLogActive) {
+          const logEmbed = embed.build({
+            description: `__**Member Banned |**__ <a:uptime:1552608831060844575>\n> **User:** ${victimLink} (\`${ban.user.id}\`)\n> **Executor:** ${executor}\n> **Reason:** ${reason}`,
+            color: '#2b2d31',
+            thumbnail: getSafeUserAvatar(ban.user, 256)
+          });
+          await logServerEvent(ban.guild, 'bans', logEmbed);
+        }
+
+        // Global Action Log — cross-server broadcast (only when quiet)
+        if (!isGuildUnderAttack(ban.guild.id)) {
+          postGlobalActionLog(ban.guild.client, {
+            action: 'BAN',
+            guildId: ban.guild.id,
+            guildName: ban.guild.name,
+            guildIconUrl: getSafeGuildIcon(ban.guild, 256),
+            targetId: ban.user.id,
+            targetTag: ban.user.tag,
+            executorId: executorId || ban.guild.client.user.id,
+            executorTag: executorTag || 'Anti-Nuke / Bot',
+            reason
+          }).catch(() => null);
+        }
       } catch {}
     })().catch(() => null);
   }

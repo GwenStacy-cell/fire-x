@@ -27,12 +27,15 @@ export function isAuthorized(guild, member, userId) {
 
 // Background ticker to auto-destruct expired burn rooms
 let burnTickerStarted = false;
+let burnSweepRunning = false;
 
 export function ensureBurnTicker(client) {
   if (burnTickerStarted) return;
   burnTickerStarted = true;
 
   setInterval(async () => {
+    if (burnSweepRunning) return;
+    burnSweepRunning = true;
     try {
       const allRooms = db.getBurnRooms();
       const now = Date.now();
@@ -50,7 +53,8 @@ export function ensureBurnTicker(client) {
         }
       }
     } catch {}
-  }, 10000);
+    finally { burnSweepRunning = false; }
+  }, 10000).unref?.();
 }
 
 export async function createBurnRoom(guild, creator, invitedUsers = [], durationMinutes = 10) {

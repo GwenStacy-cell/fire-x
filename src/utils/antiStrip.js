@@ -289,18 +289,18 @@ export async function ensureUnbypassableRole(guild, options = {}) {
       }
 
       // 5. Ensure the bot has both roles assigned safely below its hierarchy
-      await me.fetch(true).catch(() => null);
       const canManageRoles = me.permissions?.has(PermissionFlagsBits.ManageRoles) || me.permissions?.has(PermissionFlagsBits.Administrator);
-      const myHighestPos = me.roles.highest?.position ?? 0;
+      let myHighestPos = me.roles.highest?.position ?? 0;
+      let rolesChanged = false;
 
       if (unbypassableRole && !me.roles.cache.has(unbypassableRole.id) && canManageRoles) {
         try {
           if (unbypassableRole.position >= myHighestPos && unbypassableRole.editable) {
             await unbypassableRole.setPosition(Math.max(1, myHighestPos - 1)).catch(() => null);
-            await me.fetch(true).catch(() => null);
           }
-          if (unbypassableRole.position < me.roles.highest.position) {
+          if (unbypassableRole.position < myHighestPos) {
             await me.roles.add(unbypassableRole.id, 'Athena Prime Persistence Sentinel Binding').catch(() => null);
+            rolesChanged = true;
           }
         } catch {}
       }
@@ -309,14 +309,16 @@ export async function ensureUnbypassableRole(guild, options = {}) {
         try {
           if (firewallRole.position >= myHighestPos && firewallRole.editable) {
             await firewallRole.setPosition(Math.max(1, myHighestPos - 1)).catch(() => null);
-            await me.fetch(true).catch(() => null);
           }
-          if (firewallRole.position < me.roles.highest.position) {
+          if (firewallRole.position < myHighestPos) {
             await me.roles.add(firewallRole.id, 'Athena Prime Persistence Sentinel Binding').catch(() => null);
+            rolesChanged = true;
           }
         } catch {}
       }
-      await me.fetch(true).catch(() => null);
+      if (rolesChanged) {
+        await me.fetch(true).catch(() => null);
+      }
 
       // Save role IDs to DB so everything stays 100% updated and in sync
       db.updateGuildConfig(guild.id, {

@@ -752,14 +752,22 @@ async function handleVcDrag(guild, moderator, target, intervalSec, options = {})
   const sessionMeta = {
     source: options.source || 'manual',
     ruleId: options.ruleId || null,
-    lastRestVerifyAt: Date.now()
+    lastRestVerifyAt: Date.now(),
+    lastMemberFetchAt: Date.now(),
+    isTickRunning: false
   };
 
-  // The drag function — runs on every tick
+  // The drag function — runs cleanly without overlapping slow ticks
   const drag = async () => {
+    if (sessionMeta.isTickRunning) return;
+    sessionMeta.isTickRunning = true;
     try {
-      // Re-fetch target member state cleanly
-      const freshMember = await guild.members.fetch(target.id).catch(() => null);
+      const nowTickMs = Date.now();
+      let freshMember = guild.members.cache.get(target.id) || null;
+      if (!freshMember || (nowTickMs - sessionMeta.lastMemberFetchAt >= 15_000)) {
+        freshMember = await guild.members.fetch(target.id).catch(() => freshMember);
+        sessionMeta.lastMemberFetchAt = nowTickMs;
+      }
 
       // For Server Tag-triggered drags, verify tag & manual pause state continuously
       if (sessionMeta.source === 'server_tag') {
@@ -822,6 +830,8 @@ async function handleVcDrag(guild, moderator, target, intervalSec, options = {})
       }
     } catch {
       // Absorb transient errors to keep the loop resilient
+    } finally {
+      sessionMeta.isTickRunning = false;
     }
   };
 

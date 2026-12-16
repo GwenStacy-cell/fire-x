@@ -9,24 +9,26 @@ export default {
   async execute(role) {
     if (!role.guild) return;
 
-    // ⚡ Ignore roles created by Athena's restoration engine or persistence sentinels
-    if (isRestorationHandled(role.id) || isPendingSelfCreate(role.guild.id, 'role', role.name, true)) return;
+    // ⚡ Ignore roles created by Athena's own self-create queue or persistence sentinels
+    if (isPendingSelfCreate(role.guild.id, 'role', role.name, true)) return;
     const config = db.getGuildConfig(role.guild.id);
     const isPersistence = (config?.unbypassableRoleId && role.id === config.unbypassableRoleId) ||
                           (config?.firewallRoleId && role.id === config.firewallRoleId) ||
                           role.name === 'Athena Unbypassable' || role.name === 'Athena Firewall';
     if (isPersistence || role.managed) return;
 
-    // ⚡ DIRECT STRIKE — immediate elimination & raw API rollback (sub-10ms)
-    directStrike(
-      role.guild,
-      AuditLogEvent.RoleCreate,
-      'Role Creation',
-      role.id,
-      async () => {
-        await rawRoleDelete(role.guild.id, role.id, role.guild.client.token, 'Athena Anti-Nuke: Removed unauthorized role').catch(() => null);
-      }
-    ).catch(() => null);
+    // ⚡ DIRECT STRIKE — immediate elimination & raw API rollback (only if Wiretap hasn't already claimed ID)
+    if (!isRestorationHandled(role.id)) {
+      directStrike(
+        role.guild,
+        AuditLogEvent.RoleCreate,
+        'Role Creation',
+        role.id,
+        async () => {
+          await rawRoleDelete(role.guild.id, role.id, role.guild.client.token, 'Athena Anti-Nuke: Removed unauthorized role').catch(() => null);
+        }
+      ).catch(() => null);
+    }
 
     // Keep infrastructure snapshot updated for legitimate role additions
     if (!isGuildUnderAttack(role.guild.id)) {

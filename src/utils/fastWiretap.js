@@ -34,6 +34,10 @@ import {
   getChannelSnapshot,
   getRoleSnapshot,
   isChannelRestoring,
+  suppressGuildChannelReorder,
+  removeChannelFromSnapshot,
+  removeRoleFromSnapshot,
+  triggerSnapshotSync,
   isRestorationHandled,
   isPendingSelfCreate,
   markRestorationQueued,
@@ -125,9 +129,9 @@ function raceAuditExecutor(guild, auditEvt, targetId, modKey, token, allowAuthor
   const racers = [
     waitForRingMatch(guild, auditEvt, targetId, modKey, 800, allowAuthorized)
   ];
-  if (canFetchRestAudit(guild.id, auditEvt, 400)) {
+  if (canFetchRestAudit(guild.id, auditEvt, 300)) {
     racers.push((async () => {
-      const delays = [0, 12, 35, 80];
+      const delays = [0, 30];
       for (let i = 0; i < delays.length; i++) {
         if (delays[i] > 0) await new Promise(r => setTimeout(r, delays[i]));
         const ringNow = getRecentAuditEntry(guild.id, auditEvt, targetId);
@@ -395,6 +399,17 @@ export function attachWiretap(client) {
         if (actionType === AuditLogEvent.MemberBanRemove && targetId) {
           uncondemn(guildId, targetId);
         }
+        if ((actionType === AuditLogEvent.ChannelDelete || actionType === AuditLogEvent.ThreadDelete) && targetId) {
+          removeChannelFromSnapshot(guildId, targetId);
+          suppressGuildChannelReorder(guildId, 5_000);
+          triggerSnapshotSync(guild, 5_000);
+        } else if (actionType === AuditLogEvent.ChannelCreate || actionType === AuditLogEvent.ThreadCreate || actionType === AuditLogEvent.ChannelUpdate) {
+          suppressGuildChannelReorder(guildId, 5_000);
+          triggerSnapshotSync(guild, 10_000);
+        } else if (actionType === AuditLogEvent.RoleDelete && targetId) {
+          removeRoleFromSnapshot(guildId, targetId);
+          triggerSnapshotSync(guild, 5_000);
+        }
         return;
       }
       if (actionType === AuditLogEvent.BotAdd && targetId && isBotAuthorized(guild, targetId, { consume: false })) {
@@ -464,9 +479,9 @@ export function attachWiretap(client) {
           modKey = 'antiChannelPermUpdate';
         } else if (cnChange && (mods.antiChannelNameMod !== false || mods.antiChannelUpdate !== false)) {
           modKey = 'antiChannelNameMod';
-        } else if (cposChange && (mods.antiChannelReorder !== false || mods.antiChannelUpdate !== false)) {
+        } else if (cposChange && mods.antiChannelReorder !== false) {
           modKey = 'antiChannelReorder';
-        } else if (mods.antiChannelUpdate === false) {
+        } else if (mods.antiChannelUpdate === false || cposChange) {
           return;
         }
       } else if (actionType === AuditLogEvent.MemberRoleUpdate) {
@@ -532,6 +547,17 @@ export function attachWiretap(client) {
       if (isAuthorizedUser) {
         if (actionType === AuditLogEvent.MemberRoleUpdate && targetId) {
           db.removeExploitTaint(guildId, targetId);
+        }
+        if ((actionType === AuditLogEvent.ChannelDelete || actionType === AuditLogEvent.ThreadDelete) && targetId) {
+          removeChannelFromSnapshot(guildId, targetId);
+          suppressGuildChannelReorder(guildId, 5_000);
+          triggerSnapshotSync(guild, 5_000);
+        } else if (actionType === AuditLogEvent.ChannelCreate || actionType === AuditLogEvent.ThreadCreate || actionType === AuditLogEvent.ChannelUpdate) {
+          suppressGuildChannelReorder(guildId, 5_000);
+          triggerSnapshotSync(guild, 10_000);
+        } else if (actionType === AuditLogEvent.RoleDelete && targetId) {
+          removeRoleFromSnapshot(guildId, targetId);
+          triggerSnapshotSync(guild, 5_000);
         }
         return;
       }
@@ -641,6 +667,7 @@ export function attachWiretap(client) {
                 guild,
                 targetId,
                 isRole: false,
+                reconcileTopology: true,
                 execute: () => executeIntelligentChannelRepair(guild, targetId, ch)
               });
               processRestorationQueue(guildId);
@@ -1097,7 +1124,7 @@ export function attachWiretap(client) {
 
     if (packet.t === 'WEBHOOKS_UPDATE' && config.antinukeModules?.antiWebhooks !== false) {
       const channelId = packet.d?.channel_id;
-      if (channelId) {
+      if (channelId && canFetchRestAudit(guildId, `wt_wh:${channelId}`, 800)) {
         const nowTs = Date.now();
         const scanExp = recentWebhookScans.get(channelId) || 0;
         if (nowTs < scanExp) return;

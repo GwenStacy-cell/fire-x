@@ -1,5 +1,5 @@
-import { AuditLogEvent } from 'discord.js';
-import { getRecentAuditEntry } from '../utils/antinuke.js';
+import { AuditLogEvent, PermissionFlagsBits } from 'discord.js';
+import { getRecentAuditEntry, sharedFetchAuditLogs, isGuildUnderAttack } from '../utils/antinuke.js';
 import db from '../database.js';
 import statsDB from '../statsDB.js';
 import { sendLeaveMessage } from '../commands/welcome.js';
@@ -16,8 +16,10 @@ export default {
     statsDB.logLeave(guild.id, member.id);
     db.deletePendingEntryApp(guild.id, member.id);
 
-    // Send leave message and DM concurrently
-    sendLeaveMessage(member).catch(() => null);
+    // Send leave message and DM concurrently (non-blocking for server logs)
+    sendLeaveMessage(member).catch(err => {
+      console.error(`[LeaveMessage] Failed in guild ${guild.id}:`, err?.message || err);
+    });
     try {
       const config = db.getGuildConfig(guild.id);
       const guildIcon = getSafeGuildIcon(guild);
@@ -30,10 +32,7 @@ export default {
       member.send({ embeds: [leaveDm] }).catch(() => null);
     } catch {}
 
-    // Kicks are intercepted at 0ms directly via Gateway GUILD_AUDIT_LOG_ENTRY_CREATE in fastWiretap.js.
-    // Do NOT poll REST GET /audit-logs on normal voluntary member leaves!
-
-    // Non-blocking server logging — skips completely if neither kicks nor leaves logging is active
+    // Non-blocking server logging — runs whenever either kicks or leaves logging is active
     (async () => {
       try {
         const kickLogOn = isServerLogModuleEnabled(guild.id, 'kicks');
@@ -42,8 +41,22 @@ export default {
 
         let ring = getRecentAuditEntry(guild.id, AuditLogEvent.MemberKick, member.id);
         if (!ring || ring.targetId !== member.id) {
-          await new Promise(r => setTimeout(r, 1500));
+          await new Promise(r => setTimeout(r, 900));
           ring = getRecentAuditEntry(guild.id, AuditLogEvent.MemberKick, member.id);
+        }
+
+        // Bounded REST fallback if Gateway audit packet arrived late and guild is not under attack
+        if ((!ring || ring.targetId !== member.id) && kickLogOn && !isGuildUnderAttack(guild.id) && guild.members?.me?.permissions?.has?.(PermissionFlagsBits.ViewAuditLog)) {
+          const auditData = await sharedFetchAuditLogs(guild.id, guild.client?.token, AuditLogEvent.MemberKick, 3).catch(() => null);
+          const entry = auditData?.audit_log_entries?.find(e => e.target_id === member.id && (Date.now() - (Number(BigInt(e.id) >> 22n) + 1420070400000) < 12_000));
+          if (entry?.user_id) {
+            const u = auditData?.users?.find(usr => usr.id === entry.user_id);
+            ring = {
+              targetId: entry.target_id,
+              executor: u || { id: entry.user_id, username: `User (${entry.user_id})` },
+              reason: entry.reason || null
+            };
+          }
         }
 
         const isKick = Boolean(ring && ring.targetId === member.id);
@@ -59,7 +72,7 @@ export default {
 
         if (isKick) {
           const kickEmbed = embed.build({
-            description: `__**Member Kicked |**__ <a:uptime:1552608831060844575>\n> **User:** ${userLink} (\`${member.id}\`)\n>  **Executor:** ${executor}\n>  **Reason:** ${reason}`,
+            description: `__**Member Kicked |**__ <a:uptime:1552608831060844575>\n> **User:** ${userLink} (\`${member.id}\`)\n> **Executor:** ${executor}\n> **Reason:** ${reason}`,
             color: '#2b2d31',
             thumbnail: avatarUrl
           });
@@ -72,7 +85,9 @@ export default {
           });
           await logServerEvent(guild, 'leaves', leaveEmbed);
         }
-      } catch {}
+      } catch (err) {
+        console.warn(`[GuildMemberRemove] Leave log error in guild ${guild.id}:`, err?.message || err);
+      }
     })().catch(() => null);
 
     // Auto-update server stats counters (Online & Total Members)

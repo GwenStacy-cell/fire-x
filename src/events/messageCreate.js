@@ -1160,9 +1160,12 @@ export default {
       message.member = await message.guild.members.fetch(message.author.id).catch(() => null);
     }
 
-    const hasAntiInviteImmunity = db.isWhitelisted(message.guild, userId, 'antiinvite', { consume: false });
-    const hasAntiLinkImmunity = db.isWhitelisted(message.guild, userId, 'antilink', { consume: false });
-    const hasAntiSpamImmunity = db.isWhitelisted(message.guild, userId, 'antispam', { consume: false });
+    const needsInviteImmunityCheck = Boolean(dbConfig.antiInviteEnabled);
+    const needsLinkImmunityCheck = Boolean(dbConfig.antiLinkEnabled);
+    const needsSpamImmunityCheck = Boolean(dbConfig.antiSpamEnabled || dbConfig.antiFloodEnabled);
+    const hasAntiInviteImmunity = needsInviteImmunityCheck ? db.isWhitelisted(message.guild, userId, 'antiinvite', { consume: false }) : false;
+    const hasAntiLinkImmunity = needsLinkImmunityCheck ? db.isWhitelisted(message.guild, userId, 'antilink', { consume: false }) : false;
+    const hasAntiSpamImmunity = needsSpamImmunityCheck ? db.isWhitelisted(message.guild, userId, 'antispam', { consume: false }) : false;
 
       // ==========================================
       // AUTOMATED MODERATION & SECURITY MATRIX
@@ -1543,20 +1546,36 @@ export default {
          }
       }
 
-      // 2. WORD BLACKLIST FILTER
+      // 2. WORD BLACKLIST FILTER (with compiled per-guild RegExp cache)
       if (!checkBypass('Swear Words')) {
         if (dbConfig.wordFilterEnabled !== false && dbConfig.blacklistWords && dbConfig.blacklistWords.length > 0) {
-          const msgLower = message.content.toLowerCase();
-          const matchedWords = dbConfig.blacklistWords.filter(word => {
-            if (!word || !msgLower.includes(word.toLowerCase())) return false;
-            const escapedWord = word.replace(/[.*+?^$!()|[\]\\]/g, '\\$&');
-            return new RegExp(`(?:^|\\W)${escapedWord}(?:$|\\W)`, 'i').test(msgLower);
-          });
-          if (matchedWords.length > 0) {
-            let highlightedContent = message.content;
-            for (const word of matchedWords) {
+          if (!message.client._compiledWordFilters) message.client._compiledWordFilters = new Map();
+          let cachedWf = message.client._compiledWordFilters.get(message.guild.id);
+          if (!cachedWf || cachedWf.ref !== dbConfig.blacklistWords || cachedWf.len !== dbConfig.blacklistWords.length) {
+            const entries = [];
+            for (const word of dbConfig.blacklistWords) {
+              if (!word || typeof word !== 'string') continue;
               const escaped = word.replace(/[.*+?^$!()|[\]\\]/g, '\\$&');
-              highlightedContent = highlightedContent.replace(new RegExp(`(${escaped})`, 'gi'), '**||$1||**');
+              try {
+                entries.push({
+                  word,
+                  lower: word.toLowerCase(),
+                  matchRe: new RegExp(`(?:^|\\W)${escaped}(?:$|\\W)`, 'i'),
+                  hlRe: new RegExp(`(${escaped})`, 'gi')
+                });
+              } catch {}
+            }
+            cachedWf = { ref: dbConfig.blacklistWords, len: dbConfig.blacklistWords.length, entries };
+            message.client._compiledWordFilters.set(message.guild.id, cachedWf);
+          }
+
+          const msgLower = message.content.toLowerCase();
+          const matchedEntries = cachedWf.entries.filter(e => msgLower.includes(e.lower) && e.matchRe.test(msgLower));
+          const matchedWords = matchedEntries.map(e => e.word);
+          if (matchedEntries.length > 0) {
+            let highlightedContent = message.content;
+            for (const entry of matchedEntries) {
+              highlightedContent = highlightedContent.replace(entry.hlRe, '**||$1||**');
             }
             if (highlightedContent.length > 1000) {
               highlightedContent = highlightedContent.substring(0, 997) + '...';

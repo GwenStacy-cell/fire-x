@@ -58,6 +58,26 @@ let activePresenceClient = null;
 let isApplyingPresence = false;
 const attachedPresenceClients = new WeakSet();
 
+/**
+ * Wraps periodic async interval handlers with a non-overlapping lock so slow REST
+ * calls can never stack concurrent interval executions.
+ */
+function createSafeInterval(fn, intervalMs, { unref = true } = {}) {
+  let running = false;
+  const timer = setInterval(async () => {
+    if (running) return;
+    running = true;
+    try {
+      await fn();
+    } catch {}
+    finally {
+      running = false;
+    }
+  }, intervalMs);
+  if (unref) timer.unref?.();
+  return timer;
+}
+
 function buildActivityPayload(text, activityType = ActivityType.Custom) {
   const cleanText = String(text || '').trim().slice(0, 128);
   if (!cleanText) return [];
@@ -384,12 +404,10 @@ export default {
     }, null, true, 'Asia/Kolkata');
 
     // 30-Minute Birthday Interval (guarantees any daytime birthdays set or rejoins are wished)
-    setInterval(async () => {
-      await checkBirthdays(client).catch(() => null);
-    }, 30 * 60 * 1000);
+    createSafeInterval(() => checkBirthdays(client), 30 * 60 * 1000);
 
-    // Giveaway Timer (Runs every 15 seconds)
-    setInterval(async () => {
+    // Giveaway Timer (Runs every 15 seconds, non-overlapping)
+    createSafeInterval(async () => {
       const activeGiveaways = db.getActiveGiveaways();
       for (const gw of activeGiveaways) {
         if (!gw.ended && gw.endsAt <= Date.now()) {
@@ -399,8 +417,8 @@ export default {
       }
     }, 15000);
 
-    // Temporary Ban & Quarantine Background Sweep (Runs every 30 seconds)
-    setInterval(async () => {
+    // Temporary Ban & Quarantine Background Sweep (Runs every 30 seconds, non-overlapping)
+    createSafeInterval(async () => {
       // 1. Sweep expired temporary bans
       const tempBans = db.getAllTempBans();
       const now = Date.now();
@@ -424,7 +442,7 @@ export default {
         if (q.expiresAt && q.expiresAt <= now) {
           const guild = client.guilds.cache.get(q.guildId);
           if (guild) {
-            const member = await guild.members.fetch(q.userId).catch(() => null);
+            const member = guild.members.cache.get(q.userId) || await guild.members.fetch(q.userId).catch(() => null);
             const cfg = db.getGuildConfig(q.guildId);
             if (member && cfg?.quarantineRoleId) {
               await member.roles.remove(cfg.quarantineRoleId).catch(() => null);
@@ -438,8 +456,8 @@ export default {
       }
     }, 30000);
 
-    // Bump Reminder Timer (Runs every 60 seconds)
-    setInterval(async () => {
+    // Bump Reminder Timer (Runs every 60 seconds, non-overlapping)
+    createSafeInterval(async () => {
       const reminders = db.getBumpReminders();
       for (const [guildId, data] of Object.entries(reminders)) {
         if (data.expiresAt <= Date.now()) {
@@ -451,8 +469,8 @@ export default {
           if (!channel) continue;
           
           const cfg = db.getGuildConfig(guildId) || {};
-          const owner = await client.users.fetch(data.ownerId).catch(() => null);
-          const bumper = data.bumperId ? await client.users.fetch(data.bumperId).catch(() => null) : null;
+          const owner = client.users.cache.get(data.ownerId) || await client.users.fetch(data.ownerId).catch(() => null);
+          const bumper = data.bumperId ? (client.users.cache.get(data.bumperId) || await client.users.fetch(data.bumperId).catch(() => null)) : null;
           
           const embedData = new EmbedBuilder()
             .setTitle('BUMP AVAILABLE')
@@ -623,13 +641,11 @@ export default {
     };
 
     // Stagger first run after 2 minutes instead of blocking boot
-    setTimeout(rotateNickname, 2 * 60 * 1000);
-    setInterval(rotateNickname, 60 * 60 * 1000); // Then every 60 minutes
-
-
+    setTimeout(rotateNickname, 2 * 60 * 1000).unref?.();
+    createSafeInterval(rotateNickname, 60 * 60 * 1000); // Then every 60 minutes
 
     // Global 24/7 Home VC Persistence Watchdog & Voice Channel Status Sync
-    setInterval(async () => {
+    createSafeInterval(async () => {
       for (const [guildId, guild] of client.guilds.cache) {
         try {
           const conf = db.getGuildConfig(guildId);
@@ -642,9 +658,10 @@ export default {
           const currentVcId = me?.voice?.channelId;
 
           if (currentVcId === homeChannel.id) {
-            updateBotVcStatus(homeChannel).catch(() => null);
+            if (conf.vcStatusEnabled !== false) {
+              updateBotVcStatus(homeChannel).catch(() => null);
+            }
           } else {
-            // Check if playing music
             const { getQueue } = await import('../utils/musicManager.js');
             const queue = getQueue(guildId);
             const isPlayingMusic = queue && (queue.isPlaying || queue.current || queue.songs.length > 0 || queue.isPreparing);
@@ -658,20 +675,18 @@ export default {
       }
     }, 180000); // Check every 3 minutes
 
-    // Server Stats auto-update loop (initial sync 15s after boot + 6-minute forced refresh to prevent status expiry)
+    // Server Stats auto-update loop (initial sync 15s after boot + 6-minute forced refresh)
     const runServerStatsSync = async () => {
       for (const [guildId, guild] of client.guilds.cache) {
         try {
           const stats = db.getServerStats(guildId);
           if (!stats) continue;
           await updateServerStatsChannels(guild, stats, { force: true });
-        } catch {
-          // Ignore API errors
-        }
+        } catch {}
       }
     };
     setTimeout(() => runServerStatsSync().catch(() => null), 15000).unref?.();
-    setInterval(() => runServerStatsSync().catch(() => null), 6 * 60 * 1000);
+    createSafeInterval(runServerStatsSync, 6 * 60 * 1000);
 
     // JTC Lobby Voice Status Sync + Empty Temp-Room Sweeper Watchdog
     const runJtcEmptyRoomSweeper = async () => {
@@ -722,30 +737,10 @@ export default {
 
     const jtcInitTimer = setTimeout(runJtcLobbyStatusWatchdog, 3_000);
     jtcInitTimer.unref?.();
-    const jtcWatchdogInterval = setInterval(runJtcLobbyStatusWatchdog, 5 * 60 * 1000);
-    jtcWatchdogInterval.unref?.();
-    const jtcEmptySweeperInterval = setInterval(runJtcEmptyRoomSweeper, 60 * 1000);
-    jtcEmptySweeperInterval.unref?.();
+    const jtcWatchdogInterval = createSafeInterval(runJtcLobbyStatusWatchdog, 5 * 60 * 1000);
+    const jtcEmptySweeperInterval = createSafeInterval(runJtcEmptyRoomSweeper, 60 * 1000);
 
-    // Sync slash commands globally
-    try {
-      console.log(chalk.blue(' Fetching and caching invites...'));
-      client.invites = new Map();
-      for (const [guildId, guild] of client.guilds.cache) {
-        try {
-          const invites = await guild.invites.fetch().catch(() => null);
-          if (invites) {
-            client.invites.set(guild.id, new Map(invites.map(i => [i.code, i.uses])));
-          } else {
-            client.invites.set(guild.id, new Map());
-          }
-        } catch (e) {
-          // ignore missing permissions
-        }
-      }
-      console.log(chalk.green(' Invite cache initialized.'));
-
-    // Start the News Feed Cron Job
+    // Start independent background jobs immediately without blocking on invite sweeps
     console.log(chalk.blue(' Initializing News Feed Job...'));
     startNewsJob(client);
 
@@ -755,69 +750,81 @@ export default {
     console.log(chalk.cyan(' Initializing Daily Stock Market Broadcaster...'));
     startDailyStockBroadcaster(client);
 
-    
-    // Live Status Panel Auto-Updater (Every 60s)
-    setInterval(async () => {
-      try {
-        for (const guild of client.guilds.cache.values()) {
-          const cfg = db.getGuildConfig(guild.id);
-          if (!cfg?.liveStatusPanel?.channelId || !cfg?.liveStatusPanel?.messageId) continue;
-          
-          const channel = guild.channels.cache.get(cfg.liveStatusPanel.channelId);
-          if (!channel) continue;
-          
-          const msg = await channel.messages.fetch(cfg.liveStatusPanel.messageId).catch(() => null);
-          if (!msg) continue;
-          
-          const panel = await buildStatusPanel(client, cfg.liveStatusPanel.gifUrl);
-          await msg.edit(panel).catch(() => null);
-        }
-      } catch (e) {
-        // Silently ignore
+    startYouTubeNotifier(client);
+    startMorningBroadcaster(client);
+    restoreActiveVcDrags(client).catch(() => {});
+
+    // Live Status Panel Auto-Updater (Every 60s, non-overlapping)
+    createSafeInterval(async () => {
+      for (const guild of client.guilds.cache.values()) {
+        const cfg = db.getGuildConfig(guild.id);
+        if (!cfg?.liveStatusPanel?.channelId || !cfg?.liveStatusPanel?.messageId) continue;
+
+        const channel = guild.channels.cache.get(cfg.liveStatusPanel.channelId);
+        if (!channel) continue;
+
+        const msg = channel.messages.cache.get(cfg.liveStatusPanel.messageId) ||
+          await channel.messages.fetch(cfg.liveStatusPanel.messageId).catch(() => null);
+        if (!msg) continue;
+
+        const panel = await buildStatusPanel(client, cfg.liveStatusPanel.gifUrl);
+        await msg.edit(panel).catch(() => null);
       }
     }, 60 * 1000);
 
-
-    // Periodically update JTC panels every 5 minutes to keep stats fresh
-    setInterval(async () => {
-      try {
-        const { syncPanel } = await import('../commands/jtc.js');
-        for (const [guildId, config] of Object.entries(db.cache.jtc)) {
-          if (!config.lobbyChannelId) continue;
-          const guild = client.guilds.cache.get(guildId);
-          if (guild) await syncPanel(guild).catch(() => null);
-        }
-      } catch (e) {
-        console.error('Failed to sync JTC panels:', e);
+    // Periodically update JTC panels every 5 minutes (non-overlapping)
+    createSafeInterval(async () => {
+      const { syncPanel } = await import('../commands/jtc.js');
+      for (const [guildId, config] of Object.entries(db.cache.jtc)) {
+        if (!config.lobbyChannelId) continue;
+        const guild = client.guilds.cache.get(guildId);
+        if (guild) await syncPanel(guild).catch(() => null);
       }
     }, 5 * 60 * 1000);
 
-    try {
-      const protectedGuildIds = Object.keys(db.cache.moveProtection || {});
-      
-      client.auditLogCounts = new Map();
-      let cachedCount = 0;
-      
-      for (const guildId of protectedGuildIds) {
-        if (db.cache.moveProtection[guildId].length > 0) {
-          const guild = client.guilds.cache.get(guildId);
-          if (guild) {
-            const auditLogs = await guild.fetchAuditLogs({ limit: 10, type: 26 }).catch(() => null); // 26 = MemberMove
-            if (auditLogs) {
-              auditLogs.entries.forEach(e => {
-                client.auditLogCounts.set(e.id, e.extra?.count || 1);
-                cachedCount++;
-              });
+    // Populate invite cache with bounded concurrency (10 guilds/batch) so startup stays fast
+    client.invites = new Map();
+    (async () => {
+      console.log(chalk.blue(' Fetching and caching invites across servers...'));
+      const guildList = Array.from(client.guilds.cache.values());
+      const BATCH_SIZE = 10;
+      for (let i = 0; i < guildList.length; i += BATCH_SIZE) {
+        const batch = guildList.slice(i, i + BATCH_SIZE);
+        await Promise.allSettled(batch.map(async (guild) => {
+          const invites = await guild.invites.fetch().catch(() => null);
+          client.invites.set(guild.id, invites ? new Map(invites.map(inv => [inv.code, inv.uses])) : new Map());
+        }));
+      }
+      console.log(chalk.green(` Invite cache initialized (${client.invites.size} servers).`));
+    })().catch(() => null);
+
+    // Pre-cache moveProtection audit logs asynchronously
+    (async () => {
+      try {
+        const protectedGuildIds = Object.keys(db.cache.moveProtection || {});
+        client.auditLogCounts = new Map();
+        let cachedCount = 0;
+        for (const guildId of protectedGuildIds) {
+          if (db.cache.moveProtection[guildId]?.length > 0) {
+            const guild = client.guilds.cache.get(guildId);
+            if (guild) {
+              const auditLogs = await guild.fetchAuditLogs({ limit: 10, type: 26 }).catch(() => null);
+              if (auditLogs) {
+                auditLogs.entries.forEach(e => {
+                  client.auditLogCounts.set(e.id, e.extra?.count || 1);
+                  cachedCount++;
+                });
+              }
             }
           }
         }
+        if (cachedCount > 0) {
+          console.log(` Pre-cached ${cachedCount} MemberMove audit logs for Move Protection.`);
+        }
+      } catch (e) {
+        console.error('Failed to pre-cache audit logs:', e);
       }
-      if (cachedCount > 0) {
-        console.log(` Pre-cached ${cachedCount} MemberMove audit logs for Move Protection.`);
-      }
-    } catch (e) {
-      console.error('Failed to pre-cache audit logs:', e);
-    }
+    })();
 
     // =====================================
     // SECURITY DASHBOARD INITIALIZATION
@@ -835,8 +842,8 @@ export default {
       }
     })();
 
-    // Update dashboards every 3 minutes
-    setInterval(async () => {
+    // Update dashboards every 3 minutes (non-overlapping)
+    createSafeInterval(async () => {
       for (const guild of client.guilds.cache.values()) {
         const cfg = db.getGuildConfig(guild.id);
         if (cfg.securityEnabled && cfg.antiNukeEnabled && cfg.dashboardChannelId) {
@@ -845,24 +852,16 @@ export default {
       }
     }, 3 * 60 * 1000);
 
-    initWebSub(client);
-    startYouTubeNotifier(client);
-    startMorningBroadcaster(client);
-
-    // Restore active unended VC drag sessions from database
-    restoreActiveVcDrags(client).catch(() => {});
-
-    // Sweep any active Cam-Mode VCs after boot
+    // Sweep any active Cam-Mode VCs & Voice Suppressions after boot
     import('../commands/cammode.js')
       .then((m) => m.enforceAllCamModeVcs?.(client))
       .catch(() => null);
 
-    // Sweep any active Voice Suppressions across VCs / Stage channels after boot
     import('../commands/voicesuppress.js')
       .then((m) => m.enforceAllVoiceSuppressions?.(client))
       .catch(() => null);
 
-    // JTC Orphan Room Sweeper & Live VC Elapsed Timing Updater (Every 45s)
+    // JTC Orphan Room Sweeper & Live VC Elapsed Timing Updater (Every 45s, non-overlapping)
     const runJtcOrphanAndTimingSync = async () => {
       try {
         const { cleanupOrphanJtcRooms, syncAllActiveJtcRoomTimings } = await import('../commands/jtc.js');
@@ -873,33 +872,31 @@ export default {
       } catch {}
     };
     setTimeout(runJtcOrphanAndTimingSync, 5_000).unref?.();
-    setInterval(runJtcOrphanAndTimingSync, 45_000).unref?.();
+    createSafeInterval(runJtcOrphanAndTimingSync, 45_000);
 
-    // Automated Social Wiretap Broadcaster (every 4 minutes)
+    // Automated Social Wiretap Broadcaster (every 4 minutes, non-overlapping)
     import('../utils/wiretapEngine.js').then(({ pollWiretaps }) => {
-      setInterval(() => {
-        pollWiretaps(client).catch(() => {});
-      }, 4 * 60 * 1000);
+      createSafeInterval(() => pollWiretaps(client), 4 * 60 * 1000);
       setTimeout(() => {
         pollWiretaps(client).catch(() => {});
-      }, 30000);
+      }, 30000).unref?.();
     }).catch(() => {});
 
-      console.log(chalk.blue(' Updating permissions for existing stats channels...'));
-      try {
-        for (const guild of client.guilds.cache.values()) {
-          const cfg = db.getGuildConfig(guild.id);
-          if (cfg.statsChannelId) {
-            const ch = guild.channels.cache.get(cfg.statsChannelId);
-            if (ch) {
+    try {
+      // Only update statsChannelId permissionOverwrites if UseApplicationCommands is missing
+      for (const guild of client.guilds.cache.values()) {
+        const cfg = db.getGuildConfig(guild.id);
+        if (cfg.statsChannelId) {
+          const ch = guild.channels.cache.get(cfg.statsChannelId);
+          if (ch) {
+            const everyoneOw = ch.permissionOverwrites?.cache?.get(guild.roles.everyone.id);
+            if (!everyoneOw?.allow?.has(PermissionFlagsBits.UseApplicationCommands)) {
               await ch.permissionOverwrites.edit(guild.roles.everyone.id, {
                 UseApplicationCommands: true
               }).catch(() => null);
             }
           }
         }
-      } catch (err) {
-        console.error('Error updating existing stats channels:', err);
       }
 
       console.log(chalk.blue(' Syncing slash commands globally...'));

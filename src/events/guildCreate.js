@@ -12,6 +12,11 @@ export default {
 
     try {
       const client = guild.client;
+      // Pre-populate invite cache immediately when joining a new guild
+      guild.invites.fetch().then(invCol => {
+        if (!client.invites) client.invites = new Map();
+        client.invites.set(guild.id, new Map(invCol.map(i => [i.code, i.uses])));
+      }).catch(() => null);
       const dynamicAndStaticOwnerIds = getBotOwnerIds();
       let ownerIds = [...dynamicAndStaticOwnerIds];
 

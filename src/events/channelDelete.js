@@ -6,7 +6,9 @@ import {
   markRestorationQueued, 
   executeIntelligentChannelRepair,
   getRecentAuditEntry,
-  isGuildUnderAttack
+  isGuildUnderAttack,
+  removeChannelFromSnapshot,
+  suppressGuildChannelReorder
 } from '../utils/antinuke.js';
 import db from '../database.js';
 import embed from '../embed.js';
@@ -35,12 +37,16 @@ export default {
 
     // Ephemeral Burn Room Sync - Clean up and prevent antinuke restore
     if (db.cache.burnRooms?.[channel.id]) {
+      removeChannelFromSnapshot(channel.guild.id, channel.id);
+      suppressGuildChannelReorder(channel.guild.id, 5_000);
       db.removeBurnRoom(channel.id);
       return;
     }
 
     // ⚡ JTC Temporary Channel & Infrastructure Sync - Prevent Anti-Nuke false alarms & direct strikes
     if (db.isJtcChannel(channel.id) || db.isJtcInfrastructure(channel.guild.id, channel.id)) {
+      removeChannelFromSnapshot(channel.guild.id, channel.id);
+      suppressGuildChannelReorder(channel.guild.id, 5_000);
       const isJtc = db.isJtcChannel(channel.id);
       if (isJtc) db.removeJtcChannel(channel.id);
 
@@ -64,21 +70,20 @@ export default {
     // Prevents raw snake_case packet.d from starving parentId / overwrites / properties
     cacheDeletedItem(channel.id, channel);
 
-    // ⚡ STEP 2: Synchronous Deduplication Lock
-    // Prevents duplicate restorations between gateway channelDelete and auditLogEntryCreate
-    if (isRestorationHandled(channel.id)) return;
-    markRestorationQueued(channel.id);
+    // ⚡ STEP 2 & 3: Synchronous Deduplication Lock for Anti-Nuke strike (still logs to server logs below)
+    if (!isRestorationHandled(channel.id)) {
+      markRestorationQueued(channel.id);
 
-    const isCategory = channel.type === 4 || channel.type === 'GuildCategory';
+      const isCategory = channel.type === 4 || channel.type === 'GuildCategory';
 
-    // ⚡ STEP 3: Sub-1ms Direct Strike & Intelligent Category/Position Repair
-    directStrike(
-      channel.guild,
-      AuditLogEvent.ChannelDelete,
-      isCategory ? 'Category Deletion' : 'Channel Deletion',
-      channel.id,
-      () => executeIntelligentChannelRepair(channel.guild, channel.id, channel)
-    ).catch(() => null);
+      directStrike(
+        channel.guild,
+        AuditLogEvent.ChannelDelete,
+        isCategory ? 'Category Deletion' : 'Channel Deletion',
+        channel.id,
+        () => executeIntelligentChannelRepair(channel.guild, channel.id, channel)
+      ).catch(() => null);
+    }
 
     // Non-blocking server log entry (Silenced during attacks or when logs disabled)
     (async () => {

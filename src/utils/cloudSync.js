@@ -1388,6 +1388,29 @@ export async function checkAndAutoRestore(client) {
     const localMetrics = getDatabaseMetrics(client);
     const forceRestore = process.env.FORCE_DB_RESTORE === 'true';
 
+    // Fast path: when local DB is already populated on boot (e.g., 20+ guilds, healthy security/welcome),
+    // verify Discord #athena-db-backups asynchronously in background so startup never blocks on REST scans.
+    if (guildCount >= 20 && !forceRestore) {
+      setTimeout(async () => {
+        try {
+          const channel = await getBackupChannel(client).catch(() => null);
+          if (!channel) return;
+          const msgs = await fetchBackupMessagesUnified(client, channel, 40);
+          if (!Array.isArray(msgs) || msgs.length === 0) return;
+          const list = msgs.map(m => parseBackupMessageStats(m)).filter(s => Boolean(s.dbFile)).sort((a, b) => b.score - a.score);
+          const bestCloud = list[0];
+          if (!bestCloud) return;
+          let localBytes = 0;
+          try { if (fs.existsSync(DB_FILE)) localBytes = fs.statSync(DB_FILE).size || 0; } catch {}
+          if (hasCloudRegression(bestCloud, getDatabaseMetrics(client), localBytes)) {
+            console.warn(chalk.yellow('[CloudSync] Background regression check detected shrunk local DB; auto-healing...'));
+            await restoreFromCloud(client, bestCloud?.msg?.id || null, { mergeFromCurrent: true, skipStatsRestore: true });
+          }
+        } catch {}
+      }, 8000).unref?.();
+      return { restored: false, foundCloudBackup: true, deferredCheck: true, reason: 'Database already populated; background cloud check queued' };
+    }
+
     // Inspect cloud backup channel metadata to detect both empty hosts AND mass-regression wipes
     let bestCloud = null;
     const channel = await getBackupChannel(client).catch(() => null);
