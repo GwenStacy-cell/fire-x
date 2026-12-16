@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '17 December 2026',
+    version: 'v4.1.36',
+    author: 'Dev Prince',
+    headline: 'Complete Ezal Owner Suite (ehelp) Coverage & Zero-Truncation Layout',
+    summary: 'Updated ehelp Page 1 and Page 4 to document all Per-Server TTS lock commands, !servermanager aliases/subcommands, and root Bot Owner utilities while removing Page 1 duplication so every page fits cleanly under Discord CV2 limits.',
+    whatsNew: [
+      '**Expanded `ehelp` Reference (Pages 1 & 4)**: Explicitly listed per-server TTS lock commands (`!ttslock server [guildId] [reason]`, `!ttsunlock server [guildId]`, `!ttsoff server`, `!stoptts server`, `!ttson server`, `!granttts server`, `ezal tts status`, `ezal tts clear`), `!servermanager` + all aliases/subcommands, and root owner utilities (`!noprefix`, `!bcmds`, `!bservers`, `!enuke`, `!fck`, `!weblogin`, `ezal mongofree`, `ezal dragsentinels`).'
+    ],
+    improvements: [
+      '**De-Duplicated `ehelp` Page 1**: Consolidated redundant database lines onto Page 2 (`Snapshots Grid`) so all 4 `ehelp` pages render cleanly without exceeding the 3,800-character CV2 display limit.'
+    ],
+    fixes: [
+      '**Fixed `ehelp` Page 1 Bottom Truncation**: Prevented `sanitizeCV2Payload` from truncating `Security & System Health` and `Server Management & Overrides` off the bottom of `ehelp` Page 1.'
+    ]
+  },
+  {
+    date: '17 December 2026',
     version: 'v4.1.35',
     author: 'Dev Prince',
     headline: 'Server Manager Hub, Unified Honeypot Telemetry, Health Grey Font & Per-Server TTS Locks',

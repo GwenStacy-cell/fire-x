@@ -973,49 +973,52 @@ export function getEhelpPagePayload(page = 1) {
   if (page === 4) {
     const fields = [
       {
-        name: 'Bot Owner, TTS & RP Control [Primary Owner Only]',
+        name: 'Primary Bot Owner, TTS Lock & RP Control [Primary Only]',
         value:
-          '`ezal owner add <@user|ID> [note]` - Appoint global Bot Owner *(you & only you)*\n' +
-          '`ezal owner remove <@user|ID>` / `clear` - Revoke dynamic Bot Owner clearance\n' +
-          '`ezal owner list` / `ezal owners` - Inspect Primary, Env & Dynamic Bot Owners\n' +
-          '`ezal tts stop [server|guildId|reason]` / `grant [server|guildId]` - Lock or restore TTS globally or per server *(you only)*\n' +
-          '`ezal tts grant <@user|ID>` / `stop <@user|ID>` / `status` / `clear` - User overrides, locked servers & reset\n' +
-          '> **TTS Aliases:** `!ttslock`, `!ttsoff`, `!stoptts`, `!ttsunlock`, `!ttson`, `!granttts`, `ezal ttsctl`\n' +
-          '`rpgrant <@user|server|global> [dur]` / `revoke` / `clear` / `list` - Grant public prefix-less roleplay *(you only)*\n' +
-          '> **RP Aliases:** `rpnp`, `rpnoprefix`, `grantrp`, `!rpgrant`, `ezal rpgrant` *(no Extra Owner needed)*\n' +
+          '`ezal owner add <@user|ID> [note]` / `remove` / `clear` / `list` - Global Bot Owner registry *(you only)*\n' +
+          '`!ttslock server [guildId] [reason]` / `!ttslock <guildId> [reason]` - Lock TTS in a server & halt active sessions\n' +
+          '`!ttsunlock server [guildId]` / `!ttson server` / `!granttts server` - Restore TTS access for a server\n' +
+          '`!ttslock [reason|@user]` / `!ttsunlock [@user]` / `ezal tts status` / `ezal tts clear` - Global lock, user overrides, list locked servers & reset\n' +
+          '> **TTS Aliases:** `!ttsoff server`, `!stoptts server`, `ezal tts stop server`, `ezal tts grant server`, `ezal ttsctl`\n' +
+          '`rpgrant <@user|server|global> [dur]` / `revoke` / `clear` / `list` (`rpnp`, `rpnoprefix`, `grantrp`) - Prefix-less RP\n' +
           '> **Pure Clearance:** Grants `ezal`, `enuke`, global NP, `!fadmin`, Join DMs & Web Root'
+      },
+      {
+        name: 'Server Manager & Extra Bot Owner Tools',
+        value:
+          '`!servermanager` / `!smgr` / `ezal servermanager` - 4-tab editor (`Identity/Media`, `Profile/Games/Private`, `Safety`, `Channels`) *[Bot/Server/Extra Owner]*\n' +
+          '> **Subcommands:** `name`, `desc`, `avatar`, `banner`, `splash`, `discovery`, `private <on|off|recruit>`, `games [search|add|clear]`, `traits`, `tag`, `color`, `verify`, `invites`, `boostbar`, `vanity`\n' +
+          '> **Aliases:** `!servermgr`, `!guildmanager`, `!editserver`, `!serversettings`, `!serverprofile`, `!sprofile`, `!manageserver`\n' +
+          '`!noprefix` / `!bcmds` / `!bservers` - Global no-prefix access, bot commands & global server/member stats\n' +
+          '`!enuke` / `!emergencynuke`, `!fck`, `!weblogin`, `ezal mongofree`, `ezal dragsentinels` - Owner tools'
       },
       {
         name: 'Shell, Git & Hot-Reload',
         value:
-          '`ezal sh <cmd>` - Execute shell command in container (redacted, timeout 20s, attaches file if long)\n' +
+          '`ezal sh <cmd>` - Execute shell in container (redacted, 20s timeout, file if long)\n' +
           '`ezal git [status|diff|log|pull]` - Inspect branch/diff/commits or fast-forward pull\n' +
-          '`ezal reload <cmd|file|all>` - Safe ESM hot-reload without restarting active VCs/music\n' +
-          '`ezal syncslash [force|list|guildId]` - Push or inspect global Discord slash manifest'
+          '`ezal reload <cmd|file|all>` / `ezal syncslash [force|list|guildId]` - ESM hot-reload & slash sync'
       },
       {
         name: 'Maintenance, AI & Active Sessions',
         value:
-          '`ezal maintenance <on|off|status> [reason]` - Lock/unlock global bot commands (owners bypass)\n' +
-          '`ezal disablecmd <cmd|list|clear>` / `enablecmd` / `disablecat` - Runtime command kill-switch\n' +
-          '`ezal cooldowns [clear]` - Inspect/flush spam, JTC & AI cooldown maps\n' +
-          '`ezal sessions [kill <type> <id>]` - Inspect or force-stop live VCDrag/Cam/Music/SFX/RR/Ezal sessions\n' +
-          '`ezal ai [provider|model|gemini-model|clearbackoff|clearmem]` - Runtime AI routing & quota control'
+          '`ezal maintenance <on|off|status> [reason]` - Global command lock (owners bypass)\n' +
+          '`ezal disablecmd <cmd|list|clear>` / `enablecmd` / `disablecat` / `cooldowns [clear]` - Runtime switches\n' +
+          '`ezal sessions [kill <type> <id>]` - Inspect or stop VCDrag/Cam/Music/SFX/RR/Ezal sessions\n' +
+          '`ezal ai [provider|model|gemini-model|clearbackoff|clearmem]` - AI routing & quota control'
       },
       {
         name: 'SQLite, JSON DB, Forensics & Presence',
         value:
-          '`ezal sql [tables|schema <table>|<query> [--write]]` - Query/manage `data/stats.db`\n' +
-          '`ezal dbpath [dot.path]` / `ezal dbprune [apply]` - Inspect `db.cache` or prune left guild configs\n' +
-          '`ezal presence [status|text|reset]` (`botstatus`) - Override rotating bot status\n' +
-          '`ezal finduser <userId>` / `ezal guild <guildId>` / `ezal leave <guildId> confirm` - Global forensics\n' +
-          '`ezal audit [limit]` - View owner runtime audit log'
+          '`ezal sql [tables|schema <table>|<query> [--write]]` / `ezal dbpath` / `dbprune [apply]` - DB ops\n' +
+          '`ezal presence [status|text|reset]` (`botstatus`) / `ezal audit [limit]` - Status override & audit\n' +
+          '`ezal finduser <userId>` / `ezal guild <guildId>` / `ezal leave <guildId> confirm` - Forensics'
       }
     ];
     const row = buildEhelpNavRow(4);
     const payload = cv2.info(
       `Ezal Suite • Live Runtime Ops & Control | ${TICK_EMOJI}`,
-      `> -# Bot-Owner live execution, hot-reloads, database queries, AI overrides, and emergency kill-switches.`,
+      `> -# Bot-Owner runtime execution, TTS server locks, Server Manager reference, hot-reloads, DB queries & kill-switches.`,
       fields
     );
     return {
@@ -1130,95 +1133,49 @@ export function getEhelpPagePayload(page = 1) {
     };
   }
 
-  // PAGE 1: Core Operations - All original commands fully preserved
+  // PAGE 1: Core Operations - Concise index so all sections fit cleanly under 3800 chars without truncation
   const fields = [
     {
-      name: 'Bot Owner, TTS & RP Control [Primary Owner Only]',
+      name: 'Owner, Per-Server TTS Lock & RP [Primary Owner]',
       value:
-        '`ezal owner add <@user|ID> [note]` - Appoint global Bot Owner *(you only)*\n' +
-        '`ezal owner remove <@user|ID>` / `list` - Revoke or list global Bot Owners\n' +
-        '`ezal tts stop [server|guildId|reason]` / `grant [server|guildId|@user]` / `status` - Lock/unlock TTS globally, per server, or per user *(you only)*\n' +
-        '> **TTS Aliases:** `!ttslock`, `!ttsoff`, `!stoptts`, `!ttsunlock`, `!ttson`, `!granttts`, `ezal ttsctl`\n' +
-        '`rpgrant <@user|server|global> [dur]` / `revoke` / `list` - Grant public prefix-less roleplay *(you only)*\n' +
-        '> **RP Aliases:** `rpnp`, `rpnoprefix`, `grantrp`, `!rpgrant`, `ezal rpgrant`'
+        '`ezal owner add/remove/clear/list` - Manage dynamic global Bot Owners *(you only)*\n' +
+        '`!ttslock server [guildId] [reason]` / `!ttslock <guildId> [reason]` (`!ttsoff server`, `!stoptts server`, `ezal tts stop server`) - Lock TTS per server\n' +
+        '`!ttsunlock server [guildId]` (`!ttson server`, `!granttts server`, `ezal tts grant server`) - Restore server TTS\n' +
+        '`!ttslock [reason|@user]` / `!ttsunlock [@user]` / `ezal tts status` / `ezal tts clear` - Global/user TTS & reset\n' +
+        '`rpgrant <@user|server|global> [dur]` / `revoke` / `list` (`rpnp`, `rpnoprefix`, `grantrp`)'
     },
     {
-      name: 'Backup System & Remote Admin',
+      name: 'Server Manager & Owner Utilities',
       value:
-        '`ezal backup [serverId]` - Backup current or target server\n' +
-        '`ezal backupall` - Mass backup all servers *(Bot Owner only)*\n' +
-        '`ezal bcklist` - List all saved backup IDs & stats\n' +
-        '`ezal restore <backupId> [serverId]` - Restore server from backup *(Owner only)*\n' +
-        '`ezal rvc <channel_id>` - Remotely set bot voice channel\n' +
-        '`ezal fadmin <serverId>` / `unfadmin <serverId>` - Remotely grant/revoke admin'
+        '`!servermanager` / `!smgr` - 4-tab editor (`name`, `desc`, `avatar`, `banner`, `splash`, `discovery`, `private`, `games`, `traits`, `tag`, `color`, `verify`, `invites`, `channels`) *[Bot/Server/Extra Owner]*\n' +
+        '> **Aliases:** `!servermgr`, `!guildmanager`, `!editserver`, `!serversettings`, `!serverprofile`, `!sprofile`, `!manageserver`\n' +
+        '`!noprefix` / `!bcmds` / `!bservers` / `!enuke` / `!fck` / `!weblogin` - Root owner tools'
     },
     {
-      name: 'Database Persistence & MongoDB Cloud',
+      name: 'Backup, Remote Admin & Cloud DB',
       value:
-        '`ezal mongo` / `!db mongo` - Live inventory, document counts & exact backup time\n' +
-        '`ezal mongo sync` - Force-sync 73 guilds, counting, tickets, rates & triggers\n' +
-        '`ezal mongo pull` - Pull & restore all server data from MongoDB Cloud\n' +
-        '`ezal export` / `!db export` - Download raw db.json & stats.db directly in chat\n' +
-        '`!db status` - Database health, backup channel & cloud sync\n' +
-        '`!db backup` - Force immediate cloud backup snapshot to Discord\n' +
-        '`!db restore` - Restore database from cloud or uploaded db.json\n' +
-        '`!db setchannel #channel` - Bind or change dedicated Discord cloud backup channel'
+        '`ezal backup [id]` / `backupall` / `bcklist` / `restore <id> [srv]` - Server backups\n' +
+        '`ezal rvc <chId>` / `fadmin <srvId>` / `unfadmin <srvId>` / `ezal servers` / `invite <srvId>`\n' +
+        '`ezal mongo [sync|pull]` / `mongofree` / `export` / `!db <status|backup|restore>` *(See Snapshots Grid)*'
     },
     {
-      name: 'Economy Disbursal & Currency Spawning',
+      name: 'Blacklist (!bl), Coins & Spam Access',
       value:
-        '`ezal givecoins <amount> [@user]` - Spawn coins directly to wallet *(Bot Owner)*\n' +
-        '`ezal addcoins` / `spawncoins` / `ecoadd` - Alternative command aliases'
+        '`!bl <@user|ID> [reason]` / `!unbl` / `!bllist` (`!botban`, `!gban`) - Command blacklist\n' +
+        '`ezal givecoins <amt> [@user]` (`addcoins`/`ecoadd`) · `ezal spampermit`/`spamrevoke`/`spamlist`'
     },
     {
-      name: 'Bot Command Blacklist (!bl / !unbl)',
+      name: 'Security, Health & Overrides',
       value:
-        '`ezal bl <@user|ID> [reason]` - Blacklist user from using bot commands\n' +
-        '`ezal unbl <@user|ID>` - Unblacklist user from using bot commands\n' +
-        '`ezal bllist` - View all currently blacklisted users\n' +
-        '> **Aliases:** `!bl`, `!unbl`, `!bllist`, `!botban`, `!botunban`, `!gban`, `!gunban`'
+        '`!health` / `ezal health [id]` · `!security status/records` · `!raidmode` · `ezal dragsentinels`\n' +
+        '`ezal emergency <id>` / `banserver` / `unbanserver` / `restoresetup` / `security enable|disable all`\n' +
+        '`ezal fixjtc` / `givemerole <id>` / `takemyrole <id>` / `cleanbadroles`'
     },
     {
-      name: 'Security & System Health',
+      name: 'Global Controls & Voice Control',
       value:
-        '`!health` / `ezal health [serverId]` - Hierarchy, permissions & socket diagnostics\n' +
-        '`!security records [serverId]` - Threat audit stream & telemetry\n' +
-        '`!security status [serverId]` - Inspect active protection across 32 modules\n' +
-        '`!raidmode [on|off]` - Manual server raid lockdown & verification elevation\n' +
-        '`!raidmode auto [on|off/threshold/window]` - Join burst detection'
-    },
-    {
-      name: 'Server Management & Overrides',
-      value:
-        '`ezal servers` - List all servers bot is in with backup IDs & stats\n' +
-        '`ezal invite <guild_id>` - Generate remote instant invite link\n' +
-        '`ezal emergency <serverId> [mode|end]` - Remote emergency lockdown\n' +
-        '`ezal banserver <serverId>` / `unbanserver <serverId>` - Ban or unban server\n' +
-        '`ezal restoresetup <serverId>` - Restore JTC, Welcome/Leave, Logs, Auto-React\n' +
-        '`ezal security enable/disable all` - Global security enforcement toggle\n' +
-        '`ezal fixjtc` - Re-bind voice master & re-create missing JTC channels\n' +
-        '`ezal givemerole <id>` / `takemyrole <id>` - Grant or strip role\n' +
-        '`ezal cleanbadroles` - Scrub deleted roles from database'
-    },
-    {
-      name: 'Spam Access Control',
-      value:
-        '`ezal spampermit <id>` / `spamrevoke <id>` - Grant or revoke spam access\n' +
-        '`ezal spamlist` - List all permitted spammers'
-    },
-    {
-      name: 'Global Controls',
-      value:
-        '`!setgloballog <channel_id>` / `!removegloballog` - Cross-server ban/kick logging\n' +
-        '`!setstatus <channel_id> [gif_url]` / `!removestatus` - Live auto-updating status panel'
-    },
-    {
-      name: 'Global Voice Control',
-      value:
-        '`!botvoice save` / `restore` - Memorize & revert voice states globally\n' +
-        '`!botvoice mute/unmute/deafen/undeafen [all]` - Server Mute & Deafen controls\n' +
-        '`!botvoice active/idle/music [all]` - Recording, Quiet & Music mode presets\n' +
-        '> Add `all` to apply globally, or run `botvoice <ServerID> <action>` in DMs'
+        '`!setgloballog <chId>` / `!removegloballog` · `!setstatus <chId> [gif]` / `!removestatus`\n' +
+        '`!botvoice <save|restore|mute|unmute|deafen|undeafen|active|idle|music> [all]` *(or `botvoice <srvId> <act>`)*'
     }
   ];
 
