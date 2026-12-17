@@ -3435,7 +3435,7 @@ export const helpModules = [
     "-# <a:target_blink:1565667466984554588> Whitelisting domains overrides the anti-link filter for those specific links.",
     "-# <a:target_blink:1565667466984554588> Automod bypass roles apply to spam, caps, and raid limits.",
     "-# **__Advanced Threat Firewall:__**",
-    "-# **__Instant Anti-Spam__** and **__Malicious Link Filtering__** engineered directly into Discord event stream."
+    "-# <a:target_blink:1565667466984554588> **__Multi-Vector Flood & Ping Protection:__** Detects rapid bursts, sustained channel floods, repetitive spam, vertical walls, and 3+ rapid user ping bursts (`1/max` strike progression)."
   ] },
   { id: 'quarantine', category: 'SECURITY & ACCESS CONTROL', shortLabel: 'Quarantine', label: 'Quarantine System', emoji: 'quarantine', commands: [
     "`!setupquarantine / !qrsetup / !quarantinesetup` - Auto-setup role, category, text & VC, sync permissions `[Extra Owner]`",
@@ -3548,20 +3548,21 @@ export const helpModules = [
     "-# <a:target_blink:1565667466984554588> **__Forensic Audit Logs:__** Real-time Gateway API audit log inspection with moderator/target filtering."
   ] },
 
-  { id: 'ai', category: 'AI & SYSTEM INTELLIGENCE', shortLabel: 'AI Guide', label: 'AI & System Intelligence', emoji: 'ai', commands: [
-    "`!athena <question> / /athena <query>` - Interactive AI Specialist explaining all 390+ commands (1,440+ triggers) & step-by-step setups `[Public]`",
-    "`!athena` (no args) - Interactive Quick-Action Guidance Hub with one-click domain explainers `[Public]`",
-    "`!aiannounce [prompt] [#channel] / /aiannounce` - AI Announcement Studio to craft, format, enhance & preview broadcasts `[Extra Owner]`",
+  { id: 'ai', category: 'AI & SYSTEM INTELLIGENCE', shortLabel: 'AI & Medical', label: 'AI, Medical & System Intelligence', emoji: 'ai', commands: [
+    "`!medical / !med / !doctor / !august [query|lab|rx|emergency]` - August-AI style clinical companion (symptom triage, blood/lab PDF & photo decoder, Rx safety; works privately in DMs too!) `[Public]`",
     "`!ask <prompt> / /ask <prompt> [attachment]` - Direct AI query engine supporting images, PDFs & medical questions `[Public]`",
-    "`!medical / !med / !doctor / !august [query|lab|rx|emergency]` - August-AI style medical companion (symptom triage, blood/lab PDF & photo decoder, Rx safety; works privately in DMs too!) `[Public]`",
     "`!persona <medical|tsundere|cyberpunk|butler|sensei|default>` - Switch conversational AI personality profile `[Extra Owner]`",
     "`!aimode [#channel] / !aimode bind` - Open AI Mode Control Panel or bind channels for natural English/Tamil/Tanglish Athena chat `[Extra Owner]`",
     "`!aimode on|off|mention <on|off>|unbind` - Toggle conversational AI mode, @Athena replies & unbind channels `[Extra Owner]`",
+    "`!athena <question> / /athena <query>` - Interactive AI Specialist explaining all 390+ commands (1,440+ triggers) & step-by-step setups `[Public]`",
+    "`!athena` (no args) - Interactive Quick-Action Guidance Hub with one-click domain explainers `[Public]`",
+    "`!aiannounce [prompt] [#channel] / /aiannounce` - AI Announcement Studio to craft, format, enhance & preview broadcasts `[Extra Owner]`",
     "`!explain / !architecture [topic/cmd]` - Interactive multi-page architectural breakdowns & exploit analyses `[Public]`",
     "`!explain aiannounce` - Deep-dive architecture of AI Announcement Studio, custom emojis & live studio `[Public]`",
     "`!explain athena / !explain guide` - Deep-dive architecture of Athena's AI Guide, RAG & button generator `[Public]`",
     "",
-    "-# **__Athena AI Specialist Capabilities & Architecture:__**",
+    "-# **__Athena AI & Medical Specialist Capabilities:__**",
+    "-# <a:target_blink:1565667466984554588> **__Medical & Health Companion (August AI Style):__** Jargon-free symptom triage, emergency red-flag alerts, blood/lab PDF & photo breakdown (`!med lab`), and prescription/pill decoding (`!med rx`).",
     "-# <a:target_blink:1565667466984554588> **__AI Announcement Studio:__** Turns brief, typo-laden notes into polished Discord announcements with custom emojis, live ephemeral preview, and channel targeting.",
     "-# <a:target_blink:1565667466984554588> **__390+ Command Deep-Dive & Live Knowledge Base:__** Full awareness of all live commands, aliases, slash availability, permissions, and features across every bot module.",
     "-# <a:target_blink:1565667466984554588> **__Fuzzy Typo Auto-Correction:__** Powered by Damerau-Levenshtein distance. Typo variations (e.g. `!athena how to use rnkthme`, `tcikets`, `atninuke`) are automatically recognized and resolved.",
@@ -3625,7 +3626,8 @@ export const helpModules = [
     "-# <a:target_blink:1565667466984554588> **Unified Server Logger:** Captures channel/role diffs, voice status pulses, emojis, webhooks & invites with audit executors.",
     "-# <a:target_blink:1565667466984554588> **`!stats` / `!stats me` / `!stats setup`:** Opens the 8-panel Overview (`24h`/`7d`/`30d`/`all`), renders Canvas activity cards, or configures `╭・Statistics`."
   ] },
-  { id: 'config', category: 'UTILITIES & INTEGRATIONS', shortLabel: 'Config', label: 'Server Configuration', emoji: 'config', commands: [
+  { id: 'config', category: 'UTILITIES & INTEGRATIONS', shortLabel: 'Config & Mgr', label: 'Server Manager & Config', emoji: 'config', commands: [
+    "`!servermanager / !smgr [subcmd]` - Interactive 4-tab Server Manager (name, icon, banner, games, private server, traits, safety, channels) `[Extra Owner]`",
     "`!serverstats / !statsetup / !vcstats` - Dual-Mode `╭・Statistics` dashboard & switcher `[Extra Owner]`",
     "`!serverstats setup status` - Compact 2-channel **Voice Status Subtitles** with animated `<a:4964bouncingheart:1574534881776640010>` metrics `[Extra Owner]`",
     "`!serverstats setup classic` - Classic 3-channel renamed counters with 8 typography fonts `[Extra Owner]`",
@@ -3643,7 +3645,7 @@ export const helpModules = [
     "`!autovcstatus / !randomvc [on|off|shuffle]` - Rotate statuses on regular VCs `[Extra Owner]`",
     "`!accent <hex>` - Set server global CV2 accent color `[Extra Owner]`",
     "`!prefix <new_prefix>` - Change server command prefix `[Extra Owner]`",
-    "`!servermanager / !smgr` - Interactive all-in-one server editor (identity, visuals, games, private server, traits, safety, channels) `[Extra Owner]`",
+    "`!servermanager / !smgr` - See top entry for all 9 aliases (`!serverprofile`, `!editserver`, `!manageServer`, `/servermanager`) `[Extra Owner]`",
     "`!setguildavatar` - Change bot server icon `[Extra Owner]`",
     "`!setguildbanner` - Change bot server banner `[Extra Owner]`",
     "`!sethomevc / !unsethomevc` - Bind bot to 24/7 home VC `[Extra Owner]`",
@@ -3978,7 +3980,7 @@ const HELP_DOMAIN_GROUPS = [
     moduleIds: ['voice', 'soundboard', 'welcome', 'leveling', 'counting', 'economy', 'community', 'roleplay', 'arcade', 'chess']
   },
   {
-    title: 'AI & Market Intelligence',
+    title: 'AI, Medical & Market Intelligence',
     moduleIds: ['ai', 'nifty', 'stocks']
   }
 ];
@@ -4089,7 +4091,7 @@ export function buildHelpContainer(client, guildId, moduleId = 'home', options =
         `-# **Athena Ownership Clearance Model**\n` +
         `> -# ${BULLET_EMOJI} **Hierarchy:** **Bot Owner** > **Server Owner** > **Extra Owner** (\`${prefix}extraowner\`) > **Public**\n` +
         `> -# ${BULLET_EMOJI} **Strict Zero-Trust:** Native Discord \`Administrator\` grants **no** management bypass — only **Server Owner** & **Extra Owners** control core configuration.\n` +
-        `> -# ${BULLET_EMOJI} **Prefix & Explorer:** \`${prefix}prefix <new>\` · \`${prefix}help <command>\` · \`${prefix}help explain\``
+        `> -# ${BULLET_EMOJI} **Quick Jump:** \`${prefix}med\` (Medical AI) · \`${prefix}servermanager\` (Server Control) · \`${prefix}automod\` · \`${prefix}help <command>\``
     });
     rawComponents.push({ type: 14, divider: true });
 

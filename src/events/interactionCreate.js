@@ -577,7 +577,22 @@ export default {
         nextState = !(cfg.shortcutsEnabled !== false);
         db.updateGuildConfig(interaction.guild.id, { shortcutsEnabled: nextState });
         label = 'Shortcut Commands';
-      } else if (['antiGhostPing', 'antiLinkEnabled', 'antiInviteEnabled', 'antiSpamEnabled', 'antiFloodEnabled', 'wordFilterEnabled', 'aiToxicityEnabled', 'raidAutoShield', 'autoVcStatus'].includes(key)) {
+      } else if (key === 'antiLinkEnabled') {
+        const cur = cfg.allowAllLinks !== true && cfg.antiLinkEnabled !== false;
+        nextState = !cur;
+        db.updateGuildConfig(interaction.guild.id, { antiLinkEnabled: nextState, allowAllLinks: !nextState });
+      } else if (key === 'antiInviteEnabled') {
+        const cur = cfg.allowInvitesGlobally !== true && cfg.antiInviteEnabled !== false;
+        nextState = !cur;
+        db.updateGuildConfig(interaction.guild.id, { antiInviteEnabled: nextState, allowInvitesGlobally: !nextState });
+      } else if (key === 'antiSpamEnabled' || key === 'antiFloodEnabled') {
+        const cur = cfg.antiFloodEnabled === true || cfg.antiSpamEnabled === true || (cfg.antiFloodEnabled !== false && cfg.antiSpamEnabled !== false);
+        nextState = !cur;
+        db.updateGuildConfig(interaction.guild.id, { antiSpamEnabled: nextState, antiFloodEnabled: nextState });
+      } else if (key === 'wordFilterEnabled') {
+        nextState = !(cfg.wordFilterEnabled !== false);
+        db.updateGuildConfig(interaction.guild.id, { wordFilterEnabled: nextState });
+      } else if (['antiGhostPing', 'antiSpamMentionEnabled', 'aiToxicityEnabled', 'raidAutoShield', 'autoVcStatus'].includes(key)) {
         nextState = !cfg[key];
         db.updateGuildConfig(interaction.guild.id, { [key]: nextState });
       }
@@ -4828,6 +4843,12 @@ export async function handleSecurityInteractions(interaction, guild) {
 // ann_ handled at top-level
 
     if (customId.startsWith('am_') || customId.startsWith('bp_')) {
+      if (!isExtraOwnerOrHigher(interaction.user.id, guild)) {
+        return interaction.reply(cv2.asEphemeral(cv2.danger(
+          `Access Denied | ${cv2.WRONG_EMOJI}`,
+          'Only the **Bot Owner**, **Server Owner**, or designated **Extra Owners** can modify AutoMod settings.'
+        ))).catch(() => null);
+      }
       if (customId !== 'am_select_honeypot_channel') {
         await interaction.deferUpdate().catch(() => null);
       }
@@ -4839,7 +4860,8 @@ export async function handleSecurityInteractions(interaction, guild) {
         updated = true;
       }
       else if (customId === 'am_tgl_flood') {
-        db.updateGuildConfig(guild.id, { antiFloodEnabled: !(config.antiFloodEnabled !== false) });
+        const nextFlood = !(config.antiFloodEnabled === true || config.antiSpamEnabled === true || (config.antiFloodEnabled !== false && config.antiSpamEnabled !== false));
+        db.updateGuildConfig(guild.id, { antiFloodEnabled: nextFlood, antiSpamEnabled: nextFlood });
         updated = true;
       }
       else if (customId === 'am_tgl_link') {
@@ -4899,7 +4921,6 @@ export async function handleSecurityInteractions(interaction, guild) {
       else if (customId === 'am_tgl_selfbot') {
         const current = config.selfbotDetectionEnabled !== false;
         db.updateGuildConfig(guild.id, { selfbotDetectionEnabled: !current });
-        await interaction.deferUpdate().catch(() => null);
         const { getAutoModPanel } = await import('../commands/security.js');
         const newPanel = await getAutoModPanel(guild);
         return cv2.respond(interaction, newPanel, 7).catch(() => null);
@@ -4921,7 +4942,6 @@ export async function handleSecurityInteractions(interaction, guild) {
         return cv2.respond(interaction, newPanel, 7).catch(() => null);
       }
       else if (customId === 'am_honeypot_deploy') {
-        await interaction.deferUpdate().catch(() => null);
         const { setupHoneypot } = await import('../commands/honeypot.js');
         await setupHoneypot(guild, interaction.user).catch(() => null);
         const { getAdvancedConfigPanel } = await import('../commands/security.js');
@@ -4929,7 +4949,6 @@ export async function handleSecurityInteractions(interaction, guild) {
         return cv2.respond(interaction, newPanel, 7).catch(() => null);
       }
       else if (customId === 'am_honeypot_punish') {
-        await interaction.deferUpdate().catch(() => null);
         const current = (config.honeypotPunishment || 'ban').toLowerCase();
         const next = current === 'ban' ? 'timeout' : (current === 'timeout' ? 'kick' : 'ban');
         db.updateGuildConfig(guild.id, { honeypotPunishment: next });
@@ -4938,7 +4957,6 @@ export async function handleSecurityInteractions(interaction, guild) {
         return cv2.respond(interaction, newPanel, 7).catch(() => null);
       }
       else if (customId === 'am_honeypot_remove') {
-        await interaction.deferUpdate().catch(() => null);
         const { removeHoneypot } = await import('../commands/honeypot.js');
         await removeHoneypot(guild).catch(() => null);
         const { getAdvancedConfigPanel } = await import('../commands/security.js');
@@ -4946,7 +4964,6 @@ export async function handleSecurityInteractions(interaction, guild) {
         return cv2.respond(interaction, newPanel, 7).catch(() => null);
       }
       else if (customId === 'am_back_to_main') {
-        await interaction.deferUpdate().catch(() => null);
         const { getAutoModPanel } = await import('../commands/security.js');
         const newPanel = await getAutoModPanel(guild);
         return cv2.respond(interaction, newPanel, 7).catch(() => null);
@@ -4980,28 +4997,27 @@ export async function handleSecurityInteractions(interaction, guild) {
       }
       else if (customId === 'am_select_honeypot_channel') {
         const channelId = interaction.values[0];
-        import('discord.js').then(({ ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder }) => {
+        const { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } = await import('discord.js');
         const modal = new ModalBuilder()
           .setCustomId(`modal_honeypot_${channelId}`)
           .setTitle('Honeypot Trap Setup');
-          
+
         const bannerInput = new TextInputBuilder()
           .setCustomId('banner_url')
           .setLabel('Banner Image URL (Optional)')
           .setStyle(TextInputStyle.Short)
           .setRequired(false)
           .setPlaceholder('https://example.com/banner.png');
-          
+
         const timeoutInput = new TextInputBuilder()
           .setCustomId('timeout_minutes')
           .setLabel('Strike Mode (ban / timeout / kick)')
           .setStyle(TextInputStyle.Short)
           .setRequired(false)
           .setPlaceholder('ban, timeout, or kick');
-          
+
         modal.addComponents(new ActionRowBuilder().addComponents(bannerInput), new ActionRowBuilder().addComponents(timeoutInput));
-        return interaction.showModal(modal);
-        });
+        return await interaction.showModal(modal);
       }
       else if (customId === 'am_select_granular_role') {
         targetRoleForBypass = interaction.values[0];

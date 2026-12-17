@@ -929,14 +929,11 @@ class Database {
       const isSecured = Boolean(cfg.securityEnabled && cfg.antiNukeEnabled);
 
       if (!isSecured) {
-        // IDLE MODE: When security/antinuke is not enabled, all 32 modules, active shields, and persistence role IDs remain off
+        // IDLE MODE: When security/antinuke is not enabled, all 32 Anti-Nuke modules and persistence role IDs remain off.
+        // Note: AutoMod settings (antiLink, antiInvite, antiFlood, antiSpam, etc.) are configured independently in !automod and must NOT be clobbered here.
         if (cfg.antiNukeEnabled) { cfg.antiNukeEnabled = false; updated = true; }
         if (cfg.securityEnabled) { cfg.securityEnabled = false; updated = true; }
         if (cfg.botOwnerBypass) { cfg.botOwnerBypass = false; updated = true; }
-        if (cfg.antiSpamEnabled) { cfg.antiSpamEnabled = false; updated = true; }
-        if (cfg.antiFloodEnabled) { cfg.antiFloodEnabled = false; updated = true; }
-        if (cfg.antiLinkEnabled) { cfg.antiLinkEnabled = false; updated = true; }
-        if (cfg.antiInviteEnabled) { cfg.antiInviteEnabled = false; updated = true; }
         if (cfg.firewallRoleId) { cfg.firewallRoleId = null; updated = true; }
         if (cfg.unbypassableRoleId) { cfg.unbypassableRoleId = null; updated = true; }
         if (cfg.athenFirewallRoleId) { cfg.athenFirewallRoleId = null; updated = true; }
@@ -958,6 +955,7 @@ class Database {
           }
         }
         if (cfg.antiSpamEnabled === undefined) { cfg.antiSpamEnabled = true; updated = true; }
+        if (cfg.antiFloodEnabled === undefined) { cfg.antiFloodEnabled = true; updated = true; }
 
         // Mutual exclusivity for Link & Invite toggles only when security is active
         if (cfg.allowAllLinks === true) {

@@ -16,6 +16,25 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '17 December 2026',
+    version: 'v4.1.38',
+    author: 'Dev Prince',
+    headline: 'Complete AutoMod Anti-Flood & Mass-Mention Engine Overhaul, Help Hub Integration & Web Control Plane Parity',
+    summary: 'Resolved critical mismatches where AutoMod switches displayed ON in !automod while disabled or gated at execution time, upgraded Anti-Flood and Mass-Mention burst detection to catch sustained chat floods and 3+ repeated user pings without bypassing maxWarnings progression, surfaced !med and !servermanager across top-level !help, and updated the Web Dashboard with Server Manager, Medical Companion, full AutoMod controls, VC Status Mode, and Per-Server TTS Lock.',
+    whatsNew: [
+      '**Web Control Plane Full Feature Parity**: Added live Server Manager (`!servermanager` / `!smgr` identity, media, safety, system channels, Private Server visibility, Games catalog search, Traits, Tag & Brand Color), August-AI Medical Companion console & persona switcher, Conversational `!aimode` channel bindings, complete 11-filter AutoMod matrix + `maxWarnings` / allowed channel / granular bypass management, Bot VC Status mode controls, and Owner Vault Global/Per-Server TTS Lock controls.',
+      '**Expanded Multi-Vector Anti-Flood Engine (`evaluateAntiFlood`)**: Now catches rapid 5+ message bursts, sustained 8+/15s flooding, 4+ repetitive line spam, and 23+ line vertical flood walls while cleaning up 30s spam windows cleanly and continuing flood deletion during strike cooldown.'
+    ],
+    improvements: [
+      '**Top-Level `!help` & Command Directory Indexing**: Surfaced `!medical` / `!med` / `!doctor` (`AI & Medical` domain chip + top of AI help) and `!servermanager` / `!smgr` (`Config & Mgr`) with direct Web Dashboard jump mappings.'
+    ],
+    fixes: [
+      '**AutoMod Display vs Execution Mismatch**: Fixed `Anti Flood`, `Anti-Link`, `Anti-Invite`, `Hidden URL`, `Big Fonts`, `Selfbot Detection`, and `AI Toxicity` toggles displaying ON in `!automod` / `!health` while silently gated in `messageCreate.js` (`undefined !== false` vs `=== true` and `securityEnabled` gating).',
+      '**Mass-Mention Ping Burst & Duplicate Mention Bypass**: Fixed single-message counting against Discord user deduplication (`mentions.users` vs raw `<@id>` count) and tuned burst threshold to catch 3+ consecutive rapid pings.',
+      '**AutoMod Interaction & Regex Guards**: Added Extra Owner+ authorization check and removed double `deferUpdate()` errors on `am_*`/`bp_*` buttons, fixed async honeypot modal trigger, case-insensitive `https?://` link scanning, zero-width character normalization, safe null-attachment filename checks, and Web API/`!dashboard` toggle sync.'
+    ]
+  },
+  {
+    date: '17 December 2026',
     version: 'v4.1.37',
     author: 'Dev Prince',
     headline: 'August-AI Medical Health Companion (!med / !medical), Lab PDF & Rx Decoder & Clinical Triage',

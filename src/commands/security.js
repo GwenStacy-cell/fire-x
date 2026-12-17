@@ -4062,7 +4062,7 @@ export async function getSecurityHealthPanel(guild) {
 
   const activeFilters = [
     config.antiSpamMentionEnabled === true,
-    config.antiFloodEnabled !== false,
+    config.antiFloodEnabled === true || config.antiSpamEnabled === true || (config.antiFloodEnabled !== false && config.antiSpamEnabled !== false),
     !(config.allowAllLinks === true) && config.antiLinkEnabled !== false,
     !(config.allowInvitesGlobally === true) && config.antiInviteEnabled !== false,
     config.wordFilterEnabled !== false,
@@ -4746,10 +4746,11 @@ async function handleConfig(guild, moderator, setting, value) {
     return cv2.success('Anti-Nuke Configured', `Anti-Nuke server protections are now **${modeDesc}**.`);
   } else if (setting === 'antispam') {
     updates.antiSpamEnabled = enabled;
+    updates.antiFloodEnabled = enabled;
     db.updateGuildConfig(guild.id, updates);
     const modeDesc = enabled ? `${TOGGLE_ON} ACTIVE` : `${TOGGLE_OFF} DEACTIVATED`;
-    logToSecurityChannel(guild, cv2.log('Config Anti-Spam Toggle', `Administrator **${moderator.user.tag}** toggled Anti-Spam to **${value.toUpperCase()}**.`, [], enabled ? 'success' : 'warning'));
-    return cv2.success('Anti-Spam Configured', `Automated rate-limit filters are now **${modeDesc}**.`);
+    logToSecurityChannel(guild, cv2.log('Config Anti-Spam Toggle', `Administrator **${moderator.user.tag}** toggled Anti-Spam & Anti-Flood to **${value.toUpperCase()}**.`, [], enabled ? 'success' : 'warning'));
+    return cv2.success('Anti-Spam Configured', `Automated rate-limit & flood filters are now **${modeDesc}**.`);
   } else if (setting === 'antiinvite') {
     updates.antiInviteEnabled = enabled;
     db.updateGuildConfig(guild.id, updates);
@@ -6863,7 +6864,7 @@ export async function getAutoModPanel(guild) {
   const config = db.getGuildConfig(guild.id);
   
   const spamMentionOn = config.antiSpamMentionEnabled === true;
-  const antiFloodOn = config.antiFloodEnabled !== false;
+  const antiFloodOn = config.antiFloodEnabled === true || config.antiSpamEnabled === true || (config.antiFloodEnabled !== false && config.antiSpamEnabled !== false);
   const allowAllLinks = config.allowAllLinks === true;
   const allowInvites = config.allowInvitesGlobally === true;
   const antiLinkOn = !allowAllLinks && config.antiLinkEnabled !== false;

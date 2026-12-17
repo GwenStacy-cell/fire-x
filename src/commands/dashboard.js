@@ -384,6 +384,11 @@ export async function buildDashboardConfigResponse(guild, client, actorUser = nu
 
   const feedbackBanner = feedbackLine ? `> ${TICK_EMOJI} ${feedbackLine}\n\n` : '';
 
+  const antiLinkEff = cfg.allowAllLinks !== true && cfg.antiLinkEnabled !== false;
+  const antiInviteEff = cfg.allowInvitesGlobally !== true && cfg.antiInviteEnabled !== false;
+  const antiFloodEff = cfg.antiFloodEnabled === true || cfg.antiSpamEnabled === true || (cfg.antiFloodEnabled !== false && cfg.antiSpamEnabled !== false);
+  const wordFilterEff = cfg.wordFilterEnabled !== false;
+
   const statusText =
     feedbackBanner +
     `### **Core & Security Configuration**\n` +
@@ -393,7 +398,7 @@ export async function buildDashboardConfigResponse(guild, client, actorUser = nu
     `> -# ${BULLET_EMOJI} **Raid Auto-Shield:** ${onOff(cfg.raidAutoShield)} (\`${cfg.raidJoinThreshold ?? 8}\` joins / \`${Math.round((cfg.raidJoinWindowMs || 5000) / 1000)}s\`) \u2022 Manual Raid Lock: ${onOff(cfg.raidMode)}\n` +
     `> -# ${BULLET_EMOJI} **Anomaly Guard & Dual-Key:** Anomaly ${onOff(cfg.anomalyDetection?.enabled !== false)} \u2022 Dual-Key ${onOff(cfg.dualKey?.enabled)} \u2022 Anti-GhostPing ${onOff(cfg.antiGhostPing)}\n\n` +
     `### **AutoMod, Voice Shields & Automations**\n` +
-    `> -# ${BULLET_EMOJI} **AutoMod Filters:** Link ${onOff(cfg.antiLinkEnabled)} (\`${allowedDomainsCount}\` allowed domains) \u2022 Invite ${onOff(cfg.antiInviteEnabled)} \u2022 Spam ${onOff(cfg.antiSpamEnabled)} \u2022 Flood ${onOff(cfg.antiFloodEnabled)} \u2022 Words ${onOff(cfg.wordFilterEnabled)} \u2022 AI ${onOff(cfg.aiToxicityEnabled)}\n` +
+    `> -# ${BULLET_EMOJI} **AutoMod Filters:** Link ${onOff(antiLinkEff)} (\`${allowedDomainsCount}\` allowed domains) \u2022 Invite ${onOff(antiInviteEff)} \u2022 Flood/Spam ${onOff(antiFloodEff)} \u2022 Words ${onOff(wordFilterEff)} \u2022 AI ${onOff(cfg.aiToxicityEnabled)}\n` +
     `> -# ${BULLET_EMOJI} **Voice Sentinels:** VC Shield \`${vcProtectCount}\` users \u2022 Move Protect \`${moveProtectCount}\` users \u2022 Camera VCs \`${camModeCount}\` \u2022 Auto-VC-Status ${onOff(cfg.autoVcStatus)}\n` +
     `> -# ${BULLET_EMOJI} **Automations:** Stickies \`${stickyCount}\` active \u2022 AutoNick ${onOff(cfg.autonick?.enabled)} (\`${cfg.autonick?.layout || '{name}'}\`) \u2022 Daily Stock ${onOff(cfg.dailyStockEnabled)}\n` +
     `> -# ${BULLET_EMOJI} **Bound Channels:** Security Log ${secLogStr} \u2022 Server Log ${srvLogStr} \u2022 Home VC ${homeVcStr} \u2022 ModMail ${modmailStr} \u2022 Birthday ${bdayStr}`;
@@ -403,11 +408,11 @@ export async function buildDashboardConfigResponse(guild, client, actorUser = nu
     .setPlaceholder('Quick Toggle a Configuration Setting (Extra Owner+)...')
     .addOptions([
       { label: `Anti-GhostPing Sentry (${cfg.antiGhostPing ? 'ON -> OFF' : 'OFF -> ON'})`, value: 'antiGhostPing', description: 'Detect deleted ghost mentions in channels' },
-      { label: `Anti-External Link Filter (${cfg.antiLinkEnabled ? 'ON -> OFF' : 'OFF -> ON'})`, value: 'antiLinkEnabled', description: 'Block unauthorized URLs outside !linksallow' },
-      { label: `Anti-Invite Blocker (${cfg.antiInviteEnabled ? 'ON -> OFF' : 'OFF -> ON'})`, value: 'antiInviteEnabled', description: 'Delete unauthorized Discord invite links' },
-      { label: `Anti-Spam Filter (${cfg.antiSpamEnabled ? 'ON -> OFF' : 'OFF -> ON'})`, value: 'antiSpamEnabled', description: 'Throttle rapid message spam' },
-      { label: `Anti-Flood Filter (${cfg.antiFloodEnabled ? 'ON -> OFF' : 'OFF -> ON'})`, value: 'antiFloodEnabled', description: 'Prevent fast chat flooding' },
-      { label: `Word Blacklist Filter (${cfg.wordFilterEnabled ? 'ON -> OFF' : 'OFF -> ON'})`, value: 'wordFilterEnabled', description: 'Filter configured blacklisted phrases' },
+      { label: `Anti-External Link Filter (${antiLinkEff ? 'ON -> OFF' : 'OFF -> ON'})`, value: 'antiLinkEnabled', description: 'Block unauthorized URLs outside !linksallow' },
+      { label: `Anti-Invite Blocker (${antiInviteEff ? 'ON -> OFF' : 'OFF -> ON'})`, value: 'antiInviteEnabled', description: 'Delete unauthorized Discord invite links' },
+      { label: `Anti-Spam & Flood Filter (${antiFloodEff ? 'ON -> OFF' : 'OFF -> ON'})`, value: 'antiFloodEnabled', description: 'Prevent rapid bursts, flooding & spam walls' },
+      { label: `Mass Mention Filter (${cfg.antiSpamMentionEnabled ? 'ON -> OFF' : 'OFF -> ON'})`, value: 'antiSpamMentionEnabled', description: 'Block mass & repeated member pings' },
+      { label: `Word Blacklist Filter (${wordFilterEff ? 'ON -> OFF' : 'OFF -> ON'})`, value: 'wordFilterEnabled', description: 'Filter configured blacklisted phrases' },
       { label: `AI Toxicity Shield (${cfg.aiToxicityEnabled ? 'ON -> OFF' : 'OFF -> ON'})`, value: 'aiToxicityEnabled', description: 'Autonomous toxicity & doxxing filter' },
       { label: `Raid Auto-Shield (${cfg.raidAutoShield ? 'ON -> OFF' : 'OFF -> ON'})`, value: 'raidAutoShield', description: 'Auto-trigger Raid Mode on join bursts' },
       { label: `Auto VC Status Subtitles (${cfg.autoVcStatus ? 'ON -> OFF' : 'OFF -> ON'})`, value: 'autoVcStatus', description: 'Rotate automated voice status lines' },

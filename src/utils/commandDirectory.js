@@ -186,13 +186,33 @@ export const CONFIG_CATALOG = [
   },
   {
     id: 'cfg_ai_triggers',
-    label: 'Custom Commands, Auto Triggers, AI Persona & Morning',
+    label: 'Custom Commands, Auto Triggers, AI & Medical Hub',
     category: 'Automation & AI',
     view: 'ccmds',
     targetId: null,
-    commands: ['ccmd', 'trigger', 'autoreply', 'persona', 'morning', 'youtube', 'autoreact', 'media', 'quarantine'],
-    keywords: ['ccmd', 'shortcut', 'trigger', 'autoreply', 'persona', 'ai prompt', 'morning', 'youtube', 'autoreact', 'media downloader', 'quarantine', 'gatekeeper'],
-    description: 'Manage command shortcuts, keyword auto-replies, YouTube notifiers, auto-reactions, quarantine zone, and AI persona.'
+    commands: ['ccmd', 'trigger', 'autoreply', 'persona', 'medical', 'med', 'aimode', 'morning', 'youtube', 'autoreact', 'media', 'quarantine'],
+    keywords: ['ccmd', 'shortcut', 'trigger', 'autoreply', 'persona', 'medical', 'med', 'doctor', 'august', 'symptom', 'labreport', 'rx', 'ai prompt', 'morning', 'youtube', 'autoreact', 'media downloader', 'quarantine', 'gatekeeper'],
+    description: 'Manage command shortcuts, keyword auto-replies, YouTube notifiers, auto-reactions, quarantine zone, AI persona & Medical Companion.'
+  },
+  {
+    id: 'cfg_server_manager',
+    label: 'All-in-One Server Manager (!servermanager / !smgr)',
+    category: 'Server Management',
+    view: 'servermanager',
+    targetId: null,
+    commands: ['servermanager', 'smgr', 'servermgr', 'serverprofile', 'editserver'],
+    keywords: ['servermanager', 'smgr', 'server profile', 'private server', 'games', 'traits', 'tag', 'banner', 'icon', 'splash', 'verification', 'boost bar'],
+    description: 'Edit server name, description, avatar, banner, splash, Server Profile games/traits/privacy, safety levels, and system channels.'
+  },
+  {
+    id: 'cfg_medical_ai',
+    label: 'AI Persona, AI Chat Mode & Medical Health Companion',
+    category: 'AI & Medical Companion',
+    view: 'persona',
+    targetId: null,
+    commands: ['medical', 'med', 'doctor', 'august', 'persona', 'aimode', 'ask', 'athena'],
+    keywords: ['medical', 'med', 'doctor', 'august ai', 'symptom', 'lab', 'rx', 'prescription', 'triage', 'persona', 'aimode'],
+    description: 'Switch AI persona (including Medical), configure bound AI channels, and launch instant August-AI style clinical & lab/Rx consultations.'
   }
 ];
 
@@ -276,7 +296,29 @@ const COMMAND_CONFIG_MAP = {
   quarantine: { view: 'quarantine', targetId: null, label: 'Quarantine Setup' },
   qrmanager: { view: 'quarantine', targetId: null, label: 'Quarantine Manager' },
   gatekeeper: { view: 'quarantine', targetId: null, label: 'Gatekeeper Join Guard' },
-  persona: { view: 'persona', targetId: null, label: 'AI Persona' },
+  servermanager: { view: 'servermanager', targetId: null, label: 'Server Manager' },
+  servermgr: { view: 'servermanager', targetId: null, label: 'Server Manager' },
+  guildmanager: { view: 'servermanager', targetId: null, label: 'Server Manager' },
+  editserver: { view: 'servermanager', targetId: null, label: 'Server Manager' },
+  serversettings: { view: 'servermanager', targetId: null, label: 'Server Manager' },
+  serverprofile: { view: 'servermanager', targetId: null, label: 'Server Profile' },
+  sprofile: { view: 'servermanager', targetId: null, label: 'Server Profile' },
+  smgr: { view: 'servermanager', targetId: null, label: 'Server Manager' },
+  manageserver: { view: 'servermanager', targetId: null, label: 'Server Manager' },
+  vcstatus: { view: 'jtc', targetId: 'jtcBotVcStatusCard', label: 'Bot VC Status' },
+  persona: { view: 'persona', targetId: null, label: 'AI & Medical Hub' },
+  medical: { view: 'persona', targetId: 'medConsultCard', label: 'Medical Companion' },
+  med: { view: 'persona', targetId: 'medConsultCard', label: 'Medical Companion' },
+  doctor: { view: 'persona', targetId: 'medConsultCard', label: 'Medical Companion' },
+  august: { view: 'persona', targetId: 'medConsultCard', label: 'Medical Companion' },
+  healthai: { view: 'persona', targetId: 'medConsultCard', label: 'Medical Companion' },
+  symptom: { view: 'persona', targetId: 'medConsultCard', label: 'Symptom Triage' },
+  labreport: { view: 'persona', targetId: 'medConsultCard', label: 'Lab Report Decoder' },
+  rxcheck: { view: 'persona', targetId: 'medConsultCard', label: 'Rx Safety Decoder' },
+  rx: { view: 'persona', targetId: 'medConsultCard', label: 'Rx Safety Decoder' },
+  aimode: { view: 'persona', targetId: 'aiModeDashCard', label: 'AI Mode & Channels' },
+  ask: { view: 'persona', targetId: 'medConsultCard', label: 'AI & Medical Query' },
+  athena: { view: 'persona', targetId: 'aiModeDashCard', label: 'Athena AI Guide' },
   morning: { view: 'morning', targetId: null, label: 'Morning Dispatch' },
 
   // Server Automations Hub
@@ -289,7 +331,9 @@ const COMMAND_CONFIG_MAP = {
   birthday: { view: 'automations', targetId: 'autoBridgeFeedsCard', label: 'Birthdays' },
 
   // Owner Vault
-  enuke: { view: 'owner', targetId: null, label: 'Owner Vault' }
+  enuke: { view: 'owner', targetId: null, label: 'Owner Vault' },
+  ttslock: { view: 'owner', targetId: 'ownerTtsLockCard', label: 'TTS Lock Manager' },
+  ttsunlock: { view: 'owner', targetId: 'ownerTtsLockCard', label: 'TTS Lock Manager' }
 };
 
 function classifyClearance(cmd, helpSyntaxTag = '') {

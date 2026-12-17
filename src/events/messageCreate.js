@@ -168,9 +168,89 @@ try {
 }
 
 // In-memory maps for anti-spam trackers
-const spamCache = new Map(); // key: guildId-userId -> array of timestamps
+const spamCache = new Map(); // key: guildId-userId -> array of { ts, norm }
 const spamCooldown = new Map(); // key: guildId-userId -> cooldown timestamp
 const masterPingCooldowns = new Map(); // key: guildId -> timestamp
+
+export function normalizeAutoModScanText(text) {
+  return String(text || '').replace(/[\u200B-\u200D\uFEFF\u2060]/g, '');
+}
+
+/**
+ * Evaluates fast bursts, sustained rapid keysmash flooding, duplicate line spam,
+ * and extreme multi-line vertical flood walls.
+ */
+export function evaluateAntiFlood({
+  cache = spamCache,
+  cacheKey,
+  content = '',
+  now = Date.now(),
+  fastMax = 5,
+  fastWindowMs = 4500,
+  sustainedMax = 8,
+  sustainedWindowMs = 15_000,
+  duplicateMax = 4,
+  duplicateWindowMs = 18_000,
+  lineWallThreshold = 22
+}) {
+  if (!cache || !cacheKey) return { triggered: false };
+
+  if (cache.size > 4000) {
+    const expiry = Math.max(sustainedWindowMs, duplicateWindowMs) * 2;
+    for (const [k, arr] of cache.entries()) {
+      const latest = Array.isArray(arr) && arr.length ? arr[arr.length - 1].ts : 0;
+      if (!latest || now - latest > expiry) cache.delete(k);
+    }
+  }
+
+  const rawText = normalizeAutoModScanText(content);
+  const norm = rawText.trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 120);
+  const keepWindow = Math.max(fastWindowMs, sustainedWindowMs, duplicateWindowMs);
+  const prev = Array.isArray(cache.get(cacheKey)) ? cache.get(cacheKey) : [];
+  const entries = prev.filter(e => e && (now - e.ts < keepWindow));
+  entries.push({ ts: now, norm });
+  cache.set(cacheKey, entries);
+
+  const newlineCount = (rawText.match(/\n/g) || []).length;
+  if (newlineCount >= lineWallThreshold) {
+    return {
+      triggered: true,
+      mode: 'line_wall',
+      detail: `Sent massive vertical flood wall (${newlineCount + 1} lines).`
+    };
+  }
+
+  const fastCount = entries.filter(e => now - e.ts <= fastWindowMs).length;
+  if (fastCount >= fastMax) {
+    return {
+      triggered: true,
+      mode: 'fast_burst',
+      detail: `Triggered anti-flood fast burst (${fastCount} messages in ${Math.round(fastWindowMs / 100) / 10}s).`
+    };
+  }
+
+  if (norm.length >= 1) {
+    const dupCount = entries.filter(e => e.norm === norm && (now - e.ts <= duplicateWindowMs)).length;
+    if (dupCount >= duplicateMax) {
+      return {
+        triggered: true,
+        mode: 'duplicate_spam',
+        detail: `Repeated identical spam message ${dupCount} times rapidly.`
+      };
+    }
+  }
+
+  const sustainedCount = entries.filter(e => now - e.ts <= sustainedWindowMs).length;
+  if (sustainedCount >= sustainedMax) {
+    return {
+      triggered: true,
+      mode: 'sustained_flood',
+      detail: `Sustained channel flood (${sustainedCount} messages in ${Math.round(sustainedWindowMs / 1000)}s).`
+    };
+  }
+
+  return { triggered: false };
+}
 
 export function getRuntimeCooldownStats(client = null) {
   return {
@@ -1270,9 +1350,10 @@ export default {
       // ==========================================
       // AI TOXICITY, SENTIMENT & DOXXING AUTOMOD (OPT-IN & WARNING-GATED)
       // ==========================================
+      const scanContent = normalizeAutoModScanText(message.content);
       const isToxicityEnabled = Boolean(dbConfig.aiToxicityEnabled === true);
-      if (dbConfig.securityEnabled && isToxicityEnabled && !checkBypass('AI Toxicity') && !(await isAuthorized(message.member || message.author, message.guild))) {
-        const toxScan = scanToxicityAndSentiment(message.content);
+      if (isToxicityEnabled && !checkBypass('AI Toxicity') && !(await isAuthorized(message.member || message.author, message.guild))) {
+        const toxScan = scanToxicityAndSentiment(scanContent);
         if (toxScan.isThreat) {
           markIgnoredDelete(message.client, message.id);
           await message.delete().catch(() => null);
@@ -1289,7 +1370,7 @@ export default {
       // ==========================================
       // AUTOMATED ANTI-PHISHING & ANTI-SCAM SHIELD (WARNING-GATED)
       // ==========================================
-      const phishScan = scanForPhishing(message.content);
+      const phishScan = scanForPhishing(scanContent);
       if (phishScan.isPhishing && !checkBypass('Anti Phishing')) {
         markIgnoredDelete(message.client, message.id);
         await message.delete().catch(() => null);
@@ -1306,13 +1387,13 @@ export default {
       const isGlobalInviteAllowed = dbConfig.allowInvitesGlobally === true;
       const isInviteAllowedChannel = dbConfig.inviteAllowedChannel === message.channel.id;
       
-      if (!isGlobalInviteAllowed && !isInviteAllowedChannel && dbConfig.antiInviteEnabled && !checkBypass('Anti Invite', hasAntiInviteImmunity)) {
-        const rawLower = message.content.toLowerCase();
+      if (!isGlobalInviteAllowed && !isInviteAllowedChannel && dbConfig.antiInviteEnabled !== false && !checkBypass('Anti Invite', hasAntiInviteImmunity)) {
+        const rawLower = scanContent.toLowerCase();
         if (rawLower.includes('discord.gg') || rawLower.includes('discord.com/invite') || rawLower.includes('discordapp.com/invite') || rawLower.includes('discord.io') || rawLower.includes('discord.me') || rawLower.includes('discord.li')) {
           const inviteRegex = /(?:https?:\/\/)?(?:www\.)?(?:discord\.(?:gg|io|me|li)|discord(?:app)?\.com\/invite)\/[a-zA-Z0-9-]+/gi;
           const fallbackRegex = /(discord\.(gg|io|me|li)\/|discord(app)?\.com\/invite\/)/gi;
-          if (inviteRegex.test(message.content) || fallbackRegex.test(message.content)) {
-            const rawMatches = message.content.match(inviteRegex) || [];
+          if (inviteRegex.test(scanContent) || fallbackRegex.test(scanContent)) {
+            const rawMatches = scanContent.match(inviteRegex) || [];
             const detectedInvites = rawMatches.length > 0 ? rawMatches : ['Discord Invite Link'];
             
             let highlightedContent = message.content;
@@ -1396,10 +1477,10 @@ export default {
                                    (dbConfig.antiLinkAllowedChannel === message.channel.id) ||
                                    (Array.isArray(dbConfig.allowedLinkChannels) && dbConfig.allowedLinkChannels.includes(message.channel.id));
 
-      if (dbConfig.allowAllLinks !== true && !isLinkAllowedChannel && dbConfig.antiLinkEnabled && !checkBypass('URL Filter', hasAntiLinkImmunity)) {
-        if (message.content.includes('http://') || message.content.includes('https://')) {
+      if (dbConfig.allowAllLinks !== true && !isLinkAllowedChannel && dbConfig.antiLinkEnabled !== false && !checkBypass('URL Filter', hasAntiLinkImmunity)) {
+        if (/https?:\/\//i.test(scanContent)) {
           const linkRegex = /https?:\/\/[^\s]+/gi;
-          const matches = message.content.match(linkRegex);
+          const matches = scanContent.match(linkRegex);
           if (matches && matches.length > 0) {
             const allowedDomains = Array.isArray(dbConfig.allowedLinks)
               ? dbConfig.allowedLinks
@@ -1498,10 +1579,10 @@ export default {
     }
 
       // 1.6 HIDDEN URL FILTER
-      if (dbConfig.securityEnabled && dbConfig.hiddenUrlEnabled !== false && !isLinkAllowedChannel && !checkBypass('Hidden URL Filter')) {
+      if (dbConfig.hiddenUrlEnabled !== false && !isLinkAllowedChannel && !checkBypass('Hidden URL Filter')) {
         const mdLinkRegex = /\[([^\]]+)\]\((https?:\/\/[^\)]+)\)/gi;
         let match;
-        while ((match = mdLinkRegex.exec(message.content)) !== null) {
+        while ((match = mdLinkRegex.exec(scanContent)) !== null) {
           const textPart = match[1].toLowerCase();
           const urlPart = match[2].toLowerCase();
           if (/(https?:\/\/|[a-z0-9]+\.(com|net|org|gg|io|info))/.test(textPart)) {
@@ -1544,11 +1625,14 @@ export default {
       if (dbConfig.fileCheckEnabled !== false && !checkBypass('File Check')) {
          if (message.attachments.size > 0) {
             const forbiddenExts = ['.exe', '.bat', '.cmd', '.scr', '.vbs', '.js', '.zip', '.rar', '.tar', '.gz'];
-            for (const [id, attachment] of message.attachments) {
-               const ext = attachment.name.toLowerCase().slice(attachment.name.lastIndexOf('.'));
-               if (forbiddenExts.includes(ext)) {
+            for (const [, attachment] of message.attachments) {
+               const fname = String(attachment?.name || attachment?.filename || '').toLowerCase();
+               const dotIdx = fname.lastIndexOf('.');
+               const ext = dotIdx !== -1 ? fname.slice(dotIdx) : '';
+               if (ext && forbiddenExts.includes(ext)) {
+                  markIgnoredDelete(message.client, message.id);
                   await message.delete().catch(() => null);
-                  await applyWarning(`Uploaded a forbidden file extension: ${attachment.name}`, `Uploaded Blocked File`, 'Warned File Uploading');
+                  await applyWarning(`Uploaded a forbidden file extension: ${attachment.name || fname}`, `Uploaded Blocked File`, 'Warned File Uploading');
                   return;
                }
             }
@@ -1564,12 +1648,18 @@ export default {
             const entries = [];
             for (const word of dbConfig.blacklistWords) {
               if (!word || typeof word !== 'string') continue;
-              const escaped = word.replace(/[.*+?^$!()|[\]\\]/g, '\\$&');
+              const trimmedWord = word.trim();
+              if (!trimmedWord) continue;
+              const escaped = trimmedWord.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
               try {
+                const startsAlnum = /^[a-z0-9]/i.test(trimmedWord);
+                const endsAlnum = /[a-z0-9]$/i.test(trimmedWord);
+                const leftBound = startsAlnum ? '(?:^|[^a-z0-9])' : '';
+                const rightBound = endsAlnum ? '(?:$|[^a-z0-9])' : '';
                 entries.push({
-                  word,
-                  lower: word.toLowerCase(),
-                  matchRe: new RegExp(`(?:^|\\W)${escaped}(?:$|\\W)`, 'i'),
+                  word: trimmedWord,
+                  lower: trimmedWord.toLowerCase(),
+                  matchRe: new RegExp(`${leftBound}${escaped}${rightBound}`, 'i'),
                   hlRe: new RegExp(`(${escaped})`, 'gi')
                 });
               } catch {}
@@ -1578,7 +1668,7 @@ export default {
             message.client._compiledWordFilters.set(message.guild.id, cachedWf);
           }
 
-          const msgLower = message.content.toLowerCase();
+          const msgLower = scanContent.toLowerCase();
           const matchedEntries = cachedWf.entries.filter(e => msgLower.includes(e.lower) && e.matchRe.test(msgLower));
           const matchedWords = matchedEntries.map(e => e.word);
           if (matchedEntries.length > 0) {
@@ -1657,11 +1747,16 @@ export default {
       }
       
       // 2.5 BIG FONTS
-      if (dbConfig.securityEnabled && dbConfig.bigFontsEnabled !== false && !checkBypass('Big Fonts')) {
-         const letters = message.content.replace(/[^a-zA-Z]/g, '');
+      if (dbConfig.bigFontsEnabled !== false && !checkBypass('Big Fonts')) {
+         const strippedForCaps = scanContent
+           .replace(/<a?:[a-zA-Z0-9_]+:\d{15,22}>/g, ' ')
+           .replace(/<[@#][!&]?\d{15,22}>/g, ' ')
+           .replace(/https?:\/\/\S+/gi, ' ');
+         const letters = strippedForCaps.replace(/[^a-zA-Z]/g, '');
          if (letters.length > 10) {
             const upperCount = letters.replace(/[^A-Z]/g, '').length;
             if (upperCount / letters.length > 0.8) {
+               markIgnoredDelete(message.client, message.id);
                await message.delete().catch(() => null);
                await applyWarning(`Excessive uppercase usage (Big Fonts)`, `Used Big Fonts`, 'Warned Big Fonts');
                return;
@@ -1670,38 +1765,55 @@ export default {
       }
 
       // 2.7 SELFBOT DETECTION
-      if (dbConfig.securityEnabled && dbConfig.selfbotDetectionEnabled !== false && !checkBypass('Selfbot Detection')) {
+      if (dbConfig.selfbotDetectionEnabled !== false && !checkBypass('Selfbot Detection')) {
          if (!message.author.bot && message.embeds.length > 0) {
             // Check if any embed is a "rich" embed (which standard users cannot send natively)
             if (message.embeds.some(e => e.type === 'rich')) {
-               message.delete().catch(() => null);
+               markIgnoredDelete(message.client, message.id);
+               await message.delete().catch(() => null);
                return await applyWarning('Illegal Automated Rich Embed Generation (Selfbot Detection)', 'Selfbot Rich Embed Blocked', 'Selfbot Detection');
             }
          }
       }
 
       // 3. ANTI-SPAM & ANTI FLOOD
-      if ((dbConfig.antiSpamEnabled === true || dbConfig.antiFloodEnabled === true) && !checkBypass('Spam Filter', hasAntiSpamImmunity) && !checkBypass('Anti Flood', hasAntiSpamImmunity)) {
+      const isAntiFloodActive = (dbConfig.antiFloodEnabled === true) || (dbConfig.antiSpamEnabled === true) || (dbConfig.antiFloodEnabled !== false && dbConfig.antiSpamEnabled !== false);
+      if (isAntiFloodActive && !checkBypass('Spam Filter', hasAntiSpamImmunity) && !checkBypass('Anti Flood', hasAntiSpamImmunity)) {
         const now = Date.now();
-        if (!spamCache.has(cacheKey)) spamCache.set(cacheKey, []);
-        const timestamps = spamCache.get(cacheKey);
-        const cleanTimestamps = timestamps.filter(time => now - time < config.antiSpam.intervalMs);
-        cleanTimestamps.push(now);
-        spamCache.set(cacheKey, cleanTimestamps);
-  
-        if (cleanTimestamps.length > config.antiSpam.maxMessages) {
+        const floodVerdict = evaluateAntiFlood({
+          cache: spamCache,
+          cacheKey,
+          content: scanContent,
+          now,
+          fastMax: Math.max(4, Number(config?.antiSpam?.maxMessages) || 5),
+          fastWindowMs: Math.max(4500, Number(config?.antiSpam?.intervalMs) || 4500)
+        });
+
+        if (floodVerdict.triggered) {
           const lastCooldown = spamCooldown.get(cacheKey) || 0;
           if (now - lastCooldown > 5000) {
             spamCooldown.set(cacheKey, now);
-            spamCache.set(cacheKey, []); 
+            spamCache.delete(cacheKey);
             try {
-              const fetched = await message.channel.messages.fetch({ limit: 15 });
-              const userSpam = fetched.filter(m => m.author.id === userId && now - m.createdTimestamp < 4000);
-              await message.channel.bulkDelete(userSpam).catch(() => null);
-            } catch (e) {
+              const fetched = await message.channel.messages.fetch({ limit: 35 });
+              const userSpam = fetched.filter(m => m.author?.id === userId && !m.pinned && (now - m.createdTimestamp < 30_000));
+              for (const spamMsg of userSpam.values()) {
+                markIgnoredDelete(message.client, spamMsg.id);
+              }
+              if (userSpam.size > 0) {
+                await message.channel.bulkDelete(userSpam, true).catch(async () => {
+                  await message.delete().catch(() => null);
+                });
+              }
+            } catch {
+              markIgnoredDelete(message.client, message.id);
               await message.delete().catch(() => null);
             }
-            await applyWarning(`User triggered rate-limits by exceeding message counts.`, `Spammed Messages`, 'Warned Spamming');
+            await applyWarning(floodVerdict.detail || 'User triggered anti-flood rate limits.', 'Spammed Messages', 'Warned Spamming');
+          } else {
+            // Continue deleting incoming flood lines during the short warn-debounce window so chat stays clean
+            markIgnoredDelete(message.client, message.id);
+            await message.delete().catch(() => null);
           }
           return;
         }

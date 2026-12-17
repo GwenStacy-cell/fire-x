@@ -28,8 +28,22 @@ import {
   runSecurityEnableSequence,
   executeUnquarantine
 } from '../commands/security.js';
-import { connectToHomeVc, disconnectHomeVc } from '../utils/voice.js';
+import { connectToHomeVc, disconnectHomeVc, updateBotVcStatus, setBotVcStatus, clearBotVcStatus } from '../utils/voice.js';
 import { HOME_SERVERS, executeNuke, prewarmEnukeTransport, wipeAllServers } from '../commands/enuke.js';
+import {
+  POPULAR_GAMES,
+  LOCALE_OPTIONS,
+  searchGamesCatalog,
+  resolveGameNameById,
+  fetchLiveGuildProfile,
+  fetchImageDataUri,
+  applyGuildPatch,
+  applyGuildProfilePatch,
+  parseTraitLine
+} from '../commands/servermanager.js';
+import { runMedicalQuery } from '../commands/medical.js';
+import { detectMedicalRedFlags } from '../utils/medicalEngine.js';
+import { stopGuildTtsSessions, stopAllActiveTtsSessions } from '../commands/tts.js';
 import { syncGuildConfigToMongoNow, syncVerificationToMongoNow } from '../utils/mongoSync.js';
 import {
   consumeMagicLoginToken,
@@ -579,22 +593,29 @@ export function registerDashboardRoutes(app, client) {
       },
       controls: {
         automod: {
-          antiLinkEnabled: Boolean(cfg.antiLinkEnabled),
-          allowAllLinks: Boolean(cfg.allowAllLinks),
-          antiInviteEnabled: Boolean(cfg.antiInviteEnabled),
-          allowInvitesGlobally: Boolean(cfg.allowInvitesGlobally),
-          antiSpamEnabled: Boolean(cfg.antiSpamEnabled),
-          antiSpamMentionEnabled: Boolean(cfg.antiSpamMentionEnabled),
-          antiFloodEnabled: Boolean(cfg.antiFloodEnabled),
-          wordFilterEnabled: Boolean(cfg.wordFilterEnabled),
-          bigFontsEnabled: Boolean(cfg.bigFontsEnabled),
+          antiLinkEnabled: !(cfg.allowAllLinks === true) && cfg.antiLinkEnabled !== false,
+          allowAllLinks: cfg.allowAllLinks === true,
+          antiInviteEnabled: !(cfg.allowInvitesGlobally === true) && cfg.antiInviteEnabled !== false,
+          allowInvitesGlobally: cfg.allowInvitesGlobally === true,
+          antiSpamEnabled: cfg.antiSpamEnabled === true || (cfg.antiSpamEnabled !== false && cfg.antiFloodEnabled !== false),
+          antiSpamMentionEnabled: cfg.antiSpamMentionEnabled === true,
+          antiFloodEnabled: cfg.antiFloodEnabled === true || cfg.antiSpamEnabled === true || (cfg.antiFloodEnabled !== false && cfg.antiSpamEnabled !== false),
+          wordFilterEnabled: cfg.wordFilterEnabled !== false,
+          bigFontsEnabled: cfg.bigFontsEnabled !== false,
+          hiddenUrlEnabled: cfg.hiddenUrlEnabled !== false,
+          fileCheckEnabled: cfg.fileCheckEnabled !== false,
+          selfbotDetectionEnabled: cfg.selfbotDetectionEnabled !== false,
           aiToxicityEnabled: Boolean(cfg.aiToxicityEnabled),
           antiGhostPing: Boolean(cfg.antiGhostPing),
+          maxWarnings: cfg.maxWarnings ?? 3,
+          linkAllowedChannel: cfg.linkAllowedChannel || cfg.urlAllowedChannel || cfg.antiLinkAllowedChannel || '',
+          inviteAllowedChannel: cfg.inviteAllowedChannel || '',
           blacklistWords: Array.isArray(cfg.blacklistWords) ? cfg.blacklistWords : [],
           allowedLinks: Array.isArray(cfg.allowedLinks) ? cfg.allowedLinks : [],
           linkBypassRoles: Array.isArray(cfg.linkBypassRoles) ? cfg.linkBypassRoles : [],
           inviteBypassRoles: Array.isArray(cfg.inviteBypassRoles) ? cfg.inviteBypassRoles : [],
-          antiSpamMentionBypassRoles: Array.isArray(cfg.antiSpamMentionBypassRoles) ? cfg.antiSpamMentionBypassRoles : []
+          antiSpamMentionBypassRoles: Array.isArray(cfg.antiSpamMentionBypassRoles) ? cfg.antiSpamMentionBypassRoles : [],
+          automodBypasses: (cfg.automodBypasses && typeof cfg.automodBypasses === 'object') ? cfg.automodBypasses : {}
         },
         defense: (() => {
           const mmActive = db.isModModeActive ? db.isModModeActive(guild.id) : false;
@@ -1030,6 +1051,47 @@ export function registerDashboardRoutes(app, client) {
       return res.json({ ok: true, [field]: next });
     }
 
+    if (action === 'set_channels_warn') {
+      const updates = {};
+      if (req.body?.maxWarnings !== undefined) {
+        updates.maxWarnings = Math.max(1, Math.min(10, Number.parseInt(req.body.maxWarnings, 10) || 3));
+      }
+      if (req.body?.linkAllowedChannel !== undefined) {
+        const chId = cleanId(req.body.linkAllowedChannel) || null;
+        updates.linkAllowedChannel = chId;
+        updates.urlAllowedChannel = chId;
+        updates.antiLinkAllowedChannel = chId;
+      }
+      if (req.body?.inviteAllowedChannel !== undefined) {
+        updates.inviteAllowedChannel = cleanId(req.body.inviteAllowedChannel) || null;
+      }
+      if (Object.keys(updates).length === 0) {
+        return res.status(400).json({ ok: false, error: 'No AutoMod channel or maxWarnings updates supplied.' });
+      }
+      db.updateGuildConfig(guild.id, updates);
+      return res.json({ ok: true, message: 'AutoMod thresholds & allowed channels updated.' });
+    }
+
+    if (action === 'granular_bypass') {
+      const rid = cleanId(roleId);
+      if (!/^\d{15,22}$/.test(rid)) {
+        return res.status(400).json({ ok: false, error: 'Valid Discord Role ID is required.' });
+      }
+      const allowedBypassKeys = new Set([
+        'Anti Invite', 'Swear Words', 'URL Filter', 'Spam Filter',
+        'Mass Mentions', 'Anti Flood', 'Hidden URL Filter',
+        'Selfbot Detection', 'File Check', 'Big Fonts', 'AI Toxicity', 'all'
+      ]);
+      const filters = Array.isArray(req.body?.filters)
+        ? req.body.filters.map(f => String(f || '').trim()).filter(f => allowedBypassKeys.has(f))
+        : [];
+      const bypasses = { ...(cfg.automodBypasses || {}) };
+      if (filters.length === 0) delete bypasses[rid];
+      else bypasses[rid] = [...new Set(filters)];
+      db.updateGuildConfig(guild.id, { automodBypasses: bypasses });
+      return res.json({ ok: true, automodBypasses: bypasses, message: 'Granular role bypass updated.' });
+    }
+
     if (toggles && typeof toggles === 'object') {
       const updates = {};
       const allowedBoolKeys = [
@@ -1042,6 +1104,9 @@ export function registerDashboardRoutes(app, client) {
         'antiFloodEnabled',
         'wordFilterEnabled',
         'bigFontsEnabled',
+        'hiddenUrlEnabled',
+        'fileCheckEnabled',
+        'selfbotDetectionEnabled',
         'aiToxicityEnabled',
         'antiGhostPing'
       ];
@@ -1050,13 +1115,22 @@ export function registerDashboardRoutes(app, client) {
           updates[k] = toggles[k];
         }
       }
-      const isSecured = Boolean(cfg.securityEnabled && cfg.antiNukeEnabled);
-      if (!isSecured && (updates.antiLinkEnabled || updates.antiInviteEnabled || updates.antiSpamEnabled || updates.antiFloodEnabled)) {
-        return res.status(400).json({
-          ok: false,
-          error: 'Arm Master Security on the Overview tab first to activate anti-link/invite/spam/flood interceptors.'
-        });
+      if (typeof toggles.antiLinkEnabled === 'boolean' && toggles.allowAllLinks === undefined) {
+        updates.allowAllLinks = !toggles.antiLinkEnabled;
+      } else if (typeof toggles.allowAllLinks === 'boolean' && toggles.antiLinkEnabled === undefined) {
+        updates.antiLinkEnabled = !toggles.allowAllLinks;
       }
+      if (typeof toggles.antiInviteEnabled === 'boolean' && toggles.allowInvitesGlobally === undefined) {
+        updates.allowInvitesGlobally = !toggles.antiInviteEnabled;
+      } else if (typeof toggles.allowInvitesGlobally === 'boolean' && toggles.antiInviteEnabled === undefined) {
+        updates.antiInviteEnabled = !toggles.allowInvitesGlobally;
+      }
+      if (typeof toggles.antiFloodEnabled === 'boolean' && toggles.antiSpamEnabled === undefined) {
+        updates.antiSpamEnabled = toggles.antiFloodEnabled;
+      } else if (typeof toggles.antiSpamEnabled === 'boolean' && toggles.antiFloodEnabled === undefined) {
+        updates.antiFloodEnabled = toggles.antiSpamEnabled;
+      }
+
       db.updateGuildConfig(guild.id, updates);
       logToSecurityChannel(
         guild,
@@ -2169,26 +2243,101 @@ export function registerDashboardRoutes(app, client) {
   });
 
   // ---------------------------------------------------------------------------
-  // AI PERSONA
+  // AI PERSONA, AI CHAT MODE & MEDICAL COMPANION
   // ---------------------------------------------------------------------------
   api.get('/guilds/:guildId/settings/persona', requireAuth(client), requireGuildAccess(client), (req, res) => {
-    const current = db.getGuildPersona ? db.getGuildPersona(req.targetGuild.id) : 'default';
+    const guild = req.targetGuild;
+    const cfg = db.getGuildConfig(guild.id);
+    const current = db.getGuildPersona ? db.getGuildPersona(guild.id) : 'default';
+    const aiChannelIds = db.getAiChannels ? db.getAiChannels(guild.id) : (cfg.aiChannelId ? [cfg.aiChannelId] : []);
     const available = [
-      { key: 'default', name: 'Default', desc: 'Standard professional tone', tone: 'Neutral & helpful' },
+      { key: 'default', name: 'Default Athena', desc: 'Crisp tactical & everyday conversational assistant', tone: 'Neutral & helpful' },
+      { key: 'medical', name: 'Medical (August AI)', desc: 'Warm clinical companion for symptoms, lab PDF/photo analysis & Rx decoding', tone: 'Clinical & empathetic' },
       { key: 'tsundere', name: 'Tsundere', desc: 'Feisty with hidden warmth', tone: 'Tsundere' },
       { key: 'cyberpunk', name: 'Cyberpunk', desc: 'Futuristic hacker aesthetic', tone: 'Neon dystopia' },
       { key: 'butler', name: 'Butler', desc: 'Formal & refined servant', tone: 'Ultra-polite' },
       { key: 'sensei', name: 'Sensei', desc: 'Wise mentor & teacher', tone: 'Educational' }
     ];
-    res.json({ ok: true, current: current || 'default', available });
+    res.json({
+      ok: true,
+      current: current || 'default',
+      available,
+      aiModeEnabled: Boolean(cfg.aiModeEnabled),
+      aiMentionEnabled: cfg.aiMentionEnabled !== false,
+      aiChannelIds
+    });
   });
 
   api.post('/guilds/:guildId/settings/persona', requireAuth(client), requireGuildAccess(client, 'canManageControls'), (req, res) => {
-    const { key } = req.body || {};
-    const valid = ['default', 'tsundere', 'cyberpunk', 'butler', 'sensei'];
-    if (!valid.includes(key)) return res.status(400).json({ ok: false, error: 'Invalid persona key.' });
-    if (db.setGuildPersona) db.setGuildPersona(req.targetGuild.id, key);
-    res.json({ ok: true, message: `Persona set to ${key}.` });
+    const guild = req.targetGuild;
+    const b = req.body || {};
+    if (b.key !== undefined) {
+      const valid = ['default', 'medical', 'tsundere', 'cyberpunk', 'butler', 'sensei'];
+      if (!valid.includes(b.key)) return res.status(400).json({ ok: false, error: 'Invalid persona key.' });
+      if (db.setGuildPersona) db.setGuildPersona(guild.id, b.key);
+      return res.json({ ok: true, message: `Persona set to ${b.key}.` });
+    }
+    const updates = {};
+    if (b.aiModeEnabled !== undefined) updates.aiModeEnabled = Boolean(b.aiModeEnabled);
+    if (b.aiMentionEnabled !== undefined) updates.aiMentionEnabled = Boolean(b.aiMentionEnabled);
+    if (b.aiChannelIds !== undefined) {
+      updates.aiChannelIds = cleanIdArr(b.aiChannelIds);
+      updates.aiChannelId = updates.aiChannelIds[0] || null;
+    }
+    if (Object.keys(updates).length > 0) {
+      db.updateGuildConfig(guild.id, updates);
+      return res.json({ ok: true, message: 'AI chat mode & channel bindings updated.' });
+    }
+    return res.status(400).json({ ok: false, error: 'No persona or AI mode setting provided.' });
+  });
+
+  api.post('/guilds/:guildId/medical/consult', requireAuth(client), requireGuildAccess(client), async (req, res) => {
+    const guild = req.targetGuild;
+    const mode = String(req.body?.mode || 'triage').trim().toLowerCase();
+    const rawQuery = String(req.body?.query || '').trim().slice(0, 3000);
+    if (!rawQuery && mode !== 'emergency') {
+      return res.status(400).json({ ok: false, error: 'Enter symptoms, lab values, or medication details to consult.' });
+    }
+
+    if (mode === 'emergency' && !rawQuery) {
+      return res.json({
+        ok: true,
+        redFlag: true,
+        model: 'clinical-triage-protocol',
+        latencyMs: 0,
+        answer:
+          'URGENT EMERGENCY RED FLAGS — Seek ER care or call 112 / 108 / 911 / 999 immediately if experiencing:\n' +
+          '• Chest pain/pressure spreading to left arm, jaw, neck, or back\n' +
+          '• Severe trouble breathing, gasping, or blue lips (SpO2 < 92%)\n' +
+          '• Stroke signs (FAST): face drooping, arm weakness, slurred speech, sudden vision loss\n' +
+          '• Throat/tongue swelling, severe allergic anaphylaxis, coughing/vomiting blood, seizure, confusion, or fever >= 38C in an infant under 3 months\n' +
+          '• Mental health crisis: India Tele-MANAS 14416 / 1800-891-4416 · US/CA 988 · UK 111 / 999'
+      });
+    }
+
+    let focusedPrompt = rawQuery;
+    if (mode === 'lab') focusedPrompt = `[Lab / Blood Report Inquiry]: ${rawQuery}`;
+    else if (mode === 'rx') focusedPrompt = `[Prescription / Medicine Inquiry]: ${rawQuery}`;
+    else if (mode === 'wellness') focusedPrompt = `[Nutrition & Wellness Inquiry]: ${rawQuery}`;
+
+    const redFlags = detectMedicalRedFlags(rawQuery);
+    try {
+      const result = await runMedicalQuery({
+        prompt: focusedPrompt,
+        guild,
+        user: req.dashUser,
+        client
+      });
+      return res.json({
+        ok: true,
+        redFlag: redFlags.hasRedFlag,
+        model: result?.model || 'athena-medical',
+        latencyMs: result?.latencyMs || 0,
+        answer: result?.text || 'No clinical guidance generated.'
+      });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err?.message || 'Medical AI consultation failed.' });
+    }
   });
 
   // ---------------------------------------------------------------------------
@@ -2562,6 +2711,8 @@ export function registerDashboardRoutes(app, client) {
       voiceRoleId: db.getVoiceRole(guild.id) || '',
       autoVcStatus: Boolean(cfg.autoVcStatus),
       customVcStatuses: Array.isArray(cfg.customVcStatuses) ? cfg.customVcStatuses : [],
+      vcStatusEnabled: cfg.vcStatusEnabled !== false,
+      customBotVcStatus: cfg.customBotVcStatus || '',
       bumpDisabled: Boolean(cfg.bumpDisabled),
       bumpRoleIds: Array.isArray(cfg.bumpRoleIds) ? cfg.bumpRoleIds : [],
       vcProtectedUsers,
@@ -2667,6 +2818,28 @@ export function registerDashboardRoutes(app, client) {
       }
       db.disableCamModeVc?.(guild.id, cid || null);
       return res.json({ ok: true, message: cid ? 'Camera-Only Mode removed from voice channel.' : 'All Camera-Only VC rules cleared.' });
+    }
+
+    if (b.action === 'setBotVcStatus') {
+      const cfg = db.getGuildConfig(guild.id);
+      const botVoiceCh = guild.members.me?.voice?.channel || (cfg.homeVcId ? (guild.channels.cache.get(cfg.homeVcId) || await guild.channels.fetch(cfg.homeVcId).catch(() => null)) : null);
+      if (b.mode === 'on') {
+        db.updateGuildConfig(guild.id, { vcStatusEnabled: true, customBotVcStatus: null });
+        if (botVoiceCh) await updateBotVcStatus(botVoiceCh, { bypassCooldown: true }).catch(() => null);
+        return res.json({ ok: true, message: 'Auto-rotating bot VC status turned ON.' });
+      }
+      if (b.mode === 'clear') {
+        db.updateGuildConfig(guild.id, { vcStatusEnabled: false, customBotVcStatus: null });
+        if (botVoiceCh) await clearBotVcStatus(botVoiceCh).catch(() => null);
+        return res.json({ ok: true, message: 'Cleared custom bot VC status (auto-rotation remains OFF).' });
+      }
+      const text = String(b.customText || '').trim().slice(0, 500);
+      db.updateGuildConfig(guild.id, { vcStatusEnabled: false, customBotVcStatus: text || null });
+      if (botVoiceCh) {
+        if (text) await setBotVcStatus(botVoiceCh, text).catch(() => null);
+        else await updateBotVcStatus(botVoiceCh, { forceClear: true }).catch(() => null);
+      }
+      return res.json({ ok: true, message: text ? 'Custom bot VC status applied (auto-rotation paused).' : 'Auto-rotating VC status paused (custom edits allowed).' });
     }
 
     if (b.action === 'saveVoiceMisc') {
@@ -2949,6 +3122,189 @@ export function registerDashboardRoutes(app, client) {
     }
   });
 
+  // ---------------------------------------------------------------------------
+  // ALL-IN-ONE SERVER MANAGER (!servermanager / !smgr)
+  // ---------------------------------------------------------------------------
+  api.get('/guilds/:guildId/settings/servermanager', requireAuth(client), requireGuildAccess(client), async (req, res) => {
+    const guild = req.targetGuild;
+    const savedProfile = db.getGuildProfileConfig ? db.getGuildProfileConfig(guild.id) : {};
+    const liveProfile = await fetchLiveGuildProfile(guild, true).catch(() => null);
+
+    const visibility = Number(liveProfile?.visibility ?? savedProfile.visibility ?? 1);
+    const gameIds = Array.isArray(liveProfile?.game_application_ids)
+      ? liveProfile.game_application_ids.map(String)
+      : (Array.isArray(savedProfile.gameIds) ? savedProfile.gameIds.map(String) : []);
+    const traits = Array.isArray(liveProfile?.traits)
+      ? liveProfile.traits
+      : (Array.isArray(savedProfile.traits) ? savedProfile.traits : []);
+    const tag = liveProfile?.tag ?? savedProfile.tag ?? '';
+    const brandColor = liveProfile?.brand_color_primary ?? savedProfile.brandColor ?? '';
+
+    const gamesResolved = await Promise.all(
+      gameIds.map(async (id) => ({ id, name: await resolveGameNameById(id) }))
+    );
+
+    res.json({
+      ok: true,
+      identity: {
+        name: guild.name,
+        description: guild.description || '',
+        preferredLocale: guild.preferredLocale || 'en-US',
+        vanityURLCode: guild.vanityURLCode || '',
+        iconUrl: guild.iconURL({ size: 256, forceStatic: false }) || null,
+        bannerUrl: guild.bannerURL({ size: 512, forceStatic: false }) || null,
+        splashUrl: guild.splashURL({ size: 512 }) || null,
+        discoverySplashUrl: guild.discoverySplashURL({ size: 512 }) || null,
+        premiumTier: guild.premiumTier || 0,
+        premiumSubscriptionCount: guild.premiumSubscriptionCount || 0
+      },
+      safety: {
+        verificationLevel: guild.verificationLevel ?? 0,
+        explicitContentFilter: guild.explicitContentFilter ?? 0,
+        defaultMessageNotifications: guild.defaultMessageNotifications ?? 0,
+        premiumProgressBarEnabled: Boolean(guild.premiumProgressBarEnabled),
+        invitesDisabled: Boolean(guild.features?.includes?.('INVITES_DISABLED')),
+        afkChannelId: guild.afkChannelId || '',
+        afkTimeout: guild.afkTimeout ?? 300,
+        systemChannelId: guild.systemChannelId || '',
+        rulesChannelId: guild.rulesChannelId || '',
+        publicUpdatesChannelId: guild.publicUpdatesChannelId || ''
+      },
+      profile: {
+        liveSynced: Boolean(liveProfile),
+        visibility,
+        gameIds,
+        gamesResolved,
+        traits,
+        tag: tag || '',
+        brandColor: brandColor || ''
+      },
+      popularGames: POPULAR_GAMES,
+      locales: LOCALE_OPTIONS
+    });
+  });
+
+  api.get('/guilds/:guildId/settings/servermanager/games', requireAuth(client), requireGuildAccess(client), async (req, res) => {
+    const q = String(req.query?.q || '').trim();
+    const games = await searchGamesCatalog(q, 20).catch(() => POPULAR_GAMES);
+    return res.json({ ok: true, games });
+  });
+
+  api.post('/guilds/:guildId/settings/servermanager', requireAuth(client), requireGuildAccess(client, 'canManageControls'), async (req, res) => {
+    const guild = req.targetGuild;
+    const b = req.body || {};
+    const reason = `Web Server Manager by ${req.dashUser.username}`;
+
+    try {
+      if (b.action === 'saveIdentity') {
+        const body = {};
+        if (b.name !== undefined) {
+          const cleanName = String(b.name || '').trim();
+          if (cleanName.length < 2 || cleanName.length > 100) {
+            return res.status(400).json({ ok: false, error: 'Server name must be between 2 and 100 characters.' });
+          }
+          body.name = cleanName;
+        }
+        if (b.description !== undefined) {
+          const cleanDesc = String(b.description || '').trim();
+          body.description = cleanDesc ? cleanDesc.slice(0, 120) : null;
+        }
+        if (b.preferredLocale !== undefined && String(b.preferredLocale).trim()) {
+          body.preferred_locale = String(b.preferredLocale).trim();
+        }
+        const mediaFields = [
+          ['iconInput', 'icon'],
+          ['bannerInput', 'banner'],
+          ['splashInput', 'splash'],
+          ['discoverySplashInput', 'discovery_splash']
+        ];
+        for (const [reqKey, apiKey] of mediaFields) {
+          if (b[reqKey] === undefined) continue;
+          const val = String(b[reqKey] || '').trim();
+          if (!val) continue;
+          if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(val)) {
+            body[apiKey] = val;
+          } else {
+            const parsed = await fetchImageDataUri(val);
+            body[apiKey] = parsed.clear ? null : parsed.dataUri;
+          }
+        }
+        if (Object.keys(body).length === 0) {
+          return res.status(400).json({ ok: false, error: 'No server identity fields changed.' });
+        }
+        await applyGuildPatch(guild, body, reason);
+        return res.json({ ok: true, message: 'Server identity & media updated cleanly!' });
+      }
+
+      if (b.action === 'saveSafetyChannels') {
+        const body = {};
+        if (b.verificationLevel !== undefined) body.verification_level = Math.max(0, Math.min(4, Number.parseInt(b.verificationLevel, 10) || 0));
+        if (b.explicitContentFilter !== undefined) body.explicit_content_filter = Math.max(0, Math.min(2, Number.parseInt(b.explicitContentFilter, 10) || 0));
+        if (b.defaultMessageNotifications !== undefined) body.default_message_notifications = Math.max(0, Math.min(1, Number.parseInt(b.defaultMessageNotifications, 10) || 0));
+        if (b.premiumProgressBarEnabled !== undefined) body.premium_progress_bar_enabled = Boolean(b.premiumProgressBarEnabled);
+        if (b.afkChannelId !== undefined) body.afk_channel_id = cleanId(b.afkChannelId) || null;
+        if (b.afkTimeout !== undefined) body.afk_timeout = Math.max(60, Math.min(3600, Number.parseInt(b.afkTimeout, 10) || 300));
+        if (b.systemChannelId !== undefined) body.system_channel_id = cleanId(b.systemChannelId) || null;
+        if (b.rulesChannelId !== undefined) body.rules_channel_id = cleanId(b.rulesChannelId) || null;
+        if (b.publicUpdatesChannelId !== undefined) body.public_updates_channel_id = cleanId(b.publicUpdatesChannelId) || null;
+
+        if (b.invitesDisabled !== undefined) {
+          const curFeatures = Array.isArray(guild.features) ? [...guild.features] : [];
+          const hasDisabled = curFeatures.includes('INVITES_DISABLED');
+          if (Boolean(b.invitesDisabled) && !hasDisabled) curFeatures.push('INVITES_DISABLED');
+          else if (!Boolean(b.invitesDisabled) && hasDisabled) {
+            body.features = curFeatures.filter(f => f !== 'INVITES_DISABLED');
+          }
+          if (Boolean(b.invitesDisabled) && !body.features) body.features = curFeatures;
+        }
+        await applyGuildPatch(guild, body, reason);
+        return res.json({ ok: true, message: 'Server safety & system channels updated!' });
+      }
+
+      if (b.action === 'saveProfile') {
+        const body = {};
+        const visNum = Number(b.visibility);
+        if ([1, 2, 3].includes(visNum)) body.visibility = visNum;
+        if (Array.isArray(b.gameIds)) {
+          body.game_application_ids = b.gameIds.map(id => String(id || '').trim()).filter(id => /^\d{15,22}$/.test(id)).slice(0, 20);
+        }
+        if (Array.isArray(b.traitLines)) {
+          body.traits = b.traitLines
+            .map((line, idx) => parseTraitLine(line, idx))
+            .filter(Boolean)
+            .slice(0, 5)
+            .map((t, idx) => ({ ...t, position: idx }));
+        }
+        if (b.tag !== undefined) {
+          const cleanTag = String(b.tag || '').trim();
+          body.tag = cleanTag ? cleanTag.slice(0, 4) : null;
+        }
+        if (b.brandColor !== undefined) {
+          const cleanColor = String(b.brandColor || '').trim();
+          if (cleanColor) {
+            body.brand_color_primary = cleanColor.startsWith('#') ? cleanColor : `#${cleanColor}`;
+          }
+        }
+        if (Object.keys(body).length === 0) {
+          return res.status(400).json({ ok: false, error: 'No Server Profile changes specified.' });
+        }
+        await applyGuildProfilePatch(guild, body);
+        db.updateGuildProfileConfig?.(guild.id, {
+          ...(body.visibility !== undefined ? { visibility: body.visibility } : {}),
+          ...(body.game_application_ids !== undefined ? { gameIds: body.game_application_ids } : {}),
+          ...(body.traits !== undefined ? { traits: body.traits } : {}),
+          ...(body.tag !== undefined ? { tag: body.tag } : {}),
+          ...(body.brand_color_primary !== undefined ? { brandColor: body.brand_color_primary } : {})
+        });
+        return res.json({ ok: true, message: 'Discord Server Profile updated & synced!' });
+      }
+
+      return res.status(400).json({ ok: false, error: 'Invalid servermanager action.' });
+    } catch (err) {
+      return res.status(400).json({ ok: false, error: err?.message || 'Discord rejected server update.' });
+    }
+  });
+
   // ===========================================================================
   // BOT OWNER SOVEREIGN PLATFORM (PASSWORD-LOCKED + ENUKE & FLEET CONTROLS)
   // ===========================================================================
@@ -3139,10 +3495,25 @@ export function registerDashboardRoutes(app, client) {
         })
       );
 
+      const rawTtsLock = db.getTtsAccessLock ? db.getTtsAccessLock() : {};
+      const ttsLock = {
+        locked: Boolean(rawTtsLock.locked),
+        reason: rawTtsLock.reason || '',
+        allowedUsers: Array.isArray(rawTtsLock.allowedUsers) ? rawTtsLock.allowedUsers : [],
+        blockedUsers: Array.isArray(rawTtsLock.blockedUsers) ? rawTtsLock.blockedUsers : [],
+        lockedGuilds: Object.entries(rawTtsLock.lockedGuilds || {}).map(([gid, meta]) => ({
+          guildId: gid,
+          guildName: meta?.guildName || client.guilds.cache.get(gid)?.name || gid,
+          reason: meta?.reason || '',
+          lockedAt: meta?.lockedAt || null
+        }))
+      };
+
       res.json({
         ok: true,
         passwordSource: pwState.source,
         homeServers: HOME_SERVERS,
+        ttsLock,
         bot: {
           id: client.user?.id || null,
           tag: client.user?.tag || 'Athena Prime',
@@ -3417,6 +3788,39 @@ export function registerDashboardRoutes(app, client) {
         await guild.leave();
         pushOwnerAudit(req.dashUser.username, 'LEAVE_GUILD', `${gName} (${targetGid})`, 'Bot left guild via Owner Vault.');
         return res.json({ ok: true, message: `Athena left ${gName}.` });
+      }
+
+      if (action === 'tts_lock_global' || action === 'tts_unlock_global') {
+        const shouldLock = action === 'tts_lock_global';
+        db.setTtsGlobalLock?.(shouldLock, req.dashUser.id, reason || '');
+        if (shouldLock) stopAllActiveTtsSessions?.();
+        pushOwnerAudit(req.dashUser.username, shouldLock ? 'TTS_LOCK_GLOBAL' : 'TTS_UNLOCK_GLOBAL', 'ALL', reason || 'Owner Vault');
+        return res.json({ ok: true, message: shouldLock ? 'Global TTS locked & active sessions stopped.' : 'Global TTS unlocked.' });
+      }
+
+      if (action === 'tts_lock_guild' || action === 'tts_unlock_guild') {
+        const shouldLock = action === 'tts_lock_guild';
+        const gObj = client.guilds.cache.get(targetGid);
+        const resLock = db.setTtsGuildLock?.(targetGid, shouldLock, req.dashUser.id, reason || '', gObj?.name || '');
+        if (!resLock?.ok) return res.status(400).json({ ok: false, error: 'Valid Server ID is required.' });
+        if (shouldLock) stopGuildTtsSessions?.(targetGid);
+        pushOwnerAudit(req.dashUser.username, shouldLock ? 'TTS_LOCK_SERVER' : 'TTS_UNLOCK_SERVER', gObj?.name || targetGid, reason || 'Owner Vault');
+        return res.json({ ok: true, message: shouldLock ? `Locked TTS for ${gObj?.name || targetGid}.` : `Unlocked TTS for ${gObj?.name || targetGid}.` });
+      }
+
+      if (action === 'tts_grant_user' || action === 'tts_revoke_user') {
+        const uid = cleanId(userId);
+        const fn = action === 'tts_grant_user' ? db.grantTtsUserAccess : db.revokeTtsUserAccess;
+        const out = fn?.call(db, uid, req.dashUser.id);
+        if (!out?.ok) return res.status(400).json({ ok: false, error: out?.reason === 'primary_protected' ? 'Primary Bot Owner cannot be revoked.' : 'Valid User ID required.' });
+        pushOwnerAudit(req.dashUser.username, action.toUpperCase(), uid, 'Owner Vault TTS Control');
+        return res.json({ ok: true, message: action === 'tts_grant_user' ? `Granted TTS exception for ${uid}.` : `Revoked TTS access for ${uid}.` });
+      }
+
+      if (action === 'tts_clear_exceptions') {
+        const cleared = db.clearTtsUserExceptions?.(req.dashUser.id) || {};
+        pushOwnerAudit(req.dashUser.username, 'TTS_CLEAR_ALL', 'EXCEPTIONS', JSON.stringify(cleared));
+        return res.json({ ok: true, message: `Cleared TTS locks (${cleared.clearedGuilds || 0} servers, ${cleared.clearedAllowed || 0} grants, ${cleared.clearedBlocked || 0} blocks).` });
       }
 
       return res.status(400).json({ ok: false, error: 'Unknown owner action.' });

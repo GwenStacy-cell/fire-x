@@ -202,6 +202,10 @@
             <span class="material-symbols-outlined text-[18px] text-cyan-400">settings_applications</span>
             <span>General &amp; Bot Config</span>
           </button>
+          <button data-nav="servermanager" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+            <span class="material-symbols-outlined text-[18px] text-amber-400">domain</span>
+            <span>Server Manager (!smgr)</span>
+          </button>
           <button data-nav="jtc" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
             <span class="material-symbols-outlined text-[18px] text-emerald-400">headset_mic</span>
             <span>Join to Create &amp; Voice</span>
@@ -274,7 +278,7 @@
           </button>
           <button data-nav="persona" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
             <span class="material-symbols-outlined text-[18px] text-violet-400">psychology</span>
-            <span>AI Persona</span>
+            <span>AI, Medical &amp; Persona</span>
           </button>
           <button data-nav="morning" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
             <span class="material-symbols-outlined text-[18px] text-amber-400">wb_sunny</span>
@@ -1113,6 +1117,29 @@
                     <div id="ctlInviteBypassChips" class="flex flex-wrap gap-1 mt-1.5"></div>
                   </div>
                 </div>
+
+                <!-- Thresholds, Allowed Channels & Granular Role Bypasses (!automod / !maxwarnings) -->
+                <div class="space-y-3 pt-3 border-t border-outline-variant/20">
+                  <div class="font-mono text-[10px] text-cyan-300 uppercase tracking-widest">Thresholds, Allowed Channels &amp; Granular Bypasses</div>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label class="block font-mono text-[10px] text-outline uppercase mb-1">Max Warnings (1–10)</label>
+                      <input id="ctlMaxWarningsInput" type="number" min="1" max="10" value="3" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                    </div>
+                    <div>
+                      <label class="block font-mono text-[10px] text-outline uppercase mb-1">Link Allowed Channel</label>
+                      <select id="ctlLinkAllowedChannelSelect" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2 py-1.5 font-mono text-xs text-on-surface outline-none"><option value="">— None —</option></select>
+                    </div>
+                    <div>
+                      <label class="block font-mono text-[10px] text-outline uppercase mb-1">Invite Allowed Channel</label>
+                      <select id="ctlInviteAllowedChannelSelect" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2 py-1.5 font-mono text-xs text-on-surface outline-none"><option value="">— None —</option></select>
+                    </div>
+                  </div>
+                  <div class="flex justify-end">
+                    <button id="ctlSaveAutoModChannelsBtn" type="button" class="px-3.5 py-1.5 rounded-lg bg-primary-container text-on-primary font-mono text-[10px] font-bold uppercase hover:bg-primary-fixed">Save Threshold &amp; Channels</button>
+                  </div>
+                  <div id="ctlGranularBypassList" class="flex flex-wrap gap-1.5 pt-1 font-mono text-[11px]"></div>
+                </div>
               </div>
             </div>
 
@@ -1499,6 +1526,200 @@
         </section>
 
         <!-- =============================================================== -->
+        <!-- SECTION: ALL-IN-ONE SERVER MANAGER (!servermanager / !smgr)     -->
+        <!-- =============================================================== -->
+        <section id="view-servermanager" class="hidden space-y-6">
+          <div class="cmd-card cmd-accent-amber rounded-2xl p-5 space-y-2 athena-temple-card">
+            <span class="font-mono text-[10px] text-amber-400 uppercase tracking-widest">DISCORD SERVER CONTROL // LIVE REST + PROFILE</span>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="text-xl font-semibold text-on-surface">Server Manager (<code class="font-mono text-primary">!servermanager</code> / <code class="font-mono text-primary">!smgr</code>)</h2>
+                <p class="text-sm text-on-surface-variant">Modify server identity, icon/banner/splash, Verification &amp; Safety, boost bar, invites lock, and Discord Server Profile (Private Server, Games, Traits, Tag &amp; Brand Color) with automatic Anti-Nuke self-edit suppression.</p>
+              </div>
+              <div id="smBoostBadge" class="px-3 py-1 rounded-full bg-surface-container-high font-mono text-xs text-amber-300 border border-amber-500/30">Boost Level —</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            <!-- Identity & Media -->
+            <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-4">
+              <div class="font-mono text-xs font-bold text-primary-container uppercase tracking-wider">1. Server Identity &amp; Visual Media</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="sm:col-span-2">
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Server Name</label>
+                  <input id="smName" type="text" maxlength="100" placeholder="Server Name" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Server Description (Max 120 chars)</label>
+                  <textarea id="smDescription" rows="2" maxlength="120" placeholder="Community / discovery description..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none resize-none"></textarea>
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Preferred Locale</label>
+                  <select id="smLocale" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"></select>
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Current Vanity Code</label>
+                  <input id="smVanityReadonly" type="text" disabled placeholder="None (Requires Level 3 Boost)" class="w-full bg-surface-container-lowest/60 border border-outline-variant/20 rounded-lg px-3 py-2 font-mono text-xs text-on-surface-variant outline-none" />
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Server Icon (URL or Upload)</label>
+                  <div class="flex gap-1.5">
+                    <input id="smIconInput" type="text" placeholder="URL or 'reset' to clear" class="flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                    <label class="px-2.5 py-2 rounded-lg bg-surface-container-high text-primary font-mono text-[10px] font-bold uppercase cursor-pointer shrink-0">
+                      <span>Upload</span>
+                      <input id="smIconFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" />
+                    </label>
+                  </div>
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Server Banner (URL or Upload)</label>
+                  <div class="flex gap-1.5">
+                    <input id="smBannerInput" type="text" placeholder="URL or 'reset' to clear" class="flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                    <label class="px-2.5 py-2 rounded-lg bg-surface-container-high text-primary font-mono text-[10px] font-bold uppercase cursor-pointer shrink-0">
+                      <span>Upload</span>
+                      <input id="smBannerFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" />
+                    </label>
+                  </div>
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Invite Splash URL</label>
+                  <input id="smSplashInput" type="text" placeholder="https://... or 'reset'" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Discovery Splash URL</label>
+                  <input id="smDiscoveryInput" type="text" placeholder="https://... or 'reset'" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-2.5 py-2 font-mono text-xs text-on-surface outline-none" />
+                </div>
+              </div>
+              <div class="flex justify-end pt-1">
+                <button id="smSaveIdentityBtn" type="button" class="px-5 py-2.5 rounded-xl bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed">Apply Identity &amp; Media</button>
+              </div>
+            </div>
+
+            <!-- Safety & System Channels -->
+            <div class="cmd-card cmd-accent-emerald rounded-xl p-5 space-y-4">
+              <div class="font-mono text-xs font-bold text-emerald-400 uppercase tracking-wider">2. Safety Gates, Invites &amp; System Channels</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Verification Level</label>
+                  <select id="smVerifLevel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
+                    <option value="0">None (Unrestricted)</option>
+                    <option value="1">Low (Verified Email)</option>
+                    <option value="2">Medium (Registered &gt; 5m)</option>
+                    <option value="3">High (Member &gt; 10m)</option>
+                    <option value="4">Very High (Verified Phone)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Explicit Content Filter</label>
+                  <select id="smExplicitFilter" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
+                    <option value="0">Disabled</option>
+                    <option value="1">Members Without Roles</option>
+                    <option value="2">All Members</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Default Notifications</label>
+                  <select id="smNotifLevel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
+                    <option value="0">All Messages</option>
+                    <option value="1">Only @mentions</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">AFK Timeout (sec)</label>
+                  <select id="smAfkTimeout" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
+                    <option value="60">1 Minute (60s)</option>
+                    <option value="300">5 Minutes (300s)</option>
+                    <option value="900">15 Minutes (900s)</option>
+                    <option value="1800">30 Minutes (1800s)</option>
+                    <option value="3600">1 Hour (3600s)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">AFK Voice Channel</label>
+                  <select id="smAfkChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— None —</option></select>
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">System Welcome Channel</label>
+                  <select id="smSystemChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— None —</option></select>
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Rules Channel</label>
+                  <select id="smRulesChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— None —</option></select>
+                </div>
+                <div>
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Community Updates Channel</label>
+                  <select id="smPublicUpdatesChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— None —</option></select>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <label class="flex items-center gap-3 p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/20 cursor-pointer">
+                  <input id="smBoostBar" type="checkbox" class="rounded accent-amber-400" />
+                  <span class="text-xs text-on-surface">Show Boost Progress Bar</span>
+                </label>
+                <label class="flex items-center gap-3 p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/20 cursor-pointer">
+                  <input id="smInvitesDisabled" type="checkbox" class="rounded accent-rose-400" />
+                  <span class="text-xs text-on-surface">Pause Server Invites (Anti-Raid)</span>
+                </label>
+              </div>
+              <div class="flex justify-end pt-1">
+                <button id="smSaveSafetyBtn" type="button" class="px-5 py-2.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-xs font-bold uppercase hover:bg-emerald-500/30">Save Safety &amp; Channels</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Server Profile: Private Server, Games, Traits, Tag & Brand Color -->
+          <div class="cmd-card cmd-accent-violet rounded-2xl p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="font-mono text-xs font-bold text-violet-400 uppercase tracking-wider">3. Discord Server Profile (Privacy, Games, Traits &amp; Brand)</div>
+                <p class="text-xs text-on-surface-variant">Synced with <code class="font-mono text-primary">PATCH /guilds/:id/profile</code>. Discord enforces boost/eligibility rules if a field isn't unlocked for this server.</p>
+              </div>
+              <span id="smProfileSyncBadge" class="font-mono text-[10px] px-2.5 py-1 rounded-full bg-surface-container-high text-on-surface-variant">CHECKING PROFILE...</span>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Server Profile Visibility</label>
+                <select id="smVisibility" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
+                  <option value="1">Public Profile</option>
+                  <option value="2">Private Server (Members Only)</option>
+                  <option value="3">Public with Recruitment</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Server Tag (Max 4 chars)</label>
+                <input id="smTag" type="text" maxlength="4" placeholder="e.g. FIRE" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+              </div>
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Profile Brand Color (#Hex)</label>
+                <input id="smBrandColor" type="text" maxlength="7" placeholder="#5865F2" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div class="space-y-2.5">
+                <label class="block font-mono text-[10px] text-outline uppercase">Games This Server Plays (up to 20)</label>
+                <div class="flex gap-2">
+                  <input id="smGameSearchInput" type="text" placeholder="Search Discord detectable games (e.g. Valorant, Minecraft)..." class="flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+                  <button id="smGameSearchBtn" type="button" class="px-3.5 py-2 rounded-lg bg-primary-container/20 text-primary-container border border-primary-container/40 font-mono text-xs font-bold uppercase shrink-0">Search</button>
+                </div>
+                <div id="smGameSearchResults" class="flex flex-wrap gap-1.5 min-h-[28px]"></div>
+                <div class="font-mono text-[10px] text-outline uppercase pt-1">Active Server Games:</div>
+                <div id="smSelectedGamesChips" class="flex flex-wrap gap-1.5 p-2.5 rounded-lg bg-surface-container-lowest min-h-[44px]"></div>
+              </div>
+              <div class="space-y-2">
+                <label class="block font-mono text-[10px] text-outline uppercase">Server Traits / Vibe Badges (up to 5 lines — format: <code class="text-primary">emoji | Label</code>)</label>
+                <textarea id="smTraitsInput" rows="5" placeholder="🌿 | The Will of Fire Vibe&#10;🎮 | Elite Gaming Hub&#10;🛡️ | Active Security" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none resize-none"></textarea>
+              </div>
+            </div>
+
+            <div class="flex justify-end">
+              <button id="smSaveProfileBtn" type="button" class="px-6 py-2.5 rounded-xl bg-violet-500/25 text-violet-200 border border-violet-500/40 font-mono text-xs font-bold uppercase hover:bg-violet-500/35">Sync Discord Server Profile</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
         <!-- SECTION: JOIN TO CREATE & VOICE (!jtc / !tier / !bump)          -->
         <!-- =============================================================== -->
         <section id="view-jtc" class="hidden space-y-6">
@@ -1539,6 +1760,25 @@
                   <span class="material-symbols-outlined text-[16px]">call_end</span>
                   <span>Unset &amp; Leave (!unsethomevc)</span>
                 </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bot VC Status Control (!vcstatus on|off|set|clear) -->
+          <div id="jtcBotVcStatusCard" class="cmd-card cmd-accent-cyan rounded-2xl p-5 space-y-4 athena-temple-card">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="font-mono text-xs font-bold text-cyan-300 uppercase tracking-wider">Bot Voice Status Mode (!vcstatus)</div>
+                <p class="text-xs text-on-surface-variant mt-0.5">Choose between automatic rotating server telemetry or a persistent custom status on Athena's active VC.</p>
+              </div>
+              <span id="jtcBotVcStatusBadge" class="px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase bg-surface-container-highest text-on-surface-variant">AUTO ROTATING</span>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input id="jtcBotVcStatusInput" type="text" maxlength="200" placeholder="Custom bot VC status (leave empty when turning Off for manual Discord edits)..." class="flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none" />
+              <div class="flex flex-wrap gap-2 shrink-0">
+                <button id="jtcBotVcStatusSetBtn" type="button" class="px-3.5 py-2 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed">Set Custom / Off</button>
+                <button id="jtcBotVcStatusOnBtn" type="button" class="px-3.5 py-2 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-xs font-bold uppercase">Auto ON</button>
+                <button id="jtcBotVcStatusClearBtn" type="button" class="px-3.5 py-2 rounded-lg bg-error-container text-on-error-container font-mono text-xs font-bold uppercase">Clear</button>
               </div>
             </div>
           </div>
@@ -2590,15 +2830,74 @@
         </section>
 
         <!-- =============================================================== -->
-        <!-- SECTION: AI PERSONA                                             -->
+        <!-- SECTION: AI PERSONA, CHAT MODE & MEDICAL COMPANION              -->
         <!-- =============================================================== -->
         <section id="view-persona" class="hidden space-y-6">
           <div class="cmd-card cmd-accent-violet rounded-2xl p-5 space-y-2">
-            <span class="font-mono text-[10px] text-violet-400 uppercase tracking-widest">AI IDENTITY</span>
-            <h2 class="text-xl font-semibold text-on-surface">AI Persona</h2>
-            <p class="text-sm text-on-surface-variant">Select Athena Prime's conversational personality for <code class="font-mono bg-surface-container px-1 rounded">!ask</code> and <code class="font-mono bg-surface-container px-1 rounded">!athena</code>.</p>
+            <span class="font-mono text-[10px] text-violet-400 uppercase tracking-widest">AI IDENTITY, CHAT CHANNELS &amp; MEDICAL COMPANION</span>
+            <h2 class="text-xl font-semibold text-on-surface">AI Persona, Chat Mode &amp; Medical Health Companion</h2>
+            <p class="text-sm text-on-surface-variant">Switch Athena Prime's server personality (including <strong class="text-emerald-300">Medical — August AI Style</strong>), configure bound <code class="font-mono bg-surface-container px-1 rounded">!aimode</code> channels, or run clinical symptom, lab &amp; Rx consultations live.</p>
           </div>
+
           <div id="personaGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 anim-stagger"></div>
+
+          <div id="aiModeDashCard" class="cmd-card cmd-accent-cyan rounded-2xl p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="font-mono text-xs font-bold text-primary-container uppercase tracking-wider">Conversational AI Mode (!aimode)</div>
+                <p class="text-xs text-on-surface-variant">Control automatic chat inside bound AI channels and <code class="font-mono text-primary">@Athena</code> replies across English, Tamil &amp; Tanglish.</p>
+              </div>
+              <button id="aiModeSaveBtn" type="button" class="px-4 py-2 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed">Save AI Mode</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label class="flex items-center gap-3 p-3 rounded-lg bg-surface-container-lowest border border-outline-variant/25 cursor-pointer">
+                <input id="aiModeDashEnabled" type="checkbox" class="rounded accent-cyan-400" />
+                <span class="text-xs text-on-surface">Dedicated Bound-Channel AI Chat Mode</span>
+              </label>
+              <label class="flex items-center gap-3 p-3 rounded-lg bg-surface-container-lowest border border-outline-variant/25 cursor-pointer">
+                <input id="aiMentionDashEnabled" type="checkbox" class="rounded accent-emerald-400" />
+                <span class="text-xs text-on-surface">Reply on @Athena Mentions &amp; Direct Replies</span>
+              </label>
+            </div>
+            <div>
+              <label class="block font-mono text-[10px] text-outline uppercase mb-1">Bound AI Channels</label>
+              <div class="flex flex-wrap gap-2">
+                <select id="aiModeChannelSelect" class="w-full sm:flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Select text channel —</option></select>
+                <button id="aiModeAddChannelBtn" type="button" class="px-3.5 py-2 rounded-lg bg-primary-container/20 text-primary-container border border-primary-container/40 font-mono text-xs font-bold uppercase shrink-0">Bind Channel</button>
+              </div>
+              <div id="aiModeChannelChips" class="flex flex-wrap gap-1.5 mt-2"></div>
+            </div>
+          </div>
+
+          <!-- August-AI Medical Companion Console -->
+          <div id="medConsultCard" class="cmd-card cmd-accent-emerald rounded-2xl p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="font-mono text-xs font-bold text-emerald-400 uppercase tracking-wider">Athena Medical &amp; Health Companion (!medical / !med / August AI)</div>
+                <p class="text-xs text-on-surface-variant">Empathetic, jargon-free clinical triage, blood/lab report decoding, and medication interaction checks (educational only; attach PDFs/images in Discord via <code class="font-mono text-primary">!med</code> or DMs).</p>
+              </div>
+              <button id="medEmergencyQuickBtn" type="button" class="px-3 py-1.5 rounded-lg bg-error-container text-on-error-container font-mono text-[10px] font-bold uppercase hover:bg-error hover:text-on-error">Emergency Red Flags</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Consultation Mode</label>
+                <select id="medConsultMode" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none">
+                  <option value="triage">Symptom Check &amp; Triage</option>
+                  <option value="lab">Lab / Blood Values</option>
+                  <option value="rx">Prescription / Medicine Check</option>
+                  <option value="wellness">Nutrition &amp; Wellness</option>
+                </select>
+              </div>
+              <div class="sm:col-span-3">
+                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Ask Symptoms, Lab Numbers, or Tablet / Syrup Names</label>
+                <textarea id="medConsultInput" rows="2" maxlength="3000" placeholder="e.g. Fever 101F + sore throat since 2 days, OR Hemoglobin 9.8 g/dL, MCV 72, OR Can Dolo 650 be taken with Pan-D?" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none resize-none"></textarea>
+              </div>
+            </div>
+            <div class="flex justify-end">
+              <button id="medConsultSendBtn" type="button" class="px-5 py-2.5 rounded-xl bg-emerald-500/25 text-emerald-200 border border-emerald-500/40 font-mono text-xs font-bold uppercase hover:bg-emerald-500/35">Consult Athena Medical</button>
+            </div>
+            <div id="medConsultResultBox" class="hidden p-4 rounded-xl bg-surface-container-lowest border border-emerald-500/30 font-mono text-xs text-on-surface whitespace-pre-wrap leading-relaxed"></div>
+          </div>
         </section>
 
         <!-- =============================================================== -->
@@ -3073,6 +3372,45 @@
                 </div>
               </div>
               <div id="enukeResultBox" class="hidden p-3.5 rounded-xl bg-surface-container-lowest border border-error/35 font-mono text-xs space-y-1"></div>
+            </div>
+
+            <!-- PER-SERVER & GLOBAL TTS ACCESS LOCK (!ttslock / !ttsunlock) -->
+            <div id="ownerTtsLockCard" class="cmd-card cmd-accent-violet rounded-xl p-5 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div class="font-mono text-xs font-bold text-violet-400 uppercase tracking-wider">Global &amp; Per-Server TTS Lock (!ttslock / !ttsunlock)</div>
+                  <p class="text-xs text-on-surface-variant">Lock TTS globally, target individual servers by ID, or grant/revoke user exceptions.</p>
+                </div>
+                <span id="ownerTtsGlobalBadge" class="px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase bg-surface-container-highest text-on-surface-variant">UNLOCKED</span>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div class="p-3 rounded-lg bg-surface-container-lowest border border-outline-variant/20 space-y-2">
+                  <div class="font-mono text-[10px] text-outline uppercase">Global Switch</div>
+                  <input id="ownerTtsReasonInput" type="text" placeholder="Optional lock reason..." class="w-full bg-surface-container border border-outline-variant/30 rounded px-2.5 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                  <div class="flex gap-1.5">
+                    <button id="ownerTtsGlobalLockBtn" type="button" class="flex-1 px-2.5 py-1.5 rounded bg-error-container text-on-error-container font-mono text-[10px] font-bold uppercase">Lock Global</button>
+                    <button id="ownerTtsGlobalUnlockBtn" type="button" class="flex-1 px-2.5 py-1.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-[10px] font-bold uppercase">Unlock Global</button>
+                  </div>
+                </div>
+                <div class="p-3 rounded-lg bg-surface-container-lowest border border-outline-variant/20 space-y-2">
+                  <div class="font-mono text-[10px] text-outline uppercase">Lock / Unlock Specific Server</div>
+                  <select id="ownerTtsGuildSelect" class="w-full bg-surface-container border border-outline-variant/30 rounded px-2 py-1.5 font-mono text-xs text-on-surface outline-none"><option value="">— Pick Server —</option></select>
+                  <div class="flex gap-1.5">
+                    <button id="ownerTtsGuildLockBtn" type="button" class="flex-1 px-2.5 py-1.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-[10px] font-bold uppercase">Lock Server</button>
+                    <button id="ownerTtsGuildUnlockBtn" type="button" class="flex-1 px-2.5 py-1.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 font-mono text-[10px] font-bold uppercase">Unlock</button>
+                  </div>
+                </div>
+                <div class="p-3 rounded-lg bg-surface-container-lowest border border-outline-variant/20 space-y-2">
+                  <div class="font-mono text-[10px] text-outline uppercase">User Exception / Clear</div>
+                  <input id="ownerTtsUserInput" type="text" placeholder="Discord User ID" class="w-full bg-surface-container border border-outline-variant/30 rounded px-2.5 py-1.5 font-mono text-xs text-on-surface outline-none" />
+                  <div class="flex gap-1.5">
+                    <button id="ownerTtsUserGrantBtn" type="button" class="flex-1 px-2 py-1.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[10px] font-bold uppercase">Grant</button>
+                    <button id="ownerTtsUserRevokeBtn" type="button" class="flex-1 px-2 py-1.5 rounded bg-rose-500/20 text-rose-300 font-mono text-[10px] font-bold uppercase">Revoke</button>
+                    <button id="ownerTtsClearAllBtn" type="button" class="px-2 py-1.5 rounded bg-surface-container-high text-outline font-mono text-[10px] font-bold uppercase">Clear</button>
+                  </div>
+                </div>
+              </div>
+              <div id="ownerTtsLockedGuildsList" class="flex flex-wrap gap-1.5 font-mono text-xs"></div>
             </div>
 
             <!-- ALL GUILDS FLEET MATRIX -->

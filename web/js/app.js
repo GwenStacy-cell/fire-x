@@ -115,6 +115,8 @@
       ignoredCategories: [],
     },
     jtcDraft: { bumpRoleIds: [] },
+    serverManagerDraft: { gameIds: [], gameNames: {} },
+    personaAiChannelIds: [],
     ticketsDraft: {
       staffRoleIds: [],
       closeTicketRoleIds: [],
@@ -1268,14 +1270,14 @@
   const ALL_VIEWS = [
     'showcase', 'commands', 'owner',
     'overview', 'access', 'sectrack', 'controls', 'incidents',
-    'general', 'jtc', 'triggers',
+    'general', 'servermanager', 'jtc', 'triggers',
     'tickets', 'welcome', 'serverlogs', 'msgdeletelog', 'autorole', 'verify',
     'counting', 'leveling', 'reactionroles', 'ccmds', 'youtube', 'serverstats',
     'autoreact', 'media', 'quarantine', 'persona', 'morning', 'automations', 'docs',
   ];
 
   const SETTINGS_VIEWS = new Set([
-    'general', 'jtc', 'triggers',
+    'general', 'servermanager', 'jtc', 'triggers',
     'tickets', 'welcome', 'serverlogs', 'msgdeletelog', 'autorole', 'verify',
     'counting', 'leveling', 'reactionroles', 'ccmds', 'youtube', 'serverstats',
     'autoreact', 'media', 'quarantine', 'persona', 'morning', 'automations',
@@ -1929,7 +1931,10 @@
     ['antiSpamMentionEnabled', 'Anti-Mass Mentions', 'cmd-accent-violet'],
     ['antiFloodEnabled', 'Anti-Text Flood', 'cmd-accent-sky'],
     ['wordFilterEnabled', 'Blacklisted Word Filter', 'cmd-accent-pink'],
-    ['bigFontsEnabled', 'Block Zalgo / Giant Text', 'cmd-accent-emerald'],
+    ['bigFontsEnabled', 'Big Fonts / Full Caps', 'cmd-accent-emerald'],
+    ['hiddenUrlEnabled', 'Hidden URL Filter', 'cmd-accent-crimson'],
+    ['fileCheckEnabled', 'Dangerous File Check', 'cmd-accent-amber'],
+    ['selfbotDetectionEnabled', 'Selfbot Rich Embed Guard', 'cmd-accent-cyan'],
     ['aiToxicityEnabled', 'AI Toxicity Shield', 'cmd-accent-violet'],
   ];
 
@@ -2067,6 +2072,42 @@
     };
     drawBypassChips('ctlLinkBypassChips', am.linkBypassRoles, 'linkBypassRoles');
     drawBypassChips('ctlInviteBypassChips', am.inviteBypassRoles, 'inviteBypassRoles');
+
+    setVal('ctlMaxWarningsInput', am.maxWarnings ?? 3);
+    populateChannelSelect('ctlLinkAllowedChannelSelect', am.linkAllowedChannel || '', [0, 5], '— None —');
+    populateChannelSelect('ctlInviteAllowedChannelSelect', am.inviteAllowedChannel || '', [0, 5], '— None —');
+
+    const bpEntries = Object.entries(am.automodBypasses || {}).filter(([, arr]) => Array.isArray(arr) && arr.length > 0);
+    setHTML(
+      'ctlGranularBypassList',
+      bpEntries.length
+        ? bpEntries
+            .map(([rid, filters]) => {
+              const summary = filters.includes('all') || filters.length >= 10 ? 'All Automod Filters' : filters.join(', ');
+              return `
+                <div class="w-full p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <span class="font-bold text-primary-container">${escHtml(roleLabel(rid))}</span>
+                    <span class="text-on-surface-variant ml-1.5">${escHtml(summary)}</span>
+                  </div>
+                  <button type="button" data-gp-clear="${escHtml(rid)}" class="px-2 py-0.5 rounded bg-error-container text-on-error-container text-[10px] font-bold uppercase shrink-0">Clear</button>
+                </div>`;
+            })
+            .join('')
+        : '<span class="text-xs text-outline">No granular per-filter bypasses configured (!automod).</span>'
+    );
+    document.querySelectorAll('[data-gp-clear]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await api(`/api/guilds/${state.currentGuildId}/automod`, {
+            method: 'POST',
+            body: { action: 'granular_bypass', roleId: btn.dataset.gpClear, filters: [] },
+          });
+          showToast('Granular role bypass cleared', 'info');
+          await loadGuildState();
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+    });
 
     // Defense Posture (Raid Auto-Shield, Anomaly Guard, Dual-Key, ModMode)
     const def = controls.defense || {};
@@ -2275,6 +2316,7 @@
       const d = await api(`/api/guilds/${gid}/settings/${panel}`);
       switch (panel) {
         case 'general': renderGeneralSettings(d); break;
+        case 'servermanager': renderServerManagerSettings(d); break;
         case 'jtc': renderJtcSettings(d); break;
         case 'triggers': renderTriggersSettings(d); break;
         case 'tickets': renderTicketSettings(d); break;
@@ -2429,6 +2471,15 @@
 
     setChecked('jtcAutoVcStatus', d.autoVcStatus);
     setVal('jtcCustomVcStatuses', (d.customVcStatuses || []).join(', '));
+    const vcOn = d.vcStatusEnabled !== false;
+    const vcsBadge = $('jtcBotVcStatusBadge');
+    if (vcsBadge) {
+      vcsBadge.textContent = vcOn ? 'AUTO ROTATING' : (d.customBotVcStatus ? 'CUSTOM STATUS' : 'OFF (MANUAL)');
+      vcsBadge.className = vcOn
+        ? 'px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+        : 'px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/40';
+    }
+    setVal('jtcBotVcStatusInput', d.customBotVcStatus || '');
     setChecked('jtcBumpDisabled', d.bumpDisabled);
     state.jtcDraft.bumpRoleIds = [...(d.bumpRoleIds || [])];
     redrawJtcBumpRoles();
@@ -3096,6 +3147,133 @@
     );
   }
 
+  function redrawSmSelectedGames() {
+    const ids = state.serverManagerDraft?.gameIds || [];
+    const names = state.serverManagerDraft?.gameNames || {};
+    renderChipArray(
+      'smSelectedGamesChips',
+      ids,
+      (id) => names[id] || `App (${id})`,
+      'bg-violet-500/20 text-violet-200 border border-violet-500/35',
+      (id) => {
+        state.serverManagerDraft.gameIds = state.serverManagerDraft.gameIds.filter((x) => x !== id);
+        redrawSmSelectedGames();
+      }
+    );
+  }
+
+  function renderSmGameSearchChips(games = []) {
+    const sel = new Set(state.serverManagerDraft?.gameIds || []);
+    setHTML(
+      'smGameSearchResults',
+      (games || []).length
+        ? games
+            .map((g) => {
+              const chosen = sel.has(String(g.id));
+              return `
+                <button type="button" data-sm-pick-game="${escHtml(g.id)}" data-sm-game-name="${escHtml(g.name)}" class="px-2.5 py-1 rounded-full font-mono text-[11px] border transition-colors ${chosen ? 'bg-primary-container text-on-primary border-primary-container font-bold' : 'bg-surface-container-lowest text-on-surface-variant border-outline-variant/30 hover:border-primary-container'}">
+                  ${chosen ? '✓ ' : '+ '}${escHtml(g.name)}
+                </button>`;
+            })
+            .join('')
+        : '<span class="text-[11px] font-mono text-outline">No matching games found.</span>'
+    );
+    document.querySelectorAll('[data-sm-pick-game]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const gid = btn.dataset.smPickGame;
+        const gname = btn.dataset.smGameName || gid;
+        if (!gid) return;
+        const arr = state.serverManagerDraft.gameIds || [];
+        state.serverManagerDraft.gameNames[gid] = gname;
+        if (arr.includes(gid)) {
+          state.serverManagerDraft.gameIds = arr.filter((x) => x !== gid);
+        } else if (arr.length < 20) {
+          state.serverManagerDraft.gameIds = [...arr, gid];
+        } else {
+          showToast('Discord supports at most 20 games on a server profile.', 'error');
+        }
+        redrawSmSelectedGames();
+        renderSmGameSearchChips(games);
+      });
+    });
+  }
+
+  function renderServerManagerSettings(d) {
+    const idn = d.identity || {};
+    const saf = d.safety || {};
+    const prof = d.profile || {};
+
+    setVal('smName', idn.name || '');
+    setVal('smDescription', idn.description || '');
+    setVal('smVanityReadonly', idn.vanityURLCode ? `discord.gg/${idn.vanityURLCode}` : 'None (Boost Level 3 required)');
+    setVal('smIconInput', '');
+    setVal('smBannerInput', '');
+    setVal('smSplashInput', '');
+    setVal('smDiscoveryInput', '');
+    setText('smBoostBadge', `Level ${idn.premiumTier || 0} (${idn.premiumSubscriptionCount || 0} Boosts)`);
+
+    const locSel = $('smLocale');
+    if (locSel) {
+      locSel.innerHTML = (d.locales || [{ label: 'English (US)', value: 'en-US' }])
+        .map((o) => `<option value="${escHtml(o.value)}">${escHtml(o.label)}</option>`)
+        .join('');
+      locSel.value = idn.preferredLocale || 'en-US';
+    }
+
+    setVal('smVerifLevel', saf.verificationLevel ?? 0);
+    setVal('smExplicitFilter', saf.explicitContentFilter ?? 0);
+    setVal('smNotifLevel', saf.defaultMessageNotifications ?? 0);
+    setVal('smAfkTimeout', saf.afkTimeout ?? 300);
+    setChecked('smBoostBar', saf.premiumProgressBarEnabled);
+    setChecked('smInvitesDisabled', saf.invitesDisabled);
+
+    populateChannelSelect('smAfkChannel', saf.afkChannelId || '', [2, 13], '— No AFK VC —');
+    populateChannelSelect('smSystemChannel', saf.systemChannelId || '', [0, 5], '— None —');
+    populateChannelSelect('smRulesChannel', saf.rulesChannelId || '', [0, 5], '— None —');
+    populateChannelSelect('smPublicUpdatesChannel', saf.publicUpdatesChannelId || '', [0, 5], '— None —');
+
+    const syncBadge = $('smProfileSyncBadge');
+    if (syncBadge) {
+      syncBadge.textContent = prof.liveSynced ? 'LIVE DISCORD PROFILE SYNCED' : 'LOCAL FALLBACK';
+      syncBadge.className = prof.liveSynced
+        ? 'font-mono text-[10px] px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+        : 'font-mono text-[10px] px-2.5 py-1 rounded-full bg-surface-container-high text-on-surface-variant';
+    }
+
+    setVal('smVisibility', String(prof.visibility || 1));
+    setVal('smTag', prof.tag || '');
+    setVal('smBrandColor', prof.brandColor || '');
+
+    const traitsLines = (prof.traits || [])
+      .slice(0, 5)
+      .map((t) => (typeof t === 'string' ? t : `${t.emoji_name || ''}${t.emoji_name ? ' | ' : ''}${t.label || ''}`.trim()))
+      .filter(Boolean);
+    setVal('smTraitsInput', traitsLines.join('\n'));
+
+    const gameNames = {};
+    (d.popularGames || []).forEach((g) => { gameNames[String(g.id)] = g.name; });
+    (prof.gamesResolved || []).forEach((g) => { gameNames[String(g.id)] = g.name; });
+    state.serverManagerDraft = {
+      gameIds: (prof.gameIds || []).map(String),
+      gameNames,
+    };
+    redrawSmSelectedGames();
+    renderSmGameSearchChips(d.popularGames || []);
+  }
+
+  function redrawPersonaAiChannels() {
+    renderChipArray(
+      'aiModeChannelChips',
+      state.personaAiChannelIds || [],
+      channelLabel,
+      'bg-cyan-500/15 text-cyan-300 border border-cyan-500/35',
+      (cid) => {
+        state.personaAiChannelIds = (state.personaAiChannelIds || []).filter((x) => x !== cid);
+        redrawPersonaAiChannels();
+      }
+    );
+  }
+
   function renderPersonaSettings(d) {
     const personas = d.available || [];
     const current = d.current || 'default';
@@ -3128,6 +3306,12 @@
         } catch (e) { showToast(e.message, 'error'); }
       });
     });
+
+    setChecked('aiModeDashEnabled', d.aiModeEnabled);
+    setChecked('aiMentionDashEnabled', d.aiMentionEnabled !== false);
+    populateChannelSelect('aiModeChannelSelect', '', [0, 5], '— Pick text channel —');
+    state.personaAiChannelIds = Array.isArray(d.aiChannelIds) ? [...d.aiChannelIds] : [];
+    redrawPersonaAiChannels();
   }
 
   function renderMorningSettings(d) {
@@ -3615,6 +3799,21 @@
     };
     $('ctlLinkBypassAddBtn')?.addEventListener('click', () => addBypassRoleHandler('ctlLinkBypassRoleSelect', 'linkBypassRoles'));
     $('ctlInviteBypassAddBtn')?.addEventListener('click', () => addBypassRoleHandler('ctlInviteBypassRoleSelect', 'inviteBypassRoles'));
+    $('ctlSaveAutoModChannelsBtn')?.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/automod`, {
+          method: 'POST',
+          body: {
+            action: 'set_channels_warn',
+            maxWarnings: Number($('ctlMaxWarningsInput')?.value || 3),
+            linkAllowedChannel: $('ctlLinkAllowedChannelSelect')?.value || '',
+            inviteAllowedChannel: $('ctlInviteAllowedChannelSelect')?.value || '',
+          },
+        });
+        showToast(res.message || 'AutoMod thresholds saved!', 'success');
+        await loadGuildState();
+      } catch (err) { showToast(err.message, 'error'); }
+    });
 
     $('defSavePostureBtn')?.addEventListener('click', async () => {
       try {
@@ -3872,6 +4071,163 @@
         loadSettingsPanel('jtc');
       } catch (e) { showToast(e.message, 'error'); }
     });
+    const updateBotVcStatusMode = async (mode) => {
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/jtc`, {
+          method: 'POST',
+          body: { action: 'setBotVcStatus', mode, customText: $('jtcBotVcStatusInput')?.value || '' },
+        });
+        showToast(res.message || 'Bot VC status updated!', 'success');
+        loadSettingsPanel('jtc');
+      } catch (e) { showToast(e.message, 'error'); }
+    };
+    $('jtcBotVcStatusSetBtn')?.addEventListener('click', () => updateBotVcStatusMode('custom'));
+    $('jtcBotVcStatusOnBtn')?.addEventListener('click', () => updateBotVcStatusMode('on'));
+    $('jtcBotVcStatusClearBtn')?.addEventListener('click', () => updateBotVcStatusMode('clear'));
+
+    // SERVER MANAGER (!servermanager / !smgr)
+    const bindSmFileUpload = (fileId, targetInputId) => {
+      $(fileId)?.addEventListener('change', (e) => {
+        const file = e.target?.files?.[0];
+        if (!file) return;
+        if (file.size > 6 * 1024 * 1024) {
+          showToast('Image must be under 6MB.', 'error');
+          e.target.value = '';
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            setVal(targetInputId, reader.result);
+            showToast('Image loaded — click Apply Identity & Media to save!', 'success');
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+    };
+    bindSmFileUpload('smIconFile', 'smIconInput');
+    bindSmFileUpload('smBannerFile', 'smBannerInput');
+
+    $('smSaveIdentityBtn')?.addEventListener('click', async () => {
+      try {
+        const body = {
+          action: 'saveIdentity',
+          name: $('smName')?.value || '',
+          description: $('smDescription')?.value ?? '',
+          preferredLocale: $('smLocale')?.value || 'en-US',
+        };
+        if (($('smIconInput')?.value || '').trim()) body.iconInput = $('smIconInput').value.trim();
+        if (($('smBannerInput')?.value || '').trim()) body.bannerInput = $('smBannerInput').value.trim();
+        if (($('smSplashInput')?.value || '').trim()) body.splashInput = $('smSplashInput').value.trim();
+        if (($('smDiscoveryInput')?.value || '').trim()) body.discoverySplashInput = $('smDiscoveryInput').value.trim();
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/servermanager`, { method: 'POST', body });
+        showToast(res.message || 'Server identity updated!', 'success');
+        loadSettingsPanel('servermanager');
+      } catch (e) { showToast(e.message, 'error'); }
+    });
+    $('smSaveSafetyBtn')?.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/servermanager`, {
+          method: 'POST',
+          body: {
+            action: 'saveSafetyChannels',
+            verificationLevel: Number($('smVerifLevel')?.value || 0),
+            explicitContentFilter: Number($('smExplicitFilter')?.value || 0),
+            defaultMessageNotifications: Number($('smNotifLevel')?.value || 0),
+            afkTimeout: Number($('smAfkTimeout')?.value || 300),
+            afkChannelId: $('smAfkChannel')?.value || '',
+            systemChannelId: $('smSystemChannel')?.value || '',
+            rulesChannelId: $('smRulesChannel')?.value || '',
+            publicUpdatesChannelId: $('smPublicUpdatesChannel')?.value || '',
+            premiumProgressBarEnabled: isChecked('smBoostBar'),
+            invitesDisabled: isChecked('smInvitesDisabled'),
+          },
+        });
+        showToast(res.message || 'Server safety & channels saved!', 'success');
+        loadSettingsPanel('servermanager');
+      } catch (e) { showToast(e.message, 'error'); }
+    });
+    const runSmGameSearch = async () => {
+      const q = ($('smGameSearchInput')?.value || '').trim();
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/servermanager/games?q=${encodeURIComponent(q)}`);
+        renderSmGameSearchChips(res.games || []);
+      } catch (e) { showToast(e.message, 'error'); }
+    };
+    $('smGameSearchBtn')?.addEventListener('click', runSmGameSearch);
+    $('smGameSearchInput')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        runSmGameSearch();
+      }
+    });
+    $('smSaveProfileBtn')?.addEventListener('click', async () => {
+      try {
+        const traitLines = ($('smTraitsInput')?.value || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 5);
+        const body = {
+          action: 'saveProfile',
+          visibility: Number($('smVisibility')?.value || 1),
+          gameIds: state.serverManagerDraft?.gameIds || [],
+          traitLines,
+          tag: $('smTag')?.value || '',
+          brandColor: $('smBrandColor')?.value || '',
+        };
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/servermanager`, { method: 'POST', body });
+        showToast(res.message || 'Server profile updated!', 'success');
+        loadSettingsPanel('servermanager');
+      } catch (e) { showToast(e.message, 'error'); }
+    });
+
+    // AI MODE & MEDICAL COMPANION
+    $('aiModeAddChannelBtn')?.addEventListener('click', () => {
+      const cid = cleanId($('aiModeChannelSelect')?.value || '');
+      if (!cid) return showToast('Pick a text channel first.', 'error');
+      if (!state.personaAiChannelIds.includes(cid)) {
+        state.personaAiChannelIds.push(cid);
+        redrawPersonaAiChannels();
+      }
+    });
+    $('aiModeSaveBtn')?.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/settings/persona`, {
+          method: 'POST',
+          body: {
+            aiModeEnabled: isChecked('aiModeDashEnabled'),
+            aiMentionEnabled: isChecked('aiMentionDashEnabled'),
+            aiChannelIds: state.personaAiChannelIds || [],
+          },
+        });
+        showToast(res.message || 'AI chat mode updated!', 'success');
+      } catch (e) { showToast(e.message, 'error'); }
+    });
+
+    const runDashboardMedical = async (modeOverride = null) => {
+      const mode = modeOverride || ($('medConsultMode')?.value || 'triage');
+      const query = modeOverride === 'emergency' ? '' : ($('medConsultInput')?.value || '').trim();
+      if (!query && mode !== 'emergency') {
+        return showToast('Enter symptoms, lab values, or medication questions first.', 'error');
+      }
+      const btn = $('medConsultSendBtn');
+      const box = $('medConsultResultBox');
+      if (btn) { btn.disabled = true; btn.textContent = 'Analyzing...'; }
+      try {
+        const res = await api(`/api/guilds/${state.currentGuildId}/medical/consult`, {
+          method: 'POST',
+          body: { mode, query },
+        });
+        if (box) {
+          box.classList.remove('hidden');
+          box.textContent = res.answer || 'No response.';
+          box.classList.toggle('border-error/60', Boolean(res.redFlag));
+          box.classList.toggle('border-emerald-500/30', !res.redFlag);
+        }
+      } catch (e) { showToast(e.message, 'error'); }
+      finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Consult Athena Medical'; }
+      }
+    };
+    $('medConsultSendBtn')?.addEventListener('click', () => runDashboardMedical(null));
+    $('medEmergencyQuickBtn')?.addEventListener('click', () => runDashboardMedical('emergency'));
 
     // TRIGGERS
     $('trgAddBtn')?.addEventListener('click', async () => {
@@ -4779,6 +5135,48 @@
       });
     });
 
+    const ttl = ov.ttsLock || {};
+    const ttlBadge = $('ownerTtsGlobalBadge');
+    if (ttlBadge) {
+      ttlBadge.textContent = ttl.locked ? 'GLOBAL LOCKED' : 'UNLOCKED';
+      ttlBadge.className = ttl.locked
+        ? 'px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase bg-error-container text-on-error-container'
+        : 'px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+    }
+    const ttsGuildSel = $('ownerTtsGuildSelect');
+    if (ttsGuildSel) {
+      const curSel = ttsGuildSel.value || '';
+      ttsGuildSel.innerHTML = '<option value="">— Pick Server —</option>' + (ov.guilds || []).map((g) => `<option value="${escHtml(g.id)}">${escHtml(g.name)} (${escHtml(g.id)})</option>`).join('');
+      if (curSel) ttsGuildSel.value = curSel;
+    }
+    const lockedGuilds = ttl.lockedGuilds || [];
+    setHTML(
+      'ownerTtsLockedGuildsList',
+      lockedGuilds.length
+        ? lockedGuilds
+            .map(
+              (lg) => `
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/35">
+                  <span>Locked: ${escHtml(lg.guildName || lg.guildId)}</span>
+                  <button type="button" data-tts-unlock-gid="${escHtml(lg.guildId)}" class="hover:text-emerald-300 font-bold">×</button>
+                </span>`
+            )
+            .join('')
+        : '<span class="text-on-surface-variant">No per-server TTS locks active.</span>'
+    );
+    $('ownerTtsLockedGuildsList')?.querySelectorAll('[data-tts-unlock-gid]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        try {
+          const res = await api('/api/owner/actions', {
+            method: 'POST',
+            body: { action: 'tts_unlock_guild', guildId: b.dataset.ttsUnlockGid },
+          });
+          showToast(res.message || 'Server TTS unlocked', 'success');
+          await loadOwnerVault();
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+    });
+
     const audit = ov.ownerAuditLog || [];
     setHTML(
       'ownerAuditList',
@@ -5244,6 +5642,35 @@
         showToast(err.message, 'error');
       }
     });
+
+    const runOwnerTtsAction = async (payload) => {
+      try {
+        const res = await api('/api/owner/actions', { method: 'POST', body: payload });
+        showToast(res.message || 'TTS lock policy updated', 'success');
+        await loadOwnerVault();
+      } catch (err) { showToast(err.message, 'error'); }
+    };
+    $('ownerTtsGlobalLockBtn')?.addEventListener('click', () =>
+      runOwnerTtsAction({ action: 'tts_lock_global', reason: $('ownerTtsReasonInput')?.value || '' })
+    );
+    $('ownerTtsGlobalUnlockBtn')?.addEventListener('click', () =>
+      runOwnerTtsAction({ action: 'tts_unlock_global' })
+    );
+    $('ownerTtsGuildLockBtn')?.addEventListener('click', () =>
+      runOwnerTtsAction({ action: 'tts_lock_guild', guildId: $('ownerTtsGuildSelect')?.value || '', reason: $('ownerTtsReasonInput')?.value || '' })
+    );
+    $('ownerTtsGuildUnlockBtn')?.addEventListener('click', () =>
+      runOwnerTtsAction({ action: 'tts_unlock_guild', guildId: $('ownerTtsGuildSelect')?.value || '' })
+    );
+    $('ownerTtsUserGrantBtn')?.addEventListener('click', () =>
+      runOwnerTtsAction({ action: 'tts_grant_user', userId: $('ownerTtsUserInput')?.value || '' })
+    );
+    $('ownerTtsUserRevokeBtn')?.addEventListener('click', () =>
+      runOwnerTtsAction({ action: 'tts_revoke_user', userId: $('ownerTtsUserInput')?.value || '' })
+    );
+    $('ownerTtsClearAllBtn')?.addEventListener('click', () =>
+      runOwnerTtsAction({ action: 'tts_clear_exceptions' })
+    );
   }
 
   // --------------------------------------------------------------------------

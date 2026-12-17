@@ -38,7 +38,7 @@ import {
 import { isPinterestUrl, resolveMediaUrl } from '../utils/pinterest.js';
 import { suppressSelfGuildUpdate, triggerSnapshotSync } from '../utils/antinuke.js';
 
-const POPULAR_GAMES = [
+export const POPULAR_GAMES = [
   { id: '700136079562375258', name: 'VALORANT' },
   { id: '1402418491272986635', name: 'Minecraft' },
   { id: '1402418714716143646', name: 'Grand Theft Auto V Legacy' },
@@ -75,7 +75,7 @@ const FILTER_LABELS = {
   [GuildExplicitContentFilter.AllMembers]: 'All Members'
 };
 
-const LOCALE_OPTIONS = [
+export const LOCALE_OPTIONS = [
   { label: 'English (US)', value: 'en-US' },
   { label: 'English (UK)', value: 'en-GB' },
   { label: 'Hindi / Indian English', value: 'hi' },
@@ -127,7 +127,7 @@ async function getDetectableGamesCatalog() {
   }
 }
 
-async function resolveGameNameById(appId) {
+export async function resolveGameNameById(appId) {
   const idStr = String(appId || '').trim();
   if (!idStr) return 'Unknown Game';
   if (POPULAR_GAME_MAP.has(idStr)) return POPULAR_GAME_MAP.get(idStr);
@@ -138,7 +138,7 @@ async function resolveGameNameById(appId) {
   return `App \`${idStr}\``;
 }
 
-async function searchGamesCatalog(query, limit = 15) {
+export async function searchGamesCatalog(query, limit = 15) {
   const q = String(query || '').trim().toLowerCase();
   if (!q) return POPULAR_GAMES.slice(0, limit);
   if (/^\d{15,22}$/.test(q)) {
@@ -160,7 +160,7 @@ async function searchGamesCatalog(query, limit = 15) {
   return [...exact, ...starts, ...contains].slice(0, limit);
 }
 
-async function fetchLiveGuildProfile(guild, force = false) {
+export async function fetchLiveGuildProfile(guild, force = false) {
   if (!guild?.id) return null;
   const now = Date.now();
   const cached = profileCache.get(guild.id);
@@ -182,7 +182,7 @@ async function fetchLiveGuildProfile(guild, force = false) {
   return data;
 }
 
-async function fetchImageDataUri(rawUrl) {
+export async function fetchImageDataUri(rawUrl) {
   let targetUrl = String(rawUrl || '').trim();
   if (!targetUrl) return { clear: true, dataUri: null };
   if (['clear', 'reset', 'none', 'remove', 'null'].includes(targetUrl.toLowerCase())) {
@@ -222,7 +222,7 @@ async function fetchImageDataUri(rawUrl) {
   }
 }
 
-async function applyGuildPatch(guild, body, auditReason) {
+export async function applyGuildPatch(guild, body, auditReason) {
   suppressSelfGuildUpdate(guild.id, 15_000);
   let updated = guild;
   if (typeof guild.client?.rest?.patch === 'function') {
@@ -240,7 +240,7 @@ async function applyGuildPatch(guild, body, auditReason) {
   return updated;
 }
 
-async function applyGuildProfilePatch(guild, body) {
+export async function applyGuildProfilePatch(guild, body) {
   suppressSelfGuildUpdate(guild.id, 15_000);
   profileCache.delete(guild.id);
   const res = await guild.client.rest.patch(`/guilds/${guild.id}/profile`, { body });
@@ -250,7 +250,7 @@ async function applyGuildProfilePatch(guild, body) {
   return res;
 }
 
-function parseTraitLine(rawLine, index = 0) {
+export function parseTraitLine(rawLine, index = 0) {
   const line = String(rawLine || '').trim();
   if (!line) return null;
   let emojiName = null;

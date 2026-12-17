@@ -21,8 +21,9 @@ export function evaluateMassMentionViolation({
   mentionCache,
   now = Date.now(),
   singleMessageLimit = 4,
-  burstLimit = 4,
-  windowMs = 10_000
+  burstLimit = 3,
+  totalBurstLimit = 4,
+  windowMs = 15_000
 }) {
   const mentions = message?.mentions?.users;
   if (!mentions || mentions.size === 0) return { triggered: false };
@@ -33,23 +34,31 @@ export function evaluateMassMentionViolation({
   if (!authorId || !guildId) return { triggered: false };
 
   const explicitTargets = [];
+  let totalExplicitOccurrences = 0;
   for (const [targetId, user] of mentions) {
     if (!targetId || targetId === authorId || user?.bot) continue;
-    const isExplicitInText = content.includes(`<@${targetId}>`) || content.includes(`<@!${targetId}>`);
-    if (isExplicitInText) {
-      explicitTargets.push({ targetId, user });
+    const mentionMatches = content.match(new RegExp(`<@!?${targetId}>`, 'g'));
+    if (mentionMatches && mentionMatches.length > 0) {
+      explicitTargets.push({ targetId, user, occurrences: mentionMatches.length });
+      totalExplicitOccurrences += mentionMatches.length;
     }
   }
 
   if (explicitTargets.length === 0) return { triggered: false };
 
-  if (explicitTargets.length >= singleMessageLimit) {
+  if (explicitTargets.length >= singleMessageLimit || totalExplicitOccurrences >= singleMessageLimit) {
     return {
       triggered: true,
       mode: 'single_message',
-      count: explicitTargets.length,
+      count: Math.max(explicitTargets.length, totalExplicitOccurrences),
       targets: explicitTargets
     };
+  }
+
+  if (mentionCache && mentionCache.size > 2000) {
+    for (const [k, v] of mentionCache.entries()) {
+      if (!v || now - v.timestamp > windowMs * 2) mentionCache.delete(k);
+    }
   }
 
   for (const { targetId, user } of explicitTargets) {
@@ -64,6 +73,7 @@ export function evaluateMassMentionViolation({
 
     if (entry.count >= burstLimit) {
       mentionCache.delete(key);
+      mentionCache.delete(`${guildId}_${authorId}_ANY`);
       return {
         triggered: true,
         mode: 'burst',
@@ -71,6 +81,25 @@ export function evaluateMassMentionViolation({
         targetUser: user
       };
     }
+  }
+
+  const anyKey = `${guildId}_${authorId}_ANY`;
+  let anyEntry = mentionCache.get(anyKey) || { count: 0, timestamp: now };
+  if (now - anyEntry.timestamp > windowMs) {
+    anyEntry = { count: 0, timestamp: now };
+  }
+  anyEntry.count += explicitTargets.length;
+  anyEntry.timestamp = now;
+  mentionCache.set(anyKey, anyEntry);
+
+  if (anyEntry.count >= totalBurstLimit) {
+    mentionCache.delete(anyKey);
+    return {
+      triggered: true,
+      mode: 'burst',
+      count: anyEntry.count,
+      targetUser: explicitTargets[explicitTargets.length - 1]?.user || null
+    };
   }
 
   return { triggered: false };
