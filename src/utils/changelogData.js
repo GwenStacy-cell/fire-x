@@ -16,6 +16,20 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '17 December 2026',
+    version: 'v4.1.39',
+    author: 'Dev Prince',
+    headline: 'Fixed !zoo, !zoodex & !zooshop Duplicate Button Custom IDs (Invalid Form Body)',
+    summary: 'Eliminated Discord COMPONENT_CUSTOM_ID_DUPLICATED rejection when opening !zoo or !zoodex on 1-page collections and when paging back on !zooshop.',
+    whatsNew: [],
+    improvements: [
+      '**Distinct Pagination Custom IDs (`casinoGamesEngine.js`)**: Separated Previous/Next pagination identifiers (`prev_`/`next_`) in `!zoo` and `!zoodex`, and used distinct `page_` pagination IDs in `!zooshop` across every page.'
+    ],
+    fixes: [
+      '**Fixed `!zoo` `Invalid Form Body: Component custom id cannot be duplicated`**: Users with `0–8` animals (`totalPages === 1`) previously generated identical `p_0` `custom_id` values on both the disabled Prev and Next buttons.'
+    ]
+  },
+  {
+    date: '17 December 2026',
     version: 'v4.1.38',
     author: 'Dev Prince',
     headline: 'Complete AutoMod Anti-Flood & Mass-Mention Engine Overhaul, Help Hub Integration & Web Control Plane Parity',

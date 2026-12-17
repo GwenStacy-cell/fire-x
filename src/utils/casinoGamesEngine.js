@@ -638,8 +638,8 @@ export function buildZooPayload(guildId, viewerUser, targetUser, guild = null, n
     : '`Cyber Wolf (30)` · `Arcane Owl (25)` *(Starter Squad)*';
 
   const row1 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:p_${Math.max(0, curPage - 1)}:${viewerUser.id}`).setLabel('◀️ Prev').setStyle(ButtonStyle.Secondary).setDisabled(curPage <= 0),
-    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:p_${Math.min(totalPages - 1, curPage + 1)}:${viewerUser.id}`).setLabel('Next ▶️').setStyle(ButtonStyle.Secondary).setDisabled(curPage >= totalPages - 1),
+    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:prev_${Math.max(0, curPage - 1)}:${viewerUser.id}`).setLabel('◀️ Prev').setStyle(ButtonStyle.Secondary).setDisabled(curPage <= 0),
+    new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:next_${Math.min(totalPages - 1, curPage + 1)}:${viewerUser.id}`).setLabel('Next ▶️').setStyle(ButtonStyle.Secondary).setDisabled(curPage >= totalPages - 1),
     new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:shop:${viewerUser.id}`).setLabel('🛒 Pet Shop').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:dex:${viewerUser.id}`).setLabel(`📖 Zoodex (${discoveredCount}/${ZOO_SPECIES.length})`).setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:battle:${viewerUser.id}`).setLabel('⚔️ Battle').setStyle(ButtonStyle.Primary).setDisabled(!isOwner)
@@ -729,7 +729,7 @@ export function buildZooShopPayload(guildId, viewerUser, guild = null, category 
   if (totalPages > 1) {
     const nextP = (curPage + 1) % totalPages;
     buyBtns.push(
-      new ButtonBuilder().setCustomId(`cas:zshop:${viewerUser.id}:tab_${cat}_${nextP}`).setLabel(`Page ${curPage + 1}/${totalPages} ➡️`).setStyle(ButtonStyle.Secondary)
+      new ButtonBuilder().setCustomId(`cas:zshop:${viewerUser.id}:page_${cat}_${nextP}`).setLabel(`Page ${curPage + 1}/${totalPages} ➡️`).setStyle(ButtonStyle.Secondary)
     );
   }
   const buyRow = new ActionRowBuilder().addComponents(...buyBtns.slice(0, 5));
@@ -780,8 +780,8 @@ export function buildZoodexPayload(guildId, viewerUser, targetUser, guild = null
   }).join('\n');
 
   const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`cas:zdex:${targetUser.id}:p_${Math.max(0, curPage - 1)}:${viewerUser.id}`).setLabel('◀️ Prev').setStyle(ButtonStyle.Secondary).setDisabled(curPage <= 0),
-    new ButtonBuilder().setCustomId(`cas:zdex:${targetUser.id}:p_${Math.min(totalPages - 1, curPage + 1)}:${viewerUser.id}`).setLabel('Next ▶️').setStyle(ButtonStyle.Secondary).setDisabled(curPage >= totalPages - 1),
+    new ButtonBuilder().setCustomId(`cas:zdex:${targetUser.id}:prev_${Math.max(0, curPage - 1)}:${viewerUser.id}`).setLabel('◀️ Prev').setStyle(ButtonStyle.Secondary).setDisabled(curPage <= 0),
+    new ButtonBuilder().setCustomId(`cas:zdex:${targetUser.id}:next_${Math.min(totalPages - 1, curPage + 1)}:${viewerUser.id}`).setLabel('Next ▶️').setStyle(ButtonStyle.Secondary).setDisabled(curPage >= totalPages - 1),
     new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:shop:${viewerUser.id}`).setLabel('🛒 Pet Shop').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId(`cas:zoo:${targetUser.id}:p_0:${viewerUser.id}`).setLabel('🏡 Back to Zoo').setStyle(ButtonStyle.Primary)
   );
@@ -1270,8 +1270,8 @@ export async function handleCasinoInteraction(interaction) {
     const allowedUserId = parts[4];
     const targetUserObj = guild?.members?.cache?.get(targetOwnerId)?.user || { id: targetOwnerId, username: 'Collector', displayName: 'Collector' };
 
-    if (action && action.startsWith('p_')) {
-      const page = parseInt(action.slice(2), 10) || 0;
+    if (action && (action.startsWith('p_') || action.startsWith('prev_') || action.startsWith('next_'))) {
+      const page = parseInt(action.replace(/^(?:p|prev|next)_/, ''), 10) || 0;
       if (interaction.user.id !== allowedUserId) {
         return interaction.reply(buildZooPayload(guildId, interaction.user, targetUserObj, guild, null, page));
       }
@@ -1334,7 +1334,7 @@ export async function handleCasinoInteraction(interaction) {
     const cat = parts[4] || 'starter';
     const page = parseInt(parts[5] || '0', 10) || 0;
 
-    if (action && action.startsWith('tab_')) {
+    if (action && (action.startsWith('tab_') || action.startsWith('page_'))) {
       const segs = action.split('_');
       const nextCat = segs[1] || 'starter';
       const nextPage = parseInt(segs[2] || '0', 10) || 0;
@@ -1376,7 +1376,9 @@ export async function handleCasinoInteraction(interaction) {
     const targetOwnerId = gameId;
     const allowedUserId = parts[4];
     const targetUserObj = guild?.members?.cache?.get(targetOwnerId)?.user || { id: targetOwnerId, username: 'Collector', displayName: 'Collector' };
-    const page = action && action.startsWith('p_') ? (parseInt(action.slice(2), 10) || 0) : 0;
+    const page = action && (action.startsWith('p_') || action.startsWith('prev_') || action.startsWith('next_'))
+      ? (parseInt(action.replace(/^(?:p|prev|next)_/, ''), 10) || 0)
+      : 0;
     if (interaction.user.id !== allowedUserId) {
       return interaction.reply(buildZoodexPayload(guildId, interaction.user, targetUserObj, guild, page));
     }
