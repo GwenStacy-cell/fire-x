@@ -1,7 +1,14 @@
 import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI, UPTIME_EMOJI } from './emojis.js';
-import fetch from 'node-fetch';
+import nodeFetch from 'node-fetch';
+const fetch = (...args) => (typeof globalThis.fetch === 'function' ? globalThis.fetch(...args) : nodeFetch(...args));
+import db from '../database.js';
 import { getPersonaSystemInstruction } from './personaEngine.js';
 import { buildAthenaSelfAwarenessBrief, detectConversationLanguageHint } from './athenaSelfState.js';
+import {
+  detectMedicalContext,
+  buildMedicalClinicalDirective,
+  recordMedicalChannelActivity
+} from './medicalEngine.js';
 
 /**
  * In-memory response cache to serve repeated static !ask queries with ultra-low latency
@@ -51,7 +58,7 @@ export function toOpenAITools(declarations = []) {
 }
 
 const isUnbackedActionClaim = (txt = '') =>
-  /\b(?:moving (?:you |right now|to )|i(?:'ve| have)? (?:moved|pulled|restored)|moved (?:you|the|athena|to|all|everyone|everybody|them|members|back|\w+\s+(?:from|to|back))|restored .* vcs?|order confirmed|opening|i(?:'ve| have)? opened|opened (?:the|your)|launched|launching|i(?:'ve| have)? launched|started|running .* command|executed|i(?:'ve| have)? (?:set|configured|updated|added|removed|deleted|created|banned|kicked|warned|purged|locked|unlocked|muted|unmuted|deafened|synced|quarantined|timed out|changed|re-?armed|disabled|enabled)|set (?:the )?home ?vc|bound .* home ?vc|re-?armed|armed all|shield.*(?:disabled|enabled|turned off|turned on)|updated (?:the )?(?:db|database|config|prefix)|deleted (?:the )?channel|created (?:the )?(?:role|channel)|muted everyone|quarantined|timed out|synced all|panniyaachu|maathiten|maathitten|move panniten|move panren|set panniten|poren)\b/i.test(String(txt || ''));
+  /\b(?:moving (?:you |right now|to )|i(?:'ve| have)? (?:moved|pulled|restored)|moved (?:you|the|athena|to|all|everyone|everybody|them|members|back|\w+\s+(?:from|to|back))|restored .* vcs?|order confirmed|i(?:'ve| have)? opened|opened (?:the|your)|i(?:'ve| have)? launched|i(?:'ve| have)? started|started (?:the )?(?:vcdrag|drag|cam|radio|lockdown|emergency|backup|script|command)|running .* command|i(?:'ve| have)? executed|i(?:'ve| have)? (?:set|configured|updated|added|removed|deleted|created|banned|kicked|warned|purged|locked|unlocked|muted|unmuted|deafened|synced|quarantined|timed out|changed|re-?armed|disabled|enabled)|set (?:the )?home ?vc|bound .* home ?vc|re-?armed|armed all|shield.*(?:disabled|enabled|turned off|turned on)|updated (?:the )?(?:db|database|config|prefix)|deleted (?:the )?channel|created (?:the )?(?:role|channel)|muted everyone|quarantined|timed out|synced all|panniyaachu|maathiten|maathitten|move panniten|move panren|set panniten|poren)\b/i.test(String(txt || ''));
 
 async function runOpenAICompatibleLoop({
   apiUrl,
@@ -197,15 +204,25 @@ export function recordChannelConversationTurn(channelId, role, authorName, conte
   aiChannelMemory.set(channelId, prev.slice(-MAX_CHANNEL_HISTORY));
 }
 
-export function extractImageAttachments(msg) {
-  if (!msg) return [];
+export function extractAiAttachments(msg) {
+  if (!msg) return { images: [], documents: [] };
   const images = [];
-  const seen = new Set();
+  const documents = [];
+  const seenImg = new Set();
+  const seenDoc = new Set();
+
   const pushImg = (url, contentType = '', name = 'image.png') => {
     const clean = String(url || '').trim();
-    if (!clean || !/^https?:\/\//i.test(clean) || seen.has(clean)) return;
-    seen.add(clean);
+    if (!clean || !/^https?:\/\//i.test(clean) || seenImg.has(clean)) return;
+    seenImg.add(clean);
     images.push({ url: clean, contentType: String(contentType || ''), name: String(name || 'image.png') });
+  };
+
+  const pushDoc = (url, contentType = '', name = 'document.pdf', kind = 'pdf') => {
+    const clean = String(url || '').trim();
+    if (!clean || !/^https?:\/\//i.test(clean) || seenDoc.has(clean)) return;
+    seenDoc.add(clean);
+    documents.push({ url: clean, contentType: String(contentType || ''), name: String(name || 'document'), kind });
   };
 
   if (msg.attachments) {
@@ -214,14 +231,17 @@ export function extractImageAttachments(msg) {
       : (Array.isArray(msg.attachments) ? msg.attachments : []);
     for (const att of list) {
       if (!att) continue;
-      if (att.size && att.size > 8 * 1024 * 1024) continue;
-      const ctype = String(att.contentType || '');
+      if (att.size && att.size > 10 * 1024 * 1024) continue;
+      const ctype = String(att.contentType || '').toLowerCase();
       const uStr = String(att.url || att.proxyURL || '');
       const nStr = String(att.name || '');
       if (ctype.startsWith('image/') || /\.(png|jpe?g|webp|gif)(?:[?#]|$)/i.test(uStr) || /\.(png|jpe?g|webp|gif)$/i.test(nStr)) {
-        pushImg(uStr, ctype, nStr || 'attachment.png');
+        if (images.length < 3) pushImg(uStr, ctype, nStr || 'attachment.png');
+      } else if (ctype === 'application/pdf' || /\.pdf(?:[?#]|$)/i.test(uStr) || /\.pdf$/i.test(nStr)) {
+        if (documents.length < 2) pushDoc(uStr, 'application/pdf', nStr || 'report.pdf', 'pdf');
+      } else if (ctype.startsWith('text/') || ctype === 'application/json' || /\.(txt|csv|tsv|json|md|log)$/i.test(nStr)) {
+        if (documents.length < 2) pushDoc(uStr, ctype || 'text/plain', nStr || 'notes.txt', 'text');
       }
-      if (images.length >= 3) break;
     }
   }
 
@@ -235,7 +255,44 @@ export function extractImageAttachments(msg) {
     }
   }
 
-  return images.slice(0, 3);
+  return { images: images.slice(0, 3), documents: documents.slice(0, 2) };
+}
+
+export function extractImageAttachments(msg) {
+  return extractAiAttachments(msg).images;
+}
+
+async function fetchInlineDocuments(docItems = []) {
+  if (!Array.isArray(docItems) || docItems.length === 0) return { pdfs: [], texts: [] };
+  const pdfs = [];
+  const texts = [];
+  const tasks = docItems.slice(0, 2).map(async (item) => {
+    const url = typeof item === 'string' ? item : item?.url;
+    if (!url || !/^https?:\/\//i.test(url)) return null;
+    try {
+      const controller = new AbortController();
+      const tid = setTimeout(() => controller.abort(), 5500);
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(tid);
+      if (!res.ok) return null;
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (!buf.length || buf.length > 8 * 1024 * 1024) return null;
+      const ctype = String(res.headers.get('content-type') || item?.contentType || '').split(';')[0].trim().toLowerCase();
+      const name = String(item?.name || 'document');
+      if (item?.kind === 'pdf' || ctype === 'application/pdf' || /\.pdf$/i.test(name)) {
+        return { kind: 'pdf', name, mimeType: 'application/pdf', data: buf.toString('base64') };
+      }
+      return { kind: 'text', name, content: buf.toString('utf8').slice(0, 14000) };
+    } catch {
+      return null;
+    }
+  });
+  const resolved = (await Promise.all(tasks)).filter(Boolean);
+  for (const r of resolved) {
+    if (r.kind === 'pdf') pdfs.push(r);
+    else if (r.kind === 'text' && r.content?.trim()) texts.push(r);
+  }
+  return { pdfs, texts };
 }
 
 async function fetchInlineImages(imageItems = []) {
@@ -665,8 +722,25 @@ export async function generateAIResponse(prompt, context = {}) {
   }
 
   const isConversational = Boolean(context.conversational);
-  const bypassCache = Boolean(isConversational || context.forceFresh || (context.history && context.history.length > 0));
-  const cacheKey = (context.raw ? 'raw:' : '') + (context.customSystem ? 'sys:' : '') + (context.guildId || '0') + ':' + cleanPrompt.toLowerCase();
+  const rawImages = Array.isArray(context.images) ? context.images.slice(0, 3) : [];
+  const rawDocuments = Array.isArray(context.documents) ? context.documents.slice(0, 2) : [];
+  const guildId = context.guildId || context.guild?.id || null;
+  const personaKey = context.personaOverride || (guildId ? db.getGuildPersona?.(guildId) : 'default');
+  const historyListPre = Array.isArray(context.history) ? context.history.slice(-14) : [];
+  const medicalAssessment = context.medicalMode === false
+    ? { isMedical: false, category: 'general', hasRedFlag: false, selfHarm: false }
+    : detectMedicalContext(cleanPrompt, {
+        personaKey,
+        explicitMedical: Boolean(context.medicalMode),
+        channelId: context.channel?.id || context.channelId || context.user?.id || null,
+        history: historyListPre,
+        replyText: context.replyText || '',
+        attachments: [...rawImages, ...rawDocuments]
+      });
+  const isMedicalMode = Boolean(medicalAssessment.isMedical);
+
+  const bypassCache = Boolean(isConversational || isMedicalMode || rawImages.length > 0 || rawDocuments.length > 0 || context.forceFresh || historyListPre.length > 0);
+  const cacheKey = (context.raw ? 'raw:' : '') + (context.customSystem ? 'sys:' : '') + (guildId || '0') + ':' + cleanPrompt.toLowerCase();
 
   if (!bypassCache) {
     const cached = responseCache.get(cacheKey);
@@ -739,10 +813,24 @@ export async function generateAIResponse(prompt, context = {}) {
   }
 
   const languageHint = context.languageHint || detectConversationLanguageHint(cleanPrompt, historyList);
-  const systemInstructions = context.customSystem || getPersonaSystemInstruction(context.guildId || context.guild?.id || null, {
+  const medicalDirective = isMedicalMode
+    ? buildMedicalClinicalDirective({
+        hasRedFlag: medicalAssessment.hasRedFlag,
+        selfHarm: medicalAssessment.selfHarm,
+        category: medicalAssessment.category,
+        conversational: isConversational
+      })
+    : '';
+  if (isMedicalMode) {
+    recordMedicalChannelActivity(context.channel?.id || context.channelId || context.user?.id || null);
+  }
+  const systemInstructions = context.customSystem || getPersonaSystemInstruction(guildId, {
+    personaOverride: context.personaOverride,
     conversational: isConversational,
     languageHint,
-    selfContext
+    selfContext,
+    medicalMode: isMedicalMode,
+    medicalDirective
   });
 
   const formatOutput = (raw) => {
@@ -757,9 +845,13 @@ export async function generateAIResponse(prompt, context = {}) {
   };
   const speakerLabel = context.speakerName || context.userTag || 'User';
   const replyPrefix = context.replyText ? `[Replying to: "${String(context.replyText).slice(0, 400)}"] ` : '';
+
+  // Fetch attached / replied documents (PDF inlineData for Gemini; text/csv/json decoded for all engines)
+  const docPayload = rawDocuments.length > 0 ? await fetchInlineDocuments(rawDocuments) : { pdfs: [], texts: [] };
+  const docTextNotes = docPayload.texts.map(d => `\n\n[Attached File: ${d.name}]\n${d.content}`).join('');
   const currentUserTurnText = isConversational && speakerLabel
-    ? `[${speakerLabel}]: ${replyPrefix}${activePrompt}`
-    : `${replyPrefix}${activePrompt}`;
+    ? `[${speakerLabel}]: ${replyPrefix}${activePrompt}${docTextNotes}`
+    : `${replyPrefix}${activePrompt}${docTextNotes}`;
 
   const openAiMessages = [
     { role: 'system', content: systemInstructions },
@@ -771,7 +863,6 @@ export async function generateAIResponse(prompt, context = {}) {
   ];
 
   // Fetch attached / replied images only when images are present (0ms overhead for text-only chat)
-  const rawImages = Array.isArray(context.images) ? context.images.slice(0, 3) : [];
   const inlineImages = rawImages.length > 0 ? await fetchInlineImages(rawImages) : [];
   const openAiVisionMessages = inlineImages.length > 0
     ? [
@@ -804,18 +895,32 @@ export async function generateAIResponse(prompt, context = {}) {
   for (const img of inlineImages) {
     currentGeminiParts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
   }
+  for (const pdf of docPayload.pdfs) {
+    currentGeminiParts.push({ inlineData: { mimeType: pdf.mimeType, data: pdf.data } });
+  }
   if (geminiContents.length > 0 && geminiContents[geminiContents.length - 1].role === 'user') {
     geminiContents[geminiContents.length - 1].parts[0].text += `\n${currentUserTurnText}`;
     for (const img of inlineImages) {
       geminiContents[geminiContents.length - 1].parts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
     }
+    for (const pdf of docPayload.pdfs) {
+      geminiContents[geminiContents.length - 1].parts.push({ inlineData: { mimeType: pdf.mimeType, data: pdf.data } });
+    }
   } else {
     geminiContents.push({ role: 'user', parts: currentGeminiParts });
   }
 
-  // Tier 1: ChatGPT / OpenAI Primary Engine (active whenever OPENAI_API_KEY is configured)
+  const hasPdfAttachments = docPayload.pdfs.length > 0;
+  const hasExplicitDiscordToolCue = /\b(?:vcdrag|channel|role|vc|homevc|shield|antinuke|ban|kick|mute|timeout|purge|serverlogs|automod|prefix)\b/i.test(cleanPrompt);
+  const activeTools = (Array.isArray(context.tools) && context.tools.length > 0 && (!isMedicalMode || hasExplicitDiscordToolCue))
+    ? context.tools
+    : undefined;
+  const effectiveTemperature = isMedicalMode ? 0.3 : (isConversational ? 0.55 : 0.65);
+  const effectiveMaxTokens = isMedicalMode ? (isConversational ? 1800 : 2800) : (isConversational ? 1000 : 2500);
+
+  // Tier 1: ChatGPT / OpenAI Primary Engine (active whenever OPENAI_API_KEY is configured and no raw PDF requires Gemini inlineData)
   const openaiKey = process.env.OPENAI_API_KEY?.trim();
-  if (openaiKey && runtimeAiProviderOverride !== 'gemini' && runtimeAiProviderOverride !== 'openrouter') {
+  if (openaiKey && !hasPdfAttachments && runtimeAiProviderOverride !== 'gemini' && runtimeAiProviderOverride !== 'openrouter') {
     const baseUrl = (process.env.OPENAI_BASE_URL?.trim() || 'https://api.openai.com/v1').replace(/\/+$/, '');
     const chatUrl = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
     const accountKey = `${chatUrl}|${openaiKey}`;
@@ -859,11 +964,11 @@ export async function generateAIResponse(prompt, context = {}) {
             apiKey: openaiKey,
             modelId: oModel,
             messages: openAiVisionMessages,
-            tools: context.tools,
+            tools: activeTools,
             onToolCall: context.onToolCall,
-            temperature: isConversational ? 0.55 : 0.65,
-            maxTokens: isConversational ? 1000 : 2500,
-            timeoutMs: Array.isArray(context.tools) && context.tools.length ? 18000 : 14000
+            temperature: effectiveTemperature,
+            maxTokens: effectiveMaxTokens,
+            timeoutMs: (hasPdfAttachments || isMedicalMode || Boolean(activeTools?.length)) ? 18000 : 14000
           });
           if (res.ok && (res.text || res.alreadyReplied)) {
             openaiModelCooldowns.delete(oModel);
@@ -879,6 +984,8 @@ export async function generateAIResponse(prompt, context = {}) {
                 success: true,
                 text: cleanedText || 'Done.',
                 model: displayModel,
+                medicalMode: isMedicalMode,
+                medicalCategory: medicalAssessment.category,
                 imageUrl: liveImageUrl,
                 executedActions: res.executedActions || [],
                 alreadyReplied: Boolean(res.alreadyReplied),
@@ -911,7 +1018,7 @@ export async function generateAIResponse(prompt, context = {}) {
 
   // Tier 1.5: OpenRouter ChatGPT Engine (if OPENROUTER_API_KEY configured)
   const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
-  if (openRouterKey && runtimeAiProviderOverride !== 'gemini') {
+  if (openRouterKey && !hasPdfAttachments && runtimeAiProviderOverride !== 'gemini') {
     try {
       const orModel = process.env.OPENROUTER_MODEL?.trim() || 'openai/gpt-4o-mini';
       const res = await runOpenAICompatibleLoop({
@@ -919,10 +1026,10 @@ export async function generateAIResponse(prompt, context = {}) {
         apiKey: openRouterKey,
         modelId: orModel,
         messages: openAiVisionMessages,
-        tools: context.tools,
+        tools: activeTools,
         onToolCall: context.onToolCall,
-        temperature: isConversational ? 0.55 : 0.65,
-        maxTokens: isConversational ? 1000 : 2500,
+        temperature: effectiveTemperature,
+        maxTokens: effectiveMaxTokens,
         timeoutMs: 18000
       });
       if (res.ok && res.text) {
@@ -936,6 +1043,8 @@ export async function generateAIResponse(prompt, context = {}) {
             success: true,
             text: cleanedText,
             model: displayModel,
+            medicalMode: isMedicalMode,
+            medicalCategory: medicalAssessment.category,
             imageUrl: liveImageUrl,
             executedActions: res.executedActions || [],
             alreadyReplied: Boolean(res.alreadyReplied),
@@ -981,7 +1090,7 @@ export async function generateAIResponse(prompt, context = {}) {
       try {
         const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${geminiKey}`;
         const supportsThinkingBudget = !modelId.includes('lite') && (modelId.includes('gemini-3') || modelId.includes('2.5'));
-        const hasTools = Array.isArray(context.tools) && context.tools.length > 0 && typeof context.onToolCall === 'function';
+        const hasTools = Boolean(activeTools?.length && typeof context.onToolCall === 'function');
         const turnContents = geminiContents.map(c => ({ role: c.role, parts: c.parts.map(p => ({ ...p })) }));
         const executedActions = [];
         let alreadyReplied = false;
@@ -996,13 +1105,13 @@ export async function generateAIResponse(prompt, context = {}) {
               parts: [{ text: systemInstructions }]
             },
             contents: turnContents,
-            ...(hasTools ? { tools: [{ functionDeclarations: context.tools }] } : {}),
+            ...(hasTools ? { tools: [{ functionDeclarations: activeTools }] } : {}),
             ...(forceRequiredTool ? { toolConfig: { functionCallingConfig: { mode: 'ANY' } } } : {}),
             generationConfig: {
-              temperature: isConversational ? 0.38 : 0.65,
+              temperature: isMedicalMode ? 0.3 : (isConversational ? 0.38 : 0.65),
               topP: 0.9,
-              maxOutputTokens: isConversational ? 1000 : 3072,
-              ...(supportsThinkingBudget ? { thinkingConfig: { thinkingBudget: isConversational ? 128 : 512 } } : {})
+              maxOutputTokens: isMedicalMode ? (isConversational ? 1800 : 3072) : (isConversational ? 1000 : 3072),
+              ...(supportsThinkingBudget ? { thinkingConfig: { thinkingBudget: isMedicalMode ? 256 : (isConversational ? 128 : 512) } } : {})
             },
             safetySettings: [
               { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
@@ -1013,7 +1122,7 @@ export async function generateAIResponse(prompt, context = {}) {
           };
 
           const controller = new AbortController();
-          const reqTimeout = mIdx === 0 ? (hasTools ? 9500 : 8000) : 6000;
+          const reqTimeout = mIdx === 0 ? ((hasPdfAttachments || isMedicalMode || hasTools) ? 15000 : 8000) : 7000;
           const timeoutId = setTimeout(() => controller.abort(), reqTimeout);
 
           let res = await fetch(geminiUrl, {
@@ -1113,6 +1222,8 @@ export async function generateAIResponse(prompt, context = {}) {
               success: true,
               text: cleanedText || 'Done.',
               model: displayModel,
+              medicalMode: isMedicalMode,
+              medicalCategory: medicalAssessment.category,
               imageUrl: liveImageUrl,
               executedActions,
               alreadyReplied,
@@ -1128,17 +1239,17 @@ export async function generateAIResponse(prompt, context = {}) {
 
   // Tier 3: Groq API (if GROQ_API_KEY configured — great multilingual/Llama-3.3 speed)
   const groqKey = process.env.GROQ_API_KEY?.trim();
-  if (groqKey) {
+  if (groqKey && !hasPdfAttachments) {
     try {
       const res = await runOpenAICompatibleLoop({
         apiUrl: 'https://api.groq.com/openai/v1/chat/completions',
         apiKey: groqKey,
         modelId: process.env.GROQ_MODEL?.trim() || 'llama-3.3-70b-versatile',
         messages: openAiMessages,
-        tools: context.tools,
+        tools: activeTools,
         onToolCall: context.onToolCall,
-        temperature: isConversational ? 0.55 : 0.65,
-        maxTokens: isConversational ? 1200 : 2500,
+        temperature: effectiveTemperature,
+        maxTokens: effectiveMaxTokens,
         timeoutMs: 18000
       });
       if (res.ok && res.text) {
@@ -1151,6 +1262,8 @@ export async function generateAIResponse(prompt, context = {}) {
             success: true,
             text: cleanedText,
             model: 'Groq Llama 3.3',
+            medicalMode: isMedicalMode,
+            medicalCategory: medicalAssessment.category,
             imageUrl: liveImageUrl,
             executedActions: res.executedActions || [],
             alreadyReplied: Boolean(res.alreadyReplied),
@@ -1161,7 +1274,7 @@ export async function generateAIResponse(prompt, context = {}) {
     } catch { /* cascade */ }
   }
 
-  const edgeMessages = Array.isArray(context.tools) && context.tools.length > 0
+  const edgeMessages = activeTools?.length
     ? [
         ...openAiMessages,
         {
@@ -1203,6 +1316,8 @@ export async function generateAIResponse(prompt, context = {}) {
             success: true,
             text: cleanedText,
             model: `Athena Neural (${model})`,
+            medicalMode: isMedicalMode,
+            medicalCategory: medicalAssessment.category,
             imageUrl: liveImageUrl,
             executedActions: [],
             latencyMs
@@ -1245,6 +1360,8 @@ export async function generateAIResponse(prompt, context = {}) {
           success: true,
           text: cleanedText,
           model: 'Athena Neural Edge',
+          medicalMode: isMedicalMode,
+          medicalCategory: medicalAssessment.category,
           imageUrl: liveImageUrl,
           executedActions: [],
           latencyMs

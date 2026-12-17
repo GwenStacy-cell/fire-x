@@ -99,6 +99,7 @@ import { commands as shipCmds } from './ship.js';
 import { commands as databaseAdminCmds } from './databaseadmin.js';
 import { commands as countingCmds } from './counting.js';
 import { commands as servermanagerCmds } from './servermanager.js';
+import { commands as medicalCmds } from './medical.js';
 import { commands as explainCmds } from './explain.js';
 import { commands as askCmds } from './ask.js';
 import { commands as economyCmds } from './economy.js';
@@ -271,6 +272,7 @@ export const allCommands = [
   autoreactCmd,
   autoroleCmd,
   ...servermanagerCmds,
+  ...medicalCmds,
   ...morningCmds,
   ...dmCmds
 ];

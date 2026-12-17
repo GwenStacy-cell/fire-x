@@ -15,11 +15,11 @@ export const commands = [
   {
     name: 'persona',
     aliases: ['aipersona', 'personality', 'tone'],
-    description: 'Switch Athena Prime conversational AI personality (Tsundere, Cyberpunk, Butler, Sensei)',
+    description: 'Switch Athena Prime conversational AI personality (Medical, Tsundere, Cyberpunk, Butler, Sensei)',
     category: 'utility',
     permissions: [PermissionFlagsBits.ManageGuild],
     options: [
-      { name: 'name', description: 'Persona name (default, tsundere, cyberpunk, butler, sensei)', type: 3, required: false }
+      { name: 'name', description: 'Persona name (default, medical, tsundere, cyberpunk, butler, sensei)', type: 3, required: false }
     ],
 
     async executePrefix(message, args) {

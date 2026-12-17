@@ -23,6 +23,7 @@ import {
   formatAIToGreyMarkdown,
   extractDiscordMessageSummary,
   extractImageAttachments,
+  extractAiAttachments,
   getChannelConversationHistory,
   recordChannelConversationTurn,
   clearChannelConversationHistory,
@@ -54,8 +55,11 @@ export function canManageAiMode(guild, member, user) {
 }
 
 export async function respondConversationalMessage(message, rawPromptText) {
-  const attachedImages = extractImageAttachments(message);
-  let promptText = String(rawPromptText || '').trim() || (attachedImages.length > 0 ? 'Look at this attached image and help me with it.' : '');
+  const attachedMedia = extractAiAttachments(message);
+  let promptText = String(rawPromptText || '').trim() ||
+    (attachedMedia.documents.length > 0
+      ? 'Analyze this attached medical/document file and explain the key points simply.'
+      : (attachedMedia.images.length > 0 ? 'Look at this attached image and help me with it.' : ''));
   if (!message?.channel || !promptText) return false;
 
   // Include embed title/metadata context if user sent a Klipy/Tenor/GIF link or meme embed
@@ -81,8 +85,9 @@ export async function respondConversationalMessage(message, rawPromptText) {
   ]);
 
   const replyText = refMsg ? extractDiscordMessageSummary(refMsg) : '';
-  const refImages = attachedImages.length === 0 && refMsg ? extractImageAttachments(refMsg) : [];
-  const allImages = attachedImages.length > 0 ? attachedImages : refImages;
+  const refMedia = refMsg ? extractAiAttachments(refMsg) : { images: [], documents: [] };
+  const allImages = attachedMedia.images.length > 0 ? attachedMedia.images : refMedia.images;
+  const allDocuments = attachedMedia.documents.length > 0 ? attachedMedia.documents : refMedia.documents;
 
   const aiResult = await generateAIResponse(promptText, {
     guildId: guild?.id || null,
@@ -98,6 +103,7 @@ export async function respondConversationalMessage(message, rawPromptText) {
     history,
     replyText,
     images: allImages,
+    documents: allDocuments,
     tools: guild ? AI_ACTION_DECLARATIONS : undefined,
     onToolCall: guild
       ? (toolName, toolArgs) => executeAiToolCall(toolName, toolArgs, {
@@ -155,12 +161,18 @@ export async function respondConversationalMessage(message, rawPromptText) {
  */
 export function buildAICV2Container(user, prompt, aiResult, accentColor = '#00e5ff', guild = null) {
   const content = formatAIToGreyMarkdown(aiResult.text || 'No response generated.');
+  const isMedical = Boolean(aiResult.medicalMode);
+  const engineTitle = isMedical
+    ? `Athena Clinical & Health Companion | ${TICK_EMOJI}`
+    : `Athena Prime Neural Engine | ${TICK_EMOJI}`;
   const headerText =
-    `### **Athena Prime Neural Engine** | ${TICK_EMOJI}\n` +
+    `### **${engineTitle}**\n` +
     `-# ${BULLET_EMOJI} **__Member:__** ${formatUserLink(user, guild)} \u00b7 **__Model:__** \`${aiResult.model}\` \u00b7 **__Latency:__** \`${aiResult.latencyMs}ms\`\n` +
     `-# ${BULLET_EMOJI} **__Prompt:__** *${prompt.length > 120 ? prompt.slice(0, 117) + '...' : prompt}*`;
 
-  const footerText = `-# **Athena Intelligence Matrix \u00b7 Natural & Server-Aware AI**`;
+  const footerText = isMedical
+    ? `-# **Athena Medical Companion \u2022 Informational health guidance only — consult a licensed doctor for diagnosis or prescriptions**`
+    : `-# **Athena Intelligence Matrix \u00b7 Natural & Server-Aware AI**`;
 
   const comps = [
     { type: 10, content: headerText },
@@ -241,7 +253,7 @@ export async function buildAiModePanel(guild, noticeText = '') {
     `> -# ${BULLET_EMOJI} **Bound AI Channels:** ${channelSummary}\n` +
     `> -# ${BULLET_EMOJI} **@Mention & Reply Chat:** ${mentionEnabled ? '`ENABLED (Replies when mentioned/replied anywhere)`' : '`BOUND CHANNELS ONLY`'}\n` +
     `> -# ${BULLET_EMOJI} **Personality Profile:** \`${personaName}\` \u2022 **Languages:** \`English, Tamil (\u0BA4\u0BAE\u0BBF\u0BB4\u0BCD), Tanglish\`` + `\n` +
-    `> -# ${BULLET_EMOJI} **Live Self-Awareness:** \`Knows role position, permissions, security shields & server state\`\n\n` +
+    `> -# ${BULLET_EMOJI} **Capabilities:** \`Server-Aware Ops, Vision, PDF/Lab & Medical Triage Companion (!med)\`\n\n` +
     `### **Quick Commands & Binding**\n` +
     `> -# ${BULLET_EMOJI} \`${prefix}aimode on [#channel]\` / \`${prefix}aimode off\` \u2014 Enable or disable AI Mode\n` +
     `> -# ${BULLET_EMOJI} \`${prefix}aimode #channel\` or \`${prefix}aimode bind\` \u2014 Bind target or current channel directly\n` +
@@ -324,9 +336,15 @@ export const commands = [
     options: [
       {
         name: 'prompt',
-        description: 'Your question or prompt for Athena AI',
+        description: 'Your question, symptoms, or instructions for Athena AI',
         type: 3, // STRING
         required: true
+      },
+      {
+        name: 'attachment',
+        description: 'Optional image or PDF report/prescription to analyze',
+        type: 11, // ATTACHMENT
+        required: false
       }
     ],
     async executePrefix(message, args) {
@@ -342,13 +360,27 @@ export const commands = [
         const aimodeCmd = commands.find(c => c.name === 'aimode');
         if (aimodeCmd) return aimodeCmd.executePrefix(message, args);
       }
-      const prompt = args.join(' ').trim();
+
+      const ownMedia = extractAiAttachments(message);
+      const refMsg = (message.reference?.messageId && typeof message.channel?.messages?.fetch === 'function')
+        ? (message.channel.messages.cache?.get(message.reference.messageId) || await message.channel.messages.fetch(message.reference.messageId).catch(() => null))
+        : null;
+      const refMedia = refMsg ? extractAiAttachments(refMsg) : { images: [], documents: [] };
+      const allImages = ownMedia.images.length > 0 ? ownMedia.images : refMedia.images;
+      const allDocuments = ownMedia.documents.length > 0 ? ownMedia.documents : refMedia.documents;
+
+      let prompt = args.join(' ').trim();
+      if (!prompt && (allImages.length > 0 || allDocuments.length > 0)) {
+        prompt = allDocuments.length > 0
+          ? 'Analyze this attached medical report or document clearly in simple terms.'
+          : 'Analyze this attached image or prescription clearly and helpfully.';
+      }
       if (!prompt) {
         return message.reply({
           components: [
             cv2.buildContainer(
               `Athena Neural Engine | ${WARN_EMOJI}`,
-              'Please provide a question or message for Athena.\n\n-# **__Usage:__** `!ask <your question>` or `/ask <prompt>`'
+              'Please provide a question, attach an image/PDF, or reply to a message.\n\n-# **__Usage:__** `!ask <question>` · `!med <health/lab/rx query>` · `/ask <prompt>`'
             )
           ],
           flags: MessageFlags.IsComponentsV2
@@ -380,6 +412,9 @@ export const commands = [
         speakerName,
         userTag: message.author.tag,
         serverName: message.guild?.name,
+        replyText: refMsg ? extractDiscordMessageSummary(refMsg) : '',
+        images: allImages,
+        documents: allDocuments,
         forceFresh: true
       });
 
@@ -434,6 +469,8 @@ export const commands = [
       });
 
       const prompt = interaction.options.getString('prompt');
+      const slashAtt = interaction.options?.getAttachment?.('attachment') || null;
+      const slashMedia = slashAtt ? extractAiAttachments({ attachments: [slashAtt] }) : { images: [], documents: [] };
       const cfg = db.getGuildConfig(interaction.guild?.id || '0');
       const accentColor = cfg?.accentColor || '#00e5ff';
       const speakerName = cleanDisplayName(interaction.member?.displayName || interaction.user.globalName || interaction.user.username);
@@ -448,6 +485,8 @@ export const commands = [
         speakerName,
         userTag: interaction.user.tag,
         serverName: interaction.guild?.name,
+        images: slashMedia.images,
+        documents: slashMedia.documents,
         forceFresh: true
       });
 

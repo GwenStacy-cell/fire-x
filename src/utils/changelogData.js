@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '17 December 2026',
+    version: 'v4.1.37',
+    author: 'Dev Prince',
+    headline: 'August-AI Medical Health Companion (!med / !medical), Lab PDF & Rx Decoder & Clinical Triage',
+    summary: 'Upgraded Athena AI across !ask, @Athena, bound AI channels, DMs, and the new !medical / !med / /medical command to deliver August-AI-style medical fluency: symptom triage with emergency red-flag detection, blood/lab PDF & photo interpretation, prescription decoding, and multilingual support.',
+    whatsNew: [
+      '**Athena Medical & Health Companion (`!medical` / `!med` / `!doctor` / `!august` / `/medical`)**: Added a full August-AI-inspired health hub with interactive symptom check and lab/Rx decoder modals, instant `!med emergency` red-flag & helpline guide, and private WhatsApp-style DM support (`!med` in DMs bypasses ModMail safely).',
+      '**Multimodal Lab Report PDF & Image Support (`!ask`, `/ask`, `!med`, Bound AI Channels)**: Attached PDFs, blood/pathology reports, prescription photos, pill strips, and `.txt`/`.csv` health files are now parsed and analyzed across OpenAI Vision & Gemini native PDF vision.'
+    ],
+    improvements: [
+      '**Automatic Medical Clinical Mode (`medicalEngine.js`, `personaEngine.js`, `ai.js`)**: Health, symptom, biomarker, and medicine questions (plus `!persona medical`) engage warm, jargon-free clinical reasoning with standard lab reference ranges, pharmacy code decoding (`OD/BD/TDS/HS/SOS`), interaction warnings, and emergency ER triage across English, Tamil, and Tanglish.'
+    ],
+    fixes: [
+      '**Attachment & PDF Gaps in `!ask` / AI Mode**: Fixed `!ask` and `/ask` not forwarding attached/replied images or PDF documents to the neural engine.'
+    ]
+  },
+  {
+    date: '17 December 2026',
     version: 'v4.1.36',
     author: 'Dev Prince',
     headline: 'Complete Ezal Owner Suite (ehelp) Coverage & Zero-Truncation Layout',

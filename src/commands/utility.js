@@ -314,6 +314,21 @@ function getTagDragHelpOverride(cmdName, prefix) {
         `> ${BULLET_EMOJI} \`${prefix}servermanager\`, \`${prefix}servermgr\`, \`${prefix}guildmanager\`, \`${prefix}editserver\`, \`${prefix}serversettings\`, \`${prefix}serverprofile\`, \`${prefix}sprofile\`, \`${prefix}smgr\`, \`${prefix}manageserver\``
     };
   }
+  if (['medical', 'med', 'healthai', 'doctor', 'august', 'symptom', 'symptoms', 'labreport', 'checkup', 'rxcheck', 'medcheck', 'rx'].includes(cmdName)) {
+    return {
+      usageText: `${prefix}medical [query|lab|rx|emergency] / ${prefix}med [attach PDF/photo] / /medical`,
+      descContent: `Athena Medical & Health Companion (August AI Style) — Empathetic, jargon-free AI health assistant for symptom triage, lab report PDF/photo analysis, prescription & tablet decoding, drug interactions, nutrition, and emergency red flags.\n\n` +
+        `> -# <a:uptime:1552608831060844575> **__How to Consult (Server, DM, or !ask):__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}med\` — Open interactive Medical Hub (**Check Symptoms**, **Decode Medicine / Lab**, **Emergency Red Flags**).\n` +
+        `> ${BULLET_EMOJI} \`${prefix}med <symptoms / question>\` — Get structured triage, safe care tips & follow-up questions.\n` +
+        `> ${BULLET_EMOJI} \`${prefix}med lab\` *(or attach blood test PDF/photo)* — Highlight normal vs abnormal values with reference ranges.\n` +
+        `> ${BULLET_EMOJI} \`${prefix}med rx\` *(or attach Rx / pill photo)* — Decode generic molecule, \`OD/BD/TDS/HS\` timing & safety checks.\n` +
+        `> ${BULLET_EMOJI} \`${prefix}med emergency\` — Instant red-flag warning signs & crisis helplines.\n` +
+        `> ${BULLET_EMOJI} **Private WhatsApp-Style DM:** DM me \`!med <query or upload PDF/photo>\` directly so health info stays private!\n\n` +
+        `> -# **__Aliases:__**\n` +
+        `> ${BULLET_EMOJI} \`${prefix}medical\`, \`${prefix}med\`, \`${prefix}healthai\`, \`${prefix}doctor\`, \`${prefix}august\`, \`${prefix}symptom\`, \`${prefix}symptoms\`, \`${prefix}labreport\`, \`${prefix}checkup\`, \`${prefix}rxcheck\`, \`${prefix}medcheck\`, \`${prefix}rx\``
+    };
+  }
   return null;
 }
 
@@ -818,7 +833,7 @@ export const commands = [
               } else if (targetCmd.name === "wiretap" || targetCmd.name === "feed") {
                   usageText = `${prefix}wiretap <add|list|remove|check> / ${prefix}feed`;
               } else if (targetCmd.name === "persona") {
-                  usageText = `${prefix}persona <tsundere|cyberpunk|butler|sensei|default|list> / /persona [name]`;
+                  usageText = `${prefix}persona <medical|tsundere|cyberpunk|butler|sensei|default|list> / /persona [name]`;
               } else if (targetCmd.name === "serverstats" || targetCmd.name === "statsetup" || targetCmd.name === "vcstats") {
                   usageText = `${prefix}serverstats <setup|refresh|config|disable> / ${prefix}statsetup / ${prefix}vcstats / /serverstats`;
               } else if (targetCmd.name === "stats") {
@@ -1628,6 +1643,7 @@ export const commands = [
                   descContent = `Athena Conversational AI Persona Matrix - Dynamically swap Athena's personality, conversational tone, and response style across server chats.\n\n` +
                     `> -# <a:uptime:1552608831060844575> **__Available AI Personalities:__**\n` +
                     `> ${BULLET_EMOJI} **Default (Athena Prime):** The authoritative, ultra-intelligent, precise God of War cybersecurity sentinel.\n` +
+                    `> ${BULLET_EMOJI} **Medical (August AI Style):** Empathetic clinician-style health companion for symptoms, blood test PDFs & prescriptions.\n` +
                     `> ${BULLET_EMOJI} **Tsundere (Anime Companion):** Feisty, sharp-tongued, secretly caring, and dramatic anime heroine.\n` +
                     `> ${BULLET_EMOJI} **Cyberpunk (Netrunner 2077):** Cynical, high-tech rebel speaking in futuristic hacker slang and neon aesthetics.\n` +
                     `> ${BULLET_EMOJI} **Butler (Aristocratic Royal):** Ultra-polite, sophisticated, elegant Victorian butler attending to distinguished guests.\n` +
@@ -1878,7 +1894,7 @@ export const commands = [
         } else if (targetCmd.name === "wiretap" || targetCmd.name === "feed") {
           usageText = `${prefix}wiretap <add|list|remove|check> / ${prefix}feed`;
         } else if (targetCmd.name === "persona") {
-          usageText = `${prefix}persona <tsundere|cyberpunk|butler|sensei|default|list> / /persona [name]`;
+          usageText = `${prefix}persona <medical|tsundere|cyberpunk|butler|sensei|default|list> / /persona [name]`;
         } else if (targetCmd.name === "quarantine" || targetCmd.name === "qr" || targetCmd.name === "jail" || targetCmd.name === "isolate" || targetCmd.name === "freeze" || targetCmd.name === "detain") {
           usageText = `${prefix}quarantine <@user> [duration] [reason] / ${prefix}qr / ${prefix}q / ${prefix}jail / ${prefix}freeze / ${prefix}isolate / ${prefix}detain / /quarantine`;
         } else if (targetCmd.name === "unquarantine" || targetCmd.name === "unq" || targetCmd.name === "lift" || targetCmd.name === "unjail" || targetCmd.name === "unfreeze" || targetCmd.name === "release" || targetCmd.name === "pardon" || targetCmd.name === "free") {
@@ -2566,6 +2582,7 @@ export const commands = [
           descContent = `Athena Conversational AI Persona Matrix - Dynamically swap Athena's personality, conversational tone, and response style across server chats.\n\n` +
             `> -# <a:uptime:1552608831060844575> **__Available AI Personalities:__**\n` +
             `> ${BULLET_EMOJI} **Default (Athena Prime):** The authoritative, ultra-intelligent, precise God of War cybersecurity sentinel.\n` +
+            `> ${BULLET_EMOJI} **Medical (August AI Style):** Empathetic clinician-style health companion for symptoms, blood test PDFs & prescriptions.\n` +
             `> ${BULLET_EMOJI} **Tsundere (Anime Companion):** Feisty, sharp-tongued, secretly caring, and dramatic anime heroine.\n` +
             `> ${BULLET_EMOJI} **Cyberpunk (Netrunner 2077):** Cynical, high-tech rebel speaking in futuristic hacker slang and neon aesthetics.\n` +
             `> ${BULLET_EMOJI} **Butler (Aristocratic Royal):** Ultra-polite, sophisticated, elegant Victorian butler attending to distinguished guests.\n` +
@@ -3535,7 +3552,9 @@ export const helpModules = [
     "`!athena <question> / /athena <query>` - Interactive AI Specialist explaining all 390+ commands (1,440+ triggers) & step-by-step setups `[Public]`",
     "`!athena` (no args) - Interactive Quick-Action Guidance Hub with one-click domain explainers `[Public]`",
     "`!aiannounce [prompt] [#channel] / /aiannounce` - AI Announcement Studio to craft, format, enhance & preview broadcasts `[Extra Owner]`",
-    "`!ask <prompt> / /ask <prompt>` - Direct conversational AI query engine for general questions and server queries `[Public]`",
+    "`!ask <prompt> / /ask <prompt> [attachment]` - Direct AI query engine supporting images, PDFs & medical questions `[Public]`",
+    "`!medical / !med / !doctor / !august [query|lab|rx|emergency]` - August-AI style medical companion (symptom triage, blood/lab PDF & photo decoder, Rx safety; works privately in DMs too!) `[Public]`",
+    "`!persona <medical|tsundere|cyberpunk|butler|sensei|default>` - Switch conversational AI personality profile `[Extra Owner]`",
     "`!aimode [#channel] / !aimode bind` - Open AI Mode Control Panel or bind channels for natural English/Tamil/Tanglish Athena chat `[Extra Owner]`",
     "`!aimode on|off|mention <on|off>|unbind` - Toggle conversational AI mode, @Athena replies & unbind channels `[Extra Owner]`",
     "`!explain / !architecture [topic/cmd]` - Interactive multi-page architectural breakdowns & exploit analyses `[Public]`",

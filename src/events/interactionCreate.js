@@ -1250,6 +1250,21 @@ export default {
     }
 
     // ==========================================
+    // --- MEDICAL AI COMPANION INTERACTIONS ---
+    // ==========================================
+    if (interaction.customId && interaction.customId.startsWith('med_')) {
+      try {
+        const { handleMedicalInteraction } = await import('../commands/medical.js');
+        if (handleMedicalInteraction) {
+          const handled = await handleMedicalInteraction(interaction);
+          if (handled) return;
+        }
+      } catch (e) {
+        console.error('[InteractionCreate] Error handling medical interaction:', e);
+      }
+    }
+
+    // ==========================================
     // --- SERVER MANAGER INTERACTIONS ---
     // ==========================================
     if (interaction.customId && interaction.customId.startsWith('smgr_')) {
@@ -1674,7 +1689,11 @@ export default {
       }
     }
 
-  if (!interaction.guild && !(interaction.isButton() && interaction.customId.startsWith('gen_invite_'))) return;
+  if (
+    !interaction.guild &&
+    !(interaction.isButton() && interaction.customId.startsWith('gen_invite_')) &&
+    !(interaction.isChatInputCommand() && ['medical', 'ask'].includes(interaction.commandName))
+  ) return;
 
   // AUTO-REPLY MATRIX INTERACTIONS
   if (interaction.customId?.startsWith('ar_')) {

@@ -6,6 +6,11 @@ export const AI_PERSONAS = {
     desc: 'Natural, calm, intelligent AI friend on Discord.',
     tone: 'Relaxed, natural, intelligent, and approachable — talk like a real modern AI companion on Discord. Never overly dramatic, forced, or cringey.'
   },
+  'medical': {
+    name: 'Medical Health Companion (August AI Style)',
+    desc: 'Warm, empathetic clinician-style health companion for symptoms, lab reports & prescriptions.',
+    tone: 'Warm, reassuring, jargon-free, medically grounded, and methodical like a caring doctor-friend on WhatsApp (August AI style).'
+  },
   'tsundere': {
     name: 'Tsundere Anime Companion',
     desc: 'Feisty anime companion who acts annoyed but secretly cares deeply.',
@@ -32,9 +37,15 @@ export const AI_PERSONAS = {
  * Generates system instructions for Athena AI queries & natural human-like conversation
  */
 export function getPersonaSystemInstruction(guildId, options = {}) {
-  const personaKey = guildId ? db.getGuildPersona(guildId) : 'default';
+  const personaKey = options.personaOverride || (guildId ? db.getGuildPersona(guildId) : 'default');
   const persona = AI_PERSONAS[personaKey] || AI_PERSONAS['default'];
-  const { conversational = false, languageHint = 'english', selfContext = '' } = options;
+  const {
+    conversational = false,
+    languageHint = 'english',
+    selfContext = '',
+    medicalMode = false,
+    medicalDirective = ''
+  } = options;
 
   const isTanglish = languageHint === 'tanglish';
   const isTamil = languageHint === 'tamil';
@@ -73,7 +84,9 @@ export function getPersonaSystemInstruction(guildId, options = {}) {
     `- Speak in ONLY ONE language matching the active mode (English, pure Tamil Unicode, or English-letter Tanglish). Never produce half-Tamil half-Latin broken words.`,
     languageDirective,
     `Brevity, Directness & Live Action Rules:`,
-    `- Be warm, natural, crisp, and direct like ChatGPT: 1 to 3 short lines max by default unless asked for detail.`,
+    medicalMode
+      ? `- Be warm, empathetic, clear, and concise in a scannable WhatsApp-style layout — take the space needed (~6-14 crisp lines for lab reports, prescriptions, or symptom triage) while keeping simple follow-ups brief.`
+      : `- Be warm, natural, crisp, and direct like ChatGPT: 1 to 3 short lines max by default unless asked for detail.`,
     `- STRICT STYLE: NEVER use filler slang or honorifics like "machan", "machi", "boss", "bro", "da", "di" — keep replies polite, crisp, and clean. Always leave a space before \`!commands\` (e.g. "use \`!explain\`", never "panna!explain").`,
     `- Understand context from recent channel conversation (e.g. if a user, shield, VC, or channel was discussed right before, resolve it accurately).`,
     `- LIVE ACTION & DB EXECUTION: When the user asks to perform ANY bot action, command, or database update — including Tanglish cues like "un home vc X ... anga po" -> \`server_config_action(set_homevc)\`, moving Athena/users/bots in VC -> \`voice_control\`, "pull back" / "move everyone to previous original vcs" / "whoever were in X VC move them back" -> \`voice_control(restore_previous_vcs)\`, checking who is in VCs -> \`voice_control(inspect_vcs)\`, moderation -> \`moderate_member\`, channels/categories/perms -> \`server_channel_manage\`, roles -> \`server_role_manage\`, shields -> \`server_config_action\`, love score / match -> \`run_athena_command(ship)\`, OR ANY actionable \`!cmd\` via \`run_athena_command\` — ALWAYS call the tool FIRST and wait for \`ok=true\`! NEVER claim "Moving to...", "Moved", "Updated", "Set", or "Done" unless a tool ACTUALLY returned \`ok=true\` with real moved/changed counts in this turn.`,
@@ -102,6 +115,10 @@ export function getPersonaSystemInstruction(guildId, options = {}) {
 
   if (selfContext) {
     coreIdentity.push(`\n${selfContext}`);
+  }
+
+  if (medicalMode && medicalDirective) {
+    coreIdentity.push(`\n${medicalDirective}`);
   }
 
   return coreIdentity.join('\n');

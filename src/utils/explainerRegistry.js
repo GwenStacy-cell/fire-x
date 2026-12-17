@@ -1573,13 +1573,27 @@ export const DETAILED_COMMANDS = {
     aliases: ['ai', 'neural', 'gemini'],
     category: 'Utilities & Integrations',
     clearance: 'Public / Everyone',
-    syntax: '!ask <prompt> / /ask <prompt>',
-    purpose: 'Query Athena Prime Neural AI Engine for intelligent answers, analysis, and assistance.',
+    syntax: '!ask <prompt> / /ask <prompt> [attachment]',
+    purpose: 'Query Athena Prime Neural AI Engine for general, server-aware, vision, PDF document, and August-AI-style medical/health assistance.',
     architecture:
-`• **Multi-Provider Fallback:** Evaluates prompt against Google Gemini API with seamless fallback to high-speed neural edge provider.
-• **Accent Borderless CV2 Container:** Dynamically formats answer using guild accent color, divider components, and sanitized markdown.
-• **Security Protocol:** Native unicode emojis are automatically scrubbed from responses to adhere to brand guidelines.`,
-    example: '!ask explain quantum computing in simple terms'
+`• **Multi-Provider Multimodal Cascade:** Supports OpenAI Vision, Gemini Vision & native PDF analysis, Groq, and edge fallback.
+• **Automatic Medical Companion Detection:** Health, symptom, lab-report, and medication questions automatically engage clinical triage, red-flag safety checks, and plain-language reference explanations.
+• **Accent Borderless CV2 Container:** Dynamically formats answer using guild accent color, divider components, and sanitized markdown.`,
+    example: '!ask explain my CBC hemoglobin 10.2 and MCV 72'
+  },
+
+  medical: {
+    name: 'medical',
+    aliases: ['med', 'healthai', 'doctor', 'august', 'symptom', 'symptoms', 'labreport', 'checkup', 'rxcheck', 'medcheck', 'rx'],
+    category: 'AI & Medical Health Companion',
+    clearance: 'Public / Everyone (Also works privately in DMs)',
+    syntax: '!medical [query|lab|rx|emergency] / /medical [consult|lab|rx|emergency]',
+    purpose: 'August-AI (WhatsApp) inspired personal medical companion for symptom triage, blood/lab report PDF & photo decoding, prescription & interaction checks, wellness guidance, and emergency red-flag escalation.',
+    architecture:
+`• **Clinical Triage & Emergency Red-Flag Engine (medicalEngine.js):** Screens cardiac, stroke (FAST), airway/anaphylaxis, bleeding, and crisis patterns immediately before educational analysis.
+• **Lab & Prescription Multimodal Decoder:** Parses attached images, PDFs, or pasted lab tables/Rx text across English, Tamil, and Tanglish with reference ranges and interaction cautions.
+• **WhatsApp-Like Private DM Consults:** Running !med / !medical / !august directly inside Athena DMs keeps personal health questions out of public server channels without triggering ModMail.`,
+    example: '!med lab Hemoglobin 10.2 g/dL, TSH 6.8 mIU/L'
   },
 
   aimode: {

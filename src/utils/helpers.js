@@ -131,6 +131,7 @@ export const PUBLIC_COMMANDS = new Set([
   'si', 'serverinfo', 'ui', 'userinfo', 'whois', 'avatar', 'av', 'banner', 
   'mc', 'membercount', 'stats', 'botstats', 'botinfo', 'bi', 'binfo', 'hud', 'dashboard', 'date',
   'about', 'aboutathena', 'botabout', 'whoisathena', 'athena', 'ask', 'neural', 'gemini',
+  'medical', 'med', 'healthai', 'doctor', 'august', 'symptom', 'symptoms', 'labreport', 'checkup', 'rxcheck', 'medcheck', 'rx',
   
   // User Utilities & Fun
   'afk', 'calc', 'poll', 'quote', 'quotemaker', 'weather', 'image', 'pic', 'pinterest', 'pin',

@@ -935,6 +935,15 @@ export default {
         return;
       }
 
+      // Private WhatsApp-Style Medical Companion & Direct AI in DMs (requires explicit ! prefix or `med`/`medical`/`august` so ModMail support DMs still relay cleanly)
+      const explicitBang = message.content.trim().startsWith('!');
+      const isDmMedicalAlias = ['medical', 'med', 'healthai', 'doctor', 'august', 'symptom', 'symptoms', 'labreport', 'rxcheck', 'medcheck', 'rx'].includes(cmdName);
+      const isDmAskAlias = explicitBang && ['ask', 'ai', 'neural', 'gemini'].includes(cmdName);
+      if ((isDmMedicalAlias || isDmAskAlias) && cmd?.executePrefix) {
+        await cmd.executePrefix(message, args).catch(() => null);
+        return;
+      }
+
       // ----------------------------------------------------
       // BOT OWNER FULL DM ACCESS & AUTO-REMOTE CONTROL
       // ----------------------------------------------------
@@ -1890,18 +1899,24 @@ export default {
       const { hasActiveRrSetup } = await import('../commands/rr.js');
       const isRrWizardActive = hasActiveRrSetup(message.channel.id, message.author.id);
 
-      const hasAttachedImage = Boolean(
+      const hasAttachedMediaOrDoc = Boolean(
         message.attachments?.size &&
-        Array.from(message.attachments.values()).some(a =>
-          String(a?.contentType || '').startsWith('image/') ||
-          /\.(png|jpe?g|webp|gif)(?:[?#]|$)/i.test(String(a?.url || a?.name || ''))
-        )
+        Array.from(message.attachments.values()).some(a => {
+          const ct = String(a?.contentType || '').toLowerCase();
+          const ref = String(a?.url || a?.name || '');
+          return (
+            ct.startsWith('image/') ||
+            ct === 'application/pdf' ||
+            ct.startsWith('text/') ||
+            /\.(png|jpe?g|webp|gif|pdf|txt|csv|tsv|json|md|log)(?:[?#]|$)/i.test(ref)
+          );
+        })
       );
 
-      if (!hasExplicitServerPrefix && !botOwnerEzalActive && !isRrWizardActive && (rawMsgTrimmed.length > 0 || hasAttachedImage)) {
+      if (!hasExplicitServerPrefix && !botOwnerEzalActive && !isRrWizardActive && (rawMsgTrimmed.length > 0 || hasAttachedMediaOrDoc)) {
         const mentionStripRe = new RegExp(`^<@!?${message.client.user.id}>\\s*`);
         const strippedPrompt = rawMsgTrimmed.replace(mentionStripRe, '').trim() ||
-          (hasAttachedImage ? 'Look at this attached image and help me with it.' : 'Hey Athena!');
+          (hasAttachedMediaOrDoc ? 'Analyze this attached file or image clearly and help me with it.' : 'Hey Athena!');
         import('../commands/ask.js')
           .then(({ respondConversationalMessage }) => respondConversationalMessage(message, strippedPrompt))
           .catch((err) => console.error('[AI Bound Channel Error]', err?.message || err));
