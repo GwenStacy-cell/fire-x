@@ -604,7 +604,7 @@ client.rest.setToken = function(newToken) {
 const originalRequest = client.rest.request.bind(client.rest);
 client.rest.request = async function(options) {
   const validToken = token || process.env.DISCORD_TOKEN || client.token;
-  if (validToken && options && options.auth !== false) {
+  if (validToken && options && options.auth !== false && client.rest.token !== validToken) {
     originalSetToken(validToken);
   }
   if (options) {
@@ -649,7 +649,7 @@ setInterval(() => {
       client.pingHistory.shift();
     }
   }
-}, 15000);
+}, 15000).unref?.();
 
 initRawTlsLane(token);
 client.login(token).catch(err => {

@@ -58,7 +58,7 @@ const RESTORE_LOG = path.resolve('restore-log.txt');
 function rlog(msg) {
   const line = `[${new Date().toISOString()}] ${msg}`;
   console.log(line);
-  fs.appendFileSync(RESTORE_LOG, line + '\n');
+  fs.promises.appendFile(RESTORE_LOG, line + '\n').catch(() => {});
 }
 
 // ==========================================

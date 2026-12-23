@@ -404,11 +404,17 @@ export function isBotOwnerSync(userId) {
   return isRootBotOwnerId(userId);
 }
 
+let _cachedBotOwnerIdsRef = null;
+let _cachedBotOwnerIds = null;
 export function getBotOwnerIds() {
-  return Array.from(new Set([
+  const dynIds = typeof db.getDynamicBotOwnerIds === 'function' ? db.getDynamicBotOwnerIds() : null;
+  if (_cachedBotOwnerIds && dynIds === _cachedBotOwnerIdsRef) return _cachedBotOwnerIds;
+  _cachedBotOwnerIdsRef = dynIds;
+  _cachedBotOwnerIds = Array.from(new Set([
     ...getStaticBotOwnerIds(),
-    ...(typeof db.getDynamicBotOwnerIds === 'function' ? db.getDynamicBotOwnerIds() : [])
+    ...(dynIds || [])
   ]));
+  return _cachedBotOwnerIds;
 }
 
 /**

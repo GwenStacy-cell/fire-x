@@ -146,7 +146,7 @@ function raceAuditExecutor(guild, auditEvt, targetId, modKey, token, allowAuthor
   ];
   if (canFetchRestAudit(guild.id, auditEvt, 300)) {
     racers.push((async () => {
-      const delays = [0, 30];
+      const delays = [0, 20];
       for (let i = 0; i < delays.length; i++) {
         if (delays[i] > 0) await new Promise(r => setTimeout(r, delays[i]));
         const ringNow = getRecentAuditEntry(guild.id, auditEvt, targetId);
@@ -444,6 +444,7 @@ export function attachWiretap(client) {
 
       // Module gate & precision change filtering BEFORE banning
       let modKey = ACTION_TO_MODULE[actionType];
+      let roleHasLinkedAdded = false;
       if (actionType === AuditLogEvent.GuildUpdate) {
         const isVanity = mappedChanges.some(c => c.key === 'vanity_url_code');
         if (isVanity) modKey = 'antiVanitySteal';
@@ -540,6 +541,7 @@ export function attachWiretap(client) {
           }
         }
 
+        roleHasLinkedAdded = hasLinkedRoleAdded;
         const isTainted = targetId && mods.antiMemberRoleUpdate !== false ? db.isExploitTainted(guildId, targetId) : false;
         if (!hasDangerousRoleAdded && !hasLinkedRoleAdded && !isTainted) return;
         if (!hasDangerousRoleAdded && hasLinkedRoleAdded && mods.antiMemberRoleUpdate === false) {
@@ -561,7 +563,7 @@ export function attachWiretap(client) {
       const actorForAuth = cachedMember || await resolveActorForWhitelist(guild, executorId, executorObj);
       const isAuthorizedUser = isAuthorized(guild, actorForAuth, modKey || 'antinuke', {
         dedupeKey: rawEntry.id || `${actionType}:${targetId || executorId}`
-      }) || (actionType === AuditLogEvent.MemberRoleUpdate && isAuthorized(guild, actorForAuth, 'antiLinkedRole', { consume: false }));
+      }) || (roleHasLinkedAdded && isAuthorized(guild, actorForAuth, 'antiLinkedRole', { consume: false }));
 
       if (isAuthorizedUser) {
         if (actionType === AuditLogEvent.MemberRoleUpdate && targetId && db.isExploitTainted?.(guildId, targetId)) {

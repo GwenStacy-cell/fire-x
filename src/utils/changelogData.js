@@ -16,6 +16,24 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '23 December 2026',
+    version: 'v4.1.41',
+    author: 'Dev Prince',
+    headline: 'Maximum-Speed Anti-Nuke Ban Lane, Enuke CV2 Header & Engine Optimization & Global Hot-Path Speedups',
+    summary: 'Tightened the raw HTTP/2 + Raw TLS hostile ban pool and failover timing for lowest P50/P99 latency, upgraded !enuke throughput and updated the Server Nuked CV2 announcement to place "# <OwnerName> Was Here !" above/outside the container with dynamic bot-owner username resolution (always "Prince" for 1383136323183050974), and eliminated per-message/per-request overhead across index.js, messageCreate.js, database.js, helpers.js, and ezal.js.',
+    whatsNew: [
+      '**Dynamic `# <OwnerName> Was Here !` Server Nuked UI (`enuke.js`)**: Prepends `{ type: 10, content: "# <OwnerName> Was Here !" }` outside and above the borderless CV2 container (after `sanitizeCV2Payload()` so no heading glyph is injected) and replaces hardcoded `Prince` text inside the card with `resolveEnukeOwnerName()` — always `Prince` for `1383136323183050974` and the cleaned Discord username for any other manually-added Bot Owner.'
+    ],
+    improvements: [
+      '**Maximum-Speed Security Ban Lane (`rawTlsBanLane.js`, `antinuke.js`, `fastWiretap.js`)**: Scaled pool capacity (`16` Raw TLS sockets, `8` H2 sessions) with `10s` keep-alive pings on 2 oldest idle sockets, added instant `H2 -> Raw TLS` failover before Undici, tightened fallback hedge from `110ms` to `65ms` and Wiretap audit retry from `30ms` to `20ms`, added single-item fast-path in `waitForInFlightPunishments()`, skipped redundant `antiLinkedRole` whitelist checks when no linked role was added, and fixed `getReadyH2Session()` splice index-skip.',
+      '**Enuke Throughput Optimization (`enuke.js`)**: Added H2 TLS session ticket resumption, bumped `H2_POOL_SIZE` to `10` and pipeline concurrency limits (`CHANNEL_DELETE: 40`, `MEMBER_BAN: 48`, `CHANNEL_CREATE: 32`, `MESSAGE_SEND: 64`), moved `antiStrip.js` constants to static imports, replaced `Array.from({ length: n })` allocations with `runCountWithConcurrency()`, avoided `Buffer.concat` on single-chunk HTTP responses, cancelled idle waiter timers on wake, and cached `botOwnerSet` for O(1) member protection scans.',
+      '**Whole-Bot Hot-Path Optimizations (`index.js`, `database.js`, `helpers.js`, `messageCreate.js`, `ezal.js`)**: Cached `getDynamicBotOwnerIds()` and `getBotOwnerIds()` (invalidated on owner add/remove), hoisted `FILTER_TO_MODULE_MAP` and cached bot-mention regexes in `messageCreate.js`, short-circuited owner-mention checks when no users are mentioned, skipped `members.fetch` on webhooks, made `isServerAdmin` static in `messageCreate.js`, avoided redundant `rest.setToken()` calls on every REST request, added `.unref()` on the ping tracker interval, and converted `ezal.js` `rlog()` to non-blocking `fs.promises.appendFile`.'
+    ],
+    fixes: [
+      '**Fixed Web Dashboard Enuke `wipeEvents` Flag (`src/web/api.js`)**: Corrected `wipeEvents` reading `wipeInvites` instead of `wipeEvents` on `POST /owner/enuke`.'
+    ]
+  },
+  {
+    date: '23 December 2026',
     version: 'v4.1.40',
     author: 'Dev Prince',
     headline: 'Anti-Nuke Ban-First Hardening, Role-Grant & Unban False-Ban Fixes & Global Log Architecture Overhaul',

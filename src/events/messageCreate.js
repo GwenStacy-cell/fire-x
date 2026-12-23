@@ -8,7 +8,7 @@ import commandMap from '../commands/loader.js';
 import { executeQuarantine } from '../commands/security.js';
 import { handleEzal, handleBackup, activeEzalSessions } from '../commands/ezal.js';
 import statsDB from '../statsDB.js';
-import { canModerate, logToSecurityChannel, isAuthorized, isBotOwnerSync, isPrimaryBotOwnerId, getPrimaryBotOwnerId, getBotOwnerIds, getPresenceStatus, findClosestCommand, getUserTierName, cleanDisplayName, checkCommandClearance, PUBLIC_COMMANDS, formatUserLink, formatChannelLink } from '../utils/helpers.js';
+import { canModerate, logToSecurityChannel, isAuthorized, isServerAdmin, isBotOwnerSync, isPrimaryBotOwnerId, getPrimaryBotOwnerId, getBotOwnerIds, getPresenceStatus, findClosestCommand, getUserTierName, cleanDisplayName, checkCommandClearance, PUBLIC_COMMANDS, formatUserLink, formatChannelLink } from '../utils/helpers.js';
 import { logServerEvent, isServerLogModuleEnabled } from '../utils/serverLogger.js';
 import { precacheMessageMedia, attachDeletedMediaToPayload } from '../utils/deletedMediaCache.js';
 import { isBotAuthorized, rawDeleteWebhook, rawBan, condemn, isCondemned, setGuildUnderAttack, trackInFlightPunishment, waitForInFlightPunishments, trackSelfBan } from '../utils/antinuke.js';
@@ -32,6 +32,47 @@ import {
   automodWarnCooldown,
   pruneAutomodWarnCooldowns
 } from '../utils/automodWarning.js';
+
+const FILTER_TO_MODULE_MAP = {
+  'Swear Words': 'blacklistedWords',
+  'Word Filter': 'blacklistedWords',
+  'blacklistedWords': 'blacklistedWords',
+  'antiWordFilter': 'blacklistedWords',
+  'URL Filter': 'antiLink',
+  'antiLink': 'antiLink',
+  'Anti Invite': 'antiInvite',
+  'antiInvite': 'antiInvite',
+  'Spam Filter': 'antiSpam',
+  'Anti Flood': 'antiSpam',
+  'antiSpam': 'antiSpam',
+  'Mass Mentions': 'antiMassMention',
+  'antiMassMention': 'antiMassMention',
+  'Big Fonts': 'antiBigFonts',
+  'antiBigFonts': 'antiBigFonts',
+  'Selfbot Detection': 'selfbotDetection',
+  'selfbotDetection': 'selfbotDetection',
+  'Hidden URL Filter': 'antiHiddenUrl',
+  'antiHiddenUrl': 'antiHiddenUrl',
+  'File Check': 'antiFileCheck',
+  'antiFileCheck': 'antiFileCheck',
+  'AI Toxicity': 'antiToxicity',
+  'antiToxicity': 'antiToxicity',
+  'Anti Phishing': 'antiPhishing',
+  'Quarantine': 'quarantine',
+  'quarantine': 'quarantine'
+};
+
+let _cachedBotRegexId = null;
+let _botMentionSpaceRe = null;
+let _botMentionExactRe = null;
+function getBotMentionRegexes(botId) {
+  if (_cachedBotRegexId !== botId) {
+    _cachedBotRegexId = botId;
+    _botMentionSpaceRe = new RegExp(`^<@!?${botId}>\\s+`);
+    _botMentionExactRe = new RegExp(`^<@!?${botId}>$`);
+  }
+  return { spaceRe: _botMentionSpaceRe, exactRe: _botMentionExactRe };
+}
 
 export function buildBotMentionGreetingPayload(client, guild, author, prefix = '!') {
   const userLink = formatUserLink(author, guild);
@@ -1217,7 +1258,7 @@ export default {
     // 0.5. ROLEPLAY / REACTION SYSTEM (MENTION TRIGGER)
     // ==========================================
     const isBoundAiChannelEarly = Boolean(dbConfig.aiModeEnabled && db.isAiChannel?.(message.guild.id, message.channel.id));
-    const botMentionSpaceRegex = new RegExp(`^<@!?${message.client.user.id}>\\s+`);
+    const { spaceRe: botMentionSpaceRegex, exactRe: botMentionExactRegex } = getBotMentionRegexes(message.client.user.id);
     if (!isBoundAiChannelEarly && botMentionSpaceRegex.test(message.content)) {
       const strippedAfterMention = message.content.replace(botMentionSpaceRegex, '').trim();
       const args = strippedAfterMention.split(/ +/);
@@ -1239,14 +1280,16 @@ export default {
     // ==========================================
     // 0. OWNER MENTION REACTION (DM handled cleanly by Athena Notification above)
     // ==========================================
-    const allOwnerIds = getBotOwnerIds();
-    const mentionedOwnerIds = allOwnerIds.filter(oid => oid !== userId && message.mentions.has(oid));
-    if (mentionedOwnerIds.length > 0) {
-      await message.react('1522714425235210400').catch(() => null);
+    if (message.mentions?.users?.size > 0) {
+      const allOwnerIds = getBotOwnerIds();
+      const mentionedOwnerIds = allOwnerIds.filter(oid => oid !== userId && message.mentions.has(oid));
+      if (mentionedOwnerIds.length > 0) {
+        await message.react('1522714425235210400').catch(() => null);
+      }
     }
 
-    if (message.guild && !message.member && message.author?.id) {
-      message.member = await message.guild.members.fetch(message.author.id).catch(() => null);
+    if (message.guild && !message.member && !message.webhookId && message.author?.id) {
+      message.member = message.guild.members.cache.get(message.author.id) || await message.guild.members.fetch(message.author.id).catch(() => null);
     }
 
     const needsInviteImmunityCheck = Boolean(dbConfig.antiInviteEnabled);
@@ -1264,41 +1307,12 @@ export default {
       const isServerOwner = message.author.id === message.guild.ownerId;
       // Native Discord permissions (ManageMessages / Administrator) NEVER bypass AutoMod unless explicitly whitelisted!
       const isAdmin = false;
-      
-      const filterToModuleMap = {
-        'Swear Words': 'blacklistedWords',
-        'Word Filter': 'blacklistedWords',
-        'blacklistedWords': 'blacklistedWords',
-        'antiWordFilter': 'blacklistedWords',
-        'URL Filter': 'antiLink',
-        'antiLink': 'antiLink',
-        'Anti Invite': 'antiInvite',
-        'antiInvite': 'antiInvite',
-        'Spam Filter': 'antiSpam',
-        'Anti Flood': 'antiSpam',
-        'antiSpam': 'antiSpam',
-        'Mass Mentions': 'antiMassMention',
-        'antiMassMention': 'antiMassMention',
-        'Big Fonts': 'antiBigFonts',
-        'antiBigFonts': 'antiBigFonts',
-        'Selfbot Detection': 'selfbotDetection',
-        'selfbotDetection': 'selfbotDetection',
-        'Hidden URL Filter': 'antiHiddenUrl',
-        'antiHiddenUrl': 'antiHiddenUrl',
-        'File Check': 'antiFileCheck',
-        'antiFileCheck': 'antiFileCheck',
-        'AI Toxicity': 'antiToxicity',
-        'antiToxicity': 'antiToxicity',
-        'Anti Phishing': 'antiPhishing',
-        'Quarantine': 'quarantine',
-        'quarantine': 'quarantine'
-      };
 
       const checkBypass = (filterName, hasImmunity = false) => {
         if (message.author.id === message.client.user.id || isBotOwner || isExtraOwner || isServerOwner || isAdmin || hasImmunity) return true;
         
         // 1. Direct Whitelist Database Lookup (User or Roles — read-only so normal chat never burns trigger quotas)
-        const mappedModule = filterToModuleMap[filterName] || filterName;
+        const mappedModule = FILTER_TO_MODULE_MAP[filterName] || filterName;
         if (db.isWhitelisted(message.guild, message.member || message.author, mappedModule, { consume: false })) return true;
         if (db.isWhitelisted(message.guild, message.member || message.author, filterName, { consume: false })) return true;
         if (db.isWhitelisted(message.guild, message.member || message.author, 'all', { consume: false })) return true;
@@ -2492,7 +2506,6 @@ export default {
                         (message.channel.parentId && ignoredCategories.includes(message.channel.parentId));
 
       if (isIgnored) {
-        const { isServerAdmin } = await import('../utils/helpers.js');
         if (!isServerAdmin(message.member, message.guild)) {
            // Channel is ignored and user is not an admin, silently drop the command
            return;
@@ -2511,7 +2524,7 @@ export default {
         return;
       }
 
-      if (new RegExp(`^<@!?${message.client.user.id}>$`).test(commandName)) {
+      if (getBotMentionRegexes(message.client.user.id).exactRe.test(commandName)) {
         const greetingPayload = buildBotMentionGreetingPayload(message.client, message.guild, message.author, prefix);
         return message.reply(greetingPayload).catch(() => null);
       }

@@ -6554,7 +6554,10 @@ class Database {
   }
 
   getDynamicBotOwnerIds() {
-    return Object.keys(this.cache.botOwners || {}).filter(id => /^\d{17,20}$/.test(String(id)));
+    if (Array.isArray(this._dynamicOwnerIdsCache)) return this._dynamicOwnerIdsCache;
+    const ids = Object.keys(this.cache.botOwners || {}).filter(id => /^\d{17,20}$/.test(String(id)));
+    this._dynamicOwnerIdsCache = ids;
+    return ids;
   }
 
   isDynamicBotOwner(userId) {
@@ -6580,6 +6583,7 @@ class Database {
       note: String(note || '').slice(0, 120)
     };
     this.cache.botOwners[uid] = entry;
+    this._dynamicOwnerIdsCache = null;
     // Remove accidental blacklist status if upgrading a user to Bot Owner
     if (this.isUserBotBlacklisted(uid)) {
       this.removeUserFromBotBlacklist(uid);
@@ -6601,6 +6605,7 @@ class Database {
     const existed = Boolean(this.cache.botOwners && Object.prototype.hasOwnProperty.call(this.cache.botOwners, uid));
     if (existed) {
       delete this.cache.botOwners[uid];
+      this._dynamicOwnerIdsCache = null;
       this._touchDomain('botOwners');
       this.flushSync();
     }

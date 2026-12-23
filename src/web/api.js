@@ -3647,7 +3647,7 @@ export function registerDashboardRoutes(app, client) {
         wipeAutomod: wipeAutomod !== undefined ? Boolean(wipeAutomod) : undefined,
         wipeWebhooks: wipeWebhooks !== undefined ? Boolean(wipeWebhooks) : undefined,
         wipeInvites: wipeInvites !== undefined ? Boolean(wipeInvites) : undefined,
-        wipeEvents: wipeInvites !== undefined ? Boolean(wipeInvites) : undefined,
+        wipeEvents: wipeEvents !== undefined ? Boolean(wipeEvents) : undefined,
         wipeEmojis: modeNum === 3 ? true : Boolean(wipeEmojis),
         createInvite: Boolean(createInvite),
         leaveAfter: Boolean(leaveAfter)

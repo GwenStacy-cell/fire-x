@@ -343,8 +343,8 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
         await new Promise(r => setTimeout(r, banWaitMs));
       }
 
-      // Fast-path #1: Single Primary Fast Lane (HTTP/2 preferred when warm, else Raw TLS),
-      // falling back cleanly to Undici ONLY if the primary socket fails or stalls >110ms (eliminates 3x route rate-limit bursts).
+      // Fast-path #1: Single Primary Fast Lane (HTTP/2 preferred when warm -> instant Raw TLS failover on reset -> 65ms Undici hedge).
+      // Zero duplicate route hits on healthy sockets while minimizing both P50 and P99 hostile ban latency.
       if (canUseRawTls) {
         const outcome = await new Promise((resolve) => {
           let settled = false;
@@ -377,11 +377,18 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
             if (reasonRes?.handled && [400, 401, 403, 404, 429].includes(reasonRes.statusCode)) {
               return finish({ ...reasonRes, via: primaryLabel });
             }
+            // If H2 failed before a terminal HTTP status and Raw TLS is warm, immediately try Raw TLS before Undici
+            if (useH2 && !reasonRes?.handled && warm.tls && !settled) {
+              const tlsRes = await rawTlsSendBan(guildId, userId, authHeader, encodedReason).catch(() => ({ handled: false }));
+              if (tlsRes?.handled && (tlsRes.ok || [400, 401, 403, 404, 429].includes(tlsRes.statusCode))) {
+                return finish({ ...tlsRes, via: 'Raw TLS' });
+              }
+            }
             const uRes = await fireUndiciAttempt().catch(() => ({ handled: false, ok: false, statusCode: 0 }));
             finish(uRes || reasonRes || { handled: false, ok: false, statusCode: 0 });
           };
 
-          fallbackTimer = setTimeout(() => runFallback(null), 110);
+          fallbackTimer = setTimeout(() => runFallback(null), 65);
           fallbackTimer.unref?.();
 
           primaryFn()
@@ -1655,7 +1662,11 @@ export function trackInFlightPunishment(guildId, promise) {
 export async function waitForInFlightPunishments(guildId) {
   let set = inFlightPunishments.get(guildId);
   while (set && set.size > 0) {
-    await Promise.allSettled(Array.from(set));
+    if (set.size === 1) {
+      await Promise.resolve(set.values().next().value).catch(() => null);
+    } else {
+      await Promise.allSettled(Array.from(set));
+    }
     set = inFlightPunishments.get(guildId);
   }
 }

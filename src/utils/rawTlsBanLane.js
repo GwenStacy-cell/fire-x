@@ -4,9 +4,9 @@ import dns from 'node:dns';
 
 const DEFAULT_HOST = 'discord.com';
 const DEFAULT_PORT = 443;
-const POOL_SIZE = 12;
-const H2_POOL_SIZE = 6;
-const HEARTBEAT_MS = 8_000;
+const POOL_SIZE = 16;
+const H2_POOL_SIZE = 8;
+const HEARTBEAT_MS = 10_000;
 const DNS_REFRESH_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 1_500;
 const BAN_FAST_TIMEOUT_MS = 1_200;
@@ -469,12 +469,16 @@ let h2ConsecutiveErrors = 0;
 
 function getReadyH2Session() {
   if (!initialized || shuttingDown || h2Sessions.length === 0) return null;
-  for (let i = 0; i < h2Sessions.length; i++) {
-    const idx = (h2NextIdx++) % h2Sessions.length;
+  let checked = 0;
+  while (h2Sessions.length > 0 && checked < h2Sessions.length) {
+    const idx = h2NextIdx % h2Sessions.length;
     const s = h2Sessions[idx];
-    if (s && !s.closed && !s.destroyed) return s;
+    if (s && !s.closed && !s.destroyed) {
+      h2NextIdx = (idx + 1) % h2Sessions.length;
+      return s;
+    }
     h2Sessions.splice(idx, 1);
-    i--;
+    checked++;
   }
   return null;
 }
@@ -503,9 +507,10 @@ export function initRawTlsLane(token) {
 
     heartbeatTimer = setInterval(() => {
       ensurePoolWarm();
-      // Keep-alive every 12s: keeps idle TCP/H2 NAT mappings warm without spinning every 800ms
-      const oldest = idleSockets.shift();
-      if (oldest) {
+      // Keep-alive every 10s on 2 oldest idle TLS sockets + all H2 sessions so NAT mappings never go cold
+      for (let i = 0; i < 2; i++) {
+        const oldest = idleSockets.shift();
+        if (!oldest) break;
         sendHeartbeatPing(oldest);
       }
       for (const s of h2Sessions) {
@@ -513,7 +518,7 @@ export function initRawTlsLane(token) {
           try { s.ping(() => {}); } catch {}
         }
       }
-    }, Math.max(12_000, HEARTBEAT_MS));
+    }, HEARTBEAT_MS);
     heartbeatTimer.unref?.();
   }
   ensurePoolWarm();
@@ -765,8 +770,8 @@ export function rawTlsSendUnban(guildId, userId, authHeader, encodedReason) {
 
 export function hasWarmBanLanes() {
   if (!initialized || shuttingDown) return { tls: false, h2: false };
-  const tlsWarm = idleSockets.some(s => s && !s.destroyed && s.writable && !s._active);
-  const h2Warm = h2Sessions.some(s => s && !s.closed && !s.destroyed);
+  const tlsWarm = idleSockets.length > 0 && idleSockets.some(s => s && !s.destroyed && s.writable && !s._active);
+  const h2Warm = h2Sessions.length > 0 && h2Sessions.some(s => s && !s.closed && !s.destroyed);
   return { tls: tlsWarm, h2: h2Warm };
 }
 
