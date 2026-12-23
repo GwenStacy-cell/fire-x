@@ -511,10 +511,13 @@ export function registerDashboardRoutes(app, client) {
     const welcomeCfg = db.getWelcomeConfig(guild.id);
     const leaveCfg = db.getLeaveConfig(guild.id);
     const rateChId = db.getRateChannel(guild.id);
+    const slMods = cfg.serverLogs?.modules || {};
+    const firstActiveModCh = Object.values(slMods).find(m => m?.enabled !== false && m?.channelId)?.channelId || null;
+    const resolvedServerLogChId = cfg.serverLogs?.defaultChannelId || firstActiveModCh;
     const syncSummary = {
       welcome: { enabled: Boolean(welcomeCfg?.enabled), channel: resolveGuildChannelSummary(guild, welcomeCfg?.channelId) },
       leave: { enabled: Boolean(leaveCfg?.enabled), channel: resolveGuildChannelSummary(guild, leaveCfg?.channelId) },
-      serverLogs: { enabled: Boolean(cfg.serverLogs?.enabled), channel: resolveGuildChannelSummary(guild, cfg.serverLogs?.defaultChannelId) },
+      serverLogs: { enabled: Boolean(cfg.serverLogs?.enabled && resolvedServerLogChId), channel: resolveGuildChannelSummary(guild, resolvedServerLogChId) },
       deleteLog: { enabled: Boolean(cfg.serverLogs?.modules?.msgDeletes?.enabled), channel: resolveGuildChannelSummary(guild, cfg.serverLogs?.modules?.msgDeletes?.channelId) },
       securityLog: { enabled: Boolean(cfg.securityLogChannelId || cfg.logChannel), channel: resolveGuildChannelSummary(guild, cfg.securityLogChannelId || cfg.logChannel) },
       inviteLog: { enabled: Boolean(cfg.inviteChannelId), channel: resolveGuildChannelSummary(guild, cfg.inviteChannelId) },
@@ -1619,18 +1622,30 @@ export function registerDashboardRoutes(app, client) {
 
     if (action === 'test') {
       try {
-        const { buildServerLogEmbed, logServerEvent } = await import('../utils/serverLogger.js');
+        const { buildServerLogEmbed, logServerEvent, resolveServerLogChannelId } = await import('../utils/serverLogger.js');
+        const cfg = db.getGuildConfig(guild.id);
+        const modOrder = ['server', 'channels', 'msgDeletes', 'joins', 'leaves', 'bans', 'kicks', 'voice', 'invites', 'roles', 'msgEdits', 'emojis', 'webhooks'];
+        const chosenMod = modOrder.find(m => Boolean(resolveServerLogChannelId(cfg, m))) || null;
+        if (!chosenMod) {
+          return res.status(400).json({ ok: false, error: 'No active Server Log channel is bound yet.' });
+        }
+        const targetChId = resolveServerLogChannelId(cfg, chosenMod);
         const embed = buildServerLogEmbed({
           title: 'Web Dashboard Test Log',
           color: '#00f0ff',
           attributes: {
             Status: 'Signal Verified',
             Operator: formatUserLink(req.dashUser, guild),
+            'Target Channel': formatChannelLink(targetChId, guild),
+            Module: chosenMod,
             Source: 'Athena Prime Web Dashboard'
           },
           client
         });
-        await logServerEvent(guild, 'channels', embed);
+        const sent = await logServerEvent(guild, chosenMod, embed);
+        if (!sent) {
+          return res.status(400).json({ ok: false, error: 'Failed to send test log to the bound channel (check bot permissions).' });
+        }
         return res.json({ ok: true, message: 'Test log embed dispatched.' });
       } catch (err) {
         return res.status(500).json({ ok: false, error: err.message });

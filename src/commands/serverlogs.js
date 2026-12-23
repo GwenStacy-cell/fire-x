@@ -73,8 +73,6 @@ export async function setupServerLogsChannel(guild) {
     });
     sl.categoryId = category.id;
     markRestorationQueued(category.id);
-  } else if (category.name === '╭・Logs') {
-    await category.setName('Logs').catch(() => null);
   }
 
   // 2. Ensure Text Channel: server-logs (Pure letters, no emojis)
@@ -106,10 +104,14 @@ export async function setupServerLogsChannel(guild) {
       reason: 'Athena Server Logs Channel Auto-Creation'
     });
     markRestorationQueued(logChannel.id);
-  } else if (logChannel.name === '📁・server-logs' || logChannel.name === '📁 . server-logs' || logChannel.name.includes('📁')) {
-    await logChannel.setName('server-logs').catch(() => null);
   }
 
+  if (!sl.modules || typeof sl.modules !== 'object') sl.modules = {};
+  for (const modDef of LOG_MODULES) {
+    if (!sl.modules[modDef.id] || typeof sl.modules[modDef.id] !== 'object') {
+      sl.modules[modDef.id] = { enabled: true, channelId: null };
+    }
+  }
   sl.defaultChannelId = logChannel.id;
   sl.enabled = true;
   db.updateGuildConfig(guild.id, { serverLogs: sl });
@@ -189,6 +191,12 @@ export function buildServerLogsPanel(guild, note = null) {
     return `> ${BULLET_EMOJI} **${m.name}:** ${statusPill}${overrideNote} — ${m.desc}`;
   }).join('\n');
 
+  const activeOverrideEntry = LOG_MODULES.map(m => [m.id, sl.modules?.[m.id]])
+    .find(([, mc]) => mc?.enabled !== false && Boolean(mc?.channelId));
+  const testTargetChannelId = (sl.enabled && sl.defaultChannelId)
+    ? sl.defaultChannelId
+    : (activeOverrideEntry?.[1]?.channelId || sl.defaultChannelId || null);
+
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('serverlogs_btn_create')
@@ -202,12 +210,12 @@ export function buildServerLogsPanel(guild, note = null) {
       .setCustomId('serverlogs_btn_test')
       .setLabel('Dispatch Test Log')
       .setStyle(ButtonStyle.Secondary)
-      .setDisabled(!sl.defaultChannelId),
+      .setDisabled(!testTargetChannelId),
     new ButtonBuilder()
       .setCustomId('serverlogs_btn_disable')
       .setLabel('Unbind Channel')
       .setStyle(ButtonStyle.Danger)
-      .setDisabled(!sl.defaultChannelId)
+      .setDisabled(!sl.defaultChannelId && activeOverrideCount === 0)
   );
 
   const container = {
@@ -259,6 +267,9 @@ export async function handleServerLogsInteraction(interaction) {
 
   const guild = interaction.guild;
   if (!guild) return;
+  if (!isExtraOwnerOrHigher(interaction.user.id, guild)) {
+    return interaction.reply({ ...cv2.warn(`Permission Denied | ${WARN_EMOJI}`, 'This panel is strictly restricted to Extra Owners (or Server Owner).'), ephemeral: true });
+  }
 
   if (customId === 'serverlogs_btn_create') {
     await interaction.deferUpdate().catch(() => null);
@@ -284,7 +295,11 @@ export async function handleServerLogsInteraction(interaction) {
     await interaction.deferUpdate().catch(() => null);
     const config = db.getGuildConfig(guild.id);
     const sl = config.serverLogs;
-    if (!sl?.defaultChannelId) {
+    const activeMod = LOG_MODULES.find(m => sl?.modules?.[m.id]?.enabled !== false && Boolean(sl?.modules?.[m.id]?.channelId));
+    const targetModId = (sl?.enabled && sl?.defaultChannelId) ? 'server' : (activeMod?.id || null);
+    const targetChId = targetModId === 'server' ? sl.defaultChannelId : sl?.modules?.[targetModId]?.channelId;
+
+    if (!targetChId || !targetModId) {
       return interaction.followUp(cv2.warn(`Not Configured | ${WARN_EMOJI}`, 'No server logs channel is currently configured.'));
     }
 
@@ -294,14 +309,18 @@ export async function handleServerLogsInteraction(interaction) {
       attributes: {
         'Status': 'Verification Passed',
         'Triggered By': formatUserLink(interaction.user, guild),
-        'Target Channel': formatChannelLink(sl.defaultChannelId, guild),
+        'Target Channel': formatChannelLink(targetChId, guild),
+        'Module Tested': targetModId,
         'Latency': `${interaction.client.ws.ping}ms`
       },
       client: guild.client
     });
 
-    await logServerEvent(guild, 'server', testEmbed);
-    return interaction.editReply(buildServerLogsPanel(guild, 'Verification test log dispatched to the configured log channel!'));
+    const sent = await logServerEvent(guild, targetModId, testEmbed);
+    if (!sent) {
+      return interaction.followUp(cv2.danger(`Delivery Failed | ${WRONG_EMOJI}`, `Could not send test log to ${formatChannelLink(targetChId, guild)}. Verify bot permissions (\`ViewChannel\`, \`SendMessages\`, \`EmbedLinks\`).`));
+    }
+    return interaction.editReply(buildServerLogsPanel(guild, `Verification test log dispatched to ${formatChannelLink(targetChId, guild)}!`));
   }
 
   if (customId === 'serverlogs_btn_disable') {
@@ -310,8 +329,13 @@ export async function handleServerLogsInteraction(interaction) {
     const sl = config.serverLogs || {};
     sl.enabled = false;
     sl.defaultChannelId = null;
+    if (sl.modules && typeof sl.modules === 'object') {
+      for (const m of Object.values(sl.modules)) {
+        if (m && typeof m === 'object') m.channelId = null;
+      }
+    }
     db.updateGuildConfig(guild.id, { serverLogs: sl });
-    return interaction.editReply(buildServerLogsPanel(guild, 'Server logging system has been disabled and unconfigured.'));
+    return interaction.editReply(buildServerLogsPanel(guild, 'Server logging system has been disabled and all log channels unbound.'));
   }
 }
 
@@ -362,10 +386,10 @@ export const commands = [
       // 1. Auto-Setup / Create: !serverlogs setup | !serverlogs create
       if (sub === 'setup' || sub === 'create' || sub === 'autosetup') {
         try {
-          const { logChannel } = await setupServerLogsChannel(message.guild);
+          const { logChannel, category } = await setupServerLogsChannel(message.guild);
           return message.reply(cv2.success(
             `Logs Deployed | ${TICK_EMOJI}`,
-            `Successfully deployed ${formatChannelLink(logChannel.id, message.guild)} under \`╭・Logs\`!\nAll server modifications and voice statuses are now actively tracked.`
+            `Successfully deployed ${formatChannelLink(logChannel.id, message.guild)} under ${formatChannelLink(category.id, message.guild)}!\nAll server modifications and voice statuses are now actively tracked.`
           ));
         } catch (e) {
           return message.reply(cv2.danger(`Error | ${WRONG_EMOJI}`, `Failed to create log channel: ${e.message}`));
@@ -376,12 +400,11 @@ export const commands = [
       if (sub === 'bind' || sub === 'set' || sub === 'channel') {
         const rawTarget = args[1] || '';
         const targetId = rawTarget.replace(/[^0-9]/g, '');
-        const targetChannel = message.mentions.channels.first() || 
-          message.guild.channels.cache.get(targetId) || 
-          message.guild.channels.cache.find(c => c.name.toLowerCase() === rawTarget.toLowerCase());
+        const targetChannel = message.mentions.channels.first() ||
+          (targetId ? (message.guild.channels.cache.get(targetId) || await message.guild.channels.fetch(targetId).catch(() => null)) : null);
 
-        if (!targetChannel) {
-          return message.reply(cv2.warn(`Usage | ${WARN_EMOJI}`, 'Please mention or specify a valid text channel: `!serverlogs bind #channel`'));
+        if (!targetChannel || !targetChannel.isTextBased()) {
+          return message.reply(cv2.warn(`Usage | ${WARN_EMOJI}`, 'Please mention a text channel or pass its channel ID: `!serverlogs bind #channel`'));
         }
 
         try {
@@ -399,7 +422,11 @@ export const commands = [
       if (sub === 'test') {
         const config = db.getGuildConfig(message.guild.id);
         const sl = config.serverLogs;
-        if (!sl?.defaultChannelId) {
+        const activeMod = LOG_MODULES.find(m => sl?.modules?.[m.id]?.enabled !== false && Boolean(sl?.modules?.[m.id]?.channelId));
+        const targetModId = (sl?.enabled && sl?.defaultChannelId) ? 'server' : (activeMod?.id || null);
+        const targetChId = targetModId === 'server' ? sl.defaultChannelId : sl?.modules?.[targetModId]?.channelId;
+
+        if (!targetChId || !targetModId) {
           return message.reply(cv2.warn(`Not Configured | ${WARN_EMOJI}`, 'No server logs channel is configured. Run `!serverlogs setup` or `!serverlogs bind #channel`.'));
         }
 
@@ -409,13 +436,17 @@ export const commands = [
           attributes: {
             'Status': 'Verification Passed',
             'Triggered By': formatUserLink(message.author, message.guild),
-            'Target Channel': formatChannelLink(sl.defaultChannelId, message.guild),
+            'Target Channel': formatChannelLink(targetChId, message.guild),
+            'Module Tested': targetModId,
             'Latency': `${message.client.ws.ping}ms`
           },
           client: message.client
         });
-        await logServerEvent(message.guild, 'server', testEmbed);
-        return message.reply(cv2.success(`Test Sent | ${TICK_EMOJI}`, `Dispatched a test log embed to ${formatChannelLink(sl.defaultChannelId, message.guild)}.`));
+        const sent = await logServerEvent(message.guild, targetModId, testEmbed);
+        if (!sent) {
+          return message.reply(cv2.danger(`Delivery Failed | ${WRONG_EMOJI}`, `Could not send test log to ${formatChannelLink(targetChId, message.guild)}. Check bot permissions.`));
+        }
+        return message.reply(cv2.success(`Test Sent | ${TICK_EMOJI}`, `Dispatched a test log embed to ${formatChannelLink(targetChId, message.guild)}.`));
       }
 
       // 4. Disable: !serverlogs disable | !serverlogs off
@@ -483,10 +514,10 @@ export const commands = [
       if (sub === 'setup') {
         await interaction.deferReply();
         try {
-          const { logChannel } = await setupServerLogsChannel(interaction.guild);
+          const { logChannel, category } = await setupServerLogsChannel(interaction.guild);
           return interaction.editReply(cv2.success(
             `Logs Deployed | ${TICK_EMOJI}`,
-            `Successfully deployed ${formatChannelLink(logChannel.id, interaction.guild)} under \`╭・Logs\`!\nAll server modifications and voice statuses are now actively tracked.`
+            `Successfully deployed ${formatChannelLink(logChannel.id, interaction.guild)} under ${formatChannelLink(category.id, interaction.guild)}!\nAll server modifications and voice statuses are now actively tracked.`
           ));
         } catch (e) {
           return interaction.editReply(cv2.danger(`Error | ${WRONG_EMOJI}`, `Failed to create log channel: ${e.message}`));
@@ -511,7 +542,11 @@ export const commands = [
         await interaction.deferReply();
         const config = db.getGuildConfig(interaction.guild.id);
         const sl = config.serverLogs;
-        if (!sl?.defaultChannelId) {
+        const activeMod = LOG_MODULES.find(m => sl?.modules?.[m.id]?.enabled !== false && Boolean(sl?.modules?.[m.id]?.channelId));
+        const targetModId = (sl?.enabled && sl?.defaultChannelId) ? 'server' : (activeMod?.id || null);
+        const targetChId = targetModId === 'server' ? sl.defaultChannelId : sl?.modules?.[targetModId]?.channelId;
+
+        if (!targetChId || !targetModId) {
           return interaction.editReply(cv2.warn(`Not Configured | ${WARN_EMOJI}`, 'No server logs channel is configured. Run `/serverlogs setup` or `/serverlogs bind`.'));
         }
 
@@ -521,13 +556,17 @@ export const commands = [
           attributes: {
             'Status': 'Verification Passed',
             'Triggered By': formatUserLink(interaction.user, interaction.guild),
-            'Target Channel': formatChannelLink(sl.defaultChannelId, interaction.guild),
+            'Target Channel': formatChannelLink(targetChId, interaction.guild),
+            'Module Tested': targetModId,
             'Latency': `${interaction.client.ws.ping}ms`
           },
           client: interaction.client
         });
-        await logServerEvent(interaction.guild, 'server', testEmbed);
-        return interaction.editReply(cv2.success(`Test Sent | ${TICK_EMOJI}`, `Dispatched a test log embed to ${formatChannelLink(sl.defaultChannelId, interaction.guild)}.`));
+        const sent = await logServerEvent(interaction.guild, targetModId, testEmbed);
+        if (!sent) {
+          return interaction.editReply(cv2.danger(`Delivery Failed | ${WRONG_EMOJI}`, `Could not send test log to ${formatChannelLink(targetChId, interaction.guild)}. Check bot permissions.`));
+        }
+        return interaction.editReply(cv2.success(`Test Sent | ${TICK_EMOJI}`, `Dispatched a test log embed to ${formatChannelLink(targetChId, interaction.guild)}.`));
       }
 
       if (sub === 'disable') {

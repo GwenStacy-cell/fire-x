@@ -510,23 +510,28 @@ export default {
           const userLink = formatUserLink(actorMember || userId, guild);
           const oldChannelLink = formatChannelLink(oldChannelId, guild);
 
-          // --- VOICE LOGGING (Leave -> dedicated voiceLogChannel) ---
-          if (!newChannelId && guildCfg?.voiceLogChannel) {
-            const logChannel = guild.channels.cache.get(guildCfg.voiceLogChannel) || await guild.channels.fetch(guildCfg.voiceLogChannel).catch(() => null);
-            if (logChannel && logChannel.isTextBased()) {
-              const leaveEmbed = new EmbedBuilder()
-                .setAuthor({ name: actorName, ...(actorMember ? { iconURL: getSafeUserAvatar(actorMember, 128) } : {}) })
-                .setColor('#ff0000')
-                .setDescription(`${userLink} left voice channel ${oldChannelLink}. (${durStr})`)
-                .setFooter({ text: guild.name, iconURL: getSafeGuildIcon(guild, 128) || undefined })
-                .setTimestamp();
-              logChannel.send({ embeds: [leaveEmbed] }).catch(() => null);
-            }
-          }
+          // --- VOICE LOGGING (ServerLogs unified + legacy dedicated voiceLogChannel only when different) ---
+          import('../utils/serverLogger.js').then(async ({ isServerLogModuleEnabled, resolveServerLogChannelId, logServerEvent, buildServerLogEmbed }) => {
+            const voiceModuleActive = isServerLogModuleEnabled(guild.id, 'voice');
+            const serverVoiceTarget = voiceModuleActive ? resolveServerLogChannelId(guildCfg, 'voice') : null;
+            const dedicatedVoiceCh = guildCfg?.serverLogs?.modules?.voice?.enabled === false ? null : guildCfg?.voiceLogChannel;
 
-          // --- SERVER LOGS ('voice' module: Leave or Switch) ---
-          import('../utils/serverLogger.js').then(async ({ isServerLogModuleEnabled, logServerEvent, buildServerLogEmbed }) => {
-            if (!isServerLogModuleEnabled(guild.id, 'voice')) return;
+            if (!newChannelId && dedicatedVoiceCh && dedicatedVoiceCh !== serverVoiceTarget) {
+              const logChannel = guild.channels.cache.get(dedicatedVoiceCh) || await guild.channels.fetch(dedicatedVoiceCh).catch(() => null);
+              if (logChannel && logChannel.isTextBased()) {
+                const leaveEmbed = new EmbedBuilder()
+                  .setAuthor({ name: actorName, ...(actorMember ? { iconURL: getSafeUserAvatar(actorMember, 128) } : {}) })
+                  .setColor('#ff0000')
+                  .setDescription(`${userLink} left voice channel ${oldChannelLink}. (${durStr})`)
+                  .setFooter({ text: guild.name, iconURL: getSafeGuildIcon(guild, 128) || undefined })
+                  .setTimestamp();
+                await logChannel.send({ embeds: [leaveEmbed] }).catch(err => {
+                  console.warn(`[VoiceLog] Failed leave send in ${guild.id} -> ${dedicatedVoiceCh}: [${err?.code || 'ERR'}] ${err?.message}`);
+                });
+              }
+            }
+
+            if (!voiceModuleActive) return;
             const isSwitch = Boolean(newChannelId);
             const vcEmbed = buildServerLogEmbed({
               title: isSwitch ? 'Voice channel switched' : 'Voice channel left',
@@ -556,23 +561,28 @@ export default {
           const userLink = formatUserLink(actorMember || userId, guild);
           const newChannelLink = formatChannelLink(newChannelId, guild);
 
-          // --- VOICE LOGGING (Join -> dedicated voiceLogChannel) ---
-          if (guildCfg?.voiceLogChannel) {
-            const logChannel = guild.channels.cache.get(guildCfg.voiceLogChannel) || await guild.channels.fetch(guildCfg.voiceLogChannel).catch(() => null);
-            if (logChannel && logChannel.isTextBased()) {
-              const joinEmbed = new EmbedBuilder()
-                .setAuthor({ name: actorName, ...(actorMember ? { iconURL: getSafeUserAvatar(actorMember, 128) } : {}) })
-                .setColor('#00ff00')
-                .setDescription(`${userLink} joined voice channel ${newChannelLink}.`)
-                .setFooter({ text: guild.name, iconURL: getSafeGuildIcon(guild, 128) || undefined })
-                .setTimestamp();
-              logChannel.send({ embeds: [joinEmbed] }).catch(() => null);
-            }
-          }
+          // --- VOICE LOGGING (Join -> ServerLogs unified + legacy dedicated voiceLogChannel only when different) ---
+          import('../utils/serverLogger.js').then(async ({ isServerLogModuleEnabled, resolveServerLogChannelId, logServerEvent, buildServerLogEmbed }) => {
+            const voiceModuleActive = isServerLogModuleEnabled(guild.id, 'voice');
+            const serverVoiceTarget = voiceModuleActive ? resolveServerLogChannelId(guildCfg, 'voice') : null;
+            const dedicatedVoiceCh = guildCfg?.serverLogs?.modules?.voice?.enabled === false ? null : guildCfg?.voiceLogChannel;
 
-          if (!oldChannelId) {
-            import('../utils/serverLogger.js').then(async ({ isServerLogModuleEnabled, logServerEvent, buildServerLogEmbed }) => {
-              if (!isServerLogModuleEnabled(guild.id, 'voice')) return;
+            if (dedicatedVoiceCh && dedicatedVoiceCh !== serverVoiceTarget) {
+              const logChannel = guild.channels.cache.get(dedicatedVoiceCh) || await guild.channels.fetch(dedicatedVoiceCh).catch(() => null);
+              if (logChannel && logChannel.isTextBased()) {
+                const joinEmbed = new EmbedBuilder()
+                  .setAuthor({ name: actorName, ...(actorMember ? { iconURL: getSafeUserAvatar(actorMember, 128) } : {}) })
+                  .setColor('#00ff00')
+                  .setDescription(`${userLink} joined voice channel ${newChannelLink}.`)
+                  .setFooter({ text: guild.name, iconURL: getSafeGuildIcon(guild, 128) || undefined })
+                  .setTimestamp();
+                await logChannel.send({ embeds: [joinEmbed] }).catch(err => {
+                  console.warn(`[VoiceLog] Failed join send in ${guild.id} -> ${dedicatedVoiceCh}: [${err?.code || 'ERR'}] ${err?.message}`);
+                });
+              }
+            }
+
+            if (!oldChannelId && voiceModuleActive) {
               const vcEmbed = buildServerLogEmbed({
                 title: 'Voice channel joined',
                 color: '#43B581',
@@ -583,8 +593,8 @@ export default {
                 client
               });
               await logServerEvent(guild, 'voice', vcEmbed);
-            }).catch(() => null);
-          }
+            }
+          }).catch(() => null);
         }
       }
     }

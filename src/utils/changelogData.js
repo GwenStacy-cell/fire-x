@@ -15,6 +15,30 @@ import { sanitizeCV2Payload } from '../cv2.js';
  */
 export const CHANGELOG_ENTRIES = [
   {
+    date: '23 December 2026',
+    version: 'v4.1.40',
+    author: 'Dev Prince',
+    headline: 'Anti-Nuke Ban-First Hardening, Role-Grant & Unban False-Ban Fixes & Global Log Architecture Overhaul',
+    summary: 'Eliminated false recipient bans during legitimate owner/extra-owner/whitelisted role grants, fixed unbanned users being re-banned on unban or rejoin, tightened strict 3-phase Anti-Nuke execution (raw ban first, restore second, log/disk taint last) with uncached role-whitelist awareness, and repaired split-key log routing & CV2 sanitization across all 13 server log modules.',
+    whatsNew: [
+      '**Bidirectional Split-Key Logging Sync (`database.js`, `serverLogger.js`, `invites.js`, `record.js`)**: Automatically sanitizes corrupted non-snowflake IDs and synchronizes `securityLogChannelId` ↔ `logChannel`, `inviteChannelId` ↔ `serverLogs.modules.invites`, and `voiceLogChannel` ↔ `serverLogs.modules.voice` across prefix commands, slash commands, and the Web Dashboard.',
+      '**Atomic Authorized Unban Cleaner (`markAuthorizedUnban` in `antinuke.js`, `fastWiretap.js`, `moderation.js`)**: Clears `condemned`, `recentSelfBan`, and persistent `exploitTaints` while setting a short `trackSelfUnban` guard whenever Athena, Server Owner, Bot Owner, Extra Owner, or whitelisted staff unban a user (`!unban`, `!unbanall`, or Discord UI), allowing unbanned users to rejoin cleanly.',
+      '**Member Unban Logging (`guildBanRemove.js`) & Expanded AutoMod Delete Telemetry (`messageCreate.js`)**: Added `Member Unbanned` tracking to the `bans` log module and routed Mass Mention, AI Toxicity, Anti-Phishing, File Check, Big Fonts, Selfbot, and Anti-Flood deletions cleanly into `msgDeletes` logs.'
+    ],
+    improvements: [
+      '**Strict 3-Phase Ban-First Hot Path (`antinuke.js`, `fastWiretap.js`, `guildMemberAdd.js`, `guildMemberUpdate.js`, `inviteCreate.js`)**: Deferred synchronous `db.addExploitTaint()` disk writes (`saveCritical()`) and non-critical `client.users.fetch()` bot-cascade lookups strictly past `waitForInFlightPunishments()` so raw bans never contend with disk I/O or restoration calls; added `waitForInFlightPunishments()` barrier in `directStrike()` before `processRestorationQueue()`.',
+      '**Zero-Overhead Role-Whitelist Resolution (`hasRoleWhitelist` + `resolveActorForWhitelist`)**: Fetches uncached executors before evaluating authorization ONLY on guilds with role-based whitelists, preserving 0ms execution elsewhere while preventing false bans against role-whitelisted staff across Wiretap, `directStrike`, `handleAuditLogEntry`, and `webhookUpdate.js`.',
+      '**Interactive Setup Upgrades (`invites.js`, `record.js`, `serverlogs.js`, `security.js`)**: Removed hardcoded channel-name matching fallbacks in `!invitesetup` (strict DB ID resolution per guidelines), warmed `client.invites` immediately on setup, added `!voicelog <#channel|off>` binding, added Extra Owner authorization guard to `!serverlogs` panel buttons, allowed `!serverlogs test` and the Web Dashboard test button to verify per-module override channels cleanly, and added explicit bot channel permission overwrites on auto-created private log channels.',
+      '**Accurate Kick vs. Ban Leave & Role-Log Attribution (`guildMemberRemove.js`, `guildMemberUpdate.js`)**: Correlated `MemberBanAdd` audits so banned users do not duplicate as voluntary leaves in shared channels, and switched member role-diff log executor lookup to `AuditLogEvent.MemberRoleUpdate`.'
+    ],
+    fixes: [
+      '**Fixed False Bans When Owners / Extra Owners / Whitelisted Staff Grant Roles (`guildMemberUpdate.js`, `fastWiretap.js`, `antinuke.js`)**: Persistence-role and honeypot-role guards now verify the audit executor before banning recipients; dangerous-role verification now matches audit `$add` changes, expands retry windows instead of 60ms `fastFail` during attack state, checks `ViewAuditLog` and REST fetch success, limits zero-audit auto-bans strictly to verified `guildConnections` Linked Roles, respects independent `antiMemberRoleUpdate`/`antiLinkedRole` toggles, uses `{ consume: false }` on read-only auth checks, and fixes misleading "quarantined" DM text.',
+      '**Fixed Unbanned Users Being Re-Banned (`guildBanRemove.js`, `antinuke.js`, `fastWiretap.js`, `moderation.js`)**: Disabled blind attack rollbacks on `MemberBanRemove`, guarded late `MemberBanRemove` rollbacks with `isRecentSelfUnban()`, cleared stale `condemned` / `recentSelfBan` / `exploitTaints` on every authorized unban, and cleared stale `recentSelfBan` on successful human `GUILD_MEMBER_ADD`.',
+      '**Global CV2 Embed Conversion & 4000-Char Sanitization (`index.js`, `serverLogger.js`, `helpers.js`)**: Fixed `convertEmbedToCV2()` double-bolding (`****`), unsafe thumbnail/image URL errors, empty container components, and missing `sanitizeCV2Payload()` truncation that caused Discord to reject long `msgDeletes`, `msgEdits`, `roleUpdate`, and `logToSecurityChannel` logs silently.',
+      '**Guild `1515666571865886780` & Legacy Guild Config Repair**: Restored `1573381170979143811` (`Mod-Logs`) from overwritten synthetic test IDs, bound `1538931708055920650` (`Server-Logs`), `1575552507780800532` (`Invite-Logs`), `1574685022999548007` (`Voice-Logs`), `1538931762728542258` (`Leave-Logs`) under `1537920852392288286` (`Logs Section`), deduplicated VC join/leave messages in `voiceStateUpdate.js`, fixed uncached `newMessage.partial` / `<@id>` mentions in `messageUpdate.js`, and fixed `!health` 1-Click Auto-Fix / `!ss` / `!athena` log channel checks.'
+    ]
+  },
+  {
     date: '17 December 2026',
     version: 'v4.1.39',
     author: 'Dev Prince',

@@ -1,4 +1,4 @@
-import { buildServerLogEmbed, logServerEvent } from '../utils/serverLogger.js';
+import { buildServerLogEmbed, logServerEvent, isServerLogModuleEnabled } from '../utils/serverLogger.js';
 import { formatChannelLink } from '../utils/helpers.js';
 
 export default {
@@ -17,6 +17,7 @@ export default {
     // Non-blocking server log entry for deleted invites
     (async () => {
       try {
+        if (!isServerLogModuleEnabled(invite.guild.id, 'invites')) return;
         const channelStr = invite.channel 
           ? formatChannelLink(invite.channel.id, invite.guild) 
           : 'Unknown';

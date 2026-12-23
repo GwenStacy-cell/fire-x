@@ -1,7 +1,7 @@
 import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI } from '../utils/emojis.js';
 import { ChannelType, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import db from '../database.js';
-import { isBotOwnerSync } from '../utils/helpers.js';
+import { isBotOwnerSync, formatChannelLink } from '../utils/helpers.js';
 import cv2 from '../cv2.js';
 import { startRecording, stopRecording } from '../utils/audioRecorder.js';
 
@@ -168,31 +168,82 @@ export const commands = [
         return;
       }
 
-      // Default behavior: Setup Voice Logs
+      // Default behavior: Setup / Bind / Disable Voice Logs
       if (!message.guild) return message.reply("Setup can only be run inside a server.");
       try {
+        if (sub === 'off' || sub === 'disable' || sub === 'reset') {
+          const cfg = db.getGuildConfig(message.guild.id);
+          const sl = cfg.serverLogs || { enabled: false, defaultChannelId: null, categoryId: null, modules: {} };
+          if (!sl.modules) sl.modules = {};
+          sl.modules.voice = { enabled: false, channelId: null };
+          db.updateGuildConfig(message.guild.id, { voiceLogChannel: null, serverLogs: sl });
+          return message.reply(cv2.success(`Voice Logs Disabled | ${TICK_EMOJI}`, 'Voice channel logging has been disabled and unbound.'));
+        }
+
         const cfg = db.getGuildConfig(message.guild.id);
-        let channel = cfg?.voiceLogChannel
-          ? (message.guild.channels.cache.get(cfg.voiceLogChannel) || await message.guild.channels.fetch(cfg.voiceLogChannel).catch(() => null))
-          : null;
+        let channel = message.mentions.channels.first() || null;
+        const argTarget = (sub === 'bind' || sub === 'set') ? args[1] : args[0];
+        if (!channel && argTarget) {
+          const rawId = String(argTarget).replace(/[^0-9]/g, '');
+          if (/^\d{15,22}$/.test(rawId)) {
+            channel = message.guild.channels.cache.get(rawId) ||
+              await message.guild.channels.fetch(rawId).catch(() => null);
+          }
+          if (!channel || !channel.isTextBased()) {
+            return message.reply(cv2.warn(`Invalid Channel | ${WARN_EMOJI}`, 'Please mention a valid text channel or pass its channel ID (e.g. `!voicelog #voice-logs`), or run without arguments to auto-create.'));
+          }
+        }
+
         if (!channel) {
+          const existingId = cfg?.voiceLogChannel || cfg?.serverLogs?.modules?.voice?.channelId;
+          channel = existingId
+            ? (message.guild.channels.cache.get(existingId) || await message.guild.channels.fetch(existingId).catch(() => null))
+            : null;
+        }
+
+        if (!channel) {
+          const parentCat = cfg?.serverLogs?.categoryId
+            ? (message.guild.channels.cache.get(cfg.serverLogs.categoryId) || await message.guild.channels.fetch(cfg.serverLogs.categoryId).catch(() => null))
+            : null;
+          const botId = message.client?.user?.id;
           channel = await message.guild.channels.create({
             name: 'voice-records',
             type: ChannelType.GuildText,
+            ...(parentCat?.type === ChannelType.GuildCategory ? { parent: parentCat.id } : {}),
             topic: 'Automated Voice Join/Leave Records',
             permissionOverwrites: [
               {
                 id: message.guild.roles.everyone.id,
                 deny: [PermissionFlagsBits.ViewChannel]
-              }
+              },
+              ...(botId ? [{
+                id: botId,
+                allow: [
+                  PermissionFlagsBits.ViewChannel,
+                  PermissionFlagsBits.SendMessages,
+                  PermissionFlagsBits.EmbedLinks,
+                  PermissionFlagsBits.AttachFiles,
+                  PermissionFlagsBits.ReadMessageHistory
+                ]
+              }] : [])
             ]
           });
-          db.updateGuildConfig(message.guild.id, { voiceLogChannel: channel.id });
         }
-        message.channel.send(cv2.success('Voice Records Setup', `Successfully setup voice logging in <#${channel.id}>.\nAll VC joins and leaves will be recorded there.`));
+
+        const sl = cfg.serverLogs || { enabled: false, defaultChannelId: null, categoryId: null, modules: {} };
+        if (!sl.modules) sl.modules = {};
+        sl.modules.voice = { enabled: true, channelId: channel.id };
+        sl.enabled = true;
+        db.updateGuildConfig(message.guild.id, { voiceLogChannel: channel.id, serverLogs: sl });
+
+        return message.reply(cv2.success(
+          `Voice Logs Bound | ${TICK_EMOJI}`,
+          `> ${BULLET_EMOJI} **Channel:** ${formatChannelLink(channel, message.guild)}\n` +
+          `> ${BULLET_EMOJI} **Tracking:** Voice joins, leaves, channel switches & VC status updates are now routed here.`
+        ));
       } catch (error) {
         console.error(error);
-        message.channel.send(cv2.danger('Voice Records Setup Failed | <a:04_cross_circle:1565665644806934639>', 'Failed to create the voice records channel. Check my permissions.'));
+        return message.reply(cv2.danger(`Voice Records Setup Failed | ${WRONG_EMOJI}`, 'Failed to configure the voice logs channel. Check my permissions.'));
       }
     }
   }

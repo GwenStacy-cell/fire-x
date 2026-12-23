@@ -260,7 +260,25 @@ export function isRecentSelfUnban(guildId, userId) {
   return true;
 }
 
+export function hasRoleWhitelist(guildId) {
+  if (!guildId) return false;
+  const cfg = db.getGuildConfig(guildId);
+  const roles = cfg?.whitelist?.roles;
+  return Boolean(roles && typeof roles === 'object' && Object.keys(roles).length > 0);
+}
+
+export function markAuthorizedUnban(guildId, userId, ttlMs = 15_000) {
+  if (!guildId || !userId) return;
+  uncondemn(guildId, userId);
+  clearSelfBan(guildId, userId);
+  trackSelfUnban(guildId, userId, ttlMs);
+  if (db.isExploitTainted?.(guildId, userId)) {
+    db.removeExploitTaint(guildId, userId);
+  }
+}
+
 export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuke: Instant elimination', metadata = {}) {
+  if (!guildId || !userId || !token) return false;
   const startTime = performance.now();
   trackSelfBan(guildId, userId);
   const authHeader = getBotAuthHeader(token);
@@ -653,6 +671,7 @@ export async function unbanVictimsParallel(guild, victimIds = []) {
 // Completely bypasses discord.js REST queue to eliminate rate limit contention.
 // ==========================================
 export async function rawFetchAuditLogs(guildId, token, auditType = null, limit = 5) {
+  if (!guildId || !token) return null;
   try {
     let path = `/api/v10/guilds/${guildId}/audit-logs?limit=${Math.min(20, Math.max(1, Number(limit) || 5))}`;
     if (auditType != null) path += `&action_type=${auditType}`;
@@ -3315,7 +3334,7 @@ export async function directStrike(guild, auditType, eventType, targetId, rollba
       clearQueuedLock();
       return;
     }
-    if (rollbackFn && isGuildUnderAttack(guild.id) && options.allowBlindAttackRollback !== false) {
+    if (rollbackFn && auditType !== AuditLogEvent.MemberBanRemove && isGuildUnderAttack(guild.id) && options.allowBlindAttackRollback !== false) {
       waitForInFlightPunishments(guild.id).then(() => {
         enqueueRestorationTask({
           guild,
@@ -3337,6 +3356,9 @@ export async function directStrike(guild, auditType, eventType, targetId, rollba
   // Skip if it's the bot itself, authorized ModMode actor, or whitelisted (0ms pure in-memory check)
   if (executor.id === guild.client.user.id) {
     clearQueuedLock();
+    if (auditType === AuditLogEvent.MemberBanRemove && targetId) {
+      markAuthorizedUnban(guild.id, targetId);
+    }
     syncAuthorizedDelete();
     return;
   }
@@ -3355,9 +3377,19 @@ export async function directStrike(guild, auditType, eventType, targetId, rollba
     return;
   }
 
+  let authExecutor = executor;
+  if (!guild.members?.cache?.get?.(executor.id) && hasRoleWhitelist(guild.id) && typeof guild.members?.fetch === 'function') {
+    authExecutor = await guild.members.fetch(executor.id).catch(() => executor);
+  }
+
   const dsDedupeKey = `ds:${auditType}:${targetId || executor.id}`;
-  if (isAuthorized(guild, executor, eventType, { dedupeKey: dsDedupeKey })) {
+  if (isAuthorized(guild, authExecutor, eventType, { dedupeKey: dsDedupeKey })) {
     clearQueuedLock();
+    if (auditType === AuditLogEvent.MemberBanRemove && targetId) {
+      markAuthorizedUnban(guild.id, targetId);
+    } else if (auditType === AuditLogEvent.MemberRoleUpdate && targetId && db.isExploitTainted?.(guild.id, targetId)) {
+      db.removeExploitTaint(guild.id, targetId);
+    }
     syncAuthorizedDelete();
     if (config.learnModeEnabled) {
       db.recordBaselineAction(guild.id, executor.id, eventType);
@@ -3440,7 +3472,9 @@ export async function directStrike(guild, auditType, eventType, targetId, rollba
         execute: rollbackFn
       });
       punishPromise.finally(() => {
-        processRestorationQueue(guild.id);
+        waitForInFlightPunishments(guild.id).then(() => {
+          processRestorationQueue(guild.id);
+        }).catch(() => processRestorationQueue(guild.id));
       });
       rollbackResult = 'Intelligent damage repair queued (awaiting hostile elimination)';
     } catch (e) {
@@ -3532,7 +3566,9 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
   }
   if (Date.now() - (createdAt.getTime ? createdAt.getTime() : Number(createdAt)) > 25_000) return;
 
-  const cachedMember = guild.members.cache.get(executorId);
+  const cachedMember = guild.members.cache.get(executorId) || (hasRoleWhitelist(guild.id) && typeof guild.members?.fetch === 'function'
+    ? await guild.members.fetch(executorId).catch(() => null)
+    : null);
   const cachedUser = guild.client.users.cache.get(executorId);
   const executor = entry.executor || {
     id: executorId,
@@ -3680,10 +3716,17 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
 
     case AuditLogEvent.MemberBanRemove:
       if (mods.antiUnban === false) return;
+      if (targetId && isRecentSelfUnban(guild.id, targetId)) {
+        markAuthorizedUnban(guild.id, targetId);
+        return;
+      }
       if (!isAuthorized(guild, cachedMember || executor, 'antiUnban', authOpts)) {
         eventType = 'Unauthorized Ban Removal';
         forceBan = true;
-      } else return;
+      } else {
+        if (targetId) markAuthorizedUnban(guild.id, targetId);
+        return;
+      }
       break;
 
     case AuditLogEvent.RoleUpdate: {
@@ -3722,32 +3765,38 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
     }
 
     case AuditLogEvent.MemberRoleUpdate: {
-      if (mods.antiMemberRoleUpdate === false) return;
+      if (mods.antiMemberRoleUpdate === false && mods.antiLinkedRole === false) return;
+      const roleActor = cachedMember || (hasRoleWhitelist(guild.id) && typeof guild.members?.fetch === 'function'
+        ? await guild.members.fetch(executor.id).catch(() => executor)
+        : executor);
       if (executor && (
         executor.id === guild.client.user.id ||
         executor.id === guild.ownerId ||
         isBotOwnerSync(executor.id) ||
         db.isExtraOwner(guild.id, executor.id) ||
-        isAuthorized(guild, cachedMember || executor, 'antiMemberRoleUpdate', authOpts)
+        isAuthorized(guild, roleActor, 'antiMemberRoleUpdate', authOpts) ||
+        isAuthorized(guild, roleActor, 'antiLinkedRole', { ...authOpts, consume: false })
       )) {
-        if (targetId) db.removeExploitTaint(guild.id, targetId);
+        if (targetId && db.isExploitTainted?.(guild.id, targetId)) db.removeExploitTaint(guild.id, targetId);
         return;
       }
       const execMem = executor ? (guild.members.cache.get(executor.id) || null) : null;
       if (execMem && isServerAdmin(execMem, guild.id)) {
-        if (targetId) db.removeExploitTaint(guild.id, targetId);
+        if (targetId && db.isExploitTainted?.(guild.id, targetId)) db.removeExploitTaint(guild.id, targetId);
         return;
       }
       const rolesChange = entry.changes?.find(c => c.key === '$add');
-      if (rolesChange?.new?.length) {
+      const addedList = rolesChange?.new || rolesChange?.new_value || [];
+      if (Array.isArray(addedList) && addedList.length) {
         const authRoles = db.getAuthRoles(guild.id);
-        const dangerous = rolesChange.new.some(rObj => {
+        const dangerous = addedList.some(rObj => {
           const r = guild.roles.cache.get(rObj.id);
           return r && (hasDangerousPerms(r.permissions) || (authRoles?.admin && authRoles.admin.includes(r.id)));
         });
+        const isLinked = mods.antiLinkedRole !== false && addedList.some(rObj => Boolean(guild.roles.cache.get(rObj.id)?.tags?.guildConnections));
         const isTainted = targetId ? db.isExploitTainted(guild.id, targetId) : false;
-        if (dangerous || isTainted) {
-          eventType = isTainted ? 'Privilege Grant to Exploit-Tainted Member' : 'Unauthorized Dangerous Role Grant';
+        if ((mods.antiMemberRoleUpdate !== false && (dangerous || isTainted)) || isLinked) {
+          eventType = isTainted ? 'Privilege Grant to Exploit-Tainted Member' : (dangerous ? 'Unauthorized Dangerous Role Grant' : 'Linked Role Exploit');
           forceBan = true;
         }
       }
@@ -4051,14 +4100,19 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
     }
 
     if (action === AuditLogEvent.MemberBanRemove && !wiretapHandledRollback) {
-      await rawBan(guild.id, targetId, guild.client.token, 'Athena Anti-Nuke: Re-applying unauthorized removed ban').catch(() => null);
-      rollbackResult = `Re-banned ${formatUserLink(targetId, guild)} (ban was removed by unauthorized user)`;
+      if (!isRecentSelfUnban(guild.id, targetId)) {
+        await rawBan(guild.id, targetId, guild.client.token, 'Athena Anti-Nuke: Re-applying unauthorized removed ban').catch(() => null);
+        rollbackResult = `Re-banned ${formatUserLink(targetId, guild)} (ban was removed by unauthorized user)`;
+      } else {
+        rollbackResult = `Skipped re-ban for authorized unban of ${formatUserLink(targetId, guild)}`;
+      }
     }
 
     if (action === AuditLogEvent.MemberRoleUpdate && !wiretapHandledRollback) {
       const rolesChange = entry.changes?.find(c => c.key === '$add');
-      if (rolesChange?.new) {
-        if (!isAuthorized(guild, { id: targetId }, 'antiMemberRoleUpdate', { consume: false })) {
+      if (rolesChange?.new || rolesChange?.new_value) {
+        const targetMem = guild.members.cache.get(targetId) || { id: targetId };
+        if (!isAuthorized(guild, targetMem, 'antiMemberRoleUpdate', { consume: false }) && !isAuthorized(guild, targetMem, 'antiLinkedRole', { consume: false })) {
           await rawBan(guild.id, targetId, guild.client.token, 'Athena Anti-Nuke: Recipient of unauthorized dangerous role grant').catch(() => null);
           rollbackResult = `Banned unauthorized dangerous role recipient ${formatUserLink(targetId, guild)}`;
         }

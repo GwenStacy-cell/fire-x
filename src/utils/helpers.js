@@ -51,9 +51,11 @@ export function isExtraOwnerOrHigher(userId, guildOrGuildId) {
 
 export function isServerAdmin(member, guildId) {
   if (!member) return false;
-  const gid = (typeof guildId === 'object' && guildId !== null) ? guildId.id : (guildId || member.guild?.id);
+  const guildOrId = (typeof guildId === 'object' && guildId !== null)
+    ? guildId
+    : (member.guild || guildId);
   const uid = member.id || member.user?.id || member;
-  return isExtraOwnerOrHigher(uid, gid || member.guild);
+  return isExtraOwnerOrHigher(uid, guildOrId);
 }
 
 export function isServerMod(member, guildId) {
@@ -497,10 +499,30 @@ export async function pruneDuplicateSecurityLogChannels(guild) {
   if (!guild?.channels?.cache) return null;
   try {
     const config = db.getGuildConfig(guild.id);
-    const secLogs = guild.channels.cache.filter(c => 
-      c.type === ChannelType.GuildText && 
+    const boundIdRaw = config.securityLogChannelId || config.logChannel;
+    const boundId = boundIdRaw && /^\d{15,22}$/.test(String(boundIdRaw).trim()) ? String(boundIdRaw).trim() : null;
+    const boundChannel = boundId
+      ? (guild.channels.cache.get(boundId) || await guild.channels.fetch(boundId).catch(() => null))
+      : null;
+
+    const secLogs = guild.channels.cache.filter(c =>
+      c.type === ChannelType.GuildText &&
       (c.name.toLowerCase() === 'security-logs' || c.name.toLowerCase() === 'security-log')
     );
+
+    if (boundChannel && boundChannel.isTextBased()) {
+      if (config.securityLogChannelId !== boundChannel.id || config.logChannel !== boundChannel.id) {
+        db.updateGuildConfig(guild.id, { securityLogChannelId: boundChannel.id, logChannel: boundChannel.id });
+      }
+      if (secLogs.size > 1) {
+        for (const [id, extraCh] of secLogs) {
+          if (id !== boundChannel.id) {
+            await extraCh.delete('Athena Prime Self-Healing: Pruning duplicate security-logs channel').catch(() => null);
+          }
+        }
+      }
+      return boundChannel;
+    }
 
     if (secLogs.size === 0) return null;
 
@@ -512,9 +534,8 @@ export async function pruneDuplicateSecurityLogChannels(guild) {
       return single;
     }
 
-    // Multiple duplicate security-logs exist!
-    const boundId = config.securityLogChannelId || config.logChannel;
-    let primary = (boundId && secLogs.get(boundId)) || secLogs.first();
+    // Multiple duplicate security-logs exist and no custom bound channel resolved
+    const primary = secLogs.first();
 
     // Prune all extras except the primary
     for (const [id, extraCh] of secLogs) {
@@ -539,7 +560,8 @@ export async function logToSecurityChannel(guild, embedObject) {
     const config = db.getGuildConfig(guild.id);
     let channel = null;
 
-    const logChId = config.securityLogChannelId || config.logChannel;
+    const rawLogChId = config.securityLogChannelId || config.logChannel;
+    const logChId = rawLogChId && /^\d{15,22}$/.test(String(rawLogChId).trim()) ? String(rawLogChId).trim() : null;
     if (logChId) {
       channel = guild.channels.cache.get(logChId) || await guild.channels.fetch(logChId).catch(() => null);
     }
@@ -555,16 +577,28 @@ export async function logToSecurityChannel(guild, embedObject) {
         } else {
           const creationPromise = (async () => {
             try {
+              const botId = guild.client?.user?.id;
+              const permissionOverwrites = [
+                {
+                  id: guild.roles.everyone.id,
+                  deny: [PermissionFlagsBits.ViewChannel] // Hide from normal members
+                },
+                ...(botId ? [{
+                  id: botId,
+                  allow: [
+                    PermissionFlagsBits.ViewChannel,
+                    PermissionFlagsBits.SendMessages,
+                    PermissionFlagsBits.EmbedLinks,
+                    PermissionFlagsBits.AttachFiles,
+                    PermissionFlagsBits.ReadMessageHistory
+                  ]
+                }] : [])
+              ];
               const newCh = await guild.channels.create({
                 name: 'security-logs',
                 type: ChannelType.GuildText,
                 topic: 'Automated security audits and moderation records - Athena Prime',
-                permissionOverwrites: [
-                  {
-                    id: guild.roles.everyone.id,
-                    deny: [PermissionFlagsBits.ViewChannel] // Hide from normal members
-                  }
-                ],
+                permissionOverwrites,
                 reason: 'Athena Prime Security Log Channel Creation'
               }).catch(() => null);
 
@@ -582,18 +616,9 @@ export async function logToSecurityChannel(guild, embedObject) {
           channel = await creationPromise;
         }
       }
-    } else {
-      // If channel is already present, verify there are no lingering duplicate channels and prune them
-      const secLogs = guild.channels.cache.filter(c => 
-        c.type === ChannelType.GuildText && 
-        c.name.toLowerCase() === 'security-logs'
-      );
-      if (secLogs.size > 1) {
-        pruneDuplicateSecurityLogChannels(guild).catch(() => null);
-      }
     }
 
-    if (channel) {
+    if (channel && channel.isTextBased()) {
       try {
         let payload;
         if (embedObject && embedObject.type === 17) {
@@ -605,6 +630,10 @@ export async function logToSecurityChannel(guild, embedObject) {
         } else {
           payload = { embeds: [embedObject] };
         }
+        if (payload && (payload.flags & MessageFlags.IsComponentsV2) && Array.isArray(payload.components)) {
+          const { sanitizeCV2Payload } = await import('../cv2.js');
+          sanitizeCV2Payload(payload);
+        }
         await channel.send(payload);
       } catch (err) {
         if (err.code === 10003) {
@@ -613,6 +642,8 @@ export async function logToSecurityChannel(guild, embedObject) {
           if (!isRestoring) {
             db.updateGuildConfig(guild.id, { logChannel: null, securityLogChannelId: null });
           }
+        } else {
+          console.warn(`[SecurityLog] Failed to send log in guild ${guild.id} -> ${channel.id}: [${err?.code || 'ERR'}] ${err?.message || err}`);
         }
       }
     }

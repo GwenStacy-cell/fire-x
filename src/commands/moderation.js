@@ -6,7 +6,7 @@ import { parseDuration, canModerate, logToSecurityChannel, isBotOwnerSync, isExt
 import { executeQuarantine, executeUnquarantine } from './security.js';
 import { logServerEvent, isServerLogModuleEnabled } from '../utils/serverLogger.js';
 import { attachDeletedMediaToPayload } from '../utils/deletedMediaCache.js';
-import { markPendingSelfCreate, restorationRegistry, trackSelfBan, clearSelfBan, trackSelfUnban, clearSelfUnban } from '../utils/antinuke.js';
+import { markPendingSelfCreate, restorationRegistry, trackSelfBan, clearSelfBan, trackSelfUnban, clearSelfUnban, markAuthorizedUnban } from '../utils/antinuke.js';
 
 export const commands = [
   // --- MUTEALL COMMAND ---
@@ -1125,7 +1125,7 @@ export const commands = [
     ],
     async executePrefix(message, args) {
       const { isServerAdmin } = await import('../utils/helpers.js');
-      if (!isServerAdmin(message.member, message.guild.id)) {
+      if (!isServerAdmin(message.member, message.guild)) {
         return message.reply(cv2.danger('Access Denied', 'The `!unban` command is restricted to **Admin Tier** roles and server administrators.')).catch(() => null);
       }
 
@@ -1141,7 +1141,7 @@ export const commands = [
     },
     async executeSlash(interaction) {
       const { isServerAdmin } = await import('../utils/helpers.js');
-      if (!isServerAdmin(interaction.member, interaction.guild.id)) {
+      if (!isServerAdmin(interaction.member, interaction.guild)) {
         return interaction.reply(cv2.danger('Access Denied', 'The `/unban` command is restricted to **Admin Tier** roles and server administrators.'));
       }
 
@@ -2533,6 +2533,7 @@ async function handleUnban(guild, moderator, userId, reason) {
     trackSelfUnban(guild.id, userId);
     try {
       await guild.bans.remove(userId, `${reason} - by ${moderator.user.tag}`);
+      markAuthorizedUnban(guild.id, userId, 25_000);
     } catch (err) {
       clearSelfUnban(guild.id, userId);
       throw err;
@@ -2630,6 +2631,7 @@ async function handleUnbanAll(guild, moderator) {
       try {
         trackSelfUnban(guild.id, userId);
         await guild.bans.remove(userId, `UnbanAll by ${moderator.user.tag}`);
+        markAuthorizedUnban(guild.id, userId, 25_000);
         unbanned++;
         await new Promise(r => setTimeout(r, 250)); // rate-limit friendly
       } catch {

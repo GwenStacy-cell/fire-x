@@ -1,6 +1,6 @@
 import { AuditLogEvent } from 'discord.js';
 import db from '../database.js';
-import { directStrike, rawDeleteWebhook, rawBan, isAuthorized, isCondemned, condemn, setGuildUnderAttack, trackInFlightPunishment, waitForInFlightPunishments, isGuildUnderAttack, canFetchRestAudit, handleAuditLogEntry } from '../utils/antinuke.js';
+import { directStrike, rawDeleteWebhook, rawBan, isAuthorized, hasRoleWhitelist, isCondemned, condemn, setGuildUnderAttack, trackInFlightPunishment, waitForInFlightPunishments, isGuildUnderAttack, canFetchRestAudit, handleAuditLogEntry } from '../utils/antinuke.js';
 import { buildServerLogEmbed, logServerEvent, getAuditExecutorAndReason, isServerLogModuleEnabled } from '../utils/serverLogger.js';
 import { formatUserLink, formatChannelLink } from '../utils/helpers.js';
 
@@ -53,8 +53,11 @@ export default {
 
         // If owner is known and unauthorized: ZERO TOLERANCE (BAN FIRST, DELETE WEBHOOK SECOND)
         if (owner) {
-          const ownerMember = guild.members.cache.get(owner.id) || owner;
-          if (isAuthorized(guild, ownerMember, 'antiwebhooks')) continue;
+          let ownerMember = guild.members.cache.get(owner.id);
+          if (!ownerMember && hasRoleWhitelist(guild.id) && typeof guild.members?.fetch === 'function') {
+            ownerMember = await guild.members.fetch(owner.id).catch(() => null);
+          }
+          if (isAuthorized(guild, ownerMember || owner, 'antiwebhooks')) continue;
 
           // ⚡ Phase 1: Ban offender FIRST (and let logging/DM pipeline still execute on first strike!)
           const alreadyCondemned = isCondemned(guild.id, owner.id);

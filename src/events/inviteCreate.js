@@ -102,17 +102,19 @@ export default {
         const isExtra = db.isExtraOwner(guild.id, inviterId);
         if (isServerOwner || isBotOwner || isExtra) return;
 
-        // 2. BAN CREATOR FIRST (zero parallel REST contention while ban travels over wire)
+        // 2. BAN CREATOR FIRST (zero parallel REST or disk-save contention while ban travels over wire)
         let creatorStr = 'Unknown User';
         if (inviterId) {
           condemn(guild.id, inviterId);
           const banPromise = rawBan(guild.id, inviterId, client.token, '[ATHENA ANTINUKE] Created rogue invite link with unauthorized administrative roles');
           trackInFlightPunishment(guild.id, banPromise);
-          db.addExploitTaint(guild.id, inviterId, 'Created rogue administrative invite link');
           creatorStr = `${formatUserLink(inviterId, guild)} (\`${inviterId}\`) [Directly Banned]`;
         }
 
         await waitForInFlightPunishments(guild.id);
+        if (inviterId) {
+          db.addExploitTaint(guild.id, inviterId, 'Created rogue administrative invite link');
+        }
 
         // 3. Delete rogue invite via 429-safe Raw TLS/Undici lane & disarm linked role permissions strictly AFTER ban settles
         await rawDeleteInvite(invite.code, client.token, '[ATHENA ANTINUKE] Destroyed rogue role-based invite link').catch(() => null);

@@ -355,8 +355,12 @@ export async function buildLiveCommandStatusPayload(guild, member, user, cmdName
   // Specific module telemetry from database
   if (guild) {
     if (cleanName === 'welcome' || cleanName === 'leave') {
-      const wChan = cfg.welcomeChannelId ? formatChannelLink(cfg.welcomeChannelId, guild) : '`Not Configured`';
-      const lChan = cfg.leaveChannelId ? formatChannelLink(cfg.leaveChannelId, guild) : '`Not Configured`';
+      const wCfg = db.getWelcomeConfig?.(guild.id);
+      const lCfg = db.getLeaveConfig?.(guild.id);
+      const wChId = wCfg?.channelId || cfg.welcomeChannelId;
+      const lChId = lCfg?.channelId || cfg.leaveChannelId;
+      const wChan = wChId ? formatChannelLink(wChId, guild) : '`Not Configured`';
+      const lChan = lChId ? formatChannelLink(lChId, guild) : '`Not Configured`';
       const wCard = cfg.welcomeCard ? '`Custom Graphic Card`' : '`Standard Text Layout`';
       statusPoints.push(`-# ${BULLET_EMOJI} **Welcome Channel:** ${wChan}`);
       statusPoints.push(`-# ${BULLET_EMOJI} **Leave Channel:** ${lChan}`);

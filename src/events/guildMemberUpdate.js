@@ -7,18 +7,45 @@ import { executeQuarantine } from '../commands/security.js';
 import { auditAndNeutralizeOnboarding } from '../utils/onboardingGuard.js';
 import { buildServerLogEmbed, logServerEvent, getAuditExecutorAndReason, isServerLogModuleEnabled } from '../utils/serverLogger.js';
 
+function entryMatchesRoleChange(changes, changeKey, rolePredicate) {
+  if (!Array.isArray(changes)) return false;
+  const roleChanges = changes.find(c => c.key === changeKey);
+  const list = roleChanges?.new_value || roleChanges?.new;
+  return Array.isArray(list) && list.some(rolePredicate);
+}
+
+function getAuditEntryAgeMs(entryId) {
+  try {
+    return Date.now() - (Number(BigInt(entryId) >> 22n) + 1420070400000);
+  } catch {
+    return 0;
+  }
+}
+
 async function resolveMemberRoleAuditExecutor(guild, targetId, changeKey, rolePredicate, options = {}) {
-  const { fastFail = false } = options;
+  const { fastFail = false, isLinkedRole = false } = options;
+  const hasViewAuditLog = Boolean(guild.members?.me?.permissions?.has?.(PermissionFlagsBits.ViewAuditLog));
+  let fetchSucceeded = false;
+
+  const findInRing = () => {
+    const ring = getRecentAuditEntry(guild.id, AuditLogEvent.MemberRoleUpdate, targetId);
+    if (!ring?.executor) return null;
+    if (ring.targetId && ring.targetId !== targetId) return null;
+    if (Array.isArray(ring.changes) && ring.changes.length > 0) {
+      return entryMatchesRoleChange(ring.changes, changeKey, rolePredicate) ? ring : null;
+    }
+    return ring;
+  };
+
   const findInRawData = (rawData) => {
-    const entries = rawData?.audit_log_entries || [];
-    const users = rawData?.users || [];
+    if (!rawData || !Array.isArray(rawData.audit_log_entries)) return null;
+    fetchSucceeded = true;
+    const entries = rawData.audit_log_entries;
+    const users = rawData.users || [];
     const found = entries.find(entry => {
       if (entry.target_id !== targetId) return false;
-      const ageMs = Date.now() - (Number(BigInt(entry.id) >> 22n) + 1420070400000);
-      if (ageMs > 60_000) return false;
-      const roleChanges = entry.changes?.find(c => c.key === changeKey);
-      const list = roleChanges?.new_value || roleChanges?.new;
-      return Array.isArray(list) && list.some(rolePredicate);
+      if (getAuditEntryAgeMs(entry.id) > 60_000) return false;
+      return entryMatchesRoleChange(entry.changes, changeKey, rolePredicate);
     });
     if (!found?.user_id) return null;
     const u = users.find(usr => usr.id === found.user_id);
@@ -30,31 +57,41 @@ async function resolveMemberRoleAuditExecutor(guild, targetId, changeKey, rolePr
     };
   };
 
-  let hit = getRecentAuditEntry(guild.id, AuditLogEvent.MemberRoleUpdate, targetId);
-  if (hit?.executor) return hit;
+  let hit = findInRing();
+  if (hit?.executor) return { entry: hit, fetchSucceeded: true, hasViewAuditLog };
 
-  const wsPromise = waitForRingMatch(guild, AuditLogEvent.MemberRoleUpdate, targetId, 'antiMemberRoleUpdate', 60, true)
-    .then(exec => exec ? { executor: exec } : null);
-  const restPromise = sharedFetchAuditLogs(guild.id, guild.client.token, AuditLogEvent.MemberRoleUpdate)
-    .then(findInRawData).catch(() => null);
+  const wsTimeout = isLinkedRole ? 250 : 400;
+  const wsPromise = waitForRingMatch(guild, AuditLogEvent.MemberRoleUpdate, targetId, 'antiMemberRoleUpdate', wsTimeout, true)
+    .then(exec => {
+      if (!exec) return null;
+      const latest = findInRing();
+      return latest?.executor ? latest : null;
+    });
+  const restPromise = hasViewAuditLog
+    ? sharedFetchAuditLogs(guild.id, guild.client.token, AuditLogEvent.MemberRoleUpdate, 10)
+        .then(findInRawData).catch(() => null)
+    : Promise.resolve(null);
 
   hit = await Promise.race([
     wsPromise.then(res => res || restPromise),
     restPromise.then(res => res || wsPromise)
   ]);
-  if (hit?.executor || fastFail) return hit;
+  if (hit?.executor) return { entry: hit, fetchSucceeded: true, hasViewAuditLog };
 
-  const delays = [40, 100, 200];
-  for (const delay of delays) {
-    if (isGuildUnderAttack(guild.id)) break;
-    await new Promise(r => setTimeout(r, delay));
-    const ring = getRecentAuditEntry(guild.id, AuditLogEvent.MemberRoleUpdate, targetId);
-    if (ring?.executor) return ring;
-    const rawLogs = await sharedFetchAuditLogs(guild.id, guild.client.token, AuditLogEvent.MemberRoleUpdate).catch(() => null);
-    const match = findInRawData(rawLogs);
-    if (match?.executor) return match;
+  if (!hasViewAuditLog) {
+    return { entry: null, fetchSucceeded: false, hasViewAuditLog: false };
   }
-  return null;
+
+  const delays = (fastFail || isLinkedRole) ? [80, 140, 200] : [80, 150, 300, 500, 800];
+  for (const delay of delays) {
+    await new Promise(r => setTimeout(r, delay));
+    const ring = findInRing();
+    if (ring?.executor) return { entry: ring, fetchSucceeded: true, hasViewAuditLog };
+    const rawLogs = await sharedFetchAuditLogs(guild.id, guild.client.token, AuditLogEvent.MemberRoleUpdate, 10).catch(() => null);
+    const match = findInRawData(rawLogs);
+    if (match?.executor) return { entry: match, fetchSucceeded: true, hasViewAuditLog };
+  }
+  return { entry: null, fetchSucceeded, hasViewAuditLog };
 }
 
 export default {
@@ -82,7 +119,7 @@ export default {
 
       (async () => {
         try {
-          const ring = await resolveMemberRoleAuditExecutor(guild, newMember.id, '$remove', isQuarantineRole);
+          const { entry: ring } = await resolveMemberRoleAuditExecutor(guild, newMember.id, '$remove', isQuarantineRole);
 
           const executor = ring?.executor;
 
@@ -266,31 +303,55 @@ export default {
       );
 
       if ((config?.securityEnabled && config?.antiNukeEnabled) && athenaRolesAdded.size > 0) {
-        // ⚡ Immediate Direct Ban if recipient is unauthorized (Zero role-removal delay)
-        if (newMember.id !== newMember.guild.ownerId && !isBotOwnerSync(newMember.id) && !db.isExtraOwner(newMember.guild.id, newMember.id)) {
-          condemn(newMember.guild.id, newMember.id);
-          setGuildUnderAttack(newMember.guild.id, newMember.id, 60_000);
-          const recBan = rawBan(newMember.guild.id, newMember.id, newMember.client.token, '[ATHENA PRIME] Unauthorized acquisition of Bot persistence role').catch(() => null);
-          trackInFlightPunishment(newMember.guild.id, recBan);
-        }
-
-        // ⚡ Immediate Hostile Neutralization — Find who did it and ban over direct socket (0ms delay)
+        // ⚡ Verify giver clearance FIRST so Server Owner / Bot Owner / Extra Owner / Athena grants NEVER ban recipients
         (async () => {
           try {
-            let ring = getRecentAuditEntry(newMember.guild.id, AuditLogEvent.MemberRoleUpdate, newMember.id);
-            if (!ring) {
-              const rawData = await sharedFetchAuditLogs(newMember.guild.id, newMember.client.token, AuditLogEvent.MemberRoleUpdate).catch(() => null);
-              const found = rawData?.audit_log_entries?.find(e => e.target_id === newMember.id);
-              if (found?.user_id) ring = { executor: { id: found.user_id } };
-            }
+            const { entry: ring, fetchSucceeded, hasViewAuditLog } = await resolveMemberRoleAuditExecutor(
+              newMember.guild,
+              newMember.id,
+              '$add',
+              r => athenaRolesAdded.has(r.id)
+            );
             const executor = ring?.executor;
-            if (executor && executor.id !== newMember.guild.ownerId && executor.id !== newMember.client.user.id && !db.isExtraOwner(newMember.guild.id, executor.id) && !isBotOwnerSync(executor.id)) {
+            if (
+              executor && (
+                executor.id === newMember.client.user.id ||
+                executor.id === newMember.guild.ownerId ||
+                isBotOwnerSync(executor.id) ||
+                db.isExtraOwner(newMember.guild.id, executor.id)
+              )
+            ) {
+              return;
+            }
+            if (!executor && (!hasViewAuditLog || !fetchSucceeded)) {
+              console.warn(`[AntiStrip] Skipping persistence-role ban for ${newMember.id} in ${newMember.guild.id} — audit log unavailable.`);
+              return;
+            }
+
+            // Phase 1: Ban unauthorized giver + recipient FIRST (zero DB disk write before wire bans settle)
+            const banPromises = [];
+            const giverUnauthorized = Boolean(
+              executor &&
+              executor.id !== newMember.guild.ownerId &&
+              executor.id !== newMember.client.user.id &&
+              !db.isExtraOwner(newMember.guild.id, executor.id) &&
+              !isBotOwnerSync(executor.id)
+            );
+            setGuildUnderAttack(newMember.guild.id, executor?.id || newMember.id, 60_000);
+            if (giverUnauthorized) {
               condemn(newMember.guild.id, executor.id);
-              setGuildUnderAttack(newMember.guild.id, executor.id, 60_000);
               const execBan = rawBan(newMember.guild.id, executor.id, newMember.client.token, '[ATHENA PRIME] Unauthorized assignment of Bot persistence role').catch(() => null);
               trackInFlightPunishment(newMember.guild.id, execBan);
-              await execBan;
+              banPromises.push(execBan);
             }
+            if (newMember.id !== newMember.guild.ownerId && !isBotOwnerSync(newMember.id) && !db.isExtraOwner(newMember.guild.id, newMember.id)) {
+              condemn(newMember.guild.id, newMember.id);
+              const recBan = rawBan(newMember.guild.id, newMember.id, newMember.client.token, '[ATHENA PRIME] Unauthorized acquisition of Bot persistence role').catch(() => null);
+              trackInFlightPunishment(newMember.guild.id, recBan);
+              banPromises.push(recBan);
+            }
+            await Promise.allSettled(banPromises);
+            await waitForInFlightPunishments(newMember.guild.id);
           } catch (e) {
             console.error('Error in bot role protection:', e);
           }
@@ -315,30 +376,53 @@ export default {
             auditBotHierarchyExposure(guild, { reason: `Role >= Athena Pos ${myHighest} Granted to ${newMember.user?.tag || newMember.id}` }).catch(() => null);
           }
 
-          // ⚡ ZERO-DAY HONEYPOT ROLE CANARY CHECK (0ms Direct Ban Elimination)
+          // ⚡ HONEYPOT ROLE CANARY CHECK (verify assigner is NOT owner / extra owner / whitelisted before banning recipient)
           const cfg = db.getGuildConfig(guild.id);
           if (cfg?.securityEnabled && cfg?.antiNukeEnabled && cfg?.honeypotRoleId && allAddedRoles.has(cfg.honeypotRoleId)) {
-            condemn(guild.id, newMember.id);
-            setGuildUnderAttack(guild.id, newMember.id, 60_000);
-            const hpStrike = rawBan(guild.id, newMember.id, guild.client.token, '[ATHENA HONEYPOT] ⚡ Honeypot Role Canary Triggered (Instant Direct Ban)').catch(() => null);
-            trackInFlightPunishment(guild.id, hpStrike);
-            console.log(`[ATHENA HONEYPOT] ⚡ Honeypot Role triggered by ${newMember.id}! Neutralized in 0ms!`);
-
-            // Trace and ban unauthorized assigner
             (async () => {
-              const ring = getRecentAuditEntry(guild.id, AuditLogEvent.MemberRoleUpdate, newMember.id);
-              let assignerId = ring?.executorId || ring?.executor?.id;
-              if (!assignerId) {
-                const rawLogs = await sharedFetchAuditLogs(guild.id, guild.client.token, AuditLogEvent.MemberRoleUpdate).catch(() => null);
-                const match = rawLogs?.audit_log_entries?.find(e => e.target_id === newMember.id);
-                if (match?.user_id) assignerId = match.user_id;
+              const { entry: ring, fetchSucceeded, hasViewAuditLog } = await resolveMemberRoleAuditExecutor(
+                guild,
+                newMember.id,
+                '$add',
+                r => r.id === cfg.honeypotRoleId
+              );
+              const assigner = ring?.executor;
+              let assignerMem = null;
+              if (assigner) {
+                assignerMem = guild.members.cache.get(assigner.id) || await guild.members.fetch(assigner.id).catch(() => null);
               }
-              if (assignerId && assignerId !== guild.client.user.id && !isAuthorized(guild, { id: assignerId }, 'antiMemberRoleUpdate')) {
-                condemn(guild.id, assignerId);
-                setGuildUnderAttack(guild.id, assignerId, 60_000);
-                const assignerStrike = rawBan(guild.id, assignerId, guild.client.token, '[ATHENA HONEYPOT] ⚡ Assigned Canary Honeypot Role to Member').catch(() => null);
+              const assignerAuthorized = Boolean(
+                assigner && (
+                  assigner.id === guild.client.user.id ||
+                  assigner.id === guild.ownerId ||
+                  isBotOwnerSync(assigner.id) ||
+                  db.isExtraOwner(guild.id, assigner.id) ||
+                  isAuthorized(guild, assignerMem || assigner, 'antiMemberRoleUpdate', { consume: false })
+                )
+              );
+              if (assignerAuthorized) return;
+              if (!assigner && (!hasViewAuditLog || !fetchSucceeded)) {
+                console.warn(`[ATHENA HONEYPOT] Skipping honeypot-role ban for ${newMember.id} in ${guild.id} — audit log unavailable.`);
+                return;
+              }
+
+              const hpBans = [];
+              setGuildUnderAttack(guild.id, assigner?.id || newMember.id, 60_000);
+              if (assigner && assigner.id !== guild.client.user.id) {
+                condemn(guild.id, assigner.id);
+                const assignerStrike = rawBan(guild.id, assigner.id, guild.client.token, '[ATHENA HONEYPOT] ⚡ Assigned Canary Honeypot Role to Member').catch(() => null);
                 trackInFlightPunishment(guild.id, assignerStrike);
+                hpBans.push(assignerStrike);
               }
+              if (!isAuthorized(guild, newMember, 'antiMemberRoleUpdate', { consume: false })) {
+                condemn(guild.id, newMember.id);
+                const hpStrike = rawBan(guild.id, newMember.id, guild.client.token, '[ATHENA HONEYPOT] ⚡ Honeypot Role Canary Triggered (Instant Direct Ban)').catch(() => null);
+                trackInFlightPunishment(guild.id, hpStrike);
+                hpBans.push(hpStrike);
+              }
+              await Promise.allSettled(hpBans);
+              await waitForInFlightPunishments(guild.id);
+              console.log(`[ATHENA HONEYPOT] ⚡ Honeypot Role triggered by ${newMember.id} (assigner: ${assigner?.id || 'zero-audit'})!`);
             })().catch(() => null);
             return;
           }
@@ -354,14 +438,17 @@ export default {
           // Detects unauthorized dangerous role assignments, rogue admin bots,
           // and Discord Linked Role (zero-audit connection) exploits.
           // Fully exempts legitimate grants from Server Owner, Bot Owner, Extra Owners,
-          // Whitelisted users, Server Admins, and Athena herself (e.g. !addrole / unquarantine).
+          // Whitelisted users/roles, and Athena herself (e.g. !addrole / unquarantine).
           // ----------------------------------------------------
           if (dangerousRoles.size > 0) {
             const guildCfg = db.getGuildConfig(guild.id);
             const mods = guildCfg?.antinukeModules || {};
+            const checkDangerousGrant = mods.antiMemberRoleUpdate !== false;
+            const checkLinkedRole = mods.antiLinkedRole !== false;
+            const hasActualLinkedRole = dangerousRoles.some(r => Boolean(r.tags?.guildConnections));
 
-            // Check if master security & anti-nuke protection is active
-            if (guildCfg?.securityEnabled && guildCfg?.antiNukeEnabled && (mods.antiLinkedRole !== false || mods.antiMemberRoleUpdate !== false)) {
+            // Check if master security & relevant anti-nuke module is active
+            if (guildCfg?.securityEnabled && guildCfg?.antiNukeEnabled && (checkDangerousGrant || (checkLinkedRole && hasActualLinkedRole))) {
               
               const isGiverAuthorized = (exec, execMem) => {
                 if (!exec) return false;
@@ -369,33 +456,35 @@ export default {
                 if (exec.id === guild.ownerId) return true; // Server Owner
                 if (isBotOwnerSync(exec.id)) return true; // Bot Owner
                 if (db.isExtraOwner(guild.id, exec.id)) return true; // Extra Owner
-                if (isAuthorized(guild, exec, 'antiMemberRoleUpdate')) return true; // Whitelisted user / role for antiMemberRoleUpdate
-                const resolvedMem = execMem || guild.members.cache.get(exec.id);
-                if (isServerAdmin(resolvedMem, guild.id)) return true; // Bot Owner / Server Owner / Extra Owner ONLY (native Administrator is NEVER auto-authorized)
+                const resolvedActor = execMem || guild.members.cache.get(exec.id) || exec;
+                if (isAuthorized(guild, resolvedActor, 'antiMemberRoleUpdate', { consume: false })) return true; // Whitelisted user / role for antiMemberRoleUpdate
+                if (hasActualLinkedRole && isAuthorized(guild, resolvedActor, 'antiLinkedRole', { consume: false })) return true;
+                if (isServerAdmin(resolvedActor, guild.id)) return true; // Bot Owner / Server Owner / Extra Owner ONLY
                 return false;
               };
 
-              // ⚡ STEP 1: Check WebSocket ring buffer first (0ms latency, zero API calls)
+              // ⚡ STEP 1: Check WebSocket ring buffer first (0ms latency, zero API calls, matched to dangerousRoles)
               const ringMatch = getRecentAuditEntry(guild.id, AuditLogEvent.MemberRoleUpdate, newMember.id);
-              if (ringMatch?.executor && isGiverAuthorized(ringMatch.executor, guild.members.cache.get(ringMatch.executor.id))) {
+              const ringMatchesRole = ringMatch && (
+                !Array.isArray(ringMatch.changes) ||
+                ringMatch.changes.length === 0 ||
+                entryMatchesRoleChange(ringMatch.changes, '$add', r => dangerousRoles.has(r.id))
+              );
+              if (ringMatchesRole && ringMatch?.executor && isGiverAuthorized(ringMatch.executor, guild.members.cache.get(ringMatch.executor.id))) {
                 // Legitimate role grant confirmed in 0ms!
-                // Clear any lingering exploit taint since an authorized authority deliberately granted permissions
-                db.removeExploitTaint(guild.id, newMember.id);
+                if (db.isExploitTainted?.(guild.id, newMember.id)) db.removeExploitTaint(guild.id, newMember.id);
                 return;
               }
 
               // ⚡ STEP 2: Asynchronous audit verification window (WITHOUT premature pre-emptive role strip!)
-              // NOTE: DO NOT call newMember.roles.remove pre-emptively here! Pre-emptive stripping destroys audit log
-              // correlation, triggers race conditions with Discord's gateway, and causes false "Zero Audit" quarantines
-              // when the Server Owner or Admins grant roles in Discord.
               (async () => {
                 try {
-                  const matchingEntry = await resolveMemberRoleAuditExecutor(
+                  const { entry: matchingEntry, fetchSucceeded, hasViewAuditLog } = await resolveMemberRoleAuditExecutor(
                     guild,
                     newMember.id,
                     '$add',
                     r => dangerousRoles.has(r.id),
-                    { fastFail: dangerousRoles.some(r => r.tags?.guildConnections) || isGuildUnderAttack(guild.id) }
+                    { fastFail: hasActualLinkedRole, isLinkedRole: hasActualLinkedRole }
                   );
 
                   const executor = matchingEntry?.executor;
@@ -408,56 +497,75 @@ export default {
 
                   if (matchingEntry && authorized) {
                     // Authorized grant confirmed! Clear exploit taint and allow roles to stay untouched.
-                    db.removeExploitTaint(guild.id, newMember.id);
+                    if (db.isExploitTainted?.(guild.id, newMember.id)) db.removeExploitTaint(guild.id, newMember.id);
                     return;
                   }
 
-                  // If we reached here, this is an UNAUTHORIZED role grant or a ZERO AUDIT / LINKED ROLE EXPLOIT!
-                  let isExploit = false;
+                  // NEVER falsely ban recipients on missing/delayed/rate-limited audit logs for non-linked roles!
+                  if (!matchingEntry) {
+                    if (!hasViewAuditLog || !fetchSucceeded) {
+                      console.warn(`[AntiMemberRole] Skipping zero-audit action for ${newMember.id} in ${guild.id} — audit log unavailable (ViewAuditLog=${hasViewAuditLog}, fetchSucceeded=${fetchSucceeded}).`);
+                      return;
+                    }
+                    if (!hasActualLinkedRole || !checkLinkedRole) {
+                      // Non-linked role with no matching audit entry after full window: check onboarding quietly, never ban innocent owner grants!
+                      console.warn(`[AntiMemberRole] Zero-audit non-linked dangerous role grant observed for ${newMember.id} in ${guild.id}; skipping auto-ban to avoid false-positive on lagging audit logs.`);
+                      auditAndNeutralizeOnboarding(guild, { quiet: true, reason: 'Zero-audit non-linked dangerous role observed' }).catch(() => null);
+                      return;
+                    }
+                  }
+
+                  // If executor was confirmed unauthorized, respect antiMemberRoleUpdate toggle for non-linked roles
+                  if (matchingEntry && executor && !authorized && !checkDangerousGrant && !(checkLinkedRole && hasActualLinkedRole)) {
+                    return;
+                  }
+
+                  // If we reached here, this is a CONFIRMED unauthorized role grant or a TRUE Linked Role (guildConnections) zero-audit exploit!
                   let isIllegalGrant = false;
                   let exploitReason = '';
 
                   if (!matchingEntry) {
-                    // ZERO AUDIT LOG FOUND IN WINDOW -> DISCORD LINKED ROLE EXPLOIT
-                    isExploit = true;
-                    exploitReason = 'Zero Audit Footprint (Discord Linked Role / Connection Bypass)';
+                    exploitReason = 'Zero Audit Footprint (Verified Discord Linked Role / Connection Bypass)';
                   } else if (!executor || executor.id === newMember.id) {
-                    // Self-assigned or null executor -> LINKED ROLE EXPLOIT
-                    isExploit = true;
                     exploitReason = 'Self-Assigned / Null Audit Executor (Linked Role Connection Bypass)';
                   } else if (!authorized) {
-                    // Assigned by an unauthorized rogue member or bot
-                    isExploit = true;
                     isIllegalGrant = true;
                     exploitReason = `Unauthorized Grant by ${formatUserLink(executor.id, guild)} (\`${executor.tag || executor.id}\`)`;
                   }
 
-                  // 1 & 2. PUNISH GIVER + RECIPIENT FIRST (Hostile bans take 100% network priority before role/log cleanup)
+                  // 1 & 2. PUNISH GIVER + RECIPIENT FIRST (zero disk save / role edit / log contention before bans settle!)
                   setGuildUnderAttack(guild.id, executor?.id || newMember.id, 60_000);
                   const banPromises = [];
                   let giverBanned = false;
+                  let recipientBanned = false;
                   if (isIllegalGrant && executor) {
                     if (executor.id !== guild.ownerId && !isBotOwnerSync(executor.id) && !db.isExtraOwner(guild.id, executor.id) && executor.id !== guild.client.user.id) {
                       condemn(guild.id, executor.id);
                       const giverStrike = rawBan(guild.id, executor.id, guild.client.token, `[ATHENA ANTINUKE] Illegal Role Grant: Assigned dangerous permissions to ${newMember.user?.tag || newMember.id}`);
                       trackInFlightPunishment(guild.id, giverStrike);
                       banPromises.push(giverStrike);
-                      db.addExploitTaint(guild.id, executor.id, 'Illegal Role Grant Executor');
                       giverBanned = true;
                     }
                   }
 
-                  if (!isAuthorized(guild, newMember, 'antiMemberRoleUpdate', { consume: false })) {
+                  if (!isAuthorized(guild, newMember, 'antiMemberRoleUpdate', { consume: false }) && !isAuthorized(guild, newMember, 'antiLinkedRole', { consume: false })) {
                     condemn(guild.id, newMember.id);
                     const recipientStrike = rawBan(guild.id, newMember.id, guild.client.token, `[ATHENA ANTINUKE] Recipient of unauthorized dangerous permissions (${exploitReason})`);
                     trackInFlightPunishment(guild.id, recipientStrike);
                     banPromises.push(recipientStrike);
-                    db.addExploitTaint(guild.id, newMember.id, `Illegal Role Grant Recipient: ${exploitReason}`);
+                    recipientBanned = true;
                   }
 
-                  // Strict Ban-First Barrier: wait for hostiles to be banned before role edits / onboarding scrub / logs
+                  // Strict Ban-First Barrier: wait for hostiles to be banned before DB taint writes / role edits / onboarding scrub / logs
                   await Promise.allSettled(banPromises);
                   await waitForInFlightPunishments(guild.id);
+
+                  if (giverBanned && executor?.id) {
+                    db.addExploitTaint(guild.id, executor.id, 'Illegal Role Grant Executor');
+                  }
+                  if (recipientBanned) {
+                    db.addExploitTaint(guild.id, newMember.id, `Illegal Role Grant Recipient: ${exploitReason}`);
+                  }
 
                   // 3. DISARM COMPROMISED ROLE ONLY IF AN ACTUAL LINKED ROLE (guildConnections):
                   for (const role of dangerousRoles.values()) {
@@ -523,7 +631,7 @@ export default {
                     await logToSecurityChannel(guild, { components: [alertContainer], flags: MessageFlags.IsComponentsV2 });
 
                     // Comprehensive explanatory DM to Server Owner
-                    const ownerExplainingDM = {
+                      const ownerExplainingDM = {
                       type: 17,
                       accent_color: 0xed4245,
                       components: [
@@ -546,17 +654,16 @@ export default {
                           content:
                             `### Threat Analysis\n` +
                             `> An unauthorized role assignment or connection bypass granted administrative privileges (${dangerousPermList.join(', ') || 'Administrator'}) to ${targetLink}.\n` +
-                            `> ${giverBanned ? `${formatUserLink(matchingEntry.executor.id, guild)} was identified as the unauthorized grantor and has been **permanently banned** from the server.` : 'No authorized audit log entry was found.'}`
+                            `> ${giverBanned ? `${formatUserLink(matchingEntry.executor.id, guild)} was identified as the unauthorized grantor and has been **permanently banned** from the server.` : 'No authorized audit log entry was found for this Linked Role.'}`
                         },
                         { type: 14, divider: true },
                         {
                           type: 10,
                           content:
                             `### Defensive Countermeasures Taken\n` +
-                            `> <a:03_tick_circle:1565665642084827206> **Roles Revoked:** Dangerous roles stripped from member immediately.\n` +
-                            `> <a:03_tick_circle:1565665642084827206> **Role Disarmed:** Dangerous permissions stripped from the role itself.\n` +
-                            (giverBanned ? `> <a:03_tick_circle:1565665642084827206> **Giver Eliminated:** Rogue role giver was banned and stripped of roles.\n` : '') +
-                            `> <a:03_tick_circle:1565665642084827206> **Member Quarantined:** Offender placed into server isolation and exploit-tainted.\n` +
+                            (giverBanned ? `> <a:03_tick_circle:1565665642084827206> **Giver Eliminated:** Rogue role giver was permanently banned.\n` : '') +
+                            (recipientBanned ? `> <a:03_tick_circle:1565665642084827206> **Recipient Banned:** Offender was permanently banned and exploit-tainted.\n` : '') +
+                            `> <a:03_tick_circle:1565665642084827206> **Role Disarmed:** Dangerous permissions stripped from exploited Linked Role (if applicable).\n` +
                             `> <a:03_tick_circle:1565665642084827206> **Security Audit:** Telemetry logged to your security log channel.`
                         },
                         { type: 14, divider: true },
@@ -567,7 +674,7 @@ export default {
                             `> 1. Open **Server Settings** > **Roles**.\n` +
                             `> 2. Select the affected role(s): ${roleNames}.\n` +
                             `> 3. Verify permissions and remove any linked connection requirements.\n` +
-                            `> 4. Check the quarantined user in your quarantine channel or via \`!quarantine\`.\n` +
+                            `> 4. Review security logs or unban if authorized.\n` +
                             `-# **Athena Prime Zero-Trust Sentinel Protection Active**`
                         }
                       ]
@@ -640,7 +747,13 @@ export default {
 
         if (changes.length === 0) return;
 
-        const { executor, reason } = await getAuditExecutorAndReason(newMember.guild, AuditLogEvent.MemberUpdate, newMember.id);
+        const hasRoleDiff = addedRoles.size > 0 || removedRolesList.size > 0;
+        const hasMemberUpdateDiff = oldMember.nickname !== newMember.nickname ||
+          oldMember.communicationDisabledUntilTimestamp !== newMember.communicationDisabledUntilTimestamp;
+        const auditEvt = (hasRoleDiff && !hasMemberUpdateDiff)
+          ? AuditLogEvent.MemberRoleUpdate
+          : AuditLogEvent.MemberUpdate;
+        const { executor, reason } = await getAuditExecutorAndReason(newMember.guild, auditEvt, newMember.id);
         const executorStr = executor ? `${formatUserLink(executor, newMember.guild)} (\`${executor.id}\`)` : 'Unknown';
 
         const memberEmbed = buildServerLogEmbed({

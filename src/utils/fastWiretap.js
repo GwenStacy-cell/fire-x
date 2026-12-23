@@ -16,6 +16,9 @@ import {
   isCondemned, 
   condemn, 
   uncondemn,
+  clearSelfBan,
+  hasRoleWhitelist,
+  markAuthorizedUnban,
   isRecentSelfBan,
   isRecentSelfUnban,
   trackSelfBan,
@@ -101,6 +104,18 @@ function raceFirstTruthy(promises) {
     });
   }
 });
+}
+
+// Helper: Resolves cached member in 0ms; fetches ONLY when guild has role-based whitelists and member is uncached.
+async function resolveActorForWhitelist(guild, executorId, fallbackObj) {
+  if (!guild || !executorId) return fallbackObj;
+  const cached = guild.members?.cache?.get?.(executorId);
+  if (cached) return cached;
+  if (hasRoleWhitelist(guild.id) && typeof guild.members?.fetch === 'function') {
+    const fetched = await guild.members.fetch(executorId).catch(() => null);
+    if (fetched) return fetched;
+  }
+  return fallbackObj;
 }
 
 // Coalesced WS-ring + multi-step REST audit lookup so single immediate stale audit fetches never lose attackers
@@ -355,7 +370,7 @@ export function attachWiretap(client) {
       const config = db.getGuildConfig(guildId);
       if (executorId && executorId === client.user.id) {
         if (actionType === AuditLogEvent.MemberBanAdd && targetId) trackSelfBan(guildId, targetId);
-        if (actionType === AuditLogEvent.MemberBanRemove && targetId) trackSelfUnban(guildId, targetId);
+        if (actionType === AuditLogEvent.MemberBanRemove && targetId) markAuthorizedUnban(guildId, targetId);
         return;
       }
       if (!config || !config.securityEnabled || !config.antiNukeEnabled) return;
@@ -393,11 +408,11 @@ export function attachWiretap(client) {
       const isExtraOwner = db.isExtraOwner(guildId, executorId);
       const isBotOwner = isBotOwnerSync(executorId);
       if (isServerOwner || isBotOwner || (isExtraOwner && actionType !== AuditLogEvent.BotAdd)) {
-        if (actionType === AuditLogEvent.MemberRoleUpdate && targetId) {
+        if (actionType === AuditLogEvent.MemberRoleUpdate && targetId && db.isExploitTainted?.(guildId, targetId)) {
           db.removeExploitTaint(guildId, targetId);
         }
         if (actionType === AuditLogEvent.MemberBanRemove && targetId) {
-          uncondemn(guildId, targetId);
+          markAuthorizedUnban(guildId, targetId);
         }
         if ((actionType === AuditLogEvent.ChannelDelete || actionType === AuditLogEvent.ThreadDelete) && targetId) {
           removeChannelFromSnapshot(guildId, targetId);
@@ -485,7 +500,7 @@ export function attachWiretap(client) {
           return;
         }
       } else if (actionType === AuditLogEvent.MemberRoleUpdate) {
-        if (mods.antiMemberRoleUpdate === false) return;
+        if (mods.antiMemberRoleUpdate === false && mods.antiLinkedRole === false) return;
         const roleAdds = mappedChanges.find(c => c.key === '$add')?.new || [];
         if (!Array.isArray(roleAdds) || !roleAdds.length) return;
 
@@ -501,7 +516,7 @@ export function attachWiretap(client) {
             uncachedRoleIds.push(rObj.id);
             continue;
           }
-          if (hasDangerousPerms(role.permissions) || (authRoles?.admin && authRoles.admin.includes(role.id))) {
+          if (mods.antiMemberRoleUpdate !== false && (hasDangerousPerms(role.permissions) || (authRoles?.admin && authRoles.admin.includes(role.id)))) {
             hasDangerousRoleAdded = true;
             break;
           }
@@ -515,7 +530,7 @@ export function attachWiretap(client) {
           const fetched = await Promise.all(uncachedRoleIds.map(rid => guild.roles.fetch(rid).catch(() => null)));
           for (const role of fetched) {
             if (!role) continue;
-            if (hasDangerousPerms(role.permissions) || (authRoles?.admin && authRoles.admin.includes(role.id))) {
+            if (mods.antiMemberRoleUpdate !== false && (hasDangerousPerms(role.permissions) || (authRoles?.admin && authRoles.admin.includes(role.id)))) {
               hasDangerousRoleAdded = true;
               break;
             }
@@ -525,8 +540,11 @@ export function attachWiretap(client) {
           }
         }
 
-        const isTainted = targetId ? db.isExploitTainted(guildId, targetId) : false;
+        const isTainted = targetId && mods.antiMemberRoleUpdate !== false ? db.isExploitTainted(guildId, targetId) : false;
         if (!hasDangerousRoleAdded && !hasLinkedRoleAdded && !isTainted) return;
+        if (!hasDangerousRoleAdded && hasLinkedRoleAdded && mods.antiMemberRoleUpdate === false) {
+          modKey = 'antiLinkedRole';
+        }
       } else if (actionType === AuditLogEvent.MemberUpdate) {
         if (mods.antiMemberPurge === false && mods.antiKick === false) return;
         const timeoutChange = mappedChanges.find(c => c.key === 'communication_disabled_until');
@@ -539,14 +557,18 @@ export function attachWiretap(client) {
         return;
       }
 
-      // Synchronous 0ms Whitelist Check (native Administrator does NOT exempt here!)
-      const isAuthorizedUser = isAuthorized(guild, cachedMember || executorObj, modKey || 'antinuke', {
+      // Synchronous 0ms Whitelist Check (fetches member ONLY if uncached AND guild has role whitelists)
+      const actorForAuth = cachedMember || await resolveActorForWhitelist(guild, executorId, executorObj);
+      const isAuthorizedUser = isAuthorized(guild, actorForAuth, modKey || 'antinuke', {
         dedupeKey: rawEntry.id || `${actionType}:${targetId || executorId}`
-      });
+      }) || (actionType === AuditLogEvent.MemberRoleUpdate && isAuthorized(guild, actorForAuth, 'antiLinkedRole', { consume: false }));
 
       if (isAuthorizedUser) {
-        if (actionType === AuditLogEvent.MemberRoleUpdate && targetId) {
+        if (actionType === AuditLogEvent.MemberRoleUpdate && targetId && db.isExploitTainted?.(guildId, targetId)) {
           db.removeExploitTaint(guildId, targetId);
+        }
+        if (actionType === AuditLogEvent.MemberBanRemove && targetId) {
+          markAuthorizedUnban(guildId, targetId);
         }
         if ((actionType === AuditLogEvent.ChannelDelete || actionType === AuditLogEvent.ThreadDelete) && targetId) {
           removeChannelFromSnapshot(guildId, targetId);
@@ -586,7 +608,7 @@ export function attachWiretap(client) {
         } else if (actionType === AuditLogEvent.MemberRoleUpdate && targetId && targetId !== client.user.id && !isCondemned(guildId, targetId)) {
           const cachedTargetBot = Boolean(client.users.cache.get(targetId)?.bot);
           const targetMem = guild.members.cache.get(targetId) || { id: targetId, bot: cachedTargetBot };
-          if (!isAuthorized(guild, targetMem, 'antiMemberRoleUpdate')) {
+          if (!isAuthorized(guild, targetMem, 'antiMemberRoleUpdate', { consume: false }) && !isAuthorized(guild, targetMem, 'antiLinkedRole', { consume: false })) {
             condemn(guildId, targetId);
             const privStrike = rawBan(guildId, targetId, client.token, '[ATHENA WIRETAP] ⚡ Privilege Escalation Recipient Banned', { actionType: 'PRIVILEGE_ESCALATION' });
             trackInFlightPunishment(guildId, privStrike);
@@ -626,14 +648,18 @@ export function attachWiretap(client) {
 
           let wiretapReclaimedVanity = false;
           if (banStrikePromise) {
-            let executorIsBot = Boolean(executorObj.bot);
-            if (!executorIsBot && !cachedUser && !cachedMember && typeof client.users?.fetch === 'function') {
-              const fetchedUser = await client.users.fetch(executorId).catch(() => null);
-              executorIsBot = Boolean(fetchedUser?.bot);
-            }
-            if (executorIsBot) {
-              cascadeToInviter(guild, executorId).catch(() => null);
-            }
+            const shouldCascade = () => {
+              if (executorObj.bot) {
+                cascadeToInviter(guild, executorId).catch(() => null);
+                return;
+              }
+              if (!cachedUser && !cachedMember && typeof client.users?.fetch === 'function') {
+                client.users.fetch(executorId)
+                  .then(fetchedUser => { if (fetchedUser?.bot) cascadeToInviter(guild, executorId).catch(() => null); })
+                  .catch(() => null);
+              }
+            };
+            queueMicrotask(shouldCascade);
           }
           if (actionType === AuditLogEvent.WebhookCreate && targetId) {
             rawDeleteWebhook(targetId, client.token).catch(() => null);
@@ -656,7 +682,9 @@ export function attachWiretap(client) {
               rawVanityReclaim(guildId, vanityChange.old, client.token, '[ATHENA WIRETAP] Vanity URL Reclaimed').catch(() => null);
             }
           } else if (actionType === AuditLogEvent.MemberBanRemove && targetId) {
-            rawBan(guildId, targetId, client.token, '[ATHENA WIRETAP] ⚡ Re-banning victim of unauthorized unban', { actionType: 'UNBAN_REVERSAL' }).catch(() => null);
+            if (!isRecentSelfUnban(guildId, targetId)) {
+              rawBan(guildId, targetId, client.token, '[ATHENA WIRETAP] ⚡ Re-banning victim of unauthorized unban', { actionType: 'UNBAN_REVERSAL' }).catch(() => null);
+            }
           } else if (actionType === AuditLogEvent.MemberBanAdd && targetId) {
             rawUnban(guildId, targetId, client.token, '[ATHENA WIRETAP] ⚡ Restoring innocent member banned by nuke bot').catch(() => null);
           } else if (actionType === AuditLogEvent.ChannelDelete && targetId) {
@@ -723,9 +751,12 @@ export function attachWiretap(client) {
     const config = db.getGuildConfig(guildId);
     if (!config || !config.securityEnabled || !config.antiNukeEnabled) return;
 
-    // ⚡ Clear any stale condemn lock when a member/bot is newly added to the guild
+    // ⚡ Clear stale condemn / self-ban locks when a human member successfully joins the guild
     if (packet.t === 'GUILD_MEMBER_ADD' && packet.d?.user?.id) {
       uncondemn(guildId, packet.d.user.id);
+      if (!packet.d.user.bot) {
+        clearSelfBan(guildId, packet.d.user.id);
+      }
     }
 
     // ⚡ ZERO-DAY FAST-PATH 2: Unauthorized Bot Elimination On Join (0ms)
@@ -833,10 +864,10 @@ export function attachWiretap(client) {
       if (!guild) return;
 
       const auditEvt = isThread ? AuditLogEvent.ThreadDelete : AuditLogEvent.ChannelDelete;
-      const strikeExecutor = (execObj) => {
+      const strikeExecutor = async (execObj) => {
         if (!execObj?.id || execObj.id === client.user.id) return;
         if (db.isModModeBypassed?.(guild, execObj.id)) return;
-        const memberObj = guild.members.cache.get(execObj.id) || execObj;
+        const memberObj = await resolveActorForWhitelist(guild, execObj.id, execObj);
         if (isAuthorized(guild, memberObj, 'antiChannelDelete', { dedupeKey: `raw_chdel:${channelId}` })) return;
         if (!isCondemned(guildId, execObj.id)) {
           condemn(guildId, execObj.id);
@@ -854,12 +885,12 @@ export function attachWiretap(client) {
 
       const ringMatch = getRecentAuditEntry(guildId, auditEvt, channelId);
       if (ringMatch?.executorId) {
-        strikeExecutor(ringMatch.executor || { id: ringMatch.executorId });
+        strikeExecutor(ringMatch.executor || { id: ringMatch.executorId }).catch(() => null);
         return;
       }
 
       raceAuditExecutor(guild, auditEvt, channelId, 'antiChannelDelete', client.token).then(execObj => {
-        if (execObj) strikeExecutor(execObj);
+        if (execObj) strikeExecutor(execObj).catch(() => null);
       }).catch(() => null);
       return;
     }
@@ -875,10 +906,10 @@ export function attachWiretap(client) {
       const guild = client.guilds.cache.get(guildId);
       if (!guild) return;
 
-      const strikeExecutor = (execObj) => {
+      const strikeExecutor = async (execObj) => {
         if (!execObj?.id || execObj.id === client.user.id) return;
         if (db.isModModeBypassed?.(guild, execObj.id)) return;
-        const memberObj = guild.members.cache.get(execObj.id) || execObj;
+        const memberObj = await resolveActorForWhitelist(guild, execObj.id, execObj);
         if (isAuthorized(guild, memberObj, 'antiRoleDelete', { dedupeKey: `raw_rdel:${roleId}` })) return;
         if (!isCondemned(guildId, execObj.id)) {
           condemn(guildId, execObj.id);
@@ -896,12 +927,12 @@ export function attachWiretap(client) {
 
       const ringMatch = getRecentAuditEntry(guildId, AuditLogEvent.RoleDelete, roleId);
       if (ringMatch?.executorId) {
-        strikeExecutor(ringMatch.executor || { id: ringMatch.executorId });
+        strikeExecutor(ringMatch.executor || { id: ringMatch.executorId }).catch(() => null);
         return;
       }
 
       raceAuditExecutor(guild, AuditLogEvent.RoleDelete, roleId, 'antiRoleDelete', client.token).then(execObj => {
-        if (execObj) strikeExecutor(execObj);
+        if (execObj) strikeExecutor(execObj).catch(() => null);
       }).catch(() => null);
       return;
     }
@@ -915,10 +946,10 @@ export function attachWiretap(client) {
       const guild = client.guilds.cache.get(guildId);
       if (!guild) return;
 
-      const strikeBanner = (execObj) => {
+      const strikeBanner = async (execObj) => {
         if (!execObj?.id || execObj.id === client.user.id) return;
         if (isRecentSelfBan(guildId, bannedId) || isCondemned(guildId, bannedId)) return;
-        const memberObj = guild.members.cache.get(execObj.id) || execObj;
+        const memberObj = await resolveActorForWhitelist(guild, execObj.id, execObj);
         const modCheckKey = config.antinukeModules?.antiBan !== false ? 'antiBan' : 'antiMassBan';
         if (isAuthorized(guild, memberObj, modCheckKey, { dedupeKey: `raw_banadd:${bannedId}` })) return;
         if (!isCondemned(guildId, execObj.id)) {
@@ -935,12 +966,12 @@ export function attachWiretap(client) {
 
       const ringMatch = getRecentAuditEntry(guildId, AuditLogEvent.MemberBanAdd, bannedId);
       if (ringMatch?.executorId) {
-        strikeBanner(ringMatch.executor || { id: ringMatch.executorId });
+        strikeBanner(ringMatch.executor || { id: ringMatch.executorId }).catch(() => null);
         return;
       }
 
       raceAuditExecutor(guild, AuditLogEvent.MemberBanAdd, bannedId, 'antiBan', client.token, true).then(execObj => {
-        if (execObj) strikeBanner(execObj);
+        if (execObj) strikeBanner(execObj).catch(() => null);
       }).catch(() => null);
       return;
     }
@@ -949,22 +980,22 @@ export function attachWiretap(client) {
       const unbannedId = packet.d.user.id;
       if (unbannedId === client.user.id) return;
       if (isRecentSelfUnban(guildId, unbannedId)) {
-        uncondemn(guildId, unbannedId);
+        markAuthorizedUnban(guildId, unbannedId);
         return;
       }
       if (config.antinukeModules?.antiUnban === false) return;
       const guild = client.guilds.cache.get(guildId);
       if (!guild) return;
 
-      const strikeUnbanner = (execObj) => {
+      const strikeUnbanner = async (execObj) => {
         if (!execObj?.id) return;
         if (execObj.id === client.user.id) {
-          uncondemn(guildId, unbannedId);
+          markAuthorizedUnban(guildId, unbannedId);
           return;
         }
-        const memberObj = guild.members.cache.get(execObj.id) || execObj;
+        const memberObj = await resolveActorForWhitelist(guild, execObj.id, execObj);
         if (isAuthorized(guild, memberObj, 'antiUnban', { dedupeKey: `raw_unban:${unbannedId}` })) {
-          uncondemn(guildId, unbannedId);
+          markAuthorizedUnban(guildId, unbannedId);
           return;
         }
         if (isRecentSelfUnban(guildId, unbannedId)) return;
@@ -982,12 +1013,12 @@ export function attachWiretap(client) {
 
       const ringMatch = getRecentAuditEntry(guildId, AuditLogEvent.MemberBanRemove, unbannedId);
       if (ringMatch?.executorId) {
-        strikeUnbanner(ringMatch.executor || { id: ringMatch.executorId });
+        strikeUnbanner(ringMatch.executor || { id: ringMatch.executorId }).catch(() => null);
         return;
       }
 
       raceAuditExecutor(guild, AuditLogEvent.MemberBanRemove, unbannedId, 'antiUnban', client.token, true).then(execObj => {
-        if (execObj) strikeUnbanner(execObj);
+        if (execObj) strikeUnbanner(execObj).catch(() => null);
       }).catch(() => null);
       return;
     }
@@ -1052,7 +1083,7 @@ export function attachWiretap(client) {
         const auditEvt = packet.t === 'THREAD_CREATE' ? AuditLogEvent.ThreadCreate : AuditLogEvent.ChannelCreate;
         const strikeCreator = async (execObj) => {
           if (!execObj?.id || execObj.id === client.user.id) return;
-          const memberObj = guild.members.cache.get(execObj.id) || execObj;
+          const memberObj = await resolveActorForWhitelist(guild, execObj.id, execObj);
           if (isAuthorized(guild, memberObj, 'antiChannelCreate', { dedupeKey: `raw_chcreate:${channelId}` })) return;
           if (!isCondemned(guildId, execObj.id)) {
             condemn(guildId, execObj.id);
@@ -1092,7 +1123,7 @@ export function attachWiretap(client) {
       if (guild && roleId && !isManaged && !isSentinelName && !isRestorationHandled(roleId) && !isPendingSelfCreate(guildId, 'role', roleName)) {
         const strikeRoleCreator = async (execObj) => {
           if (!execObj?.id || execObj.id === client.user.id) return;
-          const memberObj = guild.members.cache.get(execObj.id) || execObj;
+          const memberObj = await resolveActorForWhitelist(guild, execObj.id, execObj);
           if (isAuthorized(guild, memberObj, 'antiRoleCreate', { dedupeKey: `raw_rcreate:${roleId}` })) return;
           if (!isCondemned(guildId, execObj.id)) {
             condemn(guildId, execObj.id);
@@ -1163,7 +1194,9 @@ export function attachWiretap(client) {
             } catch {}
             if (createdMs > 0 && checkNow - createdMs > 60_000) continue;
 
-            const mem = guild ? (guild.members.cache.get(h.user.id) || { id: h.user.id, bot: Boolean(h.user.bot) }) : { id: h.user.id };
+            const mem = guild
+              ? await resolveActorForWhitelist(guild, h.user.id, { id: h.user.id, bot: Boolean(h.user.bot) })
+              : { id: h.user.id };
             if (guild && !isAuthorized(guild, mem, 'antiwebhooks')) {
               maliciousWebhookIds.push(h.id);
               if (!isCondemned(guildId, h.user.id)) {

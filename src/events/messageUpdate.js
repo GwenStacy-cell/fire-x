@@ -1,6 +1,6 @@
 import { EmbedBuilder } from 'discord.js';
 import { scanImageForScam, flaggedMessages } from '../utils/antiScam.js';
-import { logToSecurityChannel } from '../utils/helpers.js';
+import { logToSecurityChannel, formatUserLink, formatChannelLink } from '../utils/helpers.js';
 import { logServerEvent, isServerLogModuleEnabled } from '../utils/serverLogger.js';
 import { precacheMessageMedia } from '../utils/deletedMediaCache.js';
 import db from '../database.js';
@@ -8,8 +8,11 @@ import embed from '../embed.js';
 export default {
   name: 'messageUpdate',
   async execute(oldMessage, newMessage) {
+    if (!newMessage?.guild) return;
+    if (newMessage.partial) {
+      await newMessage.fetch().catch(() => null);
+    }
     if (newMessage.author?.bot || newMessage.webhookId) return;
-    if (!newMessage.guild) return;
 
     if ((newMessage.attachments?.size > 0 || newMessage.embeds?.length > 0) && isServerLogModuleEnabled(newMessage.guild.id, 'msgDeletes')) {
       precacheMessageMedia(newMessage, { force: true });
@@ -19,15 +22,23 @@ export default {
     // SERVER LOGS: Message Edit
     // ==========================================
     if (oldMessage.content !== newMessage.content && isServerLogModuleEnabled(newMessage.guild.id, 'msgEdits')) {
-      const oldContent = oldMessage.content ? (oldMessage.content.length > 1000 ? oldMessage.content.substring(0, 997) + '...' : oldMessage.content) : 'No old content';
-      const newContent = newMessage.content ? (newMessage.content.length > 1000 ? newMessage.content.substring(0, 997) + '...' : newMessage.content) : 'No new content';
+      const oldContent = oldMessage.content
+        ? (oldMessage.content.length > 900 ? oldMessage.content.substring(0, 897) + '...' : oldMessage.content)
+        : (oldMessage.partial ? '*Uncached before bot restart / cache sweep*' : 'No old content');
+      const newContent = newMessage.content
+        ? (newMessage.content.length > 900 ? newMessage.content.substring(0, 897) + '...' : newMessage.content)
+        : 'No new content';
+      const authorStr = newMessage.author
+        ? `${formatUserLink(newMessage.member || newMessage.author, newMessage.guild)} (\`${newMessage.author.id}\`)`
+        : 'Unknown Author';
+      const chLink = formatChannelLink(newMessage.channel, newMessage.guild);
 
       const editEmbed = embed.build({
-        description: `__**Message Edited |**__ <a:uptime:1552608831060844575>\n> **Author:** ${newMessage.author?.tag} (<@${newMessage.author?.id}>)\n>  **Channel:** ${newMessage.channel}\n>  [Jump to Message](${newMessage.url})\n>  **Before:**\n>  ${oldContent}\n>  **After:**\n>  ${newContent}`,
+        description: `__**Message Edited |**__ <a:uptime:1552608831060844575>\n> **Author:** ${authorStr}\n> **Channel:** ${chLink}\n> [Jump to Message](${newMessage.url})\n> **Before:**\n> ${oldContent}\n> **After:**\n> ${newContent}`,
         color: '#2b2d31'
       });
 
-      logServerEvent(newMessage.guild, 'msgEdits', editEmbed);
+      await logServerEvent(newMessage.guild, 'msgEdits', editEmbed).catch(() => null);
     }
 
     const guildConfig = db.getGuildConfig(newMessage.guild.id);

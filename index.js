@@ -24,6 +24,7 @@ import chalk from 'chalk';
 import path from 'path';
 import fs from 'fs';
 import db from './src/database.js';
+import { sanitizeCV2Payload } from './src/cv2.js';
 import { CHANGELOG_ENTRIES } from './src/utils/changelogData.js';
 import { Shoukaku, Connectors } from 'shoukaku';
 import { initConsoleRingBuffer, attachRuntimeDiagnosticsHooks } from './src/utils/pteroRuntime.js';
@@ -306,80 +307,90 @@ function pushDivider(comps) {
     }
   }
 
-  function convertEmbedToCV2(embedData) {
+  function convertEmbedToCV2(rawEmbedData) {
+    const embedData = rawEmbedData && typeof rawEmbedData.toJSON === 'function' ? rawEmbedData.toJSON() : (rawEmbedData || {});
+    const isSafeUrl = (u) => typeof u === 'string' && /^(https?:\/\/|attachment:\/\/)/i.test(u.trim());
     const comps = [];
     
-    if (embedData.author) {
-      comps.push({ type: 10, content: `-# **• ${embedData.author.name}**` });
+    if (embedData.author?.name) {
+      comps.push({ type: 10, content: `-# **• ${String(embedData.author.name).slice(0, 256)}**` });
       pushDivider(comps);
     }
 
     if (embedData.title) {
-      comps.push({ type: 10, content: `## **${embedData.title}**` });
+      comps.push({ type: 10, content: `## **${String(embedData.title).slice(0, 256)}**` });
       pushDivider(comps);
     }
 
+    const thumbUrl = isSafeUrl(embedData.thumbnail?.url) ? embedData.thumbnail.url.trim() : null;
+
     if (embedData.description) {
-      const lines = embedData.description.split('\n');
+      const lines = String(embedData.description).split('\n');
       const formatted = lines.map(l => {
         if (!l.trim()) return l;
-        const clean = l.replace(/^-#\s*/, '').replace(/\*([^*]+)\*/g, '$1');
-        return `-# **${clean}**`;
+        const clean = l.replace(/^-#\s*/, '').trim();
+        if (!clean) return '';
+        return clean.includes('**') ? `-# ${clean}` : `-# **${clean}**`;
       }).join('\n');
 
-      if (embedData.thumbnail && embedData.thumbnail.url) {
+      if (thumbUrl) {
         comps.push({
           type: 9,
-          components: [{ type: 10, content: formatted.trim() || '\u200b' }],
+          components: [{ type: 10, content: formatted.trim().slice(0, 3900) || '\u200b' }],
           accessory: {
             type: 11,
-            media: { url: embedData.thumbnail.url }
+            media: { url: thumbUrl }
           }
         });
       } else {
-        comps.push({ type: 10, content: formatted.trim() || '\u200b' });
+        comps.push({ type: 10, content: formatted.trim().slice(0, 3900) || '\u200b' });
       }
       pushDivider(comps);
-    } else if (embedData.thumbnail && embedData.thumbnail.url) {
+    } else if (thumbUrl) {
+      while (comps.length > 0 && comps[comps.length - 1].type === 14) {
+        comps.pop();
+      }
       if (comps.length > 0 && comps[comps.length - 1].type === 10) {
         const last = comps.pop();
         comps.push({
           type: 9,
           components: [last],
-          accessory: { type: 11, media: { url: embedData.thumbnail.url } }
+          accessory: { type: 11, media: { url: thumbUrl } }
         });
         pushDivider(comps);
       }
     }
 
-    if (embedData.fields && embedData.fields.length > 0) {
+    if (Array.isArray(embedData.fields) && embedData.fields.length > 0) {
       let fieldText = '';
       let inlineBuf = [];
       for (const f of embedData.fields) {
-        const cleanVal = f.value.replace(/^-#\s*/gm, '').replace(/\*([^*]+)\*/g, '$1');
-        if (f.inline) {
-          inlineBuf.push(`**${f.name}:** ${cleanVal}`);
+        const fname = String(f?.name ?? 'Field').trim() || 'Field';
+        const cleanVal = String(f?.value ?? 'None').replace(/^-#\s*/gm, '').trim() || 'None';
+        if (f?.inline) {
+          inlineBuf.push(`**${fname}:** ${cleanVal}`);
         } else {
-          if (inlineBuf.length > 0) { fieldText += '-# **' + inlineBuf.join('  ·  ') + '**\n'; inlineBuf = []; }
-          fieldText += `\n-# **${f.name}**\n-# **${cleanVal.replace(/\n/g, '\n-# **')}**\n`;
+          if (inlineBuf.length > 0) { fieldText += '-# ' + inlineBuf.join('  ·  ') + '\n'; inlineBuf = []; }
+          const formattedLines = cleanVal.split('\n').map(line => line.trim() ? (line.includes('**') ? `-# ${line}` : `-# **${line}**`) : '').join('\n');
+          fieldText += `\n-# **${fname}**\n${formattedLines}\n`;
         }
       }
-      if (inlineBuf.length > 0) fieldText += '\n-# **' + inlineBuf.join('  ·  ') + '**\n';
+      if (inlineBuf.length > 0) fieldText += '\n-# ' + inlineBuf.join('  ·  ') + '\n';
       
       if (fieldText.trim()) {
-        comps.push({ type: 10, content: fieldText.trim() });
+        comps.push({ type: 10, content: fieldText.trim().slice(0, 3900) });
         pushDivider(comps);
       }
     }
 
-    if (embedData.image && embedData.image.url) {
-      comps.push({ type: 12, items: [{ media: { url: embedData.image.url } }] });
+    if (isSafeUrl(embedData.image?.url)) {
+      comps.push({ type: 12, items: [{ media: { url: embedData.image.url.trim() } }] });
       pushDivider(comps);
     }
 
     if (embedData.footer && embedData.footer.text) {
       const footerText = String(embedData.footer.text).replace(/^-#\s*/, '').replace(/\*([^*]+)\*/g, '$1');
-      if (footerText.trim()) comps.push({ type: 10, content: `-# **${footerText}**` });
+      if (footerText.trim()) comps.push({ type: 10, content: `-# **${footerText.slice(0, 1024)}**` });
     }
 
     // Remove any trailing divider at the bottom of the container
@@ -387,9 +398,12 @@ function pushDivider(comps) {
       comps.pop();
     }
 
+    if (comps.length === 0) {
+      comps.push({ type: 10, content: '-# \u200b' });
+    }
+
     // Pure borderless CV2 container (no accent_color)
-    const container = { type: 17, components: comps };
-    return container;
+    return { type: 17, components: comps };
   }
 
 function isContainer(c) {
@@ -508,6 +522,7 @@ function interceptPayload(body) {
       }
       stripAccentColors(target);
       stripAccentColors(body);
+      sanitizeCV2Payload(target);
       return true;
     }
       
@@ -554,6 +569,7 @@ function interceptPayload(body) {
       target.flags = (target.flags || 0) | 32768; // MessageFlags.IsComponentsV2
       stripAccentColors(target);
       stripAccentColors(body);
+      sanitizeCV2Payload(target);
       return true;
     }
 

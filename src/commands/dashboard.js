@@ -365,10 +365,13 @@ export async function buildDashboardConfigResponse(guild, client, actorUser = nu
   const modsMap = cfg.antinukeModules || {};
   const armedShields = isSecured ? ALL_ANTINUKE_MODULE_KEYS.filter(k => modsMap[k] !== false).length : 0;
 
+  const slMods = cfg.serverLogs?.modules || {};
+  const firstActiveModCh = Object.values(slMods).find(m => m?.enabled !== false && m?.channelId)?.channelId || null;
+  const resolvedSrvLogId = cfg.serverLogs?.defaultChannelId || firstActiveModCh;
   const [secLogStr, homeVcStr, srvLogStr, modmailStr, bdayStr] = await Promise.all([
     resolveChannelDisplay(guild, cfg.securityLogChannelId || cfg.logChannel),
     resolveChannelDisplay(guild, cfg.homeVcId),
-    resolveChannelDisplay(guild, cfg.serverLogs?.enabled ? cfg.serverLogs?.defaultChannelId : null),
+    resolveChannelDisplay(guild, (cfg.serverLogs?.enabled || firstActiveModCh) ? resolvedSrvLogId : null),
     resolveChannelDisplay(guild, cfg.modmailEnabled ? cfg.modmailChannelId : null),
     resolveChannelDisplay(guild, db.getBirthdayConfig?.(guild.id)?.channelId || null)
   ]);

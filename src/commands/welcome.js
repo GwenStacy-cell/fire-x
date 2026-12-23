@@ -429,17 +429,18 @@ export async function sendLeaveMessage(member) {
 // ============================================================
 // MANAGER UI
 // ============================================================
-export function getManagerPanel(guildId, type) {
+export function getManagerPanel(guildId, type, guild = null) {
   const isWelcome = type === 'welcome';
   const cfg = (isWelcome ? db.getWelcomeConfig(guildId) : db.getLeaveConfig(guildId)) || {};
   const label = isWelcome ? 'Welcome' : 'Leave';
   const prefix = isWelcome ? 'welcmgr_' : 'leavmgr_';
+  const resolvedGuild = guild || global?.client?.guilds?.cache?.get?.(guildId) || guildId;
 
   const replyData = cv2.info(
     `${label} Manager`,
     `-# **• Manage settings for your server's ${label.toLowerCase()} messages.**\n\n` +
     `-# **__Current Configuration:__**\n` +
-    `-# ${BULLET_EMOJI} **Channel:** ${cfg.channelId ? `<#${cfg.channelId}>` : '`Not Set`'}\n` +
+    `-# ${BULLET_EMOJI} **Channel:** ${cfg.channelId ? formatChannelLink(cfg.channelId, resolvedGuild) : '`Not Set`'}\n` +
     `-# ${BULLET_EMOJI} **Status:** ${cfg.enabled ? '`Enabled`' : '`Disabled`'}\n` +
     `-# ${BULLET_EMOJI} **Top Text:** ${cfg.message ? `\`${cfg.message.slice(0, 40)}...\`` : '`Not Set`'}\n` +
     `-# ${BULLET_EMOJI} **Author:** ${cfg.from ? `\`${cfg.from.slice(0, 30)}...\`` : '`Not Set`'}\n` +

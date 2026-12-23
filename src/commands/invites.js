@@ -1,6 +1,8 @@
 import { PermissionFlagsBits, ChannelType } from 'discord.js';
 import db from '../database.js';
 import cv2 from '../cv2.js';
+import { BULLET_EMOJI, TICK_EMOJI, WARN_EMOJI, WRONG_EMOJI } from '../utils/emojis.js';
+import { formatChannelLink } from '../utils/helpers.js';
 
 export const commands = [
   {
@@ -13,16 +15,23 @@ export const commands = [
         name: 'channel',
         description: 'The channel to send invite logs to (leave blank to auto-create)',
         type: 7, // Channel
-        channel_types: [ChannelType.GuildText],
+        channel_types: [ChannelType.GuildText, ChannelType.GuildAnnouncement],
         required: false
       }
     ],
     executePrefix: async (message, args) => {
-      let targetChannel = null;
-      if (args[0]) {
-        targetChannel = message.guild.channels.cache.get(args[0].replace(/[<#>]/g, ''));
+      let targetChannel = message.mentions.channels.first() || null;
+      if (!targetChannel && args[0]) {
+        const rawId = args[0].replace(/[^0-9]/g, '');
+        if (/^\d{15,22}$/.test(rawId)) {
+          targetChannel = message.guild.channels.cache.get(rawId) ||
+            await message.guild.channels.fetch(rawId).catch(() => null);
+        }
+        if (!targetChannel || !targetChannel.isTextBased()) {
+          return message.reply(cv2.warn(`Invalid Channel | ${WARN_EMOJI}`, 'Please mention a valid text channel or pass its channel ID (or leave blank to auto-create).'));
+        }
       }
-      await setupInviteTracker(message.guild, message.channel, message.member, null, targetChannel);
+      await setupInviteTracker(message.guild, message.channel, message.member, null, targetChannel, message);
     },
     executeSlash: async (interaction) => {
       const targetChannel = interaction.options.getChannel('channel');
@@ -35,17 +44,25 @@ export const commands = [
     permissions: [PermissionFlagsBits.Administrator],
     aliases: ['disableinvites', 'inviteoff'],
     executePrefix: async (message) => {
-      db.updateGuildConfig(message.guild.id, { inviteChannelId: null });
-      return message.reply(cv2.success('Invite Tracker Disabled', 'Invite tracking has been turned off.'));
+      const cfg = db.getGuildConfig(message.guild.id);
+      const sl = cfg.serverLogs || { enabled: false, defaultChannelId: null, categoryId: null, modules: {} };
+      if (!sl.modules) sl.modules = {};
+      sl.modules.invites = { enabled: false, channelId: null };
+      db.updateGuildConfig(message.guild.id, { inviteChannelId: null, serverLogs: sl });
+      return message.reply(cv2.success(`Invite Tracker Disabled | ${TICK_EMOJI}`, 'Invite tracking and invite event logs have been turned off.'));
     },
     executeSlash: async (interaction) => {
-      db.updateGuildConfig(interaction.guild.id, { inviteChannelId: null });
-      return interaction.reply(cv2.success('Invite Tracker Disabled', 'Invite tracking has been turned off.'));
+      const cfg = db.getGuildConfig(interaction.guild.id);
+      const sl = cfg.serverLogs || { enabled: false, defaultChannelId: null, categoryId: null, modules: {} };
+      if (!sl.modules) sl.modules = {};
+      sl.modules.invites = { enabled: false, channelId: null };
+      db.updateGuildConfig(interaction.guild.id, { inviteChannelId: null, serverLogs: sl });
+      return interaction.reply(cv2.success(`Invite Tracker Disabled | ${TICK_EMOJI}`, 'Invite tracking and invite event logs have been turned off.'));
     }
   }
 ];
 
-async function setupInviteTracker(guild, replyChannel, member, interaction = null, targetChannel = null) {
+async function setupInviteTracker(guild, replyChannel, member, interaction = null, targetChannel = null, sourceMessage = null) {
   const reply = async (msg) => {
     if (interaction) {
       if (interaction.deferred || interaction.replied) {
@@ -53,6 +70,8 @@ async function setupInviteTracker(guild, replyChannel, member, interaction = nul
       } else {
         await interaction.reply(msg);
       }
+    } else if (sourceMessage) {
+      await sourceMessage.reply(msg);
     } else {
       await replyChannel.send(msg);
     }
@@ -60,47 +79,71 @@ async function setupInviteTracker(guild, replyChannel, member, interaction = nul
 
   try {
     let inviteChannel = targetChannel;
-    
-    if (!inviteChannel || inviteChannel.type !== ChannelType.GuildText) {
-      const cfg = db.getGuildConfig(guild.id);
-      if (cfg?.inviteChannelId) {
-        inviteChannel = guild.channels.cache.get(cfg.inviteChannelId) || await guild.channels.fetch(cfg.inviteChannelId).catch(() => null);
+    const cfg = db.getGuildConfig(guild.id);
+
+    if (!inviteChannel || !inviteChannel.isTextBased()) {
+      const boundId = cfg?.inviteChannelId || cfg?.serverLogs?.modules?.invites?.channelId;
+      if (boundId) {
+        inviteChannel = guild.channels.cache.get(boundId) || await guild.channels.fetch(boundId).catch(() => null);
       }
       if (!inviteChannel) {
-        inviteChannel = guild.channels.cache.find(c => c.name === 'invite-logs' && c.type === ChannelType.GuildText);
-      }
-      if (!inviteChannel) {
+        const parentCat = cfg?.serverLogs?.categoryId
+          ? (guild.channels.cache.get(cfg.serverLogs.categoryId) || await guild.channels.fetch(cfg.serverLogs.categoryId).catch(() => null))
+          : null;
+        const botId = guild.client?.user?.id;
         inviteChannel = await guild.channels.create({
           name: 'invite-logs',
           type: ChannelType.GuildText,
+          ...(parentCat?.type === ChannelType.GuildCategory ? { parent: parentCat.id } : {}),
           permissionOverwrites: [
             {
               id: guild.roles.everyone.id,
-              deny: [PermissionFlagsBits.SendMessages],
-              allow: [PermissionFlagsBits.ViewChannel]
+              deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages]
             },
-            {
-              id: guild.client.user.id,
-              allow: [PermissionFlagsBits.SendMessages, PermissionFlagsBits.ViewChannel, PermissionFlagsBits.EmbedLinks]
-            }
+            ...(botId ? [{
+              id: botId,
+              allow: [
+                PermissionFlagsBits.SendMessages,
+                PermissionFlagsBits.ViewChannel,
+                PermissionFlagsBits.EmbedLinks,
+                PermissionFlagsBits.AttachFiles,
+                PermissionFlagsBits.ReadMessageHistory
+              ]
+            }] : [])
           ],
           reason: 'Setup Invite Tracking'
         });
       }
     }
 
-    db.updateGuildConfig(guild.id, { inviteChannelId: inviteChannel.id });
+    const sl = cfg.serverLogs || { enabled: false, defaultChannelId: null, categoryId: null, modules: {} };
+    if (!sl.modules) sl.modules = {};
+    sl.modules.invites = { enabled: true, channelId: inviteChannel.id };
+    sl.enabled = true;
+    db.updateGuildConfig(guild.id, { inviteChannelId: inviteChannel.id, serverLogs: sl });
+
+    // Warm invite cache immediately so very first member join after setup detects who invited them
+    if (guild.invites?.fetch) {
+      const invs = await guild.invites.fetch().catch(() => null);
+      if (invs && guild.client) {
+        if (!guild.client.invites) guild.client.invites = new Map();
+        guild.client.invites.set(guild.id, new Map(invs.map(i => [i.code, i.uses])));
+      }
+    }
 
     await reply(
       cv2.success(
-        'Invite Tracker Setup Complete',
-        `Invite tracking has been enabled!\n\n<a:61589pinkglock:1451707353450676265> **Logs Channel:** ${inviteChannel}\n<a:61589pinkglock:1451707353450676265> **Status:** Active & Listening\n\nThe bot will now carefully monitor every join and detect exactly who invited them, posting an aesthetic log in the designated channel.`
+        `Invite Tracker Setup Complete | ${TICK_EMOJI}`,
+        `Invite tracking has been enabled and synced with Server Logs!\n\n` +
+        `> ${BULLET_EMOJI} **Logs Channel:** ${formatChannelLink(inviteChannel, guild)}\n` +
+        `> ${BULLET_EMOJI} **Status:** \`Active & Listening\`\n\n` +
+        `Athena will now monitor joins, invite creations, and invite deletions in this channel.`
       )
     );
   } catch (err) {
     console.error('Error setting up invite tracker:', err);
     await reply(
-      cv2.danger('<:off:1533844858983157851> Failed', 'I lack permissions to create the channel or modify server settings.')
+      cv2.danger(`Failed | ${WRONG_EMOJI}`, 'I lack permissions to create the channel or modify server settings.')
     );
   }
 }

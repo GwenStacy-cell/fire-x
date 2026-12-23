@@ -3,7 +3,7 @@ import { getRecentAuditEntry, sharedFetchAuditLogs, isGuildUnderAttack } from '.
 import db from '../database.js';
 import statsDB from '../statsDB.js';
 import { sendLeaveMessage } from '../commands/welcome.js';
-import { logServerEvent, isServerLogModuleEnabled } from '../utils/serverLogger.js';
+import { logServerEvent, isServerLogModuleEnabled, resolveServerLogChannelId } from '../utils/serverLogger.js';
 import embed from '../embed.js';
 import { getSafeUserAvatar, getSafeGuildIcon, formatUserLink } from '../utils/helpers.js';
 
@@ -39,19 +39,21 @@ export default {
         const leaveLogOn = isServerLogModuleEnabled(guild.id, 'leaves');
         if (!kickLogOn && !leaveLogOn) return;
 
-        let ring = getRecentAuditEntry(guild.id, AuditLogEvent.MemberKick, member.id);
-        if (!ring || ring.targetId !== member.id) {
+        let kickRing = getRecentAuditEntry(guild.id, AuditLogEvent.MemberKick, member.id);
+        let banRing = getRecentAuditEntry(guild.id, AuditLogEvent.MemberBanAdd, member.id);
+        if ((!kickRing || kickRing.targetId !== member.id) && (!banRing || banRing.targetId !== member.id)) {
           await new Promise(r => setTimeout(r, 900));
-          ring = getRecentAuditEntry(guild.id, AuditLogEvent.MemberKick, member.id);
+          kickRing = getRecentAuditEntry(guild.id, AuditLogEvent.MemberKick, member.id);
+          banRing = getRecentAuditEntry(guild.id, AuditLogEvent.MemberBanAdd, member.id);
         }
 
         // Bounded REST fallback if Gateway audit packet arrived late and guild is not under attack
-        if ((!ring || ring.targetId !== member.id) && kickLogOn && !isGuildUnderAttack(guild.id) && guild.members?.me?.permissions?.has?.(PermissionFlagsBits.ViewAuditLog)) {
+        if ((!kickRing || kickRing.targetId !== member.id) && (!banRing || banRing.targetId !== member.id) && kickLogOn && !isGuildUnderAttack(guild.id) && guild.members?.me?.permissions?.has?.(PermissionFlagsBits.ViewAuditLog)) {
           const auditData = await sharedFetchAuditLogs(guild.id, guild.client?.token, AuditLogEvent.MemberKick, 3).catch(() => null);
           const entry = auditData?.audit_log_entries?.find(e => e.target_id === member.id && (Date.now() - (Number(BigInt(e.id) >> 22n) + 1420070400000) < 12_000));
           if (entry?.user_id) {
             const u = auditData?.users?.find(usr => usr.id === entry.user_id);
-            ring = {
+            kickRing = {
               targetId: entry.target_id,
               executor: u || { id: entry.user_id, username: `User (${entry.user_id})` },
               reason: entry.reason || null
@@ -59,10 +61,22 @@ export default {
           }
         }
 
-        const isKick = Boolean(ring && ring.targetId === member.id);
+        const isKick = Boolean(kickRing && kickRing.targetId === member.id);
+        const isBan = !isKick && Boolean(banRing && banRing.targetId === member.id);
         if (isKick && !kickLogOn) return;
         if (!isKick && !leaveLogOn) return;
 
+        // Avoid posting a duplicate "Member Left" in the exact same channel that already received "Member Banned"
+        if (isBan) {
+          const latestCfg = db.getGuildConfig(guild.id);
+          const banTargetCh = resolveServerLogChannelId(latestCfg, 'bans');
+          const leaveTargetCh = resolveServerLogChannelId(latestCfg, 'leaves');
+          if (banTargetCh && leaveTargetCh && banTargetCh === leaveTargetCh) {
+            return;
+          }
+        }
+
+        const ring = isKick ? kickRing : (isBan ? banRing : null);
         const executor = ring?.executor ? `${formatUserLink(ring.executor, guild)} (\`${ring.executor.id}\`)` : 'Unknown (Native/Other Bot)';
         const reason = ring?.reason || 'No reason provided';
 
@@ -78,8 +92,9 @@ export default {
           });
           await logServerEvent(guild, 'kicks', kickEmbed);
         } else {
+          const banNote = isBan ? `\n> **Departure:** Banned by ${executor}\n> **Reason:** ${reason}` : '';
           const leaveEmbed = embed.build({
-            description: `__**Member Left |**__ <a:uptime:1552608831060844575>\n> **User:** ${userLink} (\`${member.id}\`)`,
+            description: `__**Member Left |**__ <a:uptime:1552608831060844575>\n> **User:** ${userLink} (\`${member.id}\`)${banNote}`,
             color: '#2b2d31',
             thumbnail: avatarUrl
           });

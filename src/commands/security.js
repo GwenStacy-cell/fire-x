@@ -7872,10 +7872,15 @@ export async function handleAutoFixHealthVectors(guild, moderator) {
     await setupHoneypot(guild, moderator, hp.punishment || 'ban').catch(() => null);
   }
 
-  if (!config.securityLogChannelId) {
+  const existingSecId = config.securityLogChannelId || config.logChannel;
+  let existingSecChannel = existingSecId && /^\d{15,22}$/.test(String(existingSecId).trim())
+    ? (guild.channels.cache.get(existingSecId) || await guild.channels.fetch(existingSecId).catch(() => null))
+    : null;
+  if (!existingSecChannel) {
     try {
+      const botId = guild.client?.user?.id;
       const logCh = await guild.channels.create({
-        name: '🛡️・athena-security-logs',
+        name: 'security-logs',
         type: ChannelType.GuildText,
         topic: 'Athena Prime High-Assurance Telemetry & Security Logs',
         permissionOverwrites: [
@@ -7883,14 +7888,24 @@ export async function handleAutoFixHealthVectors(guild, moderator) {
             id: guild.id,
             deny: [PermissionFlagsBits.ViewChannel]
           },
-          {
-            id: guild.client.user.id,
-            allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks]
-          }
+          ...(botId ? [{
+            id: botId,
+            allow: [
+              PermissionFlagsBits.ViewChannel,
+              PermissionFlagsBits.SendMessages,
+              PermissionFlagsBits.EmbedLinks,
+              PermissionFlagsBits.AttachFiles,
+              PermissionFlagsBits.ReadMessageHistory
+            ]
+          }] : [])
         ]
       });
       updates.securityLogChannelId = logCh.id;
+      updates.logChannel = logCh.id;
     } catch {}
+  } else if (config.securityLogChannelId !== existingSecChannel.id || config.logChannel !== existingSecChannel.id) {
+    updates.securityLogChannelId = existingSecChannel.id;
+    updates.logChannel = existingSecChannel.id;
   }
 
   if (Object.keys(updates).length > 0) {
@@ -8163,7 +8178,7 @@ export async function getSecurityMatrixHub(guild, moderator) {
                      `> ${BULLET_EMOJI} **Anti-GhostPing Sentry:** ${isGhostPingArmed ? '`ACTIVE & MONITORING`' : '`Disabled`'}\n` +
                      `> ${BULLET_EMOJI} **Quarantine Vault:** \`${qCount}\` isolated subject(s)\n` +
                      `> ${BULLET_EMOJI} **Join-Velocity Auto-Shield:** ${isRaidAutoShield ? '`ARMED`' : '`Disabled`'}\n` +
-                     `> ${BULLET_EMOJI} **Security Logs Sentry:** ${config.securityLogChannelId ? formatChannelLink(config.securityLogChannelId, guild) : '`Not Bound`'}`
+                     `> ${BULLET_EMOJI} **Security Logs Sentry:** ${(config.securityLogChannelId || config.logChannel) ? formatChannelLink(config.securityLogChannelId || config.logChannel, guild) : '`Not Bound`'}`
           },
           { type: 14, divider: true },
           new ActionRowBuilder().addComponents(selectMenu).toJSON(),

@@ -21,6 +21,12 @@ const ALL_SERVER_LOG_MODULES = [
   'channels', 'roles', 'voice', 'server', 'emojis', 'webhooks', 'invites'
 ];
 
+function cleanLogSnowflake(value) {
+  if (!value) return null;
+  const trimmed = String(value).trim();
+  return /^\d{15,22}$/.test(trimmed) ? trimmed : null;
+}
+
 function serializeSafeJson(obj) {
   try {
     return JSON.stringify(obj);
@@ -1070,6 +1076,46 @@ class Database {
           }
         }
       }
+
+      // Sanitize corrupted/non-snowflake channel IDs & synchronize split logging keys cleanly
+      const cleanSec = cleanLogSnowflake(cfg.securityLogChannelId);
+      const cleanLegLog = cleanLogSnowflake(cfg.logChannel);
+      const resolvedSecLog = cleanSec || cleanLegLog || null;
+      if (cfg.securityLogChannelId !== resolvedSecLog) { cfg.securityLogChannelId = resolvedSecLog; updated = true; }
+      if (cfg.logChannel !== resolvedSecLog) { cfg.logChannel = resolvedSecLog; updated = true; }
+
+      const cleanSlDefault = cleanLogSnowflake(cfg.serverLogs.defaultChannelId);
+      if ((cfg.serverLogs.defaultChannelId || null) !== cleanSlDefault) {
+        cfg.serverLogs.defaultChannelId = cleanSlDefault;
+        updated = true;
+      }
+      const cleanSlCategory = cleanLogSnowflake(cfg.serverLogs.categoryId);
+      if ((cfg.serverLogs.categoryId || null) !== cleanSlCategory) {
+        cfg.serverLogs.categoryId = cleanSlCategory;
+        updated = true;
+      }
+      for (const modKey of ALL_SERVER_LOG_MODULES) {
+        const modObj = cfg.serverLogs.modules[modKey];
+        const cleanModCh = cleanLogSnowflake(modObj.channelId);
+        if ((modObj.channelId || null) !== cleanModCh) {
+          modObj.channelId = cleanModCh;
+          updated = true;
+        }
+      }
+
+      const cleanInvCh = cleanLogSnowflake(cfg.inviteChannelId) || cleanLogSnowflake(cfg.serverLogs.modules.invites?.channelId);
+      if ((cfg.inviteChannelId || null) !== cleanInvCh) { cfg.inviteChannelId = cleanInvCh; updated = true; }
+      if ((cfg.serverLogs.modules.invites.channelId || null) !== cleanInvCh) {
+        cfg.serverLogs.modules.invites.channelId = cleanInvCh;
+        updated = true;
+      }
+
+      const cleanVoiceCh = cleanLogSnowflake(cfg.voiceLogChannel) || cleanLogSnowflake(cfg.serverLogs.modules.voice?.channelId);
+      if ((cfg.voiceLogChannel || null) !== cleanVoiceCh) { cfg.voiceLogChannel = cleanVoiceCh; updated = true; }
+      if ((cfg.serverLogs.modules.voice.channelId || null) !== cleanVoiceCh) {
+        cfg.serverLogs.modules.voice.channelId = cleanVoiceCh;
+        updated = true;
+      }
       if (cfg.vcStatusEnabled === undefined) { cfg.vcStatusEnabled = true; updated = true; }
       if (cfg.customBotVcStatus === undefined) { cfg.customBotVcStatus = null; updated = true; }
       if (cfg.musicChannelId === undefined) { cfg.musicChannelId = null; updated = true; }
@@ -1157,6 +1203,82 @@ class Database {
       const single = restUpdates.aiChannelId ? String(restUpdates.aiChannelId) : null;
       restUpdates.aiChannelId = single;
       restUpdates.aiChannelIds = single ? [single] : [];
+    }
+
+    // Synchronize Security Log (securityLogChannelId <-> logChannel)
+    if (restUpdates.securityLogChannelId !== undefined && restUpdates.logChannel === undefined) {
+      const secId = cleanLogSnowflake(restUpdates.securityLogChannelId);
+      restUpdates.securityLogChannelId = secId;
+      restUpdates.logChannel = secId;
+    } else if (restUpdates.logChannel !== undefined && restUpdates.securityLogChannelId === undefined) {
+      const secId = cleanLogSnowflake(restUpdates.logChannel);
+      restUpdates.logChannel = secId;
+      restUpdates.securityLogChannelId = secId;
+    }
+
+    // Synchronize Invite & Voice log channels <-> ServerLogs module overrides bidirectionally
+    const hasExplicitSl = restUpdates.serverLogs !== undefined && typeof restUpdates.serverLogs === 'object' && restUpdates.serverLogs !== null;
+    if (hasExplicitSl) {
+      const prevSl = config.serverLogs || {};
+      const nextSl = {
+        ...prevSl,
+        ...restUpdates.serverLogs,
+        defaultChannelId: restUpdates.serverLogs.defaultChannelId !== undefined
+          ? cleanLogSnowflake(restUpdates.serverLogs.defaultChannelId)
+          : cleanLogSnowflake(prevSl.defaultChannelId),
+        categoryId: restUpdates.serverLogs.categoryId !== undefined
+          ? cleanLogSnowflake(restUpdates.serverLogs.categoryId)
+          : cleanLogSnowflake(prevSl.categoryId),
+        modules: { ...(prevSl.modules || {}), ...(restUpdates.serverLogs.modules || {}) }
+      };
+      restUpdates.serverLogs = nextSl;
+
+      if (restUpdates.inviteChannelId === undefined && restUpdates.serverLogs.modules?.invites !== undefined) {
+        const modInvCh = cleanLogSnowflake(nextSl.modules.invites?.channelId);
+        nextSl.modules.invites = { ...(prevSl.modules?.invites || { enabled: true }), ...nextSl.modules.invites, channelId: modInvCh };
+        restUpdates.inviteChannelId = modInvCh;
+      }
+      if (restUpdates.voiceLogChannel === undefined && restUpdates.serverLogs.modules?.voice !== undefined) {
+        const modVcCh = cleanLogSnowflake(nextSl.modules.voice?.channelId);
+        nextSl.modules.voice = { ...(prevSl.modules?.voice || { enabled: true }), ...nextSl.modules.voice, channelId: modVcCh };
+        restUpdates.voiceLogChannel = modVcCh;
+      }
+    }
+
+    if (restUpdates.inviteChannelId !== undefined) {
+      const invId = cleanLogSnowflake(restUpdates.inviteChannelId);
+      restUpdates.inviteChannelId = invId;
+      const baseSl = restUpdates.serverLogs || config.serverLogs || { enabled: false, defaultChannelId: null, categoryId: null, modules: {} };
+      restUpdates.serverLogs = {
+        ...baseSl,
+        ...(invId ? { enabled: true } : {}),
+        modules: {
+          ...(baseSl.modules || {}),
+          invites: {
+            ...(baseSl.modules?.invites || {}),
+            enabled: invId ? true : (baseSl.modules?.invites?.enabled !== false),
+            channelId: invId
+          }
+        }
+      };
+    }
+
+    if (restUpdates.voiceLogChannel !== undefined) {
+      const vcLogId = cleanLogSnowflake(restUpdates.voiceLogChannel);
+      restUpdates.voiceLogChannel = vcLogId;
+      const baseSl = restUpdates.serverLogs || config.serverLogs || { enabled: false, defaultChannelId: null, categoryId: null, modules: {} };
+      restUpdates.serverLogs = {
+        ...baseSl,
+        ...(vcLogId ? { enabled: true } : {}),
+        modules: {
+          ...(baseSl.modules || {}),
+          voice: {
+            ...(baseSl.modules?.voice || {}),
+            enabled: vcLogId ? true : (baseSl.modules?.voice?.enabled !== false),
+            channelId: vcLogId
+          }
+        }
+      };
     }
     if (restUpdates.whitelist !== undefined && typeof restUpdates.whitelist === 'object' && restUpdates.whitelist !== null && !Array.isArray(restUpdates.whitelist)) {
       restUpdates.whitelist = {

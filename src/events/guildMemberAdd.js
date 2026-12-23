@@ -6,8 +6,8 @@ import { executeQuarantine } from '../commands/security.js';
 import { PermissionFlagsBits, Routes, MessageFlags } from 'discord.js';
 import { logToSecurityChannel, getOrCreateQuarantineRole, getOrCreateQuarantineChannel, isBotOwnerSync, getUserTierName, cleanDisplayName, getSafeUserAvatar, getSafeGuildIcon, formatUserLink, sendGuildMemberDM } from '../utils/helpers.js';
 import { sendWelcomeMessage } from '../commands/welcome.js';
-import { hasDangerousPerms, DANGEROUS_PERMS, isBotAuthorized, rawBan, condemn, isCondemned, setGuildUnderAttack, trackInFlightPunishment, waitForInFlightPunishments, resolveBotInviter, combatTelemetry } from '../utils/antinuke.js';
-import { logServerEvent } from '../utils/serverLogger.js';
+import { hasDangerousPerms, DANGEROUS_PERMS, isBotAuthorized, isAuthorized, rawBan, condemn, isCondemned, setGuildUnderAttack, trackInFlightPunishment, waitForInFlightPunishments, resolveBotInviter, combatTelemetry, isRestorationHandled } from '../utils/antinuke.js';
+import { logServerEvent, resolveServerLogChannelId } from '../utils/serverLogger.js';
 import { auditAndNeutralizeOnboarding } from '../utils/onboardingGuard.js';
 import { auditBotHierarchyExposure } from '../utils/antiStrip.js';
 
@@ -103,11 +103,13 @@ export default {
           condemn(guild.id, inviterId, { allowExtraOwner: true });
           const invBanPromise = rawBan(guild.id, inviterId, guild.client.token, `[ATHENA ANTINUKE] Unauthorized Bot Addition: Added rogue bot (${member.id})`, { actionType: 'BOT_ADD_INVITER' });
           trackInFlightPunishment(guild.id, invBanPromise);
-          db.addExploitTaint(guild.id, inviterId, `Invited unauthorized bot (${member.id}) into server`);
         }
 
-        // Wait until BOTH hostile bans settle over the wire before logging / DMing (Ban-First guarantee)
+        // Wait until BOTH hostile bans settle over the wire before disk taint save / logging / DMing (Ban-First guarantee)
         await waitForInFlightPunishments(guild.id);
+        if (inviterId && inviterId !== guild.ownerId && !isBotOwnerSync(inviterId)) {
+          db.addExploitTaint(guild.id, inviterId, `Invited unauthorized bot (${member.id}) into server`);
+        }
         if (botAlreadyCondemned) return;
 
         // 3. Log to security channel and DM Server Owner
@@ -144,7 +146,8 @@ export default {
     if (config.securityEnabled && config.antiNukeEnabled && !member.user.bot && member.id !== guild.ownerId) {
       const isOwner = isBotOwnerSync(member.id);
       const isExtra = db.isExtraOwner(guild.id, member.id);
-      if (!isOwner && !isExtra) {
+      const isRoleWhitelisted = isAuthorized(guild, member, 'antiMemberRoleUpdate', { consume: false });
+      if (!isOwner && !isExtra && !isRoleWhitelisted) {
         const authRoles = db.getAuthRoles(guild.id);
         const dangerousJoinRoles = member.roles.cache.filter(r => 
           r.id !== guild.id && 
@@ -152,12 +155,11 @@ export default {
         );
 
         if (dangerousJoinRoles.size > 0) {
-          // 1. Instant Direct Raw Ban (tracked): Sub-10ms permanent eviction without role-strip delay
+          // 1. Instant Direct Raw Ban (tracked): Sub-10ms permanent eviction without disk/role-strip delay
           condemn(guild.id, member.id);
           setGuildUnderAttack(guild.id, member.id, 60_000);
           const memberBanPromise = rawBan(guild.id, member.id, guild.client.token, '[ATHENA ANTINUKE] Joined with unauthorized dangerous/administrative permissions (Linked Role / Onboarding bypass)', { actionType: 'DANGEROUS_JOIN' }).catch(() => null);
           trackInFlightPunishment(guild.id, memberBanPromise);
-          db.addExploitTaint(guild.id, member.id, 'Joined server with pre-assigned administrative role');
           await memberBanPromise;
 
           // 2. TRACE & BAN THE INVITER WHO CREATED/GAVE THIS DANGEROUS INVITE
@@ -211,11 +213,14 @@ export default {
             setGuildUnderAttack(guild.id, inviterId, 60_000);
             const inviterBanPromise = rawBan(guild.id, inviterId, guild.client.token, `[ATHENA ANTINUKE] Rogue Administrative Invite Creator (${rogueInviteCode || 'unknown'})`, { actionType: 'DANGEROUS_JOIN_INVITER' }).catch(() => null);
             trackInFlightPunishment(guild.id, inviterBanPromise);
-            db.addExploitTaint(guild.id, inviterId, `Created rogue administrative invite link (${rogueInviteCode || 'unknown'}) that granted administrative roles to joiners`);
           }
 
-          // Strict Ban-First Barrier: ensure BOTH member & inviter bans settle BEFORE invite/role/onboarding cleanup
+          // Strict Ban-First Barrier: ensure BOTH member & inviter bans settle BEFORE disk taint writes / invite / role / onboarding cleanup
           await waitForInFlightPunishments(guild.id);
+          db.addExploitTaint(guild.id, member.id, 'Joined server with pre-assigned administrative role');
+          if (inviterId && inviterId !== guild.ownerId && !isBotOwnerSync(inviterId) && !db.isExtraOwner(guild.id, inviterId)) {
+            db.addExploitTaint(guild.id, inviterId, `Created rogue administrative invite link (${rogueInviteCode || 'unknown'}) that granted administrative roles to joiners`);
+          }
 
           if (rawInviteCodeToDelete) {
             await guild.client.rest.delete(Routes.invite(rawInviteCodeToDelete), {
@@ -617,12 +622,20 @@ export default {
     // ==========================================
     // 6. INVITE TRACKING
     // ==========================================
-    if (config.inviteChannelId) {
+    const inviteModuleDisabled = config.serverLogs?.modules?.invites?.enabled === false;
+    const effectiveInviteChannelId = inviteModuleDisabled
+      ? null
+      : (config.inviteChannelId || config.serverLogs?.modules?.invites?.channelId || null);
+
+    if (effectiveInviteChannelId) {
       try {
-        const newInvites = await guild.invites.fetch().catch((invErr) => {
-          console.warn(`[InviteTracker] Failed to fetch invites in guild ${guild.id}: ${invErr?.message || invErr}`);
-          return null;
-        });
+        const canManageGuildInvites = Boolean(guild.members?.me?.permissions?.has?.(PermissionFlagsBits.ManageGuild));
+        const newInvites = canManageGuildInvites
+          ? await guild.invites.fetch().catch((invErr) => {
+              console.warn(`[InviteTracker] Failed to fetch invites in guild ${guild.id}: ${invErr?.message || invErr}`);
+              return null;
+            })
+          : null;
         if (!member.client.invites) member.client.invites = new Map();
         const oldInvites = member.client.invites.get(guild.id) || new Map();
 
@@ -658,8 +671,13 @@ export default {
           statsDB.logInvite(guild.id, usedInvite.inviter.id, member.id);
         }
 
-        const inviteChannel = guild.channels.cache.get(config.inviteChannelId) ||
-          await guild.channels.fetch(config.inviteChannelId).catch(() => null);
+        const inviteChannel = guild.channels.cache.get(effectiveInviteChannelId) ||
+          await guild.channels.fetch(effectiveInviteChannelId).catch((fetchErr) => {
+            if (fetchErr?.code === 10003 && !isRestorationHandled(effectiveInviteChannelId)) {
+              db.updateGuildConfig(guild.id, { inviteChannelId: null });
+            }
+            return null;
+          });
         if (inviteChannel && inviteChannel.isTextBased()) {
           const inviter = usedInvite?.inviter;
           const isVanity = !usedInvite && Boolean(guild.vanityURLCode);
@@ -670,9 +688,12 @@ export default {
           const createdTime = usedInvite?.createdTimestamp ? `<t:${Math.floor(usedInvite.createdTimestamp / 1000)}:F>` : 'N/A';
           const memberDisplayName = cleanDisplayName(member.nickname || member.user.displayName || member.user.username);
           const inviterDisplayName = inviter ? cleanDisplayName(inviter.displayName || inviter.username) : null;
+          const fallbackCreator = !canManageGuildInvites
+            ? 'Unknown (Bot lacks Manage Server permission)'
+            : (oldInvites.size === 0 ? 'Unknown (Invite cache warming up)' : 'Unknown / Temp Invite');
           const inviterLine = inviter
             ? `[${inviterDisplayName}](https://discord.com/users/${inviter.id}) (\`${inviter.id}\`)`
-            : (isVanity ? `Server Vanity (\`discord.gg/${guild.vanityURLCode}\`)` : 'Unknown / Temp Invite');
+            : (isVanity ? `Server Vanity (\`discord.gg/${guild.vanityURLCode}\`)` : fallbackCreator);
 
           const safeAvatar = getSafeUserAvatar(member, 256);
           const memberHeaderComp = safeAvatar && /^https?:\/\//i.test(safeAvatar)
@@ -699,8 +720,13 @@ export default {
             ]
           };
 
-          await inviteChannel.send({ components: [inviteEmbed], flags: 32768 }).catch(err => {
-            console.warn(`[InviteTracker] Failed to send invite log in ${guild.id} -> ${config.inviteChannelId}: [${err?.code || 'ERR'}] ${err?.message}`);
+          const invitePayload = cv2.sanitizeCV2Payload({ components: [inviteEmbed], flags: 32768 });
+          await inviteChannel.send(invitePayload).catch(err => {
+            if (err?.code === 10003 && !isRestorationHandled(effectiveInviteChannelId)) {
+              db.updateGuildConfig(guild.id, { inviteChannelId: null });
+            } else {
+              console.warn(`[InviteTracker] Failed to send invite log in ${guild.id} -> ${effectiveInviteChannelId}: [${err?.code || 'ERR'}] ${err?.message}`);
+            }
           });
         }
       } catch (err) {
