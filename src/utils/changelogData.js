@@ -16,6 +16,26 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '23 December 2026',
+    version: 'v4.1.47',
+    author: 'Dev Prince',
+    headline: 'Dashboard Hellenic Polish, Quick Hub, Collapsible Nav & YouTube Notifier Removal',
+    summary: 'Refined the WebLogin dashboard with obsidian-marble glass depth, Greek chamber breadcrumbs, tabular numeric readouts, collapsible sidebar sections, recent quick-jump chips, a one-click Overview Quick Setup Deck, clickable Sync Matrix rows, / & Esc keyboard ergonomics, and removed the deprecated YouTube Notifier panel, API endpoints, and routes.',
+    whatsNew: [
+      '**One-Click Quick Setup & Jump Deck (`web/index.html`, `web/js/app.js`)**: Added `#ovQuickHub` in Overview with live status pills (`ARMED`, `SET`, `LIVE`, `24/7`, bound counts) jumping directly to AutoMod & Honeypot, Whitelists & Extra Owners, Welcome & Leave, Server & Voice Logs, Voice/JTC, and Server Manager (`!smgr`).',
+      '**Collapsible Greek Sidebar & Recent Chips (`web/index.html`, `web/js/app.js`, `web/css/custom.css`)**: Grouped tabs under collapsible `Α Platform`, `Σ Enforcement Matrix`, `Ω Server & Voice`, `Φ Community & Logs`, and `Δ System Archives` headers (persisted in `localStorage`, auto-expanding during search/navigation), prioritized Logs/Welcome/Tickets at the top of Community, and added a `Recent` 3-chip quick-jump strip.',
+      '**Top-Bar Greek Chamber Breadcrumb (`web/index.html`, `web/js/app.js`)**: Shows the active chamber glyph and panel name alongside a one-click Back-to-Overview button when deep inside settings.'
+    ],
+    improvements: [
+      '**Hellenic Obsidian-Marble Visual Polish (`web/css/custom.css`)**: Added frosted glass elevation, subtle diagonal marble veining on `dark`/`olympus`, zero-jitter `tabular-nums` on telemetry counters, active rings for all 8 Pantheon themes, crisp `:focus-visible` outlines, smooth view entry motion, and a sidebar scroll fade mask.',
+      '**Faster Keyboard & Search Ergonomics (`web/index.html`, `web/js/app.js`)**: Added inline clear (`×`) buttons on sidebar filter, shield search, and Quick-Find; pressing `/` anywhere outside inputs launches Quick-Find; `Escape` closes all modals and the mobile drawer; Sync Matrix rows in Docs now navigate straight to their matching panel.'
+    ],
+    fixes: [
+      '**Removed YouTube Notifier from Dashboard (`src/web/server.js`, `src/web/api.js`, `src/utils/commandDirectory.js`, `web/index.html`, `web/js/app.js`)**: Removed `/youtube` SPA route, `GET/POST /api/guilds/:guildId/settings/youtube` endpoints, `COMMAND_CONFIG_MAP.youtube` & catalog entries, sidebar tab, view section, and JS render/submit handlers.',
+      '**Updated Stale Hero Badge (`web/index.html`)**: Replaced `12-SOCKET TLS` with `16 TLS + 8 H2 MESH` to match the live engine.'
+    ]
+  },
+  {
+    date: '23 December 2026',
     version: 'v4.1.46',
     author: 'Dev Prince',
     headline: 'Legacy Guild Config Auto-Healing & Staggered Startup Recovery',

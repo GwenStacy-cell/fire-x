@@ -156,145 +156,192 @@
       </div>
 
       <!-- Primary Navigation -->
-      <nav class="flex-1 px-2.5 py-3 overflow-y-auto space-y-1">
-        <div class="px-1 pb-2 sticky top-0 z-10 bg-surface-container-lowest/95 backdrop-blur-sm">
+      <nav class="flex-1 px-2.5 py-3 overflow-y-auto space-y-1.5">
+        <div class="px-1 pb-1.5 sticky top-0 z-10 bg-surface-container-lowest/95 backdrop-blur-sm space-y-2">
           <div class="relative">
             <span class="material-symbols-outlined text-[15px] text-outline absolute left-2.5 top-2 pointer-events-none">search</span>
-            <input id="sidebarNavFilter" type="text" placeholder="Filter tabs or configs (Ctrl+K)..." class="w-full bg-surface-container border border-outline-variant/30 rounded-lg pl-8 pr-2.5 py-1.5 font-mono text-[11px] text-on-surface outline-none focus:border-primary-container" />
+            <input id="sidebarNavFilter" type="text" placeholder="Filter tabs or configs (/)..." class="w-full bg-surface-container border border-outline-variant/30 rounded-lg pl-8 pr-7 py-1.5 font-mono text-[11px] text-on-surface outline-none focus:border-primary-container" />
+            <button id="sidebarNavClearBtn" type="button" class="search-clear-btn hidden" aria-label="Clear sidebar filter" title="Clear">×</button>
+          </div>
+          <div id="sidebarRecentBar" class="hidden flex items-center gap-1 overflow-x-auto pb-0.5">
+            <span class="font-mono text-[9px] text-outline uppercase tracking-widest shrink-0 mr-0.5">Recent</span>
+            <div id="sidebarRecentChips" class="flex items-center gap-1 min-w-0"></div>
           </div>
         </div>
-        <div class="px-3 pb-1 font-mono text-[10px] text-outline uppercase tracking-widest">Platform</div>
-        <button data-nav="showcase" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-          <span class="material-symbols-outlined text-[18px] text-cyan-400">verified_user</span>
-          <span>Showcase &amp; Auth</span>
-        </button>
-        <button data-nav="commands" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-          <span class="material-symbols-outlined text-[18px] text-sky-400">apps</span>
-          <span>Command Armory</span>
-          <span class="ml-auto px-1.5 py-0.5 rounded bg-primary-container/15 text-primary-container font-mono text-[9px] font-bold">ALL</span>
-        </button>
 
-        <div id="dashNavGroup" class="hidden pt-3 space-y-1">
-          <div class="px-3 pb-1 font-mono text-[10px] text-outline uppercase tracking-widest">Enforcement Matrix</div>
-          <button data-nav="overview" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-cyan-400">dashboard</span>
-            <span>Overview &amp; 2FA Gate</span>
+        <div class="nav-group-wrap" data-nav-group="platform">
+          <button type="button" class="nav-group-toggle" data-nav-group-toggle="platform" aria-expanded="true">
+            <span class="nav-group-glyph">Α</span>
+            <span>Platform</span>
+            <span class="nav-group-rule"></span>
+            <span class="material-symbols-outlined nav-group-chevron">expand_more</span>
           </button>
-          <button data-nav="access" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-emerald-400">admin_panel_settings</span>
-            <span>Whitelists &amp; Access</span>
-          </button>
-          <button data-nav="sectrack" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-violet-400">radar</span>
-            <span>Live Telemetry !sectrack</span>
-          </button>
-          <button data-nav="controls" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-amber-400">tune</span>
-            <span>Extra Controls &amp; Backups</span>
-          </button>
-          <button data-nav="incidents" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-rose-400">crisis_alert</span>
-            <span>Incident Inspector</span>
-          </button>
+          <div class="nav-group-items space-y-0.5 pt-0.5">
+            <button data-nav="showcase" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+              <span class="material-symbols-outlined text-[18px] text-cyan-400">verified_user</span>
+              <span>Showcase &amp; Auth</span>
+            </button>
+            <button data-nav="commands" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+              <span class="material-symbols-outlined text-[18px] text-sky-400">apps</span>
+              <span>Command Armory</span>
+              <span class="ml-auto px-1.5 py-0.5 rounded bg-primary-container/15 text-primary-container font-mono text-[9px] font-bold">ALL</span>
+            </button>
+          </div>
+        </div>
 
-          <div class="pt-3 px-3 pb-1 font-mono text-[10px] text-outline uppercase tracking-widest">Server &amp; Voice</div>
-          <button data-nav="general" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-cyan-400">settings_applications</span>
-            <span>General &amp; Bot Config</span>
-          </button>
-          <button data-nav="servermanager" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-amber-400">domain</span>
-            <span>Server Manager (!smgr)</span>
-          </button>
-          <button data-nav="jtc" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-emerald-400">headset_mic</span>
-            <span>Join to Create &amp; Voice</span>
-          </button>
-          <button data-nav="triggers" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-pink-400">bolt</span>
-            <span>Auto Triggers &amp; Replies</span>
-          </button>
+        <div id="dashNavGroup" class="hidden pt-2 space-y-2">
+          <div class="nav-group-wrap" data-nav-group="enforcement">
+            <button type="button" class="nav-group-toggle" data-nav-group-toggle="enforcement" aria-expanded="true">
+              <span class="nav-group-glyph">Σ</span>
+              <span>Enforcement Matrix</span>
+              <span class="nav-group-rule"></span>
+              <span class="material-symbols-outlined nav-group-chevron">expand_more</span>
+            </button>
+            <div class="nav-group-items space-y-0.5 pt-0.5">
+              <button data-nav="overview" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-cyan-400">dashboard</span>
+                <span>Overview &amp; 2FA Gate</span>
+              </button>
+              <button data-nav="access" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-emerald-400">admin_panel_settings</span>
+                <span>Whitelists &amp; Access</span>
+              </button>
+              <button data-nav="sectrack" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-violet-400">radar</span>
+                <span>Live Telemetry !sectrack</span>
+              </button>
+              <button data-nav="controls" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-amber-400">tune</span>
+                <span>AutoMod, Traps &amp; Backups</span>
+              </button>
+              <button data-nav="incidents" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-rose-400">crisis_alert</span>
+                <span>Incident Inspector</span>
+              </button>
+            </div>
+          </div>
 
-          <div class="pt-3 px-3 pb-1 font-mono text-[10px] text-outline uppercase tracking-widest">Community Features</div>
-          <button data-nav="tickets" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-amber-400">confirmation_number</span>
-            <span>Ticket Setup</span>
-          </button>
-          <button data-nav="welcome" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-pink-400">waving_hand</span>
-            <span>Welcome &amp; Leave</span>
-          </button>
-          <button data-nav="serverlogs" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-sky-400">manage_history</span>
-            <span>Server Logs</span>
-          </button>
-          <button data-nav="msgdeletelog" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-rose-400">delete_sweep</span>
-            <span>Message Delete Log</span>
-          </button>
-          <button data-nav="autorole" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-violet-400">manage_accounts</span>
-            <span>Auto Role &amp; Vanity</span>
-          </button>
-          <button data-nav="verify" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-emerald-400">verified_user</span>
-            <span>Verification Gate</span>
-          </button>
-          <button data-nav="counting" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-cyan-400">pin</span>
-            <span>Counting Channel</span>
-          </button>
-          <button data-nav="leveling" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-amber-400">trending_up</span>
-            <span>XP &amp; Leveling</span>
-          </button>
-          <button data-nav="reactionroles" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-pink-400">emoji_emotions</span>
-            <span>Reaction Roles</span>
-          </button>
-          <button data-nav="ccmds" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-violet-400">terminal</span>
-            <span>Custom Commands</span>
-          </button>
-          <button data-nav="youtube" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-rose-400">play_circle</span>
-            <span>YouTube Notifier</span>
-          </button>
-          <button data-nav="serverstats" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-sky-400">bar_chart</span>
-            <span>Server Stats</span>
-          </button>
-          <button data-nav="autoreact" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-emerald-400">add_reaction</span>
-            <span>Auto React</span>
-          </button>
-          <button data-nav="media" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-cyan-400">download</span>
-            <span>Media Downloader</span>
-          </button>
-          <button data-nav="quarantine" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-rose-400">security</span>
-            <span>Quarantine Setup</span>
-          </button>
-          <button data-nav="persona" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-violet-400">psychology</span>
-            <span>AI, Medical &amp; Persona</span>
-          </button>
-          <button data-nav="morning" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-amber-400">wb_sunny</span>
-            <span>Morning Dispatch</span>
-          </button>
-          <button data-nav="automations" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-cyan-400">auto_awesome</span>
-            <span>Stickies, AutoNick &amp; Feeds</span>
-            <span class="ml-auto px-1.5 py-0.5 rounded bg-secondary/15 text-secondary font-mono text-[9px] font-bold">PRO</span>
-          </button>
+          <div class="nav-group-wrap" data-nav-group="server">
+            <button type="button" class="nav-group-toggle" data-nav-group-toggle="server" aria-expanded="true">
+              <span class="nav-group-glyph">Ω</span>
+              <span>Server &amp; Voice</span>
+              <span class="nav-group-rule"></span>
+              <span class="material-symbols-outlined nav-group-chevron">expand_more</span>
+            </button>
+            <div class="nav-group-items space-y-0.5 pt-0.5">
+              <button data-nav="general" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-cyan-400">settings_applications</span>
+                <span>General &amp; Bot Config</span>
+              </button>
+              <button data-nav="servermanager" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-amber-400">domain</span>
+                <span>Server Manager (!smgr)</span>
+              </button>
+              <button data-nav="jtc" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-emerald-400">headset_mic</span>
+                <span>Join to Create &amp; Voice</span>
+              </button>
+              <button data-nav="triggers" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-pink-400">bolt</span>
+                <span>Auto Triggers &amp; Replies</span>
+              </button>
+            </div>
+          </div>
 
-          <div class="pt-3 px-3 pb-1 font-mono text-[10px] text-outline uppercase tracking-widest">System Archives</div>
-          <button data-nav="docs" class="nav-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
-            <span class="material-symbols-outlined text-[18px] text-primary-container">menu_book</span>
-            <span>Sync Matrix &amp; Docs</span>
-          </button>
+          <div class="nav-group-wrap" data-nav-group="community">
+            <button type="button" class="nav-group-toggle" data-nav-group-toggle="community" aria-expanded="true">
+              <span class="nav-group-glyph">Φ</span>
+              <span>Community &amp; Logs</span>
+              <span class="nav-group-rule"></span>
+              <span class="material-symbols-outlined nav-group-chevron">expand_more</span>
+            </button>
+            <div class="nav-group-items space-y-0.5 pt-0.5">
+              <button data-nav="welcome" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-pink-400">waving_hand</span>
+                <span>Welcome &amp; Leave</span>
+              </button>
+              <button data-nav="serverlogs" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-sky-400">manage_history</span>
+                <span>Server Logs</span>
+              </button>
+              <button data-nav="msgdeletelog" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-rose-400">delete_sweep</span>
+                <span>Message Delete Log</span>
+              </button>
+              <button data-nav="tickets" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-amber-400">confirmation_number</span>
+                <span>Ticket Setup</span>
+              </button>
+              <button data-nav="autorole" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-violet-400">manage_accounts</span>
+                <span>Auto Role &amp; Vanity</span>
+              </button>
+              <button data-nav="verify" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-emerald-400">verified_user</span>
+                <span>Verification Gate</span>
+              </button>
+              <button data-nav="quarantine" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-rose-400">security</span>
+                <span>Quarantine Setup</span>
+              </button>
+              <button data-nav="counting" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-cyan-400">pin</span>
+                <span>Counting Channel</span>
+              </button>
+              <button data-nav="leveling" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-amber-400">trending_up</span>
+                <span>XP &amp; Leveling</span>
+              </button>
+              <button data-nav="reactionroles" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-pink-400">emoji_emotions</span>
+                <span>Reaction Roles</span>
+              </button>
+              <button data-nav="ccmds" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-violet-400">terminal</span>
+                <span>Custom Commands</span>
+              </button>
+              <button data-nav="serverstats" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-sky-400">bar_chart</span>
+                <span>Server Stats</span>
+              </button>
+              <button data-nav="autoreact" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-emerald-400">add_reaction</span>
+                <span>Auto React</span>
+              </button>
+              <button data-nav="media" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-cyan-400">download</span>
+                <span>Media Downloader</span>
+              </button>
+              <button data-nav="persona" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-violet-400">psychology</span>
+                <span>AI, Medical &amp; Persona</span>
+              </button>
+              <button data-nav="morning" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-amber-400">wb_sunny</span>
+                <span>Morning Dispatch</span>
+              </button>
+              <button data-nav="automations" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-cyan-400">auto_awesome</span>
+                <span>Stickies, AutoNick &amp; Feeds</span>
+                <span class="ml-auto px-1.5 py-0.5 rounded bg-secondary/15 text-secondary font-mono text-[9px] font-bold">PRO</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="nav-group-wrap" data-nav-group="archives">
+            <button type="button" class="nav-group-toggle" data-nav-group-toggle="archives" aria-expanded="true">
+              <span class="nav-group-glyph">Δ</span>
+              <span>System Archives</span>
+              <span class="nav-group-rule"></span>
+              <span class="material-symbols-outlined nav-group-chevron">expand_more</span>
+            </button>
+            <div class="nav-group-items space-y-0.5 pt-0.5">
+              <button data-nav="docs" class="nav-link w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-all text-left">
+                <span class="material-symbols-outlined text-[18px] text-primary-container">menu_book</span>
+                <span>Sync Matrix &amp; Docs</span>
+              </button>
+            </div>
+          </div>
         </div>
 
         <!-- Bot Owner Exclusive Vault Navigation (Shown for Root Bot Owners or direct /owner link) -->
@@ -376,13 +423,22 @@
         </div>
 
         <!-- Desktop Live TLS + H2 Pill -->
-        <div class="hidden sm:flex items-center gap-2 font-mono text-xs bg-surface-container-low px-3 py-1.5 rounded-lg border border-outline-variant/20">
+        <div class="hidden xl:flex items-center gap-2 font-mono text-xs bg-surface-container-low px-3 py-1.5 rounded-lg border border-outline-variant/20">
           <span id="hdrTlsDot" class="w-2 h-2 rounded-full bg-secondary shadow-[0_0_8px_rgba(0,230,118,0.6)]"></span>
           <span id="hdrTlsText" class="text-on-surface font-medium">Raw TLS + H2 Pool</span>
           <span class="text-outline">|</span>
           <span id="hdrPingText" class="text-secondary font-medium">—ms</span>
-          <span class="text-outline hidden md:inline">|</span>
-          <span id="hdrVersionText" class="text-primary-container hidden md:inline">v4.1</span>
+          <span class="text-outline">|</span>
+          <span id="hdrVersionText" class="text-primary-container">v4.1</span>
+        </div>
+
+        <!-- Active Chamber Greek Breadcrumb Pill (Shows where you are + quick Home button) -->
+        <div id="hdrChamberPill" class="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg chamber-pill min-w-0 max-w-[260px]">
+          <button id="hdrBackOverviewBtn" type="button" class="hidden text-outline hover:text-primary-container transition-colors shrink-0" title="Back to Overview">
+            <span class="material-symbols-outlined text-[15px] block">arrow_back</span>
+          </button>
+          <span id="hdrChamberGlyph" class="font-greek text-xs font-bold text-primary-container shrink-0">Α</span>
+          <span id="hdrChamberTitle" class="font-mono text-[11px] font-semibold text-on-surface truncate">Showcase</span>
         </div>
 
         <!-- Active Shield Pill -->
@@ -548,7 +604,7 @@
                 <div class="flex flex-wrap items-center gap-2">
                   <div class="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1 rounded-full bg-surface-container-high border border-primary-container/25 max-w-full">
                     <span class="w-2 h-2 rounded-full bg-secondary-container animate-pulse shrink-0"></span>
-                    <span class="font-mono text-[10px] sm:text-[11px] text-primary-fixed tracking-wider uppercase truncate">ΑΘΗΝΑΙΩΝ • AEGIS OF ATHENA // DEFCON 1 12-SOCKET TLS</span>
+                    <span class="font-mono text-[10px] sm:text-[11px] text-primary-fixed tracking-wider uppercase truncate">ΑΘΗΝΑΙΩΝ • AEGIS OF ATHENA // DEFCON 1 16 TLS + 8 H2 MESH</span>
                   </div>
                   <div class="inline-flex items-center gap-1 p-0.5 rounded-full bg-surface-container-lowest/80 border border-outline-variant/30">
                     <button type="button" data-theme-pick="dark" class="realm-pill px-2.5 py-0.5 rounded-full border border-transparent font-mono text-[10px] font-bold uppercase tracking-wider text-on-surface-variant hover:text-on-surface">Cyber</button>
@@ -876,6 +932,18 @@
             </div>
           </div>
 
+          <!-- One-Click Sanctuary Quick Actions Deck -->
+          <div class="bg-surface-container-low rounded-xl p-4 sm:p-5 border border-outline-variant/20 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="font-greek text-xs font-bold text-primary-container">Π</span>
+                <span class="font-mono text-[11px] font-bold text-primary uppercase tracking-widest">Quick Setup &amp; Jump Deck</span>
+              </div>
+              <span class="font-mono text-[10px] text-outline">One click straight to the panels you use most</span>
+            </div>
+            <div id="ovQuickHub" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5"></div>
+          </div>
+
           <!-- Filter & Search Bar -->
           <div class="flex flex-col gap-3 bg-surface-container-low px-5 py-4 rounded-xl border border-outline-variant/20">
             <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -893,7 +961,8 @@
               </div>
               <div class="relative w-full lg:w-64 shrink-0">
                 <span class="material-symbols-outlined text-[15px] text-outline absolute left-2.5 top-2 pointer-events-none">search</span>
-                <input id="shieldSearchInput" type="text" placeholder="Filter 32 shields (e.g. vanity, ban)..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg pl-8 pr-2.5 py-1.5 font-mono text-[11px] text-on-surface outline-none focus:border-primary-container" />
+                <input id="shieldSearchInput" type="text" placeholder="Filter 32 shields (e.g. vanity, ban)..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg pl-8 pr-7 py-1.5 font-mono text-[11px] text-on-surface outline-none focus:border-primary-container" />
+                <button id="shieldSearchClearBtn" type="button" class="search-clear-btn hidden" aria-label="Clear shield search" title="Clear">×</button>
               </div>
             </div>
             <div class="flex flex-wrap gap-1 bg-surface-container-lowest p-1 rounded-lg">
@@ -2636,37 +2705,6 @@
         </section>
 
         <!-- =============================================================== -->
-        <!-- SECTION: YOUTUBE NOTIFIER                                       -->
-        <!-- =============================================================== -->
-        <section id="view-youtube" class="hidden space-y-6">
-          <div class="cmd-card cmd-accent-crimson rounded-2xl p-5 space-y-2">
-            <span class="font-mono text-[10px] text-rose-400 uppercase tracking-widest">UPLOAD FEED MONITOR</span>
-            <h2 class="text-xl font-semibold text-on-surface">YouTube Notifier</h2>
-            <p class="text-sm text-on-surface-variant">Supports <code class="font-mono bg-surface-container px-1 rounded">@handle</code>, <code class="font-mono bg-surface-container px-1 rounded">UC...</code> ID, or full YouTube channel URLs. Variables: <code class="font-mono bg-surface-container px-1 rounded">{title}</code>, <code class="font-mono bg-surface-container px-1 rounded">{url}</code>, <code class="font-mono bg-surface-container px-1 rounded">{channel}</code>.</p>
-          </div>
-          <div class="cmd-card cmd-accent-cyan rounded-xl p-5 space-y-4">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div class="sm:col-span-2">
-                <label class="block font-mono text-[10px] text-outline uppercase mb-1">YouTube Channel URL / Handle / ID</label>
-                <input id="ytUrl" type="text" placeholder="https://youtube.com/@ChannelName or UC..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
-              </div>
-              <div>
-                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Post To Channel</label>
-                <select id="ytChannel" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none"><option value="">— Loading —</option></select>
-                <input id="ytChannelId" type="text" placeholder="Or paste channel ID" class="w-full mt-1 bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
-              </div>
-              <div>
-                <label class="block font-mono text-[10px] text-outline uppercase mb-1">Custom Message</label>
-                <input id="ytMsg" type="text" placeholder="New upload: {title} — {url}" class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary-container" />
-              </div>
-            </div>
-            <div class="flex justify-end"><button id="ytAddBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-mono text-xs font-bold uppercase hover:bg-primary-fixed transition-colors">Add Notifier</button></div>
-            <div class="text-xs text-on-surface-variant font-mono uppercase tracking-widest mt-2">Active Notifiers</div>
-            <div id="ytList" class="space-y-2 anim-stagger"></div>
-          </div>
-        </section>
-
-        <!-- =============================================================== -->
         <!-- SECTION: SERVER STATS (AUTO-SETUP)                              -->
         <!-- =============================================================== -->
         <section id="view-serverstats" class="hidden space-y-6">
@@ -3700,11 +3738,12 @@
       <div class="p-3.5 border-b border-outline-variant/25 flex items-center gap-2.5 bg-surface-container">
         <span class="material-symbols-outlined text-primary-container text-[20px]">search</span>
         <input id="quickFindInput" type="text" placeholder="Jump to any config panel or command (e.g. vcprotect, sticky, prefix, autonick, logs, raid)..." class="flex-1 bg-transparent font-mono text-xs sm:text-sm text-on-surface outline-none" />
+        <button id="quickFindClearBtn" type="button" class="hidden px-1.5 py-0.5 rounded bg-surface-container-high font-mono text-[10px] text-outline hover:text-primary" title="Clear search">×</button>
         <button id="closeQuickFindBtn" type="button" class="px-2 py-1 rounded bg-surface-container-high font-mono text-[10px] text-on-surface-variant hover:text-primary">ESC</button>
       </div>
       <div id="quickFindResults" class="max-h-[60vh] overflow-y-auto p-3 space-y-2"></div>
       <div class="px-4 py-2 border-t border-outline-variant/20 bg-surface-container-lowest flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-outline">
-        <span>Tip: Searches all <span id="qfTotalCmdsHint">390+</span> commands, aliases &amp; dashboard settings</span>
+        <span>Tip: Press <kbd class="px-1 rounded bg-surface-container text-primary">/</kbd> or <kbd class="px-1 rounded bg-surface-container text-primary">Ctrl+K</kbd> anywhere • Searches <span id="qfTotalCmdsHint">390+</span> commands &amp; configs</span>
         <span>↑/↓ Navigate • Enter Open • Esc Close</span>
       </div>
     </div>

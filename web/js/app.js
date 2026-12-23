@@ -810,7 +810,6 @@
     reactionroles: 'reactionroles',
     ccmd: 'ccmds',
     customcommands: 'ccmds',
-    youtube: 'youtube',
     stats: 'serverstats',
     serverstats: 'serverstats',
     autoreact: 'autoreact',
@@ -1279,22 +1278,141 @@
     'overview', 'access', 'sectrack', 'controls', 'incidents',
     'general', 'servermanager', 'jtc', 'triggers',
     'tickets', 'welcome', 'serverlogs', 'msgdeletelog', 'autorole', 'verify',
-    'counting', 'leveling', 'reactionroles', 'ccmds', 'youtube', 'serverstats',
+    'counting', 'leveling', 'reactionroles', 'ccmds', 'serverstats',
     'autoreact', 'media', 'quarantine', 'persona', 'morning', 'automations', 'docs',
   ];
 
   const SETTINGS_VIEWS = new Set([
     'general', 'servermanager', 'jtc', 'triggers',
     'tickets', 'welcome', 'serverlogs', 'msgdeletelog', 'autorole', 'verify',
-    'counting', 'leveling', 'reactionroles', 'ccmds', 'youtube', 'serverstats',
+    'counting', 'leveling', 'reactionroles', 'ccmds', 'serverstats',
     'autoreact', 'media', 'quarantine', 'persona', 'morning', 'automations',
   ]);
+
+  const VIEW_META = {
+    showcase:      { label: 'Showcase & Auth',       short: 'Home',       glyph: 'Α', group: 'platform' },
+    commands:      { label: 'Command Armory',        short: 'Commands',   glyph: 'Α', group: 'platform' },
+    owner:         { label: 'Owner Sovereign Vault', short: 'Vault',      glyph: 'Κ', group: 'owner' },
+    overview:      { label: 'Overview & 2FA Gate',   short: 'Overview',   glyph: 'Σ', group: 'enforcement' },
+    access:        { label: 'Whitelists & Access',   short: 'Access',     glyph: 'Σ', group: 'enforcement' },
+    sectrack:      { label: 'Live Telemetry',        short: '!sectrack',  glyph: 'Σ', group: 'enforcement' },
+    controls:      { label: 'AutoMod & Traps',       short: 'AutoMod',    glyph: 'Σ', group: 'enforcement' },
+    incidents:     { label: 'Incident Inspector',    short: 'Incidents',  glyph: 'Σ', group: 'enforcement' },
+    general:       { label: 'General & Bot Config',  short: 'General',    glyph: 'Ω', group: 'server' },
+    servermanager: { label: 'Server Manager',        short: '!smgr',      glyph: 'Ω', group: 'server' },
+    jtc:           { label: 'Voice & Join-to-Create',short: 'Voice/JTC',  glyph: 'Ω', group: 'server' },
+    triggers:      { label: 'Auto Triggers',         short: 'Triggers',   glyph: 'Ω', group: 'server' },
+    welcome:       { label: 'Welcome & Leave',       short: 'Welcome',    glyph: 'Φ', group: 'community' },
+    serverlogs:    { label: 'Server Logs',           short: 'Logs',       glyph: 'Φ', group: 'community' },
+    msgdeletelog:  { label: 'Message Delete Log',    short: 'Del Logs',   glyph: 'Φ', group: 'community' },
+    tickets:       { label: 'Ticket Setup',          short: 'Tickets',    glyph: 'Φ', group: 'community' },
+    autorole:      { label: 'Auto Role & Vanity',    short: 'AutoRole',   glyph: 'Φ', group: 'community' },
+    verify:        { label: 'Verification Gate',     short: 'Verify',     glyph: 'Φ', group: 'community' },
+    quarantine:    { label: 'Quarantine Setup',      short: 'Quarantine', glyph: 'Φ', group: 'community' },
+    counting:      { label: 'Counting Channel',      short: 'Counting',   glyph: 'Φ', group: 'community' },
+    leveling:      { label: 'XP & Leveling',         short: 'Leveling',   glyph: 'Φ', group: 'community' },
+    reactionroles: { label: 'Reaction Roles',        short: 'ReactRoles', glyph: 'Φ', group: 'community' },
+    ccmds:         { label: 'Custom Commands',       short: 'CustomCmds', glyph: 'Φ', group: 'community' },
+    serverstats:   { label: 'Server Stats',          short: 'Stats',      glyph: 'Φ', group: 'community' },
+    autoreact:     { label: 'Auto React',            short: 'AutoReact',  glyph: 'Φ', group: 'community' },
+    media:         { label: 'Media Downloader',      short: 'Media DL',   glyph: 'Φ', group: 'community' },
+    persona:       { label: 'AI & Medical Hub',      short: 'AI/Med',     glyph: 'Φ', group: 'community' },
+    morning:       { label: 'Morning Dispatch',      short: 'Morning',    glyph: 'Φ', group: 'community' },
+    automations:   { label: 'Stickies & Feeds',      short: 'Feeds',      glyph: 'Φ', group: 'community' },
+    docs:          { label: 'Sync Matrix & Docs',    short: 'Sync Docs',  glyph: 'Δ', group: 'archives' },
+  };
+
+  function getCollapsedNavGroups() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('athena_nav_collapsed') || '[]');
+      return new Set(Array.isArray(parsed) ? parsed : []);
+    } catch { return new Set(); }
+  }
+
+  function saveCollapsedNavGroups(set) {
+    try { localStorage.setItem('athena_nav_collapsed', JSON.stringify([...set])); } catch { /* ignore */ }
+  }
+
+  function applyCollapsedNavGroups() {
+    const collapsed = getCollapsedNavGroups();
+    document.querySelectorAll('.nav-group-wrap[data-nav-group]').forEach((wrap) => {
+      const key = wrap.getAttribute('data-nav-group');
+      const isCol = collapsed.has(key);
+      wrap.classList.toggle('is-collapsed', isCol);
+      const toggle = wrap.querySelector('[data-nav-group-toggle]');
+      if (toggle) toggle.setAttribute('aria-expanded', isCol ? 'false' : 'true');
+    });
+  }
+
+  function expandNavGroup(groupKey) {
+    if (!groupKey) return;
+    const collapsed = getCollapsedNavGroups();
+    if (collapsed.delete(groupKey)) saveCollapsedNavGroups(collapsed);
+    const wrap = document.querySelector(`.nav-group-wrap[data-nav-group="${groupKey}"]`);
+    if (wrap) {
+      wrap.classList.remove('is-collapsed');
+      const toggle = wrap.querySelector('[data-nav-group-toggle]');
+      if (toggle) toggle.setAttribute('aria-expanded', 'true');
+    }
+  }
+
+  function recordRecentView(viewName) {
+    if (!state.authenticated || !viewName || viewName === 'showcase' || viewName === 'owner') return;
+    if (!VIEW_META[viewName]) return;
+    try {
+      let recents = JSON.parse(localStorage.getItem('athena_recent_views') || '[]');
+      if (!Array.isArray(recents)) recents = [];
+      recents = [viewName, ...recents.filter((v) => v !== viewName && VIEW_META[v])].slice(0, 3);
+      localStorage.setItem('athena_recent_views', JSON.stringify(recents));
+      renderRecentViewsBar(recents);
+    } catch { /* ignore */ }
+  }
+
+  function renderRecentViewsBar(recentsInput = null) {
+    const bar = $('sidebarRecentBar');
+    const chipsEl = $('sidebarRecentChips');
+    if (!bar || !chipsEl) return;
+    if (!state.authenticated) {
+      bar.classList.add('hidden');
+      return;
+    }
+    let recents = recentsInput;
+    if (!recents) {
+      try {
+        recents = JSON.parse(localStorage.getItem('athena_recent_views') || '[]');
+        if (!Array.isArray(recents)) recents = [];
+      } catch { recents = []; }
+    }
+    const valid = recents.filter((v) => VIEW_META[v] && v !== 'showcase' && v !== 'owner').slice(0, 3);
+    if (!valid.length) {
+      bar.classList.add('hidden');
+      return;
+    }
+    bar.classList.remove('hidden');
+    chipsEl.innerHTML = valid
+      .map((v) => {
+        const meta = VIEW_META[v];
+        const active = state.activeView === v;
+        return `<button type="button" data-recent-nav="${escHtml(v)}" class="recent-chip ${active ? 'border-primary-container/60 text-primary bg-primary-container/15' : ''}">${escHtml(meta.short)}</button>`;
+      })
+      .join('');
+    chipsEl.querySelectorAll('[data-recent-nav]').forEach((btn) => {
+      btn.addEventListener('click', () => setView(btn.getAttribute('data-recent-nav')));
+    });
+  }
 
   function setView(viewName, skipUrl = false) {
     let target = ALL_VIEWS.includes(viewName) ? viewName : 'showcase';
     const isPublic = target === 'showcase' || target === 'commands' || target === 'owner';
     if (!state.authenticated && !isPublic) target = 'showcase';
     state.activeView = target;
+
+    const meta = VIEW_META[target] || { label: target, short: target, glyph: 'Α', group: 'platform' };
+    setText('hdrChamberGlyph', meta.glyph);
+    setText('hdrChamberTitle', meta.label);
+    $('hdrBackOverviewBtn')?.classList.toggle('hidden', !state.authenticated || target === 'overview' || target === 'showcase');
+    if (meta.group) expandNavGroup(meta.group);
+    recordRecentView(target);
 
     ALL_VIEWS.forEach((v) => {
       const sec = $(`view-${v}`);
@@ -1469,7 +1587,6 @@
       ['lvMultRole', 'lvMultRoleId'],
       ['rrChannel', 'rrChannelId'],
       ['rrEntryRole', 'rrEntryRoleId'],
-      ['ytChannel', 'ytChannelId'],
       ['arctChannel', 'arctChannelId'],
       ['mdChannel', 'mdChannelId'],
       ['qtRole', 'qtRoleId'],
@@ -1751,12 +1868,112 @@
 
     renderSectrackView(g, tel);
     if (!isLite) {
+      renderQuickHub(d);
       renderShieldsMatrixGrid(shields);
       renderAccessView(d.access || {});
       renderControlsView(d.controls || {});
       renderIncidentsView(d.incidents || [], d.quarantined || []);
       renderSyncChannelsGrid(d.syncSummary || {});
+      renderRecentViewsBar();
     }
+  }
+
+  function renderQuickHub(d) {
+    const sync = d?.syncSummary || {};
+    const access = d?.access || {};
+    const ctl = d?.controls || {};
+    const wlTotal = Object.keys(access.whitelist?.users || {}).length + Object.keys(access.whitelist?.roles || {}).length;
+    const extraCount = (access.extraOwners || []).length;
+    const amArmed = Object.values(ctl.automod || {}).filter((v) => v === true).length;
+    const hpArmed = Boolean(ctl.honeypot?.armed);
+
+    const cards = [
+      {
+        view: 'controls',
+        icon: 'tune',
+        color: 'text-amber-400',
+        title: 'AutoMod & Honeypot',
+        sub: hpArmed ? `Trap armed • ${amArmed} filters on` : `${amArmed} filters active`,
+        badge: hpArmed ? 'ARMED' : amArmed ? 'ACTIVE' : 'OFF',
+        badgeCls: hpArmed || amArmed ? 'bg-secondary/15 text-secondary' : 'bg-surface-container-highest text-outline',
+      },
+      {
+        view: 'access',
+        icon: 'admin_panel_settings',
+        color: 'text-emerald-400',
+        title: 'Whitelists & Owners',
+        sub: `${wlTotal} whitelisted • ${extraCount} extra owner${extraCount === 1 ? '' : 's'}`,
+        badge: wlTotal || extraCount ? `${wlTotal + extraCount} BOUND` : 'EMPTY',
+        badgeCls: wlTotal || extraCount ? 'bg-emerald-500/15 text-emerald-300' : 'bg-surface-container-highest text-outline',
+      },
+      {
+        view: 'welcome',
+        icon: 'waving_hand',
+        color: 'text-pink-400',
+        title: 'Welcome & Leave',
+        sub: sync.welcome?.channel?.name ? `#${sync.welcome.channel.name}` : 'Configure greeting cards & DMs',
+        badge: sync.welcome?.enabled ? 'SET' : 'UNSET',
+        badgeCls: sync.welcome?.enabled ? 'bg-secondary/15 text-secondary' : 'bg-surface-container-highest text-outline',
+      },
+      {
+        view: 'serverlogs',
+        icon: 'manage_history',
+        color: 'text-sky-400',
+        title: 'Server & Voice Logs',
+        sub: sync.voiceLog?.channel?.name ? `Voice: #${sync.voiceLog.channel.name}` : (sync.serverLogs?.channel?.name ? `#${sync.serverLogs.channel.name}` : 'Route audit, voice & leave logs'),
+        badge: sync.serverLogs?.enabled || sync.voiceLog?.enabled ? 'LIVE' : 'UNSET',
+        badgeCls: sync.serverLogs?.enabled || sync.voiceLog?.enabled ? 'bg-sky-500/15 text-sky-300' : 'bg-surface-container-highest text-outline',
+      },
+      {
+        view: 'jtc',
+        icon: 'headset_mic',
+        color: 'text-cyan-400',
+        title: 'Voice, Home VC & JTC',
+        sub: sync.homeVc?.channel?.name ? `Home: ${sync.homeVc.channel.name}` : '24/7 VC, shields & JTC hubs',
+        badge: sync.homeVc?.enabled ? '24/7' : 'SETUP',
+        badgeCls: sync.homeVc?.enabled ? 'bg-primary-container/15 text-primary-container' : 'bg-surface-container-highest text-outline',
+      },
+      {
+        view: 'servermanager',
+        icon: 'domain',
+        color: 'text-violet-400',
+        title: 'Server Manager (!smgr)',
+        sub: 'Name, icon, banner, games & privacy',
+        badge: 'OPEN',
+        badgeCls: 'bg-violet-500/15 text-violet-300',
+      },
+    ];
+
+    setHTML(
+      'ovQuickHub',
+      cards
+        .map(
+          (c) => `
+        <button type="button" data-qh-view="${escHtml(c.view)}" class="quick-hub-card group">
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-8 h-8 rounded-lg bg-surface-container-lowest/90 border border-outline-variant/25 flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-[18px] ${c.color}">${escHtml(c.icon)}</span>
+              </div>
+              <div class="min-w-0">
+                <div class="font-semibold text-xs text-primary truncate">${escHtml(c.title)}</div>
+                <div class="font-mono text-[10px] text-on-surface-variant truncate">${escHtml(c.sub)}</div>
+              </div>
+            </div>
+            <span class="px-1.5 py-0.5 rounded font-mono text-[9px] font-bold uppercase shrink-0 ${c.badgeCls}">${escHtml(c.badge)}</span>
+          </div>
+          <div class="flex items-center justify-end gap-1 font-mono text-[10px] text-outline group-hover:text-primary-container">
+            <span>Open panel</span>
+            <span class="material-symbols-outlined text-[13px] qh-arrow">arrow_forward</span>
+          </div>
+        </button>`
+        )
+        .join('')
+    );
+
+    document.querySelectorAll('#ovQuickHub [data-qh-view]').forEach((btn) => {
+      btn.addEventListener('click', () => setView(btn.getAttribute('data-qh-view')));
+    });
   }
 
   function renderShieldsMatrixGrid(shields) {
@@ -2415,6 +2632,22 @@
   }
 
   // --- VIEW: DOCS SYNC GRID ---
+  const SYNC_KEY_TO_VIEW = {
+    welcome: 'welcome',
+    leave: 'welcome',
+    serverLogs: 'serverlogs',
+    voiceLog: 'serverlogs',
+    leaveLog: 'serverlogs',
+    inviteLog: 'serverlogs',
+    deleteLog: 'msgdeletelog',
+    securityLog: 'overview',
+    dashboardChannel: 'overview',
+    rate: 'general',
+    quote: 'general',
+    counting: 'counting',
+    homeVc: 'jtc',
+  };
+
   function renderSyncChannelsGrid(syncSummary) {
     const entries = Object.entries(syncSummary || {});
     setHTML(
@@ -2424,15 +2657,23 @@
             .map(([k, v], i) => {
               const ch = v?.channel;
               const val = ch?.id ? `#${ch.name}` : 'Unset';
+              const targetView = SYNC_KEY_TO_VIEW[k] || 'general';
+              const label = k.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
               return `
-              <div class="cmd-card ${pickAccent(i)} p-3 rounded-lg flex items-center justify-between gap-2">
-                <span class="text-on-surface-variant uppercase">${escHtml(k)}</span>
-                <span class="${ch?.id ? 'text-secondary font-bold' : 'text-outline'} truncate">${escHtml(val)}</span>
-              </div>`;
+              <button type="button" data-sync-view="${escHtml(targetView)}" class="cmd-card sync-link-card ${pickAccent(i)} p-3 rounded-lg flex items-center justify-between gap-2 text-left w-full">
+                <span class="text-on-surface-variant text-[11px] font-semibold truncate">${escHtml(label)}</span>
+                <span class="flex items-center gap-1 min-w-0">
+                  <span class="${ch?.id ? 'text-secondary font-bold' : 'text-outline'} truncate">${escHtml(val)}</span>
+                  <span class="material-symbols-outlined text-[13px] text-outline shrink-0">arrow_forward</span>
+                </span>
+              </button>`;
             })
             .join('')
         : '<div class="col-span-full text-xs text-outline">Synchronize guild state to inspect channel parity.</div>'
     );
+    document.querySelectorAll('#syncChannelsGrid [data-sync-view]').forEach((btn) => {
+      btn.addEventListener('click', () => setView(btn.getAttribute('data-sync-view')));
+    });
   }
 
   // --------------------------------------------------------------------------
@@ -2462,7 +2703,6 @@
         case 'leveling': renderLevelingSettings(d); break;
         case 'reactionroles': renderReactionRolesSettings(d); break;
         case 'ccmds': renderCcmdsSettings(d); break;
-        case 'youtube': renderYoutubeSettings(d); break;
         case 'serverstats': renderServerStatsSettings(d); break;
         case 'autoreact': renderAutoreactSettings(d); break;
         case 'media': renderMediaSettings(d); break;
@@ -3163,54 +3403,6 @@
     });
   }
 
-  function renderYoutubeSettings(d) {
-    populateChannelSelect('ytChannel', '', [0, 5], '— Select Discord channel —', 'ytChannelId');
-    const subs = d.notifiers || [];
-    setHTML(
-      'ytList',
-      subs.length
-        ? subs
-            .map(
-              (s, i) => `
-          <div class="cmd-card ${pickAccent(i)} rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-            <div class="min-w-0">
-              <div class="font-mono text-xs font-bold text-primary truncate">${escHtml(s.channelName || s.youtubeId)}</div>
-              <div class="font-mono text-[11px] text-on-surface-variant truncate">Posts to ${escHtml(channelLabel(s.discordChannelId))} • ${escHtml(s.customMessage || 'Default upload embed')}</div>
-            </div>
-            <div class="flex gap-2 shrink-0">
-              <button type="button" data-yt-test="${escHtml(s.youtubeId)}" class="px-2.5 py-1 rounded bg-sky-500/20 text-sky-300 font-mono text-[10px] font-bold uppercase">Test</button>
-              <button type="button" data-yt-del="${escHtml(s.youtubeId)}" class="px-2.5 py-1 rounded bg-error-container text-on-error-container font-mono text-[10px] font-bold uppercase hover:bg-error hover:text-on-error">Remove</button>
-            </div>
-          </div>`
-            )
-            .join('')
-        : '<div class="text-xs font-mono text-on-surface-variant">No YouTube subscriptions configured.</div>'
-    );
-    document.querySelectorAll('[data-yt-test]').forEach((b) => {
-      b.addEventListener('click', async () => {
-        try {
-          await api(`/api/guilds/${state.currentGuildId}/settings/youtube`, {
-            method: 'POST',
-            body: { action: 'test', youtubeId: b.dataset.ytTest },
-          });
-          showToast('Test YouTube notification dispatched!', 'success');
-        } catch (e) { showToast(e.message, 'error'); }
-      });
-    });
-    document.querySelectorAll('[data-yt-del]').forEach((b) => {
-      b.addEventListener('click', async () => {
-        try {
-          await api(`/api/guilds/${state.currentGuildId}/settings/youtube`, {
-            method: 'POST',
-            body: { action: 'remove', youtubeId: b.dataset.ytDel },
-          });
-          showToast('YouTube notifier removed', 'success');
-          loadSettingsPanel('youtube');
-        } catch (e) { showToast(e.message, 'error'); }
-      });
-    });
-  }
-
   function renderServerStatsSettings(d) {
     const st = d.stats || {};
     setVal('ssMode', st.mode || 'status');
@@ -3747,7 +3939,15 @@
     });
     $('shieldSearchInput')?.addEventListener('input', (e) => {
       state.shieldSearch = e.target.value || '';
+      $('shieldSearchClearBtn')?.classList.toggle('hidden', !state.shieldSearch);
       renderShieldsMatrixGrid(state.guildData?.security?.shields || []);
+    });
+    $('shieldSearchClearBtn')?.addEventListener('click', () => {
+      state.shieldSearch = '';
+      setVal('shieldSearchInput', '');
+      $('shieldSearchClearBtn')?.classList.add('hidden');
+      renderShieldsMatrixGrid(state.guildData?.security?.shields || []);
+      $('shieldSearchInput')?.focus();
     });
 
     // Live !sectrack pause / resume toggle
@@ -4823,24 +5023,6 @@
       } catch (e) { showToast(e.message, 'error'); }
     });
 
-    // YOUTUBE
-    $('ytAddBtn')?.addEventListener('click', async () => {
-      try {
-        await api(`/api/guilds/${state.currentGuildId}/settings/youtube`, {
-          method: 'POST',
-          body: {
-            action: 'add',
-            youtubeUrl: $('ytUrl')?.value || '',
-            discordChannelId: hybridVal('ytChannel', 'ytChannelId'),
-            customMessage: $('ytMsg')?.value || '',
-          },
-        });
-        setVal('ytUrl', '');
-        showToast('YouTube notifier added!', 'success');
-        loadSettingsPanel('youtube');
-      } catch (e) { showToast(e.message, 'error'); }
-    });
-
     // SERVER STATS
     $('ssSetupBtn')?.addEventListener('click', async () => {
       try {
@@ -5083,14 +5265,25 @@
     };
 
     $('hdrQuickFindBtn')?.addEventListener('click', openQuickFindModal);
+    $('hdrBackOverviewBtn')?.addEventListener('click', () => setView('overview'));
     $('closeQuickFindBtn')?.addEventListener('click', () => $('quickFindModal')?.classList.add('hidden'));
     $('quickFindModal')?.addEventListener('click', (e) => {
       if (e.target === $('quickFindModal')) $('quickFindModal')?.classList.add('hidden');
     });
     $('quickFindInput')?.addEventListener('input', (e) => {
+      const val = e.target.value || '';
+      $('quickFindClearBtn')?.classList.toggle('hidden', !val);
       state.quickFindIdx = 0;
-      renderQuickFindResults(e.target.value || '');
+      renderQuickFindResults(val);
       syncQuickFindSelection();
+    });
+    $('quickFindClearBtn')?.addEventListener('click', () => {
+      setVal('quickFindInput', '');
+      $('quickFindClearBtn')?.classList.add('hidden');
+      state.quickFindIdx = 0;
+      renderQuickFindResults('');
+      syncQuickFindSelection();
+      $('quickFindInput')?.focus();
     });
     $('quickFindInput')?.addEventListener('keydown', (e) => {
       const items = [...document.querySelectorAll('#quickFindResults button[data-qf-view], #quickFindResults button[data-qf-inspect]')];
@@ -5109,43 +5302,81 @@
       }
     });
     document.addEventListener('keydown', (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase();
+      const inEditable = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openQuickFindModal();
+      } else if (e.key === '/' && !inEditable && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         openQuickFindModal();
       } else if (e.key === 'Escape') {
         $('quickFindModal')?.classList.add('hidden');
         $('cmdDetailModal')?.classList.add('hidden');
+        $('authModal')?.classList.add('hidden');
+        $('whitelistModal')?.classList.add('hidden');
+        $('disarmModal')?.classList.add('hidden');
+        closeMobileDrawer();
       }
+    });
+
+    // Collapsible Sidebar Groups
+    document.querySelectorAll('[data-nav-group-toggle]').forEach((toggle) => {
+      toggle.addEventListener('click', () => {
+        const key = toggle.getAttribute('data-nav-group-toggle');
+        const wrap = toggle.closest('.nav-group-wrap');
+        if (!wrap || !key) return;
+        const collapsed = getCollapsedNavGroups();
+        const nextCollapsed = !wrap.classList.contains('is-collapsed');
+        wrap.classList.toggle('is-collapsed', nextCollapsed);
+        toggle.setAttribute('aria-expanded', nextCollapsed ? 'false' : 'true');
+        if (nextCollapsed) collapsed.add(key);
+        else collapsed.delete(key);
+        saveCollapsedNavGroups(collapsed);
+      });
     });
 
     const applySidebarFilter = (rawQ) => {
       const q = (rawQ || '').trim().toLowerCase();
+      $('sidebarNavClearBtn')?.classList.toggle('hidden', !rawQ);
+
       document.querySelectorAll('#appSidebar .nav-link[data-nav]').forEach((btn) => {
         const nav = (btn.getAttribute('data-nav') || '').toLowerCase();
         const label = (btn.textContent || '').toLowerCase();
         const match = !q || label.includes(q) || nav.includes(q);
         btn.classList.toggle('hidden', !match);
       });
-      // Hide empty uppercase section divider headers while searching
-      document.querySelectorAll('#appSidebar nav div.uppercase').forEach((hdr) => {
+
+      document.querySelectorAll('#appSidebar .nav-group-wrap[data-nav-group]').forEach((wrap) => {
         if (!q) {
-          hdr.classList.remove('hidden');
+          wrap.classList.remove('hidden');
           return;
         }
-        let sib = hdr.nextElementSibling;
-        let hasVisible = false;
-        while (sib && !sib.classList.contains('uppercase')) {
-          if (sib.matches?.('.nav-link[data-nav]') && !sib.classList.contains('hidden')) {
-            hasVisible = true;
-            break;
-          }
-          sib = sib.nextElementSibling;
+        const hasVisible = Boolean(wrap.querySelector('.nav-link[data-nav]:not(.hidden)'));
+        wrap.classList.toggle('hidden', !hasVisible);
+        if (hasVisible) {
+          wrap.classList.remove('is-collapsed');
+          const toggle = wrap.querySelector('[data-nav-group-toggle]');
+          if (toggle) toggle.setAttribute('aria-expanded', 'true');
         }
+      });
+
+      // Handle owner divider header if present
+      document.querySelectorAll('#ownerNavGroup div.uppercase').forEach((hdr) => {
+        if (!q) { hdr.classList.remove('hidden'); return; }
+        const hasVisible = Boolean($('ownerNavGroup')?.querySelector('.nav-link[data-nav]:not(.hidden)'));
         hdr.classList.toggle('hidden', !hasVisible);
       });
+
+      if (!q) applyCollapsedNavGroups();
     };
 
     $('sidebarNavFilter')?.addEventListener('input', (e) => applySidebarFilter(e.target.value));
+    $('sidebarNavClearBtn')?.addEventListener('click', () => {
+      setVal('sidebarNavFilter', '');
+      applySidebarFilter('');
+      $('sidebarNavFilter')?.focus();
+    });
     $('sidebarNavFilter')?.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && e.target.value) {
         e.target.value = '';
@@ -5926,6 +6157,7 @@
   // --------------------------------------------------------------------------
   document.addEventListener('DOMContentLoaded', async () => {
     initThemeSystem();
+    applyCollapsedNavGroups();
     initDrawerControls();
     bindTimelineAndMatrix();
     bindCommandArmoryEvents();
@@ -5933,5 +6165,6 @@
     bindAllEvents();
     initParticles();
     await Promise.all([loadPublicShowcase(), loadPublicCommands(false), initSession()]);
+    renderRecentViewsBar();
   });
 })();

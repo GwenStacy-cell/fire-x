@@ -102,7 +102,6 @@ const PAGE_ROUTES = [
   '/leveling',
   '/reactionroles',
   '/ccmds',
-  '/youtube',
   '/serverstats',
   '/autoreact',
   '/media',

@@ -1399,10 +1399,258 @@ main section > div.rounded-2xl:first-child {
 
 @media (min-width: 1024px) {
   .nav-link {
-    transition: background var(--transition-fast), color var(--transition-fast), padding-left var(--transition-fast);
+    transition: background var(--transition-fast), color var(--transition-fast), padding-left var(--transition-fast), border-color var(--transition-fast);
   }
   .nav-link:hover {
-    padding-left: 1.15rem !important;
-    background: rgba(var(--rgb-primary-container) / 0.06);
+    padding-left: 1.08rem !important;
+    background: rgba(var(--rgb-primary-container) / 0.075);
   }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   v4.1.47 • HELLENIC MARBLE GLASS, COLLAPSIBLE NAV & UX POLISH
+   ═══════════════════════════════════════════════════════════ */
+
+/* Zero-jitter numeric alignment on live counters & telemetry */
+#hdrPingText, #hdrTlsText, #hdrShieldLabel, #ovArmedBig, #ovWsPing,
+#ovIncidentCount, #ovIntegrity, #pubPing, #pubGuildsCount, #pubStrikes,
+#pubSecuredGuilds, #cmdVisibleCount, #cmdTotalCount, #cmdTriggersCount,
+#stLastSync, #stRateHits, #stBucketsCount, #stH2Strikes, #stStrikes,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle Obsidian Marble Glass Depth across cards & panels */
+.cmd-card,
+.athena-temple-card,
+main section > div.bg-surface-container-low,
+main section .grid > div.bg-surface-container-low {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    inset 0 0 0 1px rgba(var(--rgb-primary-container) / 0.06),
+    0 10px 28px rgba(0, 0, 0, 0.22);
+}
+
+:root[data-theme="light"] .cmd-card,
+:root[data-theme="light"] .athena-temple-card,
+:root[data-theme="light"] main section > div.bg-surface-container-low,
+:root[data-theme="light"] main section .grid > div.bg-surface-container-low {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 8px 24px rgba(15, 23, 42, 0.07);
+}
+
+/* Crisp Aegean-Marble Diagonal Veining (ultra-subtle classical polish) */
+:root[data-theme="olympus"] body::after,
+:root[data-theme="dark"] body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.035;
+  background-image:
+    linear-gradient(128deg, transparent 42%, rgba(var(--rgb-primary-container) / 0.55) 42.3%, transparent 43%),
+    linear-gradient(112deg, transparent 68%, rgba(255, 255, 255, 0.4) 68.2%, transparent 68.7%);
+}
+
+/* Refined Greek Sidebar Collapsible Group Headers */
+.nav-group-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.42rem 0.72rem;
+  border-radius: 0.5rem;
+  font-family: 'Cinzel', 'JetBrains Mono', Georgia, serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgb(var(--rgb-outline));
+  background: transparent;
+  cursor: pointer;
+  transition: color var(--transition-fast), background var(--transition-fast);
+  text-align: left;
+}
+.nav-group-toggle:hover {
+  color: rgb(var(--rgb-primary));
+  background: rgba(var(--rgb-primary-container) / 0.06);
+}
+.nav-group-toggle .nav-group-rule {
+  flex: 1 1 auto;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(var(--rgb-primary-container) / 0.34), transparent);
+}
+.nav-group-toggle .nav-group-glyph {
+  font-family: 'Cinzel', Georgia, serif;
+  color: rgb(var(--rgb-primary-container));
+  opacity: 0.85;
+  font-size: 10px;
+}
+.nav-group-toggle .nav-group-chevron {
+  font-size: 15px;
+  opacity: 0.72;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.nav-group-wrap.is-collapsed .nav-group-chevron {
+  transform: rotate(-90deg);
+}
+.nav-group-wrap.is-collapsed .nav-group-items {
+  display: none;
+}
+
+/* Subtle active pill treatment inside sidebar */
+.nav-link.nav-active {
+  background: linear-gradient(90deg, rgba(var(--rgb-primary-container) / 0.16), rgba(var(--rgb-primary-container) / 0.04) 85%, transparent) !important;
+  color: rgb(var(--rgb-primary)) !important;
+  font-weight: 600;
+}
+
+/* Smooth Recent Quick-Jump Chips */
+.recent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.22rem 0.52rem;
+  border-radius: 9999px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  color: rgb(var(--rgb-on-surface-variant));
+  background: rgb(var(--rgb-surface-card));
+  border: 1px solid rgba(var(--rgb-outline-variant) / 0.45);
+  transition: all var(--transition-fast);
+  white-space: nowrap;
+}
+.recent-chip:hover {
+  color: rgb(var(--rgb-primary));
+  border-color: rgba(var(--rgb-primary-container) / 0.55);
+  background: rgba(var(--rgb-primary-container) / 0.12);
+}
+
+/* Top Bar Greek Chamber Breadcrumb Pill */
+.chamber-pill {
+  background: linear-gradient(135deg, rgba(var(--rgb-primary-container) / 0.1), rgba(var(--rgb-surface-card) / 0.85));
+  border: 1px solid rgba(var(--rgb-primary-container) / 0.26);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Inline search clear button */
+.search-clear-btn {
+  position: absolute;
+  right: 0.4rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgb(var(--rgb-outline));
+  background: transparent;
+  font-size: 13px;
+  line-height: 1;
+  transition: color var(--transition-fast), background var(--transition-fast);
+}
+.search-clear-btn:hover {
+  color: rgb(var(--rgb-primary));
+  background: rgba(var(--rgb-primary-container) / 0.16);
+}
+.search-clear-btn.hidden {
+  display: none;
+}
+
+/* Overview One-Click Quick Hub Cards */
+.quick-hub-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.9rem 1rem;
+  border-radius: 0.9rem;
+  text-align: left;
+  background: linear-gradient(160deg, rgba(var(--rgb-surface-card) / 0.92), rgba(var(--rgb-surface-low) / 0.92));
+  border: 1px solid rgba(var(--rgb-outline-variant) / 0.35);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, box-shadow 0.22s ease;
+  overflow: hidden;
+}
+.quick-hub-card::after {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, rgba(var(--rgb-primary-container) / 0.7), transparent 80%);
+  opacity: 0.45;
+  transition: opacity 0.18s ease;
+}
+.quick-hub-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(var(--rgb-primary-container) / 0.52);
+  box-shadow: 0 10px 26px rgba(var(--rgb-primary-container) / 0.14);
+}
+.quick-hub-card:hover::after { opacity: 1; }
+.quick-hub-card:hover .qh-arrow {
+  transform: translateX(3px);
+  color: rgb(var(--rgb-primary-container));
+}
+.qh-arrow {
+  transition: transform 0.18s ease, color 0.18s ease;
+}
+
+/* Clickable Sync Matrix Rows */
+.sync-link-card {
+  cursor: pointer;
+  transition: transform var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+.sync-link-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(var(--rgb-primary-container) / 0.14);
+}
+
+/* Theme Swatch Active States for ALL 8 Hellenic Themes */
+[data-theme-pick]:not(.realm-pill) {
+  cursor: pointer;
+}
+:root[data-theme="dark"] .realm-pill[data-theme-pick="dark"],
+:root[data-theme="olympus"] .realm-pill[data-theme-pick="olympus"],
+:root[data-theme="inferno"] .realm-pill[data-theme-pick="inferno"] {
+  font-weight: 800;
+}
+:root[data-theme="midnight"] [data-theme-pick="midnight"],
+:root[data-theme="emerald"] [data-theme-pick="emerald"],
+:root[data-theme="crimson"] [data-theme-pick="crimson"],
+:root[data-theme="ocean"] [data-theme-pick="ocean"],
+:root[data-theme="light"] [data-theme-pick="light"] {
+  box-shadow: 0 0 0 2px rgb(var(--rgb-surface-low)), 0 0 0 4px rgb(var(--rgb-primary-container));
+}
+
+/* Crisp Accessibility Focus Rings */
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid rgba(var(--rgb-primary-container) / 0.72);
+  outline-offset: 2px;
+}
+
+/* View entry micro-animation */
+@keyframes viewEnterGreek {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.view-enter {
+  animation: viewEnterGreek 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Subtle bottom scroll shadow for sidebar nav */
+#appSidebar nav {
+  scrollbar-gutter: stable;
+  mask-image: linear-gradient(180deg, transparent 0%, #000 10px, #000 calc(100% - 14px), transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 10px, #000 calc(100% - 14px), transparent 100%);
 }

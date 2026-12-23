@@ -190,9 +190,9 @@ export const CONFIG_CATALOG = [
     category: 'Automation & AI',
     view: 'ccmds',
     targetId: null,
-    commands: ['ccmd', 'trigger', 'autoreply', 'persona', 'medical', 'med', 'aimode', 'morning', 'youtube', 'autoreact', 'media', 'quarantine'],
-    keywords: ['ccmd', 'shortcut', 'trigger', 'autoreply', 'persona', 'medical', 'med', 'doctor', 'august', 'symptom', 'labreport', 'rx', 'ai prompt', 'morning', 'youtube', 'autoreact', 'media downloader', 'quarantine', 'gatekeeper'],
-    description: 'Manage command shortcuts, keyword auto-replies, YouTube notifiers, auto-reactions, quarantine zone, AI persona & Medical Companion.'
+    commands: ['ccmd', 'trigger', 'autoreply', 'persona', 'medical', 'med', 'aimode', 'morning', 'autoreact', 'media', 'quarantine'],
+    keywords: ['ccmd', 'shortcut', 'trigger', 'autoreply', 'persona', 'medical', 'med', 'doctor', 'august', 'symptom', 'labreport', 'rx', 'ai prompt', 'morning', 'autoreact', 'media downloader', 'quarantine', 'gatekeeper'],
+    description: 'Manage command shortcuts, keyword auto-replies, auto-reactions, quarantine zone, AI persona & Medical Companion.'
   },
   {
     id: 'cfg_server_manager',
@@ -289,7 +289,6 @@ const COMMAND_CONFIG_MAP = {
   rankrewards: { view: 'leveling', targetId: null, label: 'Rank Rewards' },
   rr: { view: 'reactionroles', targetId: null, label: 'Reaction Roles' },
   ccmd: { view: 'ccmds', targetId: null, label: 'Custom Commands' },
-  youtube: { view: 'youtube', targetId: null, label: 'YouTube Notifier' },
   serverstats: { view: 'serverstats', targetId: null, label: 'Server Stats' },
   autoreact: { view: 'autoreact', targetId: null, label: 'Auto-React' },
   media: { view: 'media', targetId: null, label: 'Media Downloader' },
