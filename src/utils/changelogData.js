@@ -16,6 +16,20 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '23 December 2026',
+    version: 'v4.1.42',
+    author: 'Dev Prince',
+    headline: 'Voice Logs Static Dispatch & Error Diagnostics',
+    summary: 'Eliminated silent .catch(() => null) swallowing and per-event dynamic imports in voiceStateUpdate voice logging so any permission/API failures print clearly in console logs and VC join/leave/switch events dispatch immediately using live DB config.',
+    whatsNew: [],
+    improvements: [
+      '**Static `serverLogger` Import & Fresh Config Lookup (`voiceStateUpdate.js`)**: Removed dynamic `import()` overhead and stale `guildCfg` reads on VC join/leave/switch logs.'
+    ],
+    fixes: [
+      '**Visible Voice Log Errors (`voiceStateUpdate.js`)**: Replaced silent `.catch(() => null)` handlers with `console.warn` diagnostics for missing channel permissions or delivery errors.'
+    ]
+  },
+  {
+    date: '23 December 2026',
     version: 'v4.1.41',
     author: 'Dev Prince',
     headline: 'Maximum-Speed Anti-Nuke Ban Lane, Enuke CV2 Header & Engine Optimization & Global Hot-Path Speedups',

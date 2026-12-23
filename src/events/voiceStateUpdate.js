@@ -15,6 +15,7 @@ import { getQueue } from '../utils/musicManager.js';
 import { activeVoiceSessions } from '../utils/soundboardEngine.js';
 import { isGuildUnderAttack, markRestorationQueued, markPendingSelfCreate, getRecentAuditEntry, findVoiceAuditEntry, sharedFetchAuditLogs } from '../utils/antinuke.js';
 import { recordVoiceTransition } from '../utils/voiceHistory.js';
+import { isServerLogModuleEnabled, resolveServerLogChannelId, logServerEvent, buildServerLogEmbed } from '../utils/serverLogger.js';
 
 function snowflakeTimestampMs(id) {
   try {
@@ -511,10 +512,11 @@ export default {
           const oldChannelLink = formatChannelLink(oldChannelId, guild);
 
           // --- VOICE LOGGING (ServerLogs unified + legacy dedicated voiceLogChannel only when different) ---
-          import('../utils/serverLogger.js').then(async ({ isServerLogModuleEnabled, resolveServerLogChannelId, logServerEvent, buildServerLogEmbed }) => {
+          (async () => {
+            const latestCfg = db.getGuildConfig(guild.id);
             const voiceModuleActive = isServerLogModuleEnabled(guild.id, 'voice');
-            const serverVoiceTarget = voiceModuleActive ? resolveServerLogChannelId(guildCfg, 'voice') : null;
-            const dedicatedVoiceCh = guildCfg?.serverLogs?.modules?.voice?.enabled === false ? null : guildCfg?.voiceLogChannel;
+            const serverVoiceTarget = voiceModuleActive ? resolveServerLogChannelId(latestCfg, 'voice') : null;
+            const dedicatedVoiceCh = latestCfg?.serverLogs?.modules?.voice?.enabled === false ? null : latestCfg?.voiceLogChannel;
 
             if (!newChannelId && dedicatedVoiceCh && dedicatedVoiceCh !== serverVoiceTarget) {
               const logChannel = guild.channels.cache.get(dedicatedVoiceCh) || await guild.channels.fetch(dedicatedVoiceCh).catch(() => null);
@@ -546,7 +548,9 @@ export default {
               client
             });
             await logServerEvent(guild, 'voice', vcEmbed);
-          }).catch(() => null);
+          })().catch(err => {
+            console.warn(`[VoiceLog] Leave/switch handler error in ${guild.id}: ${err?.message || err}`);
+          });
         }
 
         // User joined or switched to a new channel
@@ -562,10 +566,11 @@ export default {
           const newChannelLink = formatChannelLink(newChannelId, guild);
 
           // --- VOICE LOGGING (Join -> ServerLogs unified + legacy dedicated voiceLogChannel only when different) ---
-          import('../utils/serverLogger.js').then(async ({ isServerLogModuleEnabled, resolveServerLogChannelId, logServerEvent, buildServerLogEmbed }) => {
+          (async () => {
+            const latestCfg = db.getGuildConfig(guild.id);
             const voiceModuleActive = isServerLogModuleEnabled(guild.id, 'voice');
-            const serverVoiceTarget = voiceModuleActive ? resolveServerLogChannelId(guildCfg, 'voice') : null;
-            const dedicatedVoiceCh = guildCfg?.serverLogs?.modules?.voice?.enabled === false ? null : guildCfg?.voiceLogChannel;
+            const serverVoiceTarget = voiceModuleActive ? resolveServerLogChannelId(latestCfg, 'voice') : null;
+            const dedicatedVoiceCh = latestCfg?.serverLogs?.modules?.voice?.enabled === false ? null : latestCfg?.voiceLogChannel;
 
             if (dedicatedVoiceCh && dedicatedVoiceCh !== serverVoiceTarget) {
               const logChannel = guild.channels.cache.get(dedicatedVoiceCh) || await guild.channels.fetch(dedicatedVoiceCh).catch(() => null);
@@ -594,7 +599,9 @@ export default {
               });
               await logServerEvent(guild, 'voice', vcEmbed);
             }
-          }).catch(() => null);
+          })().catch(err => {
+            console.warn(`[VoiceLog] Join handler error in ${guild.id}: ${err?.message || err}`);
+          });
         }
       }
     }
