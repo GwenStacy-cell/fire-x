@@ -98,6 +98,13 @@
     activeView: 'showcase',
     theme: 'dark',
     wlFilter: 'all',
+    shieldFilter: 'all',
+    shieldSearch: '',
+    sectrackPaused: false,
+    guildStateSeq: 0,
+    guildStateAbort: null,
+    lastSyncAt: null,
+    quickFindIdx: -1,
     publicCommands: null,
     cmdMode: 'individual',
     cmdSearch: '',
@@ -323,9 +330,9 @@
     3: {
       badge: 'STEP 03',
       latency: '8.40ms TLS Shoot',
-      title: '12-Socket Pre-Warmed HTTP/2 Shoot',
-      description: 'Athena Prime holds 12 persistent TLS sockets to Discord REST endpoints, stripping roles or banning raiders in under 12 milliseconds.',
-      vector: 'RAW_TLS_PIPELINE',
+      title: '16-Socket Raw TLS + 8-Session H2 Shoot',
+      description: 'Athena Prime holds 16 persistent raw TLS sockets and 8 HTTP/2 sessions to Discord REST endpoints, stripping roles or banning raiders in milliseconds with instant H2 → TLS failover.',
+      vector: 'RAW_H2_TLS_PIPELINE',
     },
     4: {
       badge: 'STEP 04',
@@ -346,7 +353,7 @@
   const FEATURE_MATRICES = {
     nuke: [
       { accent: 'cmd-accent-cyan', icon: 'gpp_good', tag: '32 MODULES', title: 'Complete Anti-Nuke Grid', desc: 'Guards channels, roles, webhooks, emojis, bans, kicks, vanity URL, prunes, bots, permissions, and threads simultaneously.' },
-      { accent: 'cmd-accent-amber', icon: 'bolt', tag: '< 12MS TLS', title: '12-Socket Raw Shooter', desc: 'Bypass standard REST client queueing during active nukes with persistent pre-warmed TLS connections.' },
+      { accent: 'cmd-accent-amber', icon: 'bolt', tag: 'H2 + TLS POOL', title: '16 TLS + 8 H2 Raw Shooter', desc: 'Bypass standard REST queueing during active nukes with persistent HTTP/2 primary sessions and instant Raw TLS failover.' },
       { accent: 'cmd-accent-emerald', icon: 'restore', tag: 'AUTO-HEAL', title: 'Snapshot Time Machine', desc: 'Automatic backups capture channel hierarchy, permission overwrites, and roles for rapid server restoration.' },
     ],
     telemetry: [
@@ -1311,7 +1318,11 @@
 
     clearInterval(state.sectrackTimer);
     if (target === 'sectrack' && state.authenticated && state.currentGuildId) {
-      state.sectrackTimer = setInterval(loadGuildState, 5000);
+      state.sectrackTimer = setInterval(() => {
+        if (!document.hidden && !state.sectrackPaused && state.activeView === 'sectrack' && state.currentGuildId) {
+          loadGuildState({ lite: true, silent: true });
+        }
+      }, 5000);
     }
 
     if (!skipUrl) {
@@ -1336,7 +1347,7 @@
     if (!guildId) return [];
     if (!force && state.guildChannels.length) return state.guildChannels;
     try {
-      const res = await api(`/api/guilds/${guildId}/channels`);
+      const res = await api(`/api/guilds/${guildId}/channels${force ? '?refresh=1' : ''}`);
       state.guildChannels = res.channels || [];
     } catch { /* fallback if offline */ }
     return state.guildChannels;
@@ -1346,7 +1357,7 @@
     if (!guildId) return [];
     if (!force && state.guildRoles.length) return state.guildRoles;
     try {
-      const res = await api(`/api/guilds/${guildId}/roles`);
+      const res = await api(`/api/guilds/${guildId}/roles${force ? '?refresh=1' : ''}`);
       state.guildRoles = res.roles || [];
     } catch {
       if (!state.guildRoles.length && state.guildData?.access?.availableRoles) {
@@ -1491,7 +1502,10 @@
     try {
       const data = await api('/api/public/overview');
       const tls = data.tls || {};
-      const ver = data.version || 'v4.0.33';
+      const ver = data.version || 'v4.1';
+      const tlsCap = tls.poolCapacity || 16;
+      const h2Cap = tls.h2Capacity || 8;
+      const totalStrikes = (tls.strikesServed ?? 0) + (tls.h2StrikesServed ?? 0);
 
       if (data.botAvatar) {
         const img = $('sidebarBotAvatar');
@@ -1503,10 +1517,11 @@
       }
 
       setText('pubShieldCount', `${data.shieldCount || 32} Shields`);
-      setText('pubTlsSockets', `${tls.totalSockets || 12}/${tls.poolCapacity || 12} Sockets`);
+      setText('pubTlsSockets', `${tls.totalSockets ?? 0}/${tlsCap} TLS • ${tls.h2Sessions ?? 0}/${h2Cap} H2`);
+      setText('hdrTlsText', `TLS ${tls.warmIdleSockets ?? 0}/${tlsCap} • H2 ${tls.h2Sessions ?? 0}/${h2Cap}`);
       setText('pubGuildsCount', `${data.guildsCount ?? '—'} Guilds`);
       setText('pubPing', data.wsPingMs != null ? `${data.wsPingMs}ms` : '—ms');
-      setText('pubStrikes', tls.strikesServed ?? 0);
+      setText('pubStrikes', totalStrikes);
       setText('pubSecuredGuilds', data.securedGuildsCount ?? 0);
       setText('pubVersionPill', ver);
       setText('hdrPingText', data.wsPingMs != null ? `${data.wsPingMs}ms` : '—ms');
@@ -1636,15 +1651,22 @@
     }
   }
 
-  async function switchGuild(guildId) {
+  async function switchGuild(guildId, opts = {}) {
     if (!guildId) return;
+    const forceChannels = Boolean(opts.forceRefresh);
     state.currentGuildId = guildId;
-    state.guildChannels = [];
-    state.guildRoles = [];
+    if (forceChannels || opts.clearCache !== false) {
+      state.guildChannels = [];
+      state.guildRoles = [];
+    }
     try { localStorage.setItem('athena_last_guild', guildId); } catch { /* ignore */ }
     renderGuildSelects();
-    await loadGuildState();
-    await Promise.all([loadGuildChannels(guildId, true), loadGuildRoles(guildId, true)]);
+    // Parallelize full state + channels + roles fetch (~2-3x faster guild switching)
+    await Promise.all([
+      loadGuildState({ force: true }),
+      loadGuildChannels(guildId, forceChannels),
+      loadGuildRoles(guildId, forceChannels),
+    ]);
     if (SETTINGS_VIEWS.has(state.activeView)) {
       await loadSettingsPanel(state.activeView);
     }
@@ -1653,50 +1675,88 @@
   // --------------------------------------------------------------------------
   // GUILD SECURITY & TELEMETRY STATE (GET /api/guilds/:guildId/state)
   // --------------------------------------------------------------------------
-  async function loadGuildState() {
-    if (!state.currentGuildId) return;
+  async function loadGuildState(opts = {}) {
+    const gid = state.currentGuildId;
+    if (!gid) return;
+    const isLite = Boolean(opts.lite);
+    const seq = ++state.guildStateSeq;
+    try { state.guildStateAbort?.abort?.(); } catch { /* ignore */ }
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    state.guildStateAbort = controller;
+
     try {
-      const d = await api(`/api/guilds/${state.currentGuildId}/state`);
-      state.guildData = d;
-      if (d.access?.availableRoles?.length && !state.guildRoles.length) {
+      const url = `/api/guilds/${gid}/state${isLite ? '?lite=1' : ''}`;
+      const d = await api(url, controller ? { signal: controller.signal } : {});
+      if (seq !== state.guildStateSeq || gid !== state.currentGuildId) return;
+      state.lastSyncAt = Date.now();
+      if (isLite && state.guildData && state.guildData.guild?.id === gid) {
+        state.guildData = {
+          ...state.guildData,
+          guild: { ...state.guildData.guild, ...d.guild },
+          security: { ...state.guildData.security, ...d.security },
+          telemetry: { ...state.guildData.telemetry, ...d.telemetry },
+        };
+      } else {
+        state.guildData = d;
+      }
+      if (!isLite && d.access?.availableRoles?.length && !state.guildRoles.length) {
         state.guildRoles = d.access.availableRoles;
       }
-      renderGuildData();
+      renderGuildData({ lite: isLite });
     } catch (e) {
-      showToast(e.message, 'error');
+      if (e?.name === 'AbortError' || seq !== state.guildStateSeq) return;
+      if (!opts.silent) showToast(e.message, 'error');
     }
   }
 
-  function renderGuildData() {
+  function renderGuildData(opts = {}) {
     const d = state.guildData;
     if (!d) return;
+    const isLite = Boolean(opts.lite);
     const g = d.guild || {};
     const sec = d.security || {};
     const tel = d.telemetry || {};
     const tls = tel.tls || {};
     const shields = sec.shields || [];
+    const tlsCap = tls.poolCapacity || 16;
+    const h2Cap = tls.h2Capacity || 8;
+    const syncTimeStr = state.lastSyncAt ? new Date(state.lastSyncAt).toLocaleTimeString() : '—';
 
     setText('sidebarMemberCount', `${(g.memberCount || 0).toLocaleString()} members`);
+    setText('hdrPingText', `${tel.wsPingMs ?? 0}ms`);
+    setText('hdrTlsText', `TLS ${tls.warmIdleSockets ?? 0}/${tlsCap} • H2 ${tls.h2Sessions ?? 0}/${h2Cap}`);
+    setText('stLastSync', syncTimeStr);
+    setHTML(
+      'sidebarLatency',
+      `<span class="w-1.5 h-1.5 rounded-full ${sec.underAttack ? 'bg-error' : 'bg-secondary'}"></span><span>${tel.wsPingMs ?? 0}ms</span>`
+    );
     setText('ovArmedBig', `${sec.armedCount ?? 0} / ${sec.totalModules ?? 32} ACTIVE`);
     setText('ovStatusBadge', sec.underAttack ? 'UNDER ATTACK' : sec.isSecured ? 'PERIMETER ARMED' : 'DISARMED');
-    setText('ovStatusSub', sec.isSecured ? 'Sub-12ms raw gateway interception active across server.' : 'Click ARM ALL SHIELDS to protect channels, roles, and members.');
+    setText('ovStatusSub', sec.isSecured ? 'Sub-12ms H2 + Raw TLS gateway interception active across server.' : 'Click ARM ALL 32 SHIELDS to protect channels, roles, and members.');
     setText('ovHierarchyStatus', g.hierarchy?.meetsTop3 ? 'TOP-3 OK' : `POS ${g.hierarchy?.botPos ?? 0}/${g.hierarchy?.maxPos ?? 0}`);
     setText('ov2faPill', sec.twoFactorVerified ? `2FA (${sec.twoFactorEmailMasked || 'LOCKED'})` : 'NO 2FA BOUND');
 
     setText('ovWsPing', tel.wsPingMs ?? 0);
-    setText('ovSocketsInline', `${tls.warmIdleSockets ?? 0}/${tls.totalSockets ?? 12} TLS Warm`);
+    setText('ovSocketsInline', `${tls.warmIdleSockets ?? 0}/${tlsCap} TLS • ${tls.h2Sessions ?? 0}/${h2Cap} H2 Warm`);
     setText('ovIncidentCount', (d.incidents || []).length);
     setText('ovIntegrity', `${sec.integrity ?? 100}%`);
     setText('ovInfraStats', `${d.controls?.backups?.channelsTracked ?? g.channelCount ?? 0}ch / ${d.controls?.backups?.rolesTracked ?? g.roleCount ?? 0}r`);
     setText('ovGridBadge', `${sec.armedCount ?? 0}/${sec.totalModules ?? 32} ACTIVE`);
     setText('hdrShieldLabel', sec.isSecured ? `${sec.armedCount}/${sec.totalModules} ARMED` : 'DISARMED');
 
-    renderShieldsMatrixGrid(shields);
-    renderAccessView(d.access || {});
+    if ($('ovArmBtn')) {
+      $('ovArmBtn').disabled = false;
+      setHTML('ovArmBtn', `<span class="material-symbols-outlined text-[16px]">sync</span><span>${sec.isSecured ? 'RE-SYNC 32 SHIELDS' : 'ARM ALL 32 SHIELDS'}</span>`);
+    }
+
     renderSectrackView(g, tel);
-    renderControlsView(d.controls || {});
-    renderIncidentsView(d.incidents || [], d.quarantined || []);
-    renderSyncChannelsGrid(d.syncSummary || {});
+    if (!isLite) {
+      renderShieldsMatrixGrid(shields);
+      renderAccessView(d.access || {});
+      renderControlsView(d.controls || {});
+      renderIncidentsView(d.incidents || [], d.quarantined || []);
+      renderSyncChannelsGrid(d.syncSummary || {});
+    }
   }
 
   function renderShieldsMatrixGrid(shields) {
@@ -1704,14 +1764,60 @@
       setHTML('shieldsMatrixGrid', '<div class="col-span-full p-6 text-center font-mono text-xs text-on-surface-variant">No shield data loaded.</div>');
       return;
     }
+
+    const armedCount = shields.filter((s) => s.enabled).length;
+    const offCount = shields.length - armedCount;
+    const catCounts = {
+      all: shields.length,
+      authority: shields.filter((s) => s.category === 'authority').length,
+      channels: shields.filter((s) => s.category === 'channels').length,
+      eviction: shields.filter((s) => s.category === 'eviction').length,
+      vectors: shields.filter((s) => s.category === 'vectors').length,
+      armed: armedCount,
+      off: offCount,
+    };
+    const catLabels = {
+      all: 'ALL',
+      authority: 'AUTHORITY',
+      channels: 'CHANNELS',
+      eviction: 'EVICTION',
+      vectors: 'VECTORS',
+      armed: 'ARMED',
+      off: 'OFF',
+    };
+    document.querySelectorAll('.shield-filter-btn').forEach((btn) => {
+      const cat = btn.dataset.cat || 'all';
+      const active = state.shieldFilter === cat;
+      btn.textContent = `${catLabels[cat] || cat.toUpperCase()} (${catCounts[cat] ?? 0})`;
+      btn.classList.toggle('bg-surface-container-high', active);
+      btn.classList.toggle('text-primary', active);
+      btn.classList.toggle('font-bold', active);
+      btn.classList.toggle('text-outline', !active);
+    });
+
+    const q = (state.shieldSearch || '').trim().toLowerCase();
+    const filtered = shields.filter((s) => {
+      if (state.shieldFilter === 'armed' && !s.enabled) return false;
+      if (state.shieldFilter === 'off' && s.enabled) return false;
+      if (!['all', 'armed', 'off'].includes(state.shieldFilter) && s.category !== state.shieldFilter) return false;
+      if (!q) return true;
+      return `${s.label || ''} ${s.key || ''} ${s.code || ''} ${s.desc || ''} ${s.category || ''}`.toLowerCase().includes(q);
+    });
+
+    if (!filtered.length) {
+      setHTML('shieldsMatrixGrid', '<div class="col-span-full cmd-card cmd-accent-amber rounded-xl p-6 text-center font-mono text-xs text-on-surface-variant">No shield modules match that filter/search.</div>');
+      return;
+    }
+
+    const masterArmed = Boolean(state.guildData?.security?.isSecured);
     setHTML(
       'shieldsMatrixGrid',
-      shields
+      filtered
         .map((s, idx) => {
           const on = Boolean(s.enabled);
           const accent = on ? pickAccent(idx) : 'cmd-accent-crimson';
           return `
-          <div class="cmd-card ${accent} rounded-xl p-4 flex items-start justify-between gap-3" style="--i:${idx % 12}">
+          <div class="cmd-card ${accent} rounded-xl p-4 flex items-start justify-between gap-3 ${masterArmed ? '' : 'opacity-80'}" style="--i:${idx % 12}">
             <div class="min-w-0 space-y-1">
               <div class="flex items-center gap-2">
                 <span class="w-2 h-2 rounded-full ${on ? 'bg-secondary shadow-[0_0_8px_rgb(var(--rgb-secondary))]' : 'bg-error'}"></span>
@@ -1720,7 +1826,7 @@
               <div class="font-mono text-[9px] text-outline uppercase tracking-wider">${escHtml(s.code || s.category || '')}</div>
               <p class="text-[11px] text-on-surface-variant line-clamp-2">${escHtml(s.desc || '')}</p>
             </div>
-            <label class="relative inline-flex items-center cursor-pointer shrink-0">
+            <label class="relative inline-flex items-center cursor-pointer shrink-0" title="${masterArmed ? `Toggle ${escHtml(s.label || s.key)}` : 'Arm Master Security first'}">
               <input type="checkbox" class="sr-only peer shield-mod-cb" data-module-key="${escHtml(s.key)}" ${on ? 'checked' : ''} />
               <div class="w-9 h-5 bg-surface-highest rounded-full peer peer-checked:bg-primary-container transition-colors"></div>
               <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-on-surface-variant rounded-full transition-transform peer-checked:translate-x-4"></div>
@@ -1732,7 +1838,13 @@
 
     document.querySelectorAll('.shield-mod-cb').forEach((cb) => {
       cb.addEventListener('change', async () => {
+        if (!state.guildData?.security?.isSecured) {
+          cb.checked = !cb.checked;
+          showToast('Arm Master Security first using ARM ALL 32 SHIELDS.', 'info');
+          return;
+        }
         const moduleKey = cb.dataset.moduleKey;
+        cb.disabled = true;
         try {
           await api(`/api/guilds/${state.currentGuildId}/modules/toggle`, {
             method: 'POST',
@@ -1743,6 +1855,8 @@
         } catch (e) {
           cb.checked = !cb.checked;
           showToast(e.message, 'error');
+        } finally {
+          cb.disabled = false;
         }
       });
     });
@@ -1845,37 +1959,56 @@
     const tls = tel.tls || {};
     const track = tel.track || {};
     const antiStrip = tel.antiStrip || {};
-    const sockets = Array.isArray(tls.sockets) ? tls.sockets : Array.from({ length: tls.totalSockets || 12 }, (_, idx) => ({ id: idx + 1, warm: idx < (tls.warmIdleSockets ?? 0) }));
-    const buckets = Array.isArray(tls.buckets) ? tls.buckets : Object.entries(tls.rateLimits || {}).map(([route, info]) => ({ route, ...(info || {}) }));
+    const tlsCap = tls.poolCapacity || 16;
+    const h2Cap = tls.h2Capacity || 8;
+    const tlsTotal = tls.totalSockets ?? 0;
+    const tlsWarm = tls.warmIdleSockets ?? 0;
+    const h2Active = tls.h2Sessions ?? 0;
+    const buckets = Array.isArray(tls.sampleBuckets)
+      ? tls.sampleBuckets
+      : (Array.isArray(tls.buckets) ? tls.buckets : Object.entries(tls.rateLimits || {}).map(([routeKey, info]) => ({ routeKey, ...(info || {}) })));
+    const trackedBuckets = tls.trackedBuckets ?? buckets.length;
     const liveRecords = tel.liveRecords || [];
 
     setText('stShard', `#${guild.shardId ?? 0}`);
-    setText('stTarget', tls.host || 'discord.com:443');
-    setText('stResolvedIp', tls.resolvedIp || 'TLS Pool Active');
+    setText('stTarget', tls.target || tls.host || 'discord.com:443');
+    setText('stResolvedIp', tls.cachedIpv4 || tls.resolvedIp || 'Resolving...');
     setText('stRateHits', tls.rateLimitHits ?? 0);
-    setText('stBucketsCount', buckets.length);
+    setText('stBucketsCount', trackedBuckets);
+    setText('stH2Strikes', tls.h2StrikesServed ?? 0);
     setText('stStrikes', tls.strikesServed ?? 0);
-    setText('stWarmCount', `${tls.warmIdleSockets ?? 0}/${tls.totalSockets ?? 12}`);
+    setText('stWarmCount', `${tlsWarm}/${tlsCap}`);
+    setText('stH2Count', `${h2Active}/${h2Cap}`);
     setText('stAuxCount', tls.auxRequestsServed ?? 0);
+    if (state.lastSyncAt) setText('stLastSync', new Date(state.lastSyncAt).toLocaleTimeString());
 
-    setHTML(
-      'tlsMeshGrid',
-      sockets
-        .map((s, idx) => {
-          const warm = s.warm !== false && s.state !== 'closed';
-          return `
-          <div class="cmd-card ${warm ? pickAccent(idx) : 'cmd-accent-crimson'} rounded-lg p-2.5 text-center font-mono">
-            <div class="text-[10px] text-outline">TLS #${idx + 1}</div>
-            <div class="text-xs font-bold ${warm ? 'text-secondary' : 'text-error'} mt-0.5">${warm ? 'WARM' : 'BUSY'}</div>
-          </div>`;
-        })
-        .join('')
-    );
+    const meshSlots = [];
+    for (let i = 0; i < h2Cap; i++) {
+      const ready = i < h2Active;
+      meshSlots.push(`
+        <div class="cmd-card ${ready ? 'cmd-accent-cyan' : 'cmd-accent-amber'} rounded-lg p-2 text-center font-mono">
+          <div class="text-[9px] text-outline">H2 #${i + 1}</div>
+          <div class="text-[11px] font-bold ${ready ? 'text-primary-container' : 'text-outline'} mt-0.5">${ready ? 'READY' : 'IDLE'}</div>
+        </div>`);
+    }
+    for (let i = 0; i < tlsCap; i++) {
+      const warm = i < tlsWarm;
+      const connected = i < tlsTotal;
+      meshSlots.push(`
+        <div class="cmd-card ${warm ? pickAccent(i) : connected ? 'cmd-accent-amber' : 'cmd-accent-crimson'} rounded-lg p-2 text-center font-mono">
+          <div class="text-[9px] text-outline">TLS #${i + 1}</div>
+          <div class="text-[11px] font-bold ${warm ? 'text-secondary' : connected ? 'text-amber-300' : 'text-error'} mt-0.5">${warm ? 'WARM' : connected ? 'BUSY' : 'COLD'}</div>
+        </div>`);
+    }
+    setHTML('tlsMeshGrid', meshSlots.join(''));
 
+    const globalRlNote = tls.globalRateLimited
+      ? `Global RL: ${Math.ceil((tls.globalRateLimitRemainingMs || 0) / 1000)}s`
+      : `Heartbeat ${Math.round((tls.heartbeatMs || 10000) / 1000)}s`;
     const cards = [
       { accent: 'cmd-accent-cyan', title: 'Audit Tracked Actors', value: track.trackedActors ?? track.activeActors ?? 0, sub: `Last purge: ${track.lastCleanup ? new Date(track.lastCleanup).toLocaleTimeString() : 'Active'}` },
       { accent: 'cmd-accent-violet', title: 'Anti-Strip Shield', value: `${antiStrip.protectedRoles ?? 0} tracked`, sub: `Restorations: ${antiStrip.restoredCount ?? 0}` },
-      { accent: 'cmd-accent-emerald', title: 'Engine Uptime', value: `${Math.floor((tel.uptimeSec || 0) / 60)}m`, sub: `Ping ${tel.wsPingMs ?? 0}ms • ${liveRecords.length} events` },
+      { accent: 'cmd-accent-emerald', title: 'Engine & Lane Health', value: `${Math.floor((tel.uptimeSec || 0) / 60)}m`, sub: `Ping ${tel.wsPingMs ?? 0}ms • ${globalRlNote}` },
     ];
     setHTML(
       'sectrackSubsystems',
@@ -1898,8 +2031,8 @@
             .map(
               (r, i) => `
           <div class="cmd-card ${pickAccent(i)} p-2.5 rounded-lg space-y-0.5">
-            <div class="text-primary font-bold">${escHtml(cleanEmojiText(r.type || r.action || 'EVENT'))}</div>
-            <div class="text-on-surface-variant break-words">${renderDiscordText(r.message || r.summary || JSON.stringify(r))}</div>
+            <div class="text-primary font-bold">${escHtml(cleanEmojiText(r.eventType || r.type || r.action || 'EVENT'))}</div>
+            <div class="text-on-surface-variant break-words">${renderDiscordText(r.verdict || r.message || r.summary || JSON.stringify(r))}</div>
           </div>`
             )
             .join('')
@@ -1914,8 +2047,8 @@
             .map(
               (b) => `
           <div class="p-2 rounded bg-surface-container flex justify-between gap-2">
-            <span class="truncate text-on-surface">${escHtml(b.route || b.bucket || 'REST')}</span>
-            <span class="text-secondary shrink-0">${b.remaining ?? '—'} left</span>
+            <span class="truncate text-on-surface">${escHtml(b.routeKey || b.route || b.bucket || 'REST')}</span>
+            <span class="text-secondary shrink-0">${b.remaining ?? '—'} left${b.resetInMs != null ? ` · ${(b.resetInMs / 1000).toFixed(1)}s` : ''}</span>
           </div>`
             )
             .join('')
@@ -3592,17 +3725,65 @@
     $('guildSwitcherSelect')?.addEventListener('change', (e) => switchGuild(e.target.value));
     $('mobileGuildSelect')?.addEventListener('change', (e) => switchGuild(e.target.value));
     $('hdrRefreshBtn')?.addEventListener('click', async () => {
-      await switchGuild(state.currentGuildId);
-      showToast('Live data synchronized', 'success');
+      const btn = $('hdrRefreshBtn');
+      const icon = btn?.querySelector('.material-symbols-outlined');
+      if (btn) btn.disabled = true;
+      icon?.classList.add('animate-spin');
+      try {
+        await switchGuild(state.currentGuildId, { forceRefresh: true });
+        showToast('Live data synchronized', 'success');
+      } finally {
+        if (btn) btn.disabled = false;
+        icon?.classList.remove('animate-spin');
+      }
+    });
+
+    // Shield matrix filter pills & search input
+    document.querySelectorAll('.shield-filter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.shieldFilter = btn.dataset.cat || 'all';
+        renderShieldsMatrixGrid(state.guildData?.security?.shields || []);
+      });
+    });
+    $('shieldSearchInput')?.addEventListener('input', (e) => {
+      state.shieldSearch = e.target.value || '';
+      renderShieldsMatrixGrid(state.guildData?.security?.shields || []);
+    });
+
+    // Live !sectrack pause / resume toggle
+    $('stPollToggleBtn')?.addEventListener('click', () => {
+      state.sectrackPaused = !state.sectrackPaused;
+      const paused = state.sectrackPaused;
+      setText('stPollToggleBtn', paused ? 'Resume Poll' : 'Pause Poll');
+      setText('stLiveLabel', paused ? 'STREAM PAUSED' : 'STREAM LIVE (POLL 5S)');
+      const badge = $('stLiveBadge');
+      const dot = $('stLiveDot');
+      badge?.classList.toggle('text-secondary', !paused);
+      badge?.classList.toggle('text-amber-300', paused);
+      dot?.classList.toggle('bg-secondary', !paused);
+      dot?.classList.toggle('animate-pulse', !paused);
+      dot?.classList.toggle('bg-amber-300', paused);
+      if (!paused) loadGuildState({ lite: true, silent: true });
     });
 
     // Security Arm & Disarm
     $('ovArmBtn')?.addEventListener('click', async () => {
+      const btn = $('ovArmBtn');
+      if (btn) {
+        btn.disabled = true;
+        setHTML(btn, '<span class="material-symbols-outlined text-[16px] animate-spin">progress_activity</span><span>ARMING 32 SHIELDS...</span>');
+      }
       try {
         const res = await api(`/api/guilds/${state.currentGuildId}/security/arm`, { method: 'POST' });
         showToast(res.message || 'All 32 shields armed!', 'success');
         await loadGuildState();
-      } catch (e) { showToast(e.message, 'error'); }
+      } catch (e) {
+        showToast(e.message, 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+        const armed = Boolean(state.guildData?.security?.isSecured);
+        setHTML(btn, `<span class="material-symbols-outlined text-[16px]">sync</span><span>${armed ? 'RE-SYNC 32 SHIELDS' : 'ARM ALL 32 SHIELDS'}</span>`);
+      }
     });
     [$('ovDisarmBtn'), $('hdrDisarmBtn')].forEach((b) => b?.addEventListener('click', openDisarmChallengeFlow));
     $('closeDisarmModalBtn')?.addEventListener('click', () => $('disarmModal')?.classList.add('hidden'));
@@ -4885,12 +5066,48 @@
     });
 
     // GLOBAL QUICK-FIND (Ctrl+K) & SIDEBAR NAV FILTER
+    const syncQuickFindSelection = () => {
+      const items = [...document.querySelectorAll('#quickFindResults button[data-qf-view], #quickFindResults button[data-qf-inspect]')];
+      if (!items.length) {
+        state.quickFindIdx = -1;
+        return;
+      }
+      if (state.quickFindIdx < 0) state.quickFindIdx = 0;
+      if (state.quickFindIdx >= items.length) state.quickFindIdx = items.length - 1;
+      items.forEach((el, idx) => {
+        const active = idx === state.quickFindIdx;
+        el.classList.toggle('ring-2', active);
+        el.classList.toggle('ring-primary-container', active);
+        if (active) el.scrollIntoView({ block: 'nearest' });
+      });
+    };
+
     $('hdrQuickFindBtn')?.addEventListener('click', openQuickFindModal);
     $('closeQuickFindBtn')?.addEventListener('click', () => $('quickFindModal')?.classList.add('hidden'));
     $('quickFindModal')?.addEventListener('click', (e) => {
       if (e.target === $('quickFindModal')) $('quickFindModal')?.classList.add('hidden');
     });
-    $('quickFindInput')?.addEventListener('input', (e) => renderQuickFindResults(e.target.value || ''));
+    $('quickFindInput')?.addEventListener('input', (e) => {
+      state.quickFindIdx = 0;
+      renderQuickFindResults(e.target.value || '');
+      syncQuickFindSelection();
+    });
+    $('quickFindInput')?.addEventListener('keydown', (e) => {
+      const items = [...document.querySelectorAll('#quickFindResults button[data-qf-view], #quickFindResults button[data-qf-inspect]')];
+      if (!items.length) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        state.quickFindIdx = Math.min(items.length - 1, state.quickFindIdx + 1);
+        syncQuickFindSelection();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        state.quickFindIdx = Math.max(0, state.quickFindIdx - 1);
+        syncQuickFindSelection();
+      } else if (e.key === 'Enter' && state.quickFindIdx >= 0 && items[state.quickFindIdx]) {
+        e.preventDefault();
+        items[state.quickFindIdx].click();
+      }
+    });
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -4901,14 +5118,45 @@
       }
     });
 
-    $('sidebarNavFilter')?.addEventListener('input', (e) => {
-      const q = (e.target.value || '').trim().toLowerCase();
+    const applySidebarFilter = (rawQ) => {
+      const q = (rawQ || '').trim().toLowerCase();
       document.querySelectorAll('#appSidebar .nav-link[data-nav]').forEach((btn) => {
         const nav = (btn.getAttribute('data-nav') || '').toLowerCase();
         const label = (btn.textContent || '').toLowerCase();
         const match = !q || label.includes(q) || nav.includes(q);
         btn.classList.toggle('hidden', !match);
       });
+      // Hide empty uppercase section divider headers while searching
+      document.querySelectorAll('#appSidebar nav div.uppercase').forEach((hdr) => {
+        if (!q) {
+          hdr.classList.remove('hidden');
+          return;
+        }
+        let sib = hdr.nextElementSibling;
+        let hasVisible = false;
+        while (sib && !sib.classList.contains('uppercase')) {
+          if (sib.matches?.('.nav-link[data-nav]') && !sib.classList.contains('hidden')) {
+            hasVisible = true;
+            break;
+          }
+          sib = sib.nextElementSibling;
+        }
+        hdr.classList.toggle('hidden', !hasVisible);
+      });
+    };
+
+    $('sidebarNavFilter')?.addEventListener('input', (e) => applySidebarFilter(e.target.value));
+    $('sidebarNavFilter')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && e.target.value) {
+        e.target.value = '';
+        applySidebarFilter('');
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && state.authenticated && state.currentGuildId && state.activeView === 'sectrack' && !state.sectrackPaused) {
+        loadGuildState({ lite: true, silent: true });
+      }
     });
 
     bindOwnerVaultEvents();

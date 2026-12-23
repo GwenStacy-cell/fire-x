@@ -5,7 +5,7 @@ import { registerDashboardRoutes } from './api.js';
 import { resolveWebPort, getDashboardBaseUrl } from './auth.js';
 import { CHANGELOG_ENTRIES } from '../utils/changelogData.js';
 
-const BOT_VERSION = CHANGELOG_ENTRIES[0]?.version || 'v4.0.33';
+const BOT_VERSION = CHANGELOG_ENTRIES[0]?.version || 'v4.1.45';
 
 // ── Standalone offline page (no external deps — served even when bot is booting) ──
 const OFFLINE_PAGE = `<!DOCTYPE html>
@@ -89,6 +89,7 @@ const PAGE_ROUTES = [
   '/incidents',
   '/commands',
   '/general',
+  '/servermanager',
   '/jtc',
   '/triggers',
   '/tickets',
@@ -113,6 +114,22 @@ const PAGE_ROUTES = [
   '/docs',
   '/login'
 ];
+
+let _cachedIndex = { mtimeMs: 0, version: '', html: '' };
+function getVersionedIndexHtml(indexPath) {
+  const st = fs.statSync(indexPath);
+  const currentVersion = CHANGELOG_ENTRIES[0]?.version || BOT_VERSION;
+  if (_cachedIndex.html && _cachedIndex.mtimeMs === st.mtimeMs && _cachedIndex.version === currentVersion) {
+    return _cachedIndex.html;
+  }
+  const v = encodeURIComponent(currentVersion);
+  const raw = fs.readFileSync(indexPath, 'utf8');
+  const html = raw
+    .replace('href="/css/custom.css"', `href="/css/custom.css?v=${v}"`)
+    .replace('src="/js/app.js"', `src="/js/app.js?v=${v}"`);
+  _cachedIndex = { mtimeMs: st.mtimeMs, version: currentVersion, html };
+  return html;
+}
 
 /**
  * Mounts Athena Prime's public website showcase, passwordless !weblogin magic-link auth,
@@ -172,7 +189,7 @@ export function registerWebPlatform(app, client) {
         return res.status(404).send('Athena Prime web UI missing (web/index.html).');
       }
       res.setHeader('Cache-Control', 'no-cache');
-      return res.sendFile(indexPath);
+      return res.type('html').send(getVersionedIndexHtml(indexPath));
     });
   }
 }

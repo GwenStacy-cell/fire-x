@@ -16,6 +16,28 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '23 December 2026',
+    version: 'v4.1.45',
+    author: 'Dev Prince',
+    headline: 'WebLogin Dashboard Upgrade — Live H2/TLS Telemetry, Instant Switching, Shield Search & UX Polish',
+    summary: 'Fixed broken /servermanager SPA routing, dead shield filter buttons, and mismatched TLS telemetry fields in the WebLogin dashboard; added automatic version cache-busting, lightweight ?lite=1 polling, parallel guild switching with AbortController race safety, H2 + Raw TLS pool visibility, shield search/status filtering, pause/resume live polling, loading states, keyboard-navigable Ctrl+K quick-find, and clean sidebar search.',
+    whatsNew: [
+      '**Shield Search & Status Filters (`web/index.html`, `web/js/app.js`)**: Added `#shieldSearchInput` and working `ALL`, `AUTHORITY`, `CHANNELS`, `EVICTION`, `VECTORS`, `ARMED`, and `OFF` filter pills with live per-category counts.',
+      '**Live `!sectrack` Poll Controls & HTTP/2 Lane Mesh (`web/index.html`, `web/js/app.js`)**: Added Pause/Resume live polling (`#stPollToggleBtn`), Last Sync clock (`#stLastSync`), and live H2 primary session slots (`#stH2Count`, `#stH2Strikes`) alongside the 16 Raw TLS failover slots.',
+      '**Keyboard-Navigable `Ctrl+K` Quick-Find (`web/js/app.js`, `web/index.html`)**: Added `ArrowUp` / `ArrowDown` / `Enter` selection navigation across config panels and commands, plus auto-hiding empty sidebar section headers and `Escape` clearing in `#sidebarNavFilter`.'
+    ],
+    improvements: [
+      '**Faster Guild Switching & Lite Telemetry (`src/web/api.js`, `web/js/app.js`)**: Added `GET /api/guilds/:guildId/state?lite=1` (skips member/whitelist resolution during 5s `!sectrack` polls and pauses when the browser tab is hidden), parallelized `switchGuild()` (`state` + `channels` + `roles`), cached `/channels` and `/roles` unless `?refresh=1`, and added `AbortController` + sequence guards against stale responses during rapid switching.',
+      '**Automatic Asset Cache-Busting (`src/web/server.js`)**: Injects `?v=<BOT_VERSION>` onto `/css/custom.css` and `/js/app.js` when serving `index.html` (cached per mtime + version).',
+      '**Extended Sync Summary & Loading Feedback (`src/web/api.js`, `web/js/app.js`)**: Added `voiceLog`, `leaveLog`, and server-log fallback for `inviteLog` inside `syncSummary`; added loading spinners/disabled states on `ovArmBtn` and `hdrRefreshBtn` plus friendly guidance when toggling modules while Master Security is disarmed.'
+    ],
+    fixes: [
+      '**Fixed 404 on `/servermanager` (`src/web/server.js`)**: Added `"/servermanager"` to `PAGE_ROUTES` so direct visits and browser refreshes load cleanly.',
+      '**Fixed Dead Shield Filter Buttons (`web/js/app.js`)**: Bound click handlers for `.shield-filter-btn` (previously unbound).',
+      '**Fixed Mismatched `getRawTlsLaneStatus()` Telemetry (`web/js/app.js`, `src/web/api.js`)**: Corrected `tls.target`, `tls.cachedIpv4`, `tls.trackedBuckets`, `tls.sampleBuckets` (`routeKey`, `remaining`, `resetInMs`), and `h2Sessions`/`h2Capacity`/`h2StrikesServed`; replaced stale `12-Socket` / `v4.0` labels with live `16 TLS + 8 H2` values.'
+    ]
+  },
+  {
+    date: '23 December 2026',
     version: 'v4.1.44',
     author: 'Dev Prince',
     headline: 'Security Enable/Disable All Fixes Across Discord, Buttons, Ezal & Web API',

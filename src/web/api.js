@@ -295,7 +295,7 @@ export function registerDashboardRoutes(app, client) {
   // ---------------------------------------------------------------------------
   api.get('/public/overview', (_req, res) => {
     const tls = getRawTlsLaneStatus();
-    const latestChangelog = CHANGELOG_ENTRIES[0] || { version: 'v4.0.33', headline: 'Athena Web Control Plane', date: '' };
+    const latestChangelog = CHANGELOG_ENTRIES[0] || { version: 'v4.1.45', headline: 'Athena Web Control Plane', date: '' };
     const guilds = Array.from(client?.guilds?.cache?.values?.() || []);
     let securedCount = 0;
     for (const g of guilds) {
@@ -326,6 +326,9 @@ export function registerDashboardRoutes(app, client) {
         totalSockets: tls.totalSockets,
         warmIdleSockets: tls.warmIdleSockets,
         poolCapacity: tls.poolCapacity,
+        h2Sessions: tls.h2Sessions || 0,
+        h2Capacity: tls.h2Capacity || 8,
+        h2StrikesServed: tls.h2StrikesServed || 0,
         strikesServed: tls.strikesServed,
         auxRequestsServed: tls.auxRequestsServed,
         rateLimitHits: tls.rateLimitHits
@@ -398,9 +401,10 @@ export function registerDashboardRoutes(app, client) {
   api.get('/guilds/:guildId/state', requireAuth(client), requireGuildAccess(client), async (req, res) => {
     const guild = req.targetGuild;
     const cfg = db.getGuildConfig(guild.id);
+    const isLite = req.query.lite === '1' || req.query.lite === 'true';
     const isSecured = Boolean(cfg.securityEnabled && cfg.antiNukeEnabled);
 
-    const botMe = guild.members.me || await guild.members.fetchMe().catch(() => null);
+    const botMe = guild.members.me || (isLite ? null : await guild.members.fetchMe().catch(() => null));
     const allRolePos = guild.roles.cache.map(r => r.position);
     const maxPos = allRolePos.length ? Math.max(...allRolePos) : 0;
     const botPos = botMe?.roles?.highest?.position ?? 0;
@@ -412,7 +416,9 @@ export function registerDashboardRoutes(app, client) {
     const tls = getRawTlsLaneStatus();
     const track = getSecurityTrackingSnapshot(guild.id);
     const antiStrip = getAntiStripTelemetry(guild.id);
-    const dashStats = await getCachedStats(guild);
+    const dashStats = isLite
+      ? (guildStatsCache.get(guild.id)?.data || null)
+      : await getCachedStats(guild);
     const shardId = Number.isInteger(guild.shardId) ? guild.shardId : 0;
 
     // Resolve Shields (all 32)
@@ -429,6 +435,44 @@ export function registerDashboardRoutes(app, client) {
       };
     });
     const armedCount = shields.filter(s => s.enabled).length;
+
+    // Fast telemetry-only response for 5s !sectrack auto-polling (skips member/whitelist resolution)
+    if (isLite) {
+      return res.json({
+        ok: true,
+        lite: true,
+        guild: {
+          id: guild.id,
+          name: guild.name,
+          memberCount: guild.memberCount || 0,
+          channelCount: guild.channels.cache.size,
+          roleCount: guild.roles.cache.size,
+          shardId
+        },
+        security: {
+          securityEnabled: Boolean(cfg.securityEnabled),
+          antiNukeEnabled: Boolean(cfg.antiNukeEnabled),
+          isSecured,
+          underAttack: isGuildUnderAttack(guild.id),
+          armedCount,
+          totalModules: ALL_ANTINUKE_MODULE_KEYS.length,
+          integrity: dashStats?.integrity ?? (isSecured ? 100 : 70),
+          shields
+        },
+        telemetry: {
+          wsPingMs: client.ws.ping > 0 ? Math.round(client.ws.ping) : 0,
+          uptimeSec: Math.floor(process.uptime()),
+          tls,
+          track,
+          antiStrip,
+          liveRecords: (db.getSecurityLiveRecords(guild.id, 30) || []).map(r => ({
+            ...r,
+            message: r?.message ? sanitizeDiscordWebText(r.message) : r?.message,
+            summary: r?.summary ? sanitizeDiscordWebText(r.summary) : r?.summary
+          }))
+        }
+      });
+    }
 
     // Resolve Whitelist users & roles + Extra Owners + Bot Whitelist
     const rawWl = db.getAllWhitelists(guild.id);
@@ -513,15 +557,25 @@ export function registerDashboardRoutes(app, client) {
     const leaveCfg = db.getLeaveConfig(guild.id);
     const rateChId = db.getRateChannel(guild.id);
     const slMods = cfg.serverLogs?.modules || {};
+    const resolveLogMod = (modKey) => {
+      const m = slMods[modKey];
+      if (m && m.enabled === false) return null;
+      return m?.channelId || (cfg.serverLogs?.enabled ? cfg.serverLogs?.defaultChannelId : null) || null;
+    };
     const firstActiveModCh = Object.values(slMods).find(m => m?.enabled !== false && m?.channelId)?.channelId || null;
     const resolvedServerLogChId = cfg.serverLogs?.defaultChannelId || firstActiveModCh;
+    const voiceLogChId = resolveLogMod('voice');
+    const leaveLogChId = resolveLogMod('leaves');
+    const inviteLogChId = cfg.inviteChannelId || resolveLogMod('invites');
     const syncSummary = {
       welcome: { enabled: Boolean(welcomeCfg?.enabled), channel: resolveGuildChannelSummary(guild, welcomeCfg?.channelId) },
       leave: { enabled: Boolean(leaveCfg?.enabled), channel: resolveGuildChannelSummary(guild, leaveCfg?.channelId) },
       serverLogs: { enabled: Boolean(cfg.serverLogs?.enabled && resolvedServerLogChId), channel: resolveGuildChannelSummary(guild, resolvedServerLogChId) },
+      voiceLog: { enabled: Boolean(voiceLogChId), channel: resolveGuildChannelSummary(guild, voiceLogChId) },
+      leaveLog: { enabled: Boolean(leaveLogChId), channel: resolveGuildChannelSummary(guild, leaveLogChId) },
       deleteLog: { enabled: Boolean(cfg.serverLogs?.modules?.msgDeletes?.enabled), channel: resolveGuildChannelSummary(guild, cfg.serverLogs?.modules?.msgDeletes?.channelId) },
       securityLog: { enabled: Boolean(cfg.securityLogChannelId || cfg.logChannel), channel: resolveGuildChannelSummary(guild, cfg.securityLogChannelId || cfg.logChannel) },
-      inviteLog: { enabled: Boolean(cfg.inviteChannelId), channel: resolveGuildChannelSummary(guild, cfg.inviteChannelId) },
+      inviteLog: { enabled: Boolean(inviteLogChId), channel: resolveGuildChannelSummary(guild, inviteLogChId) },
       rate: { enabled: Boolean(rateChId), channel: resolveGuildChannelSummary(guild, rateChId) },
       quote: { enabled: Boolean(cfg.quoteChannelId), channel: resolveGuildChannelSummary(guild, cfg.quoteChannelId) },
       counting: { enabled: Boolean(countingCfg?.channelId), currentCount: countingCfg?.currentCount || 0, channel: resolveGuildChannelSummary(guild, countingCfg?.channelId) },
@@ -2412,7 +2466,10 @@ export function registerDashboardRoutes(app, client) {
   api.get('/guilds/:guildId/channels', requireAuth(client), requireGuildAccess(client), async (req, res) => {
     try {
       const guild = req.targetGuild;
-      await guild.channels.fetch().catch(() => {});
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      if (forceRefresh || guild.channels.cache.size === 0) {
+        await guild.channels.fetch().catch(() => {});
+      }
       const channels = guild.channels.cache
         .filter(c => [0, 2, 4, 5, 10, 11, 12, 13, 14, 15].includes(c.type))
         .map(c => ({
@@ -2432,7 +2489,10 @@ export function registerDashboardRoutes(app, client) {
   api.get('/guilds/:guildId/roles', requireAuth(client), requireGuildAccess(client), async (req, res) => {
     try {
       const guild = req.targetGuild;
-      await guild.roles.fetch().catch(() => {});
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      if (forceRefresh || guild.roles.cache.size <= 1) {
+        await guild.roles.fetch().catch(() => {});
+      }
       const roles = guild.roles.cache
         .filter(r => r.id !== guild.roles.everyone.id && !r.managed)
         .sort((a, b) => b.position - a.position)

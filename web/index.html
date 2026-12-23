@@ -375,14 +375,14 @@
           </div>
         </div>
 
-        <!-- Desktop Live TLS Pill -->
+        <!-- Desktop Live TLS + H2 Pill -->
         <div class="hidden sm:flex items-center gap-2 font-mono text-xs bg-surface-container-low px-3 py-1.5 rounded-lg border border-outline-variant/20">
-          <span class="w-2 h-2 rounded-full bg-secondary shadow-[0_0_8px_rgba(0,230,118,0.6)]"></span>
-          <span id="hdrTlsText" class="text-on-surface font-medium">12-Socket Raw TLS</span>
+          <span id="hdrTlsDot" class="w-2 h-2 rounded-full bg-secondary shadow-[0_0_8px_rgba(0,230,118,0.6)]"></span>
+          <span id="hdrTlsText" class="text-on-surface font-medium">Raw TLS + H2 Pool</span>
           <span class="text-outline">|</span>
           <span id="hdrPingText" class="text-secondary font-medium">—ms</span>
           <span class="text-outline hidden md:inline">|</span>
-          <span id="hdrVersionText" class="text-primary-container hidden md:inline">v4.0</span>
+          <span id="hdrVersionText" class="text-primary-container hidden md:inline">v4.1</span>
         </div>
 
         <!-- Active Shield Pill -->
@@ -578,7 +578,7 @@
                   <div class="bg-surface-container-high/80 p-3 sm:p-3.5 rounded-xl border border-outline-variant/20">
                     <div class="flex items-center gap-1.5 sm:gap-2 text-secondary mb-1">
                       <span class="material-symbols-outlined text-[17px]">hub</span>
-                      <span class="font-mono text-xs font-bold truncate" id="pubTlsSockets">12/12 Sockets</span>
+                      <span class="font-mono text-xs font-bold truncate" id="pubTlsSockets">16 TLS + 8 H2</span>
                     </div>
                     <div class="font-mono text-[9px] sm:text-[10px] text-on-surface-variant uppercase">Raw TLS Pre-Warmed</div>
                   </div>
@@ -621,7 +621,7 @@
                     <span class="w-2.5 h-2.5 rounded-full bg-secondary animate-pulse"></span>
                     <span class="font-mono text-xs font-bold text-primary uppercase tracking-wider">LIVE RELEASE TELEMETRY</span>
                   </div>
-                  <span id="pubVersionPill" class="font-mono text-xs px-2 py-0.5 rounded bg-surface-container-high text-primary-container">v4.0.21</span>
+                  <span id="pubVersionPill" class="font-mono text-xs px-2 py-0.5 rounded bg-surface-container-high text-primary-container">v4.1</span>
                 </div>
 
                 <div class="space-y-2 font-mono text-xs" id="pubChangelogList">
@@ -838,7 +838,7 @@
               </div>
               <div class="my-2">
                 <div class="font-mono text-2xl font-bold text-primary"><span id="ovWsPing">0</span><span class="text-xs text-primary-container ml-1 font-normal">ms WS</span></div>
-                <div class="font-mono text-[11px] text-secondary mt-1" id="ovSocketsInline">12/12 TLS Warm</div>
+                <div class="font-mono text-[11px] text-secondary mt-1" id="ovSocketsInline">TLS + H2 Pool Warm</div>
               </div>
               <div class="w-full bg-surface-container-highest rounded-full h-1.5 overflow-hidden">
                 <div class="bg-primary-container h-full w-[90%]"></div>
@@ -876,26 +876,34 @@
             </div>
           </div>
 
-          <!-- Filter Bar -->
-          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-surface-container-low px-5 py-4 rounded-xl border border-outline-variant/20">
-            <div class="flex items-center gap-3">
-              <div class="w-10 h-10 rounded-lg bg-surface-container-high flex items-center justify-center text-primary-container">
-                <span class="material-symbols-outlined text-[22px]">grid_view</span>
-              </div>
-              <div>
-                <div class="font-semibold text-primary flex items-center gap-2">
-                  <span>Anti-Nuke Defense Grid</span>
-                  <span id="ovGridBadge" class="px-2 py-0.5 rounded bg-surface-container-highest font-mono text-[10px] text-on-surface-variant">32 MODULES</span>
+          <!-- Filter & Search Bar -->
+          <div class="flex flex-col gap-3 bg-surface-container-low px-5 py-4 rounded-xl border border-outline-variant/20">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-lg bg-surface-container-high flex items-center justify-center text-primary-container shrink-0">
+                  <span class="material-symbols-outlined text-[22px]">grid_view</span>
                 </div>
-                <div class="font-mono text-xs text-outline">Live per-module arming status synced directly with Discord gateway hooks</div>
+                <div>
+                  <div class="font-semibold text-primary flex items-center gap-2">
+                    <span>Anti-Nuke Defense Grid</span>
+                    <span id="ovGridBadge" class="px-2 py-0.5 rounded bg-surface-container-highest font-mono text-[10px] text-on-surface-variant">32 MODULES</span>
+                  </div>
+                  <div class="font-mono text-xs text-outline">Live per-module arming status synced directly with Discord gateway hooks</div>
+                </div>
+              </div>
+              <div class="relative w-full lg:w-64 shrink-0">
+                <span class="material-symbols-outlined text-[15px] text-outline absolute left-2.5 top-2 pointer-events-none">search</span>
+                <input id="shieldSearchInput" type="text" placeholder="Filter 32 shields (e.g. vanity, ban)..." class="w-full bg-surface-container-lowest border border-outline-variant/30 rounded-lg pl-8 pr-2.5 py-1.5 font-mono text-[11px] text-on-surface outline-none focus:border-primary-container" />
               </div>
             </div>
             <div class="flex flex-wrap gap-1 bg-surface-container-lowest p-1 rounded-lg">
-              <button class="shield-filter-btn px-3 py-1 rounded bg-surface-container-high text-primary font-mono text-xs font-bold" data-cat="all">ALL (32)</button>
-              <button class="shield-filter-btn px-3 py-1 rounded text-outline hover:text-on-surface font-mono text-xs" data-cat="authority">AUTHORITY</button>
-              <button class="shield-filter-btn px-3 py-1 rounded text-outline hover:text-on-surface font-mono text-xs" data-cat="channels">CHANNELS</button>
-              <button class="shield-filter-btn px-3 py-1 rounded text-outline hover:text-on-surface font-mono text-xs" data-cat="eviction">EVICTION</button>
-              <button class="shield-filter-btn px-3 py-1 rounded text-outline hover:text-on-surface font-mono text-xs" data-cat="vectors">VECTORS</button>
+              <button type="button" class="shield-filter-btn px-3 py-1 rounded bg-surface-container-high text-primary font-mono text-xs font-bold" data-cat="all">ALL (32)</button>
+              <button type="button" class="shield-filter-btn px-3 py-1 rounded text-outline hover:text-on-surface font-mono text-xs" data-cat="authority">AUTHORITY</button>
+              <button type="button" class="shield-filter-btn px-3 py-1 rounded text-outline hover:text-on-surface font-mono text-xs" data-cat="channels">CHANNELS</button>
+              <button type="button" class="shield-filter-btn px-3 py-1 rounded text-outline hover:text-on-surface font-mono text-xs" data-cat="eviction">EVICTION</button>
+              <button type="button" class="shield-filter-btn px-3 py-1 rounded text-outline hover:text-on-surface font-mono text-xs" data-cat="vectors">VECTORS</button>
+              <button type="button" class="shield-filter-btn px-3 py-1 rounded text-outline hover:text-secondary font-mono text-xs" data-cat="armed">ARMED</button>
+              <button type="button" class="shield-filter-btn px-3 py-1 rounded text-outline hover:text-error font-mono text-xs" data-cat="off">OFF</button>
             </div>
           </div>
 
@@ -984,38 +992,41 @@
         <section id="view-sectrack" class="hidden space-y-6">
           <!-- Top Ribbon -->
           <div class="rounded-xl bg-surface-container-lowest border border-outline-variant/25 p-4 flex flex-wrap items-center justify-between gap-4">
-            <div class="flex flex-wrap items-center gap-4 font-mono text-xs">
-              <div class="flex items-center gap-2 px-3 py-1 rounded bg-surface-container-low text-secondary">
-                <span class="w-2 h-2 rounded-full bg-secondary animate-pulse"></span>
-                <span>STREAM LIVE (POLL 5S)</span>
+            <div class="flex flex-wrap items-center gap-3 font-mono text-xs">
+              <div id="stLiveBadge" class="flex items-center gap-2 px-3 py-1 rounded bg-surface-container-low text-secondary">
+                <span id="stLiveDot" class="w-2 h-2 rounded-full bg-secondary animate-pulse"></span>
+                <span id="stLiveLabel">STREAM LIVE (POLL 5S)</span>
               </div>
+              <button id="stPollToggleBtn" type="button" class="px-2.5 py-1 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary text-primary font-mono text-[10px] font-bold uppercase transition-colors">Pause Poll</button>
+              <div><span class="text-outline">LAST SYNC:</span> <span id="stLastSync" class="text-on-surface">—</span></div>
               <div><span class="text-outline">SHARD:</span> <span id="stShard" class="text-primary font-bold">#0</span></div>
               <div><span class="text-outline">TARGET:</span> <span id="stTarget" class="text-primary">discord.com:443</span></div>
               <div><span class="text-outline">RESOLVED IP:</span> <span id="stResolvedIp" class="text-secondary">—</span></div>
             </div>
-            <div class="flex items-center gap-3 font-mono text-xs">
+            <div class="flex flex-wrap items-center gap-3 font-mono text-xs">
               <div><span class="text-outline">RATE HITS:</span> <span id="stRateHits" class="text-primary font-bold">0</span></div>
               <div><span class="text-outline">TRACKED BUCKETS:</span> <span id="stBucketsCount" class="text-primary font-bold">0</span></div>
-              <div><span class="text-outline">STRIKES SERVED:</span> <span id="stStrikes" class="text-secondary font-bold">0</span></div>
+              <div><span class="text-outline">H2 STRIKES:</span> <span id="stH2Strikes" class="text-primary-container font-bold">0</span></div>
+              <div><span class="text-outline">TLS STRIKES:</span> <span id="stStrikes" class="text-secondary font-bold">0</span></div>
             </div>
           </div>
 
           <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-            <!-- Left 8 Cols: 12-Socket Raw TLS Mesh & Tracker Diagnostics -->
+            <!-- Left 8 Cols: Raw TLS + HTTP/2 Ban Lane Mesh & Tracker Diagnostics -->
             <div class="xl:col-span-8 space-y-6">
               <div class="rounded-xl bg-surface-container-lowest border border-outline-variant/25 p-5 space-y-4">
                 <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-outline-variant/20">
                   <div class="flex items-center gap-2">
                     <span class="material-symbols-outlined text-primary-container text-[20px]">hub</span>
-                    <h2 class="text-lg font-semibold text-primary">12-Socket Raw TLS Mesh</h2>
-                    <span class="px-2 py-0.5 rounded bg-surface-container font-mono text-[10px] text-primary-container">HTTP/1.1 KEEP-ALIVE</span>
+                    <h2 id="stMeshTitle" class="text-lg font-semibold text-primary">Raw TLS + HTTP/2 Ban Mesh</h2>
+                    <span class="px-2 py-0.5 rounded bg-surface-container font-mono text-[10px] text-primary-container">H2 PRIMARY • TLS FAILOVER</span>
                   </div>
                   <div class="font-mono text-xs text-on-surface-variant">
-                    WARM IDLE: <span id="stWarmCount" class="text-secondary font-bold">0/12</span> • AUX REQUESTS: <span id="stAuxCount" class="text-primary font-bold">0</span>
+                    TLS WARM: <span id="stWarmCount" class="text-secondary font-bold">0/16</span> • H2: <span id="stH2Count" class="text-primary-container font-bold">0/8</span> • AUX: <span id="stAuxCount" class="text-primary font-bold">0</span>
                   </div>
                 </div>
 
-                <div id="tlsMeshGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5"></div>
+                <div id="tlsMeshGrid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5"></div>
               </div>
 
               <!-- Subsystem Trackers (Audit Ring, AntiStrip, Recovery) -->
@@ -3692,9 +3703,9 @@
         <button id="closeQuickFindBtn" type="button" class="px-2 py-1 rounded bg-surface-container-high font-mono text-[10px] text-on-surface-variant hover:text-primary">ESC</button>
       </div>
       <div id="quickFindResults" class="max-h-[60vh] overflow-y-auto p-3 space-y-2"></div>
-      <div class="px-4 py-2 border-t border-outline-variant/20 bg-surface-container-lowest flex items-center justify-between font-mono text-[10px] text-outline">
+      <div class="px-4 py-2 border-t border-outline-variant/20 bg-surface-container-lowest flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-outline">
         <span>Tip: Searches all <span id="qfTotalCmdsHint">390+</span> commands, aliases &amp; dashboard settings</span>
-        <span>Click to copy syntax or jump straight to config</span>
+        <span>↑/↓ Navigate • Enter Open • Esc Close</span>
       </div>
     </div>
   </div>
