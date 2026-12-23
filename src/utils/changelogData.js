@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '23 December 2026',
+    version: 'v4.1.46',
+    author: 'Dev Prince',
+    headline: 'Legacy Guild Config Auto-Healing & Staggered Startup Recovery',
+    summary: 'Ensured all updates (v4.1.40–v4.1.46) apply seamlessly on already-configured servers without re-running setup. Reconciled split sentinel role IDs and legacy invite/message-delete log keys inside getGuildConfig(), while staggering startup sentinel verification, onboarding/hierarchy scans, member hydration, and idle cleanup in ready.js to prevent Discord REST 429 boot storms.',
+    whatsNew: [],
+    improvements: [
+      '**Staggered Startup Recovery (`src/events/ready.js`)**: Staggers secured-guild sentinel verification, onboarding neutralization, and hierarchy exposure scans by `350ms` per guild, member cache hydration by `1500ms + delayMs`, and idle-mode persistence cleanup by `150ms` per guild (all `.unref()`), preventing REST 429 spikes when restarting across 48+ secured servers.'
+    ],
+    fixes: [
+      '**Legacy Split Sentinel Role ID Sync (`src/database.js`)**: Automatically reconciles `firewallRoleId` ↔ `athenFirewallRoleId` and `unbypassableRoleId` ↔ `athenaUnbypassableRoleId` inside `getGuildConfig()` for active secured guilds (healing existing configs such as `1494305149043343482` without touching intentional per-module `false` toggles).',
+      '**Legacy Invite & Message-Delete Log Key Fallbacks (`src/database.js`)**: Self-heals `inviteLogChannelId` into `inviteChannelId` / `serverLogs.modules.invites.channelId` and `msgDeleteLogChannelId` / `deleteLogChannelId` into `serverLogs.modules.msgDeletes.channelId` (including recovering cleanly from corrupted non-snowflake values).'
+    ]
+  },
+  {
+    date: '23 December 2026',
     version: 'v4.1.45',
     author: 'Dev Prince',
     headline: 'WebLogin Dashboard Upgrade — Live H2/TLS Telemetry, Instant Switching, Shield Search & UX Polish',

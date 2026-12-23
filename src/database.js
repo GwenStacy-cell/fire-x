@@ -981,6 +981,13 @@ class Database {
             updated = true;
           }
         }
+        // Reconcile legacy split sentinel role IDs so already-configured servers stay synced across restarts
+        const resolvedFw = cleanLogSnowflake(cfg.firewallRoleId) || cleanLogSnowflake(cfg.athenFirewallRoleId);
+        const resolvedUnb = cleanLogSnowflake(cfg.unbypassableRoleId) || cleanLogSnowflake(cfg.athenaUnbypassableRoleId);
+        if ((cfg.firewallRoleId || null) !== resolvedFw) { cfg.firewallRoleId = resolvedFw; updated = true; }
+        if ((cfg.athenFirewallRoleId || null) !== resolvedFw) { cfg.athenFirewallRoleId = resolvedFw; updated = true; }
+        if ((cfg.unbypassableRoleId || null) !== resolvedUnb) { cfg.unbypassableRoleId = resolvedUnb; updated = true; }
+        if ((cfg.athenaUnbypassableRoleId || null) !== resolvedUnb) { cfg.athenaUnbypassableRoleId = resolvedUnb; updated = true; }
         if (cfg.antiSpamEnabled === undefined) { cfg.antiSpamEnabled = true; updated = true; }
         if (cfg.antiFloodEnabled === undefined) { cfg.antiFloodEnabled = true; updated = true; }
 
@@ -1124,10 +1131,20 @@ class Database {
         }
       }
 
-      const cleanInvCh = cleanLogSnowflake(cfg.inviteChannelId) || cleanLogSnowflake(cfg.serverLogs.modules.invites?.channelId);
+      const cleanInvCh = cleanLogSnowflake(cfg.inviteChannelId)
+        || cleanLogSnowflake(cfg.inviteLogChannelId)
+        || cleanLogSnowflake(cfg.serverLogs.modules.invites?.channelId);
       if ((cfg.inviteChannelId || null) !== cleanInvCh) { cfg.inviteChannelId = cleanInvCh; updated = true; }
       if ((cfg.serverLogs.modules.invites.channelId || null) !== cleanInvCh) {
         cfg.serverLogs.modules.invites.channelId = cleanInvCh;
+        updated = true;
+      }
+
+      const cleanMsgDelCh = cleanLogSnowflake(cfg.serverLogs.modules.msgDeletes?.channelId)
+        || cleanLogSnowflake(cfg.msgDeleteLogChannelId)
+        || cleanLogSnowflake(cfg.deleteLogChannelId);
+      if ((cfg.serverLogs.modules.msgDeletes.channelId || null) !== cleanMsgDelCh) {
+        cfg.serverLogs.modules.msgDeletes.channelId = cleanMsgDelCh;
         updated = true;
       }
 

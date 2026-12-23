@@ -528,8 +528,10 @@ export default {
     // Warm up dedicated Canvas PNG/GIF worker thread cleanly in background
     prewarmCanvasWorker().catch(() => null);
 
-    // Auto-join Home VCs and ensure Unbypassable Role across all watching guilds
+    // Auto-join Home VCs and ensure Unbypassable Role across all watching guilds (staggered to avoid 429 boot storms)
     const homeVcGuilds = [];
+    let securedBootIdx = 0;
+    let idleBootIdx = 0;
 
     client.guilds.cache.forEach(guild => {
       try {
@@ -537,22 +539,28 @@ export default {
         snapshotGuildInfrastructure(guild);
         pruneDuplicateSecurityLogChannels(guild).catch(() => null);
 
-        // Unbypassable Role & Idle Mode Cleanup
+        // Unbypassable Role & Idle Mode Cleanup (auto-heals already-configured servers on restart)
         const cfg = db.getGuildConfig(guild.id);
         if (cfg && (cfg.securityEnabled || cfg.antiNukeEnabled)) {
-          ensureUnbypassableRole(guild, { force: true }).catch(() => null);
-          auditAndNeutralizeOnboarding(guild, { quiet: true, reason: 'Startup Sentinel Scan' }).catch(() => null);
-          auditBotHierarchyExposure(guild, { reason: 'Startup Hierarchy Scan' }).catch(() => null);
+          const delayMs = securedBootIdx++ * 350;
+          setTimeout(() => {
+            ensureUnbypassableRole(guild, { force: true }).catch(() => null);
+            auditAndNeutralizeOnboarding(guild, { quiet: true, reason: 'Startup Sentinel Scan' }).catch(() => null);
+            auditBotHierarchyExposure(guild, { reason: 'Startup Hierarchy Scan' }).catch(() => null);
+          }, delayMs).unref();
           // Hydrate full member cache asynchronously (keeps 0ms in-memory role whitelist & role-member snapshots accurate)
           const wlRoles = cfg.whitelist?.roles;
           if (guild.members.cache.size < guild.memberCount || (wlRoles && Object.keys(wlRoles).length > 0)) {
             setTimeout(() => {
               guild.members.fetch().then(() => snapshotGuildInfrastructure(guild)).catch(() => null);
-            }, 1500).unref();
+            }, 1500 + delayMs).unref();
           }
         } else {
           // IDLE MODE: When security / antinuke is not enabled, bot must NOT keep persistence roles
-          removePersistenceRoles(guild).catch(() => null);
+          const idleDelayMs = idleBootIdx++ * 150;
+          setTimeout(() => {
+            removePersistenceRoles(guild).catch(() => null);
+          }, idleDelayMs).unref();
         }
 
         // Home VC
