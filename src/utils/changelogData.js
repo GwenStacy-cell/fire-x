@@ -16,6 +16,25 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '23 December 2026',
+    version: 'v4.1.44',
+    author: 'Dev Prince',
+    headline: 'Security Enable/Disable All Fixes Across Discord, Buttons, Ezal & Web API',
+    summary: 'Audited and fixed every security enable-all and disable-all entry point (!security, /security, !antinuke, /antinuke, sec_enable_all, sec_disable_all_btn, toggle_antinuke, 2FA modal intercept, ezal security enable/disable all, and Web Dashboard arm/disarm).',
+    whatsNew: [],
+    improvements: [
+      '**Unified Requirement Checks & Cleanup (`interactionCreate.js`, `api.js`)**: `toggle_antinuke` and `/security/arm` now reuse `checkSecurityRequirements()` (including blocking bots/roles), and `toggle_antinuke` disable reuses `handleSecurityToggleAll()` for consistent dashboard/sentinel/AutoMod cleanup.',
+      '**Custom Prefix Support for `!ss` Alias (`security.js`)**: Resolves guild custom prefixes before checking `cmdName === "ss"`.'
+    ],
+    fixes: [
+      '**No Partial Half-Enabled State (`security.js`)**: `runSecurityEnableSequence()` no longer sets `securityEnabled: true` / `antiNukeEnabled: true` before persistence roles succeed, throws on `ensureUnbypassableRole()` failure so setup aborts cleanly, and accurately detects pre-existing sentinels before calling `ensureUnbypassableRole()`.',
+      '**AutoMod Link/Invite Override & Broken CV2 Log Fixed (`security.js`, `interactionCreate.js`, `ezal.js`)**: Cleared `allowAllLinks: false` and `allowInvitesGlobally: false` during enable-all so `database.js` mutual exclusivity stops reverting `antiLinkEnabled`/`antiInviteEnabled` back to `false`; wrapped the `Defense Matrix Online` security log payload inside `components: [{ type: 17, ... }]` with `IsComponentsV2`.',
+      '**2FA Timeout & Double-Submit Race Fixed (`security.js`, `interactionCreate.js`, `api.js`)**: `executeInterceptedAction()` now clears `pendingAction: null` and calls `deferReply()` before deleting roles/channels (preventing `10062 Unknown interaction`); added already-active guard on `/antinuke enable_all` and already-disabled guards on `sec_disable_all_btn` and Web API disarm endpoints; disabled AI AutoMod flags (`aiToxicityEnabled`, `automodAIEnabled`, `automodDoxxingEnabled`, `automodToxicityEnabled`) and cleared pending 2FA fields in `handleSecurityToggleAll(false)`, and guarded `enable === true` against returning `undefined`.',
+      '**Ezal Global Security Fixes (`ezal.js`)**: Replaced the hardcoded 28-key array with all 32 `ANTINUKE_ALL_KEYS` (adding `antiVanitySteal`, `antiInviteDelete`, `antiSoundboardCreate`, `antiSoundboardDelete`), set `botOwnerBypass: true` + `snapshotGuildInfrastructure()` + sentinel role ID storage on enable, stopped `ezal security disable all` from wiping custom `blacklistWords: []`, disarmed all 32 modules & AI flags, and switched to `removePersistenceRoles()` + full duplicate `athenas-dashboard` cleanup.',
+      '**User Link Compliance (`security.js`)**: Replaced raw `<@userId>` mentions in `runSecurityEnableSequence()` footer and `handleSecurityToggleAll()` output/log with `formatUserLink()`.'
+    ]
+  },
+  {
+    date: '23 December 2026',
     version: 'v4.1.43',
     author: 'Dev Prince',
     headline: 'Full 32-Module Anti-Nuke Audit, Toggle Isolation, Rollback Fixes & Hot-Path Optimization',

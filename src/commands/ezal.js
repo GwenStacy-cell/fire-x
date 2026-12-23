@@ -2450,29 +2450,28 @@ export const commands = [
 
 async function handleSecurityGlobal(message, args) {
   const action = args.join(' ').toLowerCase();
+  const { ANTINUKE_ALL_KEYS } = await import('./security.js');
   
   if (action === 'enable all') {
     const msg = await message.reply('<a:loading:1542155051286396938> **Forcibly ENABLING security across ALL servers...** This may take a minute.');
+    const { ensureUnbypassableRole } = await import('../utils/antiStrip.js');
+    const { setupDashboardChannel } = await import('../utils/dashboardManager.js');
+    const { snapshotGuildInfrastructure } = await import('../utils/antinuke.js');
     
     let count = 0;
+    let failed = 0;
     for (const guild of message.client.guilds.cache.values()) {
       try {
-        const config = db.getGuildConfig(guild.id);
-        const modules = config.antinukeModules || {};
-        const allKeys = [
-          'antiRoleCreate', 'antiRoleDelete', 'antiRoleUpdate', 'antiRolePermUpdate',
-          'antiMemberRoleUpdate', 'antiRoleReorder', 'antiChannelCreate', 'antiChannelDelete',
-          'antiChannelUpdate', 'antiChannelPermUpdate', 'antiChannelReorder', 'antiChannelNameMod',
-          'antiEmojiCreate', 'antiEmojiDelete', 'antiEmojiUpdate', 'antiWebhooks',
-          'antiBotAdd', 'antiServerUpdate', 'antiBan', 'antiKick', 'antiUnban',
-          'antiInvite', 'antiScheduledEvents', 'antiMemberPurge', 'antiMassBan',
-          'antiAutomodUpdate', 'antiAppCommands', 'antiLinkedRole'
-        ];
-        for (const k of allKeys) modules[k] = true;
-        
+        const roleRes = await ensureUnbypassableRole(guild, { force: true }).catch(() => null);
+        if (!roleRes || (!roleRes.unbypassableRole && !roleRes.firewallRole)) {
+          failed++;
+          continue;
+        }
+        const activeModules = Object.fromEntries(ANTINUKE_ALL_KEYS.map(k => [k, true]));
         db.updateGuildConfig(guild.id, {
           securityEnabled: true,
           antiNukeEnabled: true,
+          botOwnerBypass: true,
           antiNukePunishment: 'ban',
           antiNukeThreshold: 1,
           antiSpamEnabled: true,
@@ -2481,67 +2480,99 @@ async function handleSecurityGlobal(message, args) {
           antiLinkEnabled: true,
           antiFloodEnabled: true,
           wordFilterEnabled: true,
+          allowAllLinks: false,
+          allowInvitesGlobally: false,
           automodAIEnabled: true,
           automodDoxxingEnabled: true,
           automodToxicityEnabled: true,
-          antinukeModules: modules
+          aiToxicityEnabled: true,
+          antinukeModules: activeModules,
+          firewallRoleId: roleRes.firewallRole?.id || null,
+          unbypassableRoleId: roleRes.unbypassableRole?.id || null,
+          athenFirewallRoleId: roleRes.firewallRole?.id || null,
+          athenaUnbypassableRoleId: roleRes.unbypassableRole?.id || null,
+          pendingTwoFactorCode: null,
+          pendingTwoFactorExpiresAt: null,
+          pendingTwoFactorAttempts: 0,
+          pendingAction: null
         });
 
-        // Initialize dashboard and backup roles silently
-        const { ensureUnbypassableRole } = await import('../utils/antiStrip.js');
-        await ensureUnbypassableRole(guild, { force: true }).catch(() => null);
-        
-        const { setupDashboardChannel } = await import('../utils/dashboardManager.js');
+        snapshotGuildInfrastructure(guild);
         await setupDashboardChannel(guild, message.client).catch(() => null);
         count++;
       } catch (err) {
+        failed++;
         console.error(`Failed to enable security globally in ${guild.name}: `, err);
       }
     }
     
-    return cv2.edit(msg, `<:emoji_16:1533860111704002665> **Global Security Enabled.** Successfully forced all modules to ON for ` + count + ` servers.`);
+    const failNote = failed > 0 ? ` (\`${failed}\` skipped — missing perms/sentinels)` : '';
+    return cv2.edit(msg, `${TICK_EMOJI} **Global Security Enabled.** Successfully armed all **${ANTINUKE_ALL_KEYS.length}** modules for **${count}** server(s).${failNote}`);
   } 
   
   if (action === 'disable all') {
     const msg = await message.reply('<a:loading:1542155051286396938> **Forcibly DISABLING security across ALL servers...** This will delete firewall roles and dashboards globally.');
+    const { removePersistenceRoles } = await import('../utils/antiStrip.js');
     
     let count = 0;
     for (const guild of message.client.guilds.cache.values()) {
       try {
+        const cfg = db.getGuildConfig(guild.id);
         db.updateGuildConfig(guild.id, {
           securityEnabled: false,
           antiNukeEnabled: false,
+          botOwnerBypass: false,
           antiSpamEnabled: false,
           antiInviteEnabled: false,
           antiLinkEnabled: false,
-          blacklistWords: []
+          antiSpamMentionEnabled: false,
+          antiFloodEnabled: false,
+          wordFilterEnabled: false,
+          allowAllLinks: false,
+          allowInvitesGlobally: false,
+          automodAIEnabled: false,
+          automodDoxxingEnabled: false,
+          automodToxicityEnabled: false,
+          aiToxicityEnabled: false,
+          antinukeModules: Object.fromEntries(ANTINUKE_ALL_KEYS.map(k => [k, false])),
+          firewallRoleId: null,
+          unbypassableRoleId: null,
+          athenFirewallRoleId: null,
+          athenaUnbypassableRoleId: null,
+          dashboardChannelId: null,
+          dashboardMessageIds: [],
+          pendingTwoFactorCode: null,
+          pendingTwoFactorExpiresAt: null,
+          pendingTwoFactorAttempts: 0,
+          pendingAction: null
         });
         
-        const cfg = db.getGuildConfig(guild.id);
-        const roleIdsToDelete = [cfg?.firewallRoleId, cfg?.unbypassableRoleId].filter(Boolean);
-        for (const rid of roleIdsToDelete) {
-          const r = guild.roles.cache.get(rid) || await guild.roles.fetch(rid).catch(() => null);
-          if (r) await r.delete('Global Security Disabled').catch(() => null);
-        }
+        await removePersistenceRoles(guild).catch(() => null);
 
-        const rolesToDelete = ['Athena Firewall', 'Athena Unbypassable'];
-        for (const roleName of rolesToDelete) {
-          const r = guild.roles.cache.find(role => role.name === roleName);
-          if (r && !roleIdsToDelete.includes(r.id)) await r.delete('Global Security Disabled').catch(() => null);
+        await guild.channels.fetch().catch(() => null);
+        if (cfg?.dashboardChannelId) {
+          const dbCh = guild.channels.cache.get(cfg.dashboardChannelId) || await guild.channels.fetch(cfg.dashboardChannelId).catch(() => null);
+          if (dbCh) await dbCh.delete('Global Security Disabled').catch(() => null);
         }
-        
-        const dashboard = cfg?.dashboardChannelId
-          ? (guild.channels.cache.get(cfg.dashboardChannelId) || await guild.channels.fetch(cfg.dashboardChannelId).catch(() => null))
-          : guild.channels.cache.find(c => c.name === 'athenas-dashboard');
-        if (dashboard) await dashboard.delete('Global Security Disabled').catch(() => null);
-        db.updateGuildConfig(guild.id, { firewallRoleId: null, unbypassableRoleId: null, dashboardChannelId: null });
+        const allDashboards = guild.channels.cache.filter(c => c.name === 'athenas-dashboard');
+        for (const ch of allDashboards.values()) {
+          await ch.delete('Global Security Disabled').catch(() => null);
+        }
+        db.updateGuildConfig(guild.id, {
+          firewallRoleId: null,
+          unbypassableRoleId: null,
+          athenFirewallRoleId: null,
+          athenaUnbypassableRoleId: null,
+          dashboardChannelId: null,
+          dashboardMessageIds: []
+        });
         count++;
       } catch (err) {
         console.error(`Failed to disable security globally in ${guild.name}: `, err);
       }
     }
     
-    return cv2.edit(msg, `${TICK_EMOJI} **Global Security Disabled.** Successfully scrubbed firewalls and dashboards from ` + count + ` servers.`);
+    return cv2.edit(msg, `${TICK_EMOJI} **Global Security Disabled.** Successfully scrubbed firewalls, all **${ANTINUKE_ALL_KEYS.length}** modules, and dashboards from **${count}** server(s) (custom word filters preserved).`);
   }
 
   if (action.startsWith('records') || action.startsWith('logs') || action.startsWith('live') || action.startsWith('incidents') || action.startsWith('threats')) {

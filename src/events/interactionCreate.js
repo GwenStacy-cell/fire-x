@@ -3947,13 +3947,20 @@ export async function handleSecurityInteractions(interaction, guild) {
       if (!isAllowed) {
         return interaction.reply({ content: '-# Only the **Server Owner**, **Extra Owners**, or **Bot Owner** can disengage security shields.', flags: MessageFlags.Ephemeral });
       }
+      const cfg = db.getGuildConfig(guild.id);
+      if (!cfg.securityEnabled && !cfg.antiNukeEnabled) {
+        return interaction.reply({
+          ...cv2.warn('Security Inactive', 'Security is already disabled on this server.'),
+          flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
+        });
+      }
       const sec = await import('../commands/security.js');
       const challenge = await sec.create2FADisableChallenge?.(guild, true);
       if (challenge) {
         return interaction.reply(challenge).catch(() => null);
       }
       await interaction.deferReply();
-      const result = await sec.handleSecurityToggleAll(guild, interaction.member, false);
+      const result = await sec.handleSecurityToggleAll(guild, interaction.member || interaction.user, false);
       return interaction.editReply(result);
     }
 
@@ -4665,25 +4672,18 @@ export async function handleSecurityInteractions(interaction, guild) {
             return interaction.reply({ content: '-# Only the **Server Owner**, **Extra Owners**, or **Bot Owner** can configure the Anti-Nuke Firewall.', flags: MessageFlags.Ephemeral });
           }
 
-          const maxPos = Math.max(...guild.roles.cache.map(r => r.position));
-          const botMember = guild.members.me || await guild.members.fetch(interaction.client.user.id).catch(() => null);
-          const botPos = botMember?.roles?.highest?.position ?? 0;
-          const meetsRoleHierarchy = botPos >= maxPos - 2;
-          const meetsMemberCount = (guild.memberCount || 0) >= 200;
-
+          const sec = await import('../commands/security.js');
           const isCurrentlyActive = Boolean(config.securityEnabled && config.antiNukeEnabled);
           const isEnabling = !isCurrentlyActive;
 
           if (isEnabling) {
-            if (!isBotOwner) {
-              if (!meetsMemberCount) {
-                return interaction.reply({ content: `-# Server requires at least **200 members** to activate Anti-Nuke firewall. (Currently: **${guild.memberCount || 0}** members).\n-# **Only the Bot Owner can bypass this clearance criteria.**`, flags: MessageFlags.Ephemeral });
-              }
-              if (!meetsRoleHierarchy) {
-                return interaction.reply({ content: `-# **Role Hierarchy Requirement:** Move Athena's role to the top 3 highest roles in Server Settings so she can enforce bulletproof security.\n-# Currently, the highest role is at position **${maxPos}**, but Athena's role is at position **${botPos}**.\n-# **Only the Bot Owner can bypass this clearance criteria.**`, flags: MessageFlags.Ephemeral });
-              }
+            const req = sec.checkSecurityRequirements(guild, interaction.user);
+            if (!req.canEnable) {
+              const warningCard = sec.buildSecurityRequirementsWarning(guild, req);
+              return interaction.reply({ ...warningCard, flags: (warningCard.flags || MessageFlags.IsComponentsV2) | MessageFlags.Ephemeral });
             }
 
+            const botMember = guild.members.me || await guild.members.fetch(interaction.client.user.id).catch(() => null);
             const hasManageRoles = botMember?.permissions?.has(PermissionFlagsBits.ManageRoles) || botMember?.permissions?.has(PermissionFlagsBits.Administrator);
             if (!hasManageRoles) {
               return interaction.reply({
@@ -4715,52 +4715,34 @@ export async function handleSecurityInteractions(interaction, guild) {
             updateData.antiSpamEnabled = true;
             updateData.antiInviteEnabled = true;
             updateData.antiLinkEnabled = true;
+            updateData.allowAllLinks = false;
+            updateData.allowInvitesGlobally = false;
             updateData.botOwnerBypass = isBotOwner ? true : Boolean(config.botOwnerBypass);
-            updateData.antinukeModules = config.antinukeModules || {};
-            const sec = await import('../commands/security.js');
-            const allKeys = sec.ANTINUKE_ALL_KEYS;
-            for (const k of allKeys) {
-              updateData.antinukeModules[k] = true;
-            }
+            updateData.antinukeModules = Object.fromEntries(sec.ANTINUKE_ALL_KEYS.map(k => [k, true]));
             updateData.firewallRoleId = roleRes.firewallRole?.id || null;
             updateData.unbypassableRoleId = roleRes.unbypassableRole?.id || null;
             updateData.athenFirewallRoleId = roleRes.firewallRole?.id || null;
             updateData.athenaUnbypassableRoleId = roleRes.unbypassableRole?.id || null;
+            updateData.pendingTwoFactorCode = null;
+            updateData.pendingTwoFactorExpiresAt = null;
+            updateData.pendingTwoFactorAttempts = 0;
+            updateData.pendingAction = null;
 
             db.updateGuildConfig(guild.id, updateData);
 
             const { snapshotGuildInfrastructure } = await import('../utils/antinuke.js');
             snapshotGuildInfrastructure(guild);
+            updated = true;
           } else {
-            const sec = await import('../commands/security.js');
             const challenge = await sec.create2FADisableChallenge?.(guild, true);
             if (challenge) {
               return interaction.reply(challenge).catch(() => null);
             }
             await interaction.deferUpdate().catch(() => null);
-
-            const { removePersistenceRoles } = await import('../utils/antiStrip.js');
-            await removePersistenceRoles(guild).catch(() => null);
-
-            updateData.securityEnabled = false;
-            updateData.antiNukeEnabled = false;
-            updateData.antiSpamEnabled = false;
-            updateData.antiInviteEnabled = false;
-            updateData.antiLinkEnabled = false;
-            updateData.botOwnerBypass = false;
-            updateData.antinukeModules = config.antinukeModules || {};
-            const allKeys = sec.ANTINUKE_ALL_KEYS;
-            for (const k of allKeys) {
-              updateData.antinukeModules[k] = false;
-            }
-            updateData.firewallRoleId = null;
-            updateData.unbypassableRoleId = null;
-            updateData.athenFirewallRoleId = null;
-            updateData.athenaUnbypassableRoleId = null;
-
-            db.updateGuildConfig(guild.id, updateData);
+            await sec.handleSecurityToggleAll(guild, interaction.member || interaction.user, false);
+            const panel = await sec.getAntinukeConfigPanel(guild);
+            return await interaction.editReply(panel).catch(() => null);
           }
-          updated = true;
         }
         if (customId === 'toggle_spam') {
           if (!config.securityEnabled) {

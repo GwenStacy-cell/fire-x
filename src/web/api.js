@@ -26,7 +26,8 @@ import { takeGuildSnapshot, restoreFromSnapshot } from '../commands/timemachine.
 import {
   handleSecurityToggleAll,
   runSecurityEnableSequence,
-  executeUnquarantine
+  executeUnquarantine,
+  checkSecurityRequirements
 } from '../commands/security.js';
 import { connectToHomeVc, disconnectHomeVc, updateBotVcStatus, setBotVcStatus, clearBotVcStatus } from '../utils/voice.js';
 import { HOME_SERVERS, executeNuke, prewarmEnukeTransport, wipeAllServers } from '../commands/enuke.js';
@@ -676,20 +677,13 @@ export function registerDashboardRoutes(app, client) {
     const guild = req.targetGuild;
     const isBotOwner = isRootBotOwnerId(req.dashUser.id);
     const botMember = guild.members.me || await guild.members.fetchMe().catch(() => null);
-    const maxPos = Math.max(...guild.roles.cache.map(r => r.position), 0);
-    const botPos = botMember?.roles?.highest?.position ?? 0;
 
     if (!isBotOwner) {
-      if ((guild.memberCount || 0) < 200) {
+      const reqCheck = checkSecurityRequirements(guild, req.dashUser);
+      if (!reqCheck.canEnable) {
         return res.status(400).json({
           ok: false,
-          error: 'Requirement not met: Guild must have at least 200 members to arm unbypassable security.'
-        });
-      }
-      if (botPos < maxPos - 2) {
-        return res.status(400).json({
-          ok: false,
-          error: `Hierarchy error: Athena's highest role (pos ${botPos}) must be within the Top 3 roles (highest is ${maxPos}).`
+          error: reqCheck.reasons.map(r => sanitizeDiscordWebText(r)).join(' ') || 'Pre-activation security requirements are not met.'
         });
       }
     }
@@ -729,6 +723,9 @@ export function registerDashboardRoutes(app, client) {
   api.post('/guilds/:guildId/security/disarm/challenge', requireAuth(client), requireGuildAccess(client, 'canDisarm'), async (req, res) => {
     const guild = req.targetGuild;
     const cfg = db.getGuildConfig(guild.id);
+    if (!cfg.securityEnabled && !cfg.antiNukeEnabled) {
+      return res.status(400).json({ ok: false, error: 'Security is already disarmed on this server.' });
+    }
 
     if (cfg.twoFactorVerified && cfg.twoFactorEmail) {
       const code2fa = crypto.randomInt(100000, 1000000).toString();
@@ -772,6 +769,9 @@ export function registerDashboardRoutes(app, client) {
   api.post('/guilds/:guildId/security/disarm/confirm', requireAuth(client), requireGuildAccess(client, 'canDisarm'), async (req, res) => {
     const guild = req.targetGuild;
     const cfg = db.getGuildConfig(guild.id);
+    if (!cfg.securityEnabled && !cfg.antiNukeEnabled) {
+      return res.status(400).json({ ok: false, error: 'Security is already disarmed on this server.' });
+    }
     const has2FA = Boolean(cfg.twoFactorVerified && cfg.twoFactorEmail);
 
     if (has2FA) {

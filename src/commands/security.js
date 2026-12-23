@@ -972,10 +972,24 @@ export const commands = [
       const sub = interaction.options.getString('subcommand') || 'status';
 
       if (sub === 'enable_all') {
+        const config = db.getGuildConfig(interaction.guild.id);
+        const isBotOwner = isBotOwnerSync(interaction.user);
+        if (config.securityEnabled && config.antiNukeEnabled && !isBotOwner) {
+          const me = interaction.guild.members.me;
+          const fwId = config.firewallRoleId;
+          const unbId = config.unbypassableRoleId;
+          const hasRoles = fwId && unbId && me?.roles?.cache?.has(fwId) && me?.roles?.cache?.has(unbId);
+          if (hasRoles) {
+            return interaction.reply({
+              ...cv2.warn('Security Active', 'Anti-Nuke protections are already active on this server. To refresh or re-run setup, use `/antinuke disable_all` first, then run `/antinuke enable_all` again.'),
+              flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
+            });
+          }
+        }
         const req = checkSecurityRequirements(interaction.guild, interaction.user);
         if (!req.canEnable) {
           const warningCard = buildSecurityRequirementsWarning(interaction.guild, req);
-          return interaction.reply({ ...warningCard, flags: MessageFlags.Ephemeral });
+          return interaction.reply({ ...warningCard, flags: (warningCard.flags || MessageFlags.IsComponentsV2) | MessageFlags.Ephemeral });
         }
         await interaction.deferReply();
         const success = await runSecurityEnableSequence(interaction.guild, async (payload) => {
@@ -1775,8 +1789,12 @@ export const commands = [
         return message.reply(cv2.danger('Access Denied', ' Only the **Bot Owner**, **Server Owner**, or designated **Extra Owners** can use this command.'));
       }
 
-      // Check if they used the `!ss` alias directly
-      const cmdName = message.content.slice(process.env.DEFAULT_PREFIX?.length || 1).split(/ +/)[0].toLowerCase();
+      // Check if they used the `!ss` alias directly (supports custom server prefixes)
+      const activePrefix = db.getGuildConfig(message.guild.id)?.prefix || process.env.DEFAULT_PREFIX || '!';
+      const cmdToken = message.content.startsWith(activePrefix)
+        ? message.content.slice(activePrefix.length)
+        : message.content.slice(process.env.DEFAULT_PREFIX?.length || 1);
+      const cmdName = cmdToken.trim().split(/ +/)[0].toLowerCase();
       let sub = args.join(' ').toLowerCase().trim();
       if (cmdName === 'ss') {
         sub = 'status';
@@ -5450,8 +5468,10 @@ export function buildSecurityRequirementsWarning(guild, req) {
 // ==========================================
 export async function handleSecurityToggleAll(guild, moderator, enable) {
   const cfg = db.getGuildConfig(guild.id);
-  // We only handle enable=false here now, because enable=true is handled by runSecurityEnableSequence
-  if (!enable) {
+  if (enable) {
+    return cv2.warn('Invalid Action', 'Use `runSecurityEnableSequence()` (`!security enable all`) to arm all security modules.');
+  }
+  {
     db.updateGuildConfig(guild.id, {
       securityEnabled:          false,
       antiNukeEnabled:          false,
@@ -5461,6 +5481,10 @@ export async function handleSecurityToggleAll(guild, moderator, enable) {
       antiSpamMentionEnabled:   false,
       antiFloodEnabled:         false,
       wordFilterEnabled:        false,
+      automodAIEnabled:         false,
+      automodDoxxingEnabled:    false,
+      automodToxicityEnabled:   false,
+      aiToxicityEnabled:        false,
       allowAllLinks:            false,
       allowInvitesGlobally:     false,
       botOwnerBypass:           false,
@@ -5470,7 +5494,11 @@ export async function handleSecurityToggleAll(guild, moderator, enable) {
       athenFirewallRoleId:      null,
       athenaUnbypassableRoleId: null,
       dashboardChannelId:       null,
-      dashboardMessageIds:      []
+      dashboardMessageIds:      [],
+      pendingTwoFactorCode:     null,
+      pendingTwoFactorExpiresAt: null,
+      pendingTwoFactorAttempts: 0,
+      pendingAction:            null
     });
 
     // Delete Athena's secondary security roles and permanently clear IDs from database
@@ -5497,6 +5525,7 @@ export async function handleSecurityToggleAll(guild, moderator, enable) {
       dashboardMessageIds: []
     });
 
+    const modLink = moderator ? formatUserLink(moderator, guild) : 'Unknown';
     const textContent =
       `## All Security Shields Disengaged | <a:03_tick_circle:1565665642084827206>\n\n` +
       `> -# <a:uptime:1552608831060844575> All Athena Prime protective shields, persistence roles, and dashboard monitors have been **DEACTIVATED** server-wide.\n\n` +
@@ -5504,12 +5533,12 @@ export async function handleSecurityToggleAll(guild, moderator, enable) {
       `> -# ${BULLET_EMOJI} **Secondary & Backup Roles:** Deleted from Server\n` +
       `> -# ${BULLET_EMOJI} **Security Dashboard:** Removed\n` +
       `> -# ${BULLET_EMOJI} **Automated Interception:** Suspended\n` +
-      `> -# ${BULLET_EMOJI} **Disabled by:** ${moderator}\n\n` +
+      `> -# ${BULLET_EMOJI} **Disabled by:** ${modLink}\n\n` +
       `> -# <a:uptime:1552608831060844575> **Architecture Rule:** When Antinuke Firewall is disabled, all ${ANTINUKE_ALL_KEYS.length} protection modules are disengaged, secondary & hidden persistence roles are removed from the server, and Athena suspends all automated security interception.`;
 
     logToSecurityChannel(guild, cv2.log(
       'Security Toggle All',
-      `**${moderator.user?.tag || moderator.tag || moderator}** toggled all security shields **OFF**.`
+      `${modLink} toggled all security shields **OFF**.`
     ));
 
     return { 
@@ -6233,7 +6262,8 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
         
         if (isDone && !isFailed) {
            components.push({ type: 14, divider: true });
-           const footerText = `-# **| athena prime | athena firewall | athena unbypassable .**\n-# **<@${guild.client.user.id}> is creating its backup role when anyone trying turn off admin , remove role , delete role the <@${guild.client.user.id}> will automatically enable admin , recovery its own role , adding itself making <@${guild.client.user.id}> unbypassable security system**`;
+           const botLink = formatUserLink(guild.client.user, guild);
+           const footerText = `-# **| athena prime | athena firewall | athena unbypassable .**\n-# **${botLink} is creating its backup role when anyone trying turn off admin , remove role , delete role the ${botLink} will automatically enable admin , recovery its own role , adding itself making ${botLink} unbypassable security system**`;
            components.push(new TextDisplayBuilder().setContent(footerText));
         } else if (isFailed) {
            components.push({ type: 14, divider: true });
@@ -6281,64 +6311,45 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
         return `\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Member Count: ${guild.memberCount} / 200 (Verified)\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Role Hierarchy: Pos ${botPos} (Top 3 Gate Passed)`;
       }))) return false;
 
-      if (!(await runStep("Registering Server In Athena's Database", async () => {
+      if (!(await runStep("Preparing Athena Security Registration", async () => {
           let dbId = '753448078069504911735522';
           try {
             dbId = (BigInt(guild.id) * 487293n).toString();
           } catch {
             dbId = String(Date.now()) + '911735522';
           }
-
-          const dbMod = (await import("../database.js")).default;
-          const allKeys = ANTINUKE_ALL_KEYS;
-          const activeModules = {};
-          for (const k of allKeys) activeModules[k] = true;
-
-          dbMod.updateGuildConfig(guild.id, {
-            securityEnabled: true,
-            antiNukeEnabled: true,
-            botOwnerBypass: isBotOwner,
-            antiNukePunishment: 'ban',
-            antiNukeThreshold: 1,
-            antiSpamEnabled: true,
-            antiInviteEnabled: true,
-            antiSpamMentionEnabled: true,
-            antiLinkEnabled: true,
-            antiFloodEnabled: true,
-            wordFilterEnabled: true,
-            automodAIEnabled: true,
-            automodDoxxingEnabled: true,
-            automodToxicityEnabled: true,
-            aiToxicityEnabled: true,
-            antinukeModules: activeModules
-          });
-
           return `\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Server Id : ${guild.id}\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Athena Security DB ID : ${dbId}`;
       }))) return false;
 
       if (!(await runStep("Starting Role Integrity Check", async () => ""))) return false;
       
       let roleDiscoveryMsg = "";
+      let verifiedRoleRes = null;
       if (!(await runStep("Checking Athena Unbypassable , Athena Firewall Roles Created ", async () => { 
+          const dbMod = (await import("../database.js")).default;
+          const preCfg = dbMod.getGuildConfig(guild.id);
+          const preFw = (preCfg.firewallRoleId ? (guild.roles.cache.get(preCfg.firewallRoleId) || await guild.roles.fetch(preCfg.firewallRoleId).catch(() => null)) : null) || guild.roles.cache.find(r => r.name === "Athena Firewall");
+          const preUnb = (preCfg.unbypassableRoleId ? (guild.roles.cache.get(preCfg.unbypassableRoleId) || await guild.roles.fetch(preCfg.unbypassableRoleId).catch(() => null)) : null) || guild.roles.cache.find(r => r.name === "Athena Unbypassable");
+          const hadBothBefore = Boolean(preFw && preUnb);
+
           const { ensureUnbypassableRole } = await import("../utils/antiStrip.js");
           const created = await ensureUnbypassableRole(guild, { force: true }).catch(err => {
             console.error('[runSecurityEnableSequence] ensureUnbypassableRole error:', err);
             return null;
           });
-          await guild.roles.fetch().catch(() => null);
-          const dbMod = (await import("../database.js")).default;
-          if (created) {
-            dbMod.updateGuildConfig(guild.id, {
-              firewallRoleId: created.firewallRole?.id || null,
-              unbypassableRoleId: created.unbypassableRole?.id || null,
-              athenFirewallRoleId: created.firewallRole?.id || null,
-              athenaUnbypassableRoleId: created.unbypassableRole?.id || null
-            });
+          if (!created || (!created.firewallRole && !created.unbypassableRole)) {
+            throw new Error('Could not create or bind Athena persistence sentinel roles (check Manage Roles permission and role limit).');
           }
-          const cfg = dbMod.getGuildConfig(guild.id);
-          const fwRole = (cfg.firewallRoleId ? (guild.roles.cache.get(cfg.firewallRoleId) || await guild.roles.fetch(cfg.firewallRoleId).catch(() => null)) : null) || guild.roles.cache.find(r => r.name === "Athena Firewall" || r.id === created?.firewallRole?.id);
-          const unbRole = (cfg.unbypassableRoleId ? (guild.roles.cache.get(cfg.unbypassableRoleId) || await guild.roles.fetch(cfg.unbypassableRoleId).catch(() => null)) : null) || guild.roles.cache.find(r => r.name === "Athena Unbypassable" || r.id === created?.unbypassableRole?.id);
-          if (fwRole && unbRole) {
+          verifiedRoleRes = created;
+
+          await guild.roles.fetch().catch(() => null);
+          dbMod.updateGuildConfig(guild.id, {
+            firewallRoleId: created.firewallRole?.id || null,
+            unbypassableRoleId: created.unbypassableRole?.id || null,
+            athenFirewallRoleId: created.firewallRole?.id || null,
+            athenaUnbypassableRoleId: created.unbypassableRole?.id || null
+          });
+          if (hadBothBefore) {
             roleDiscoveryMsg = `\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Previous athena's security roles found & verified !!!`;
           } else {
             roleDiscoveryMsg = `\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Athena Firewall & Unbypassable roles created !!!`;
@@ -6374,6 +6385,41 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
           return `\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Persistence roles linked to bot entity`;
       }))) return false;
 
+      if (!(await runStep("Registering Server In Athena's Database", async () => {
+          const dbMod = (await import("../database.js")).default;
+          const allKeys = ANTINUKE_ALL_KEYS;
+          const activeModules = Object.fromEntries(allKeys.map(k => [k, true]));
+          dbMod.updateGuildConfig(guild.id, {
+            securityEnabled: true,
+            antiNukeEnabled: true,
+            botOwnerBypass: isBotOwner,
+            antiNukePunishment: 'ban',
+            antiNukeThreshold: 1,
+            antiSpamEnabled: true,
+            antiInviteEnabled: true,
+            antiSpamMentionEnabled: true,
+            antiLinkEnabled: true,
+            antiFloodEnabled: true,
+            wordFilterEnabled: true,
+            allowAllLinks: false,
+            allowInvitesGlobally: false,
+            automodAIEnabled: true,
+            automodDoxxingEnabled: true,
+            automodToxicityEnabled: true,
+            aiToxicityEnabled: true,
+            antinukeModules: activeModules,
+            firewallRoleId: verifiedRoleRes?.firewallRole?.id || dbMod.getGuildConfig(guild.id).firewallRoleId || null,
+            unbypassableRoleId: verifiedRoleRes?.unbypassableRole?.id || dbMod.getGuildConfig(guild.id).unbypassableRoleId || null,
+            athenFirewallRoleId: verifiedRoleRes?.firewallRole?.id || dbMod.getGuildConfig(guild.id).athenFirewallRoleId || null,
+            athenaUnbypassableRoleId: verifiedRoleRes?.unbypassableRole?.id || dbMod.getGuildConfig(guild.id).athenaUnbypassableRoleId || null,
+            pendingTwoFactorCode: null,
+            pendingTwoFactorExpiresAt: null,
+            pendingTwoFactorAttempts: 0,
+            pendingAction: null
+          });
+          return `\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Armed all ${allKeys.length} Anti-Nuke modules & AutoMod shields`;
+      }))) return false;
+
       if (!(await runStep("Setting Up Athena's Dashboard", async () => { 
           const dbMod = (await import("../database.js")).default;
           const sCfg = dbMod.getGuildConfig(guild.id);
@@ -6396,11 +6442,8 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
 
       const dbMod = (await import("../database.js")).default;
       const config = dbMod.getGuildConfig(guild.id);
-      const modules = config.antinukeModules || {};
       const allKeys = ANTINUKE_ALL_KEYS;
-      for (const k of allKeys) {
-        modules[k] = true;
-      }
+      const modules = Object.fromEntries(allKeys.map(k => [k, true]));
       dbMod.updateGuildConfig(guild.id, {
         securityEnabled: true,
         antiNukeEnabled: true,
@@ -6413,6 +6456,8 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
         antiLinkEnabled: true,
         antiFloodEnabled: true,
         wordFilterEnabled: true,
+        allowAllLinks: false,
+        allowInvitesGlobally: false,
         automodAIEnabled: true,
         automodDoxxingEnabled: true,
         automodToxicityEnabled: true,
@@ -6431,13 +6476,18 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
         guild.members.fetch().then(() => snapshotGuildInfrastructure(guild)).catch(() => null);
       }
       await logToSecurityChannel(guild, {
-        type: 17,
         components: [
           {
-            type: 10,
-            content: `# ${getRandomHeadingGlyph()} Athena Prime Defense Matrix Online | <a:03_tick_circle:1565665642084827206>\n-# **Server Security & Antinuke:** \`100% Bulletproof Active\`\n-# **Enforcement Mode:** \`Instant Single-Shot Raw Ban (Threshold 1)\`\n-# **Monitored Vectors:** \`All ${ANTINUKE_ALL_KEYS.length} Antinuke Modules + AI Toxicity/Doxxing Shield\``
+            type: 17,
+            components: [
+              {
+                type: 10,
+                content: `# ${getRandomHeadingGlyph()} Athena Prime Defense Matrix Online | <a:03_tick_circle:1565665642084827206>\n-# **Server Security & Antinuke:** \`100% Bulletproof Active\`\n-# **Enforcement Mode:** \`Instant Single-Shot Raw Ban (Threshold 1)\`\n-# **Monitored Vectors:** \`All ${ANTINUKE_ALL_KEYS.length} Antinuke Modules + AI Toxicity/Doxxing Shield\``
+              }
+            ]
           }
-        ]
+        ],
+        flags: MessageFlags.IsComponentsV2
       }).catch(() => null);
 
       // Real-time synchronization of security dashboard
@@ -7118,8 +7168,20 @@ export async function executeInterceptedAction(interaction) {
   const config = db.getGuildConfig(interaction.guild.id);
   
   if (config.pendingAction === "disable_all") {
-      const result = await handleSecurityToggleAll(interaction.guild, interaction.member, false);
+      // Clear pendingAction FIRST to prevent double-execution race if modal is submitted twice
       db.updateGuildConfig(interaction.guild.id, { pendingAction: null });
+      if (!config.securityEnabled && !config.antiNukeEnabled) {
+        return interaction.reply({
+          ...cv2.warn('Security Inactive', 'Security is already disabled on this server.'),
+          flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
+        });
+      }
+      // Defer BEFORE role/channel deletions so Discord's 3-second interaction SLA never times out (10062)
+      await interaction.deferReply().catch(() => null);
+      const result = await handleSecurityToggleAll(interaction.guild, interaction.member || interaction.user, false);
+      if (interaction.deferred || interaction.replied) {
+        return interaction.editReply(result);
+      }
       return interaction.reply(result);
   }
   return interaction.reply({ content: "No pending action found.", flags: MessageFlags.Ephemeral });
