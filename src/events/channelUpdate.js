@@ -113,6 +113,23 @@ export default {
       });
     }
 
+    if (mods.antiChannelUpdate !== false) {
+      const chEdits = {};
+      if (oldChannel.topic !== newChannel.topic && oldChannel.topic !== undefined) chEdits.topic = oldChannel.topic ?? '';
+      if (oldChannel.rateLimitPerUser !== newChannel.rateLimitPerUser && oldChannel.rateLimitPerUser !== undefined) chEdits.rateLimitPerUser = oldChannel.rateLimitPerUser;
+      if (oldChannel.nsfw !== newChannel.nsfw && oldChannel.nsfw !== undefined) chEdits.nsfw = oldChannel.nsfw;
+      if (oldChannel.bitrate !== newChannel.bitrate && oldChannel.bitrate !== undefined) chEdits.bitrate = oldChannel.bitrate;
+      if (oldChannel.userLimit !== newChannel.userLimit && oldChannel.userLimit !== undefined) chEdits.userLimit = oldChannel.userLimit;
+      if (oldChannel.defaultAutoArchiveDuration !== newChannel.defaultAutoArchiveDuration && oldChannel.defaultAutoArchiveDuration !== undefined) chEdits.defaultAutoArchiveDuration = oldChannel.defaultAutoArchiveDuration;
+      if (Object.keys(chEdits).length > 0) {
+        hasCriticalAttrTamper = true;
+        strikeReasons.push('Channel Settings Tampering');
+        rollbacks.push(async () => {
+          await newChannel.edit(chEdits, 'Athena Anti-Nuke: Reverted Unauthorized Channel Settings').catch(() => null);
+        });
+      }
+    }
+
     if (rollbacks.length > 0) {
       directStrike(
         guild,

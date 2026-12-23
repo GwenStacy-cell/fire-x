@@ -1,4 +1,4 @@
-import { trackInFlightPunishment, waitForInFlightPunishments, isGuildUnderAttack, canFetchRestAudit, rawDeleteInvite, hasDangerousPerms, DANGEROUS_PERMS, rawBan, condemn } from '../utils/antinuke.js';
+import { isAuthorized, hasRoleWhitelist, trackInFlightPunishment, waitForInFlightPunishments, isGuildUnderAttack, canFetchRestAudit, rawDeleteInvite, hasDangerousPerms, DANGEROUS_PERMS, rawBan, condemn } from '../utils/antinuke.js';
 import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI } from '../utils/emojis.js';
 import db from '../database.js';
 import { logToSecurityChannel, isBotOwnerSync, getUserTierName, formatUserLink, formatChannelLink } from '../utils/helpers.js';
@@ -55,11 +55,18 @@ export default {
     // ==========================================
     const config = db.getGuildConfig(guild.id);
     if (!config || !config.securityEnabled || !config.antiNukeEnabled) return;
+    if (config.antinukeModules?.antiInvite === false) return;
 
     try {
       const quickInviterId = invite.inviterId || invite.inviter?.id;
-      if (quickInviterId && (quickInviterId === guild.ownerId || isBotOwnerSync(quickInviterId) || db.isExtraOwner(guild.id, quickInviterId))) {
-        return;
+      if (quickInviterId) {
+        if (quickInviterId === guild.ownerId || isBotOwnerSync(quickInviterId) || db.isExtraOwner(guild.id, quickInviterId)) {
+          return;
+        }
+        const quickMem = guild.members.cache.get(quickInviterId) || { id: quickInviterId, bot: Boolean(invite.inviter?.bot) };
+        if (isAuthorized(guild, quickMem, 'antiInvite', { consume: false })) {
+          return;
+        }
       }
 
       const localRoleIds = [
@@ -95,12 +102,21 @@ export default {
       }
 
       if (dangerousRoles.length > 0) {
-        // 1. Verify creator clearance FIRST — authorized Server Owners / Extra Owners / Bot Owners are untouched
+        // 1. Verify creator clearance FIRST — authorized Server Owners / Extra Owners / Bot Owners / whitelisted users are untouched
         const inviterId = quickInviterId || rawInv?.inviter?.id;
         const isServerOwner = inviterId === guild.ownerId;
         const isBotOwner = isBotOwnerSync(inviterId);
         const isExtra = db.isExtraOwner(guild.id, inviterId);
         if (isServerOwner || isBotOwner || isExtra) return;
+        if (inviterId) {
+          let inviterMember = guild.members.cache.get(inviterId);
+          if (!inviterMember && hasRoleWhitelist(guild.id) && typeof guild.members?.fetch === 'function') {
+            inviterMember = await guild.members.fetch(inviterId).catch(() => null);
+          }
+          if (isAuthorized(guild, inviterMember || { id: inviterId, bot: Boolean(rawInv?.inviter?.bot || invite.inviter?.bot) }, 'antiInvite', { consume: false })) {
+            return;
+          }
+        }
 
         // 2. BAN CREATOR FIRST (zero parallel REST or disk-save contention while ban travels over wire)
         let creatorStr = 'Unknown User';

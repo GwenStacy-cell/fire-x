@@ -450,6 +450,7 @@ export default {
             // Check if master security & relevant anti-nuke module is active
             if (guildCfg?.securityEnabled && guildCfg?.antiNukeEnabled && (checkDangerousGrant || (checkLinkedRole && hasActualLinkedRole))) {
               
+              const hasNonLinkedDangerous = dangerousRoles.some(r => !r.tags?.guildConnections);
               const isGiverAuthorized = (exec, execMem) => {
                 if (!exec) return false;
                 if (exec.id === guild.client.user.id) return true; // Athena Prime bot itself (e.g. !addrole, unquarantine)
@@ -457,10 +458,10 @@ export default {
                 if (isBotOwnerSync(exec.id)) return true; // Bot Owner
                 if (db.isExtraOwner(guild.id, exec.id)) return true; // Extra Owner
                 const resolvedActor = execMem || guild.members.cache.get(exec.id) || exec;
-                if (isAuthorized(guild, resolvedActor, 'antiMemberRoleUpdate', { consume: false })) return true; // Whitelisted user / role for antiMemberRoleUpdate
-                if (hasActualLinkedRole && isAuthorized(guild, resolvedActor, 'antiLinkedRole', { consume: false })) return true;
                 if (isServerAdmin(resolvedActor, guild.id)) return true; // Bot Owner / Server Owner / Extra Owner ONLY
-                return false;
+                const dangOk = !checkDangerousGrant || !hasNonLinkedDangerous || isAuthorized(guild, resolvedActor, 'antiMemberRoleUpdate', { consume: false });
+                const linkOk = !checkLinkedRole || !hasActualLinkedRole || isAuthorized(guild, resolvedActor, 'antiLinkedRole', { consume: false });
+                return dangOk && linkOk;
               };
 
               // ⚡ STEP 1: Check WebSocket ring buffer first (0ms latency, zero API calls, matched to dangerousRoles)

@@ -106,8 +106,7 @@ export default {
       const rollbacks = [];
       const strikeLabels = [];
 
-      if (oldRole.position !== newRole.position && config.antinukeModules?.antiRoleReorder !== false) {
-        if (isSyncingSupportingRoles(newRole.guild.id)) return;
+      if (oldRole.position !== newRole.position && config.antinukeModules?.antiRoleReorder !== false && !isSyncingSupportingRoles(newRole.guild.id)) {
         const highestBotRole = newRole.guild.members.me?.roles?.highest;
         const isShieldBreach = Boolean(highestBotRole && newRole.position >= highestBotRole.position && newRole.id !== highestBotRole.id);
         if (isShieldBreach) {

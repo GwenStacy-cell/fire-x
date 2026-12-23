@@ -2707,7 +2707,9 @@ const EVENT_TO_MODULE_MAP = {
   'role permission escalation': 'antiRolePermUpdate',
   'antirolepermupdate': 'antiRolePermUpdate',
   'role name modification': 'antiRoleUpdate',
+  'antiroleupdate': 'antiRoleUpdate',
   'role reorder / hierarchy tampering': 'antiRoleReorder',
+  'hierarchy shield wall breach': 'antiRoleReorder',
   'antirolereorder': 'antiRoleReorder',
   'unauthorized dangerous role grant': 'antiMemberRoleUpdate',
   'antimemberroleupdate': 'antiMemberRoleUpdate',
@@ -2799,6 +2801,14 @@ export function isAuthorized(guild, executor, eventType = 'antinuke', options = 
   const isBot = Boolean(executor.bot || executor.user?.bot || member?.user?.bot || cachedUser?.bot);
   if (isBot) {
     return isBotAuthorized(guild, executor.id, options);
+  }
+
+  // Support composite event labels emitted by coalesced multi-attribute updates (e.g. roleUpdate/channelUpdate/guildUpdate)
+  if (typeof eventType === 'string' && eventType.includes(' + ')) {
+    const parts = eventType.split(' + ').map(s => s.trim()).filter(Boolean);
+    if (parts.length > 1) {
+      return parts.every(part => isAuthorized(guild, executor, part, options));
+    }
   }
 
   // Check direct eventType whitelist (O(1) pre-indexed lookup in DB)
@@ -3171,6 +3181,98 @@ async function punish(guild, executor, eventType, config, forceBan = true) {
 // 3. Single-shot Direct Raw Ban (no role-strip delay) prevents 2nd action
 // 4. Queues deduplicated intelligent damage repair
 // ==========================================
+// Hoisted module-enablement evaluator for directStrike (zero per-event object allocation)
+function isDirectStrikeModuleEnabled(auditType, mods) {
+  switch (auditType) {
+    case AuditLogEvent.ChannelDelete:
+    case AuditLogEvent.ThreadDelete:
+      return mods.antiChannelDelete !== false;
+    case AuditLogEvent.ChannelCreate:
+    case AuditLogEvent.ThreadCreate:
+      return mods.antiChannelCreate !== false;
+    case AuditLogEvent.ThreadUpdate:
+      return mods.antiChannelUpdate !== false;
+    case AuditLogEvent.ChannelUpdate:
+      return (
+        mods.antiChannelUpdate !== false ||
+        mods.antiChannelPermUpdate !== false ||
+        mods.antiChannelNameMod !== false ||
+        mods.antiChannelReorder !== false
+      );
+    case AuditLogEvent.ChannelOverwriteCreate:
+    case AuditLogEvent.ChannelOverwriteUpdate:
+    case AuditLogEvent.ChannelOverwriteDelete:
+      return mods.antiChannelPermUpdate !== false;
+    case AuditLogEvent.RoleDelete:
+      return mods.antiRoleDelete !== false;
+    case AuditLogEvent.RoleCreate:
+      return mods.antiRoleCreate !== false;
+    case AuditLogEvent.RoleUpdate:
+      return (
+        mods.antiRoleUpdate !== false ||
+        mods.antiRoleReorder !== false ||
+        mods.antiRolePermUpdate !== false
+      );
+    case AuditLogEvent.MemberRoleUpdate:
+      return mods.antiMemberRoleUpdate !== false || mods.antiLinkedRole !== false;
+    case AuditLogEvent.EmojiDelete:
+    case AuditLogEvent.StickerDelete:
+      return mods.antiEmojiDelete !== false;
+    case AuditLogEvent.EmojiCreate:
+    case AuditLogEvent.StickerCreate:
+      return mods.antiEmojiCreate !== false;
+    case AuditLogEvent.EmojiUpdate:
+    case AuditLogEvent.StickerUpdate:
+      return mods.antiEmojiUpdate !== false;
+    case AuditLogEvent.WebhookCreate:
+    case AuditLogEvent.WebhookUpdate:
+    case AuditLogEvent.WebhookDelete:
+      return mods.antiWebhooks !== false;
+    case AuditLogEvent.MemberBanAdd:
+      return mods.antiBan !== false || mods.antiMassBan !== false;
+    case AuditLogEvent.MemberKick:
+    case AuditLogEvent.MemberUpdate:
+      return mods.antiKick !== false || mods.antiMemberPurge !== false;
+    case AuditLogEvent.MemberPrune:
+      return mods.antiMemberPurge !== false;
+    case AuditLogEvent.MemberBanRemove:
+      return mods.antiUnban !== false;
+    case AuditLogEvent.BotAdd:
+      return mods.antiBotAdd !== false;
+    case AuditLogEvent.GuildUpdate:
+      return mods.antiServerUpdate !== false || mods.antiVanitySteal !== false;
+    case AuditLogEvent.StageInstanceCreate:
+    case AuditLogEvent.StageInstanceUpdate:
+    case AuditLogEvent.StageInstanceDelete:
+      return mods.antiServerUpdate !== false;
+    case AuditLogEvent.InviteCreate:
+      return mods.antiInvite !== false;
+    case AuditLogEvent.InviteDelete:
+      return mods.antiInviteDelete !== false;
+    case AuditLogEvent.SoundboardSoundCreate:
+      return mods.antiSoundboardCreate !== false;
+    case AuditLogEvent.SoundboardSoundUpdate:
+      return mods.antiSoundboardCreate !== false || mods.antiSoundboardDelete !== false;
+    case AuditLogEvent.SoundboardSoundDelete:
+      return mods.antiSoundboardDelete !== false;
+    case AuditLogEvent.GuildScheduledEventCreate:
+    case AuditLogEvent.GuildScheduledEventDelete:
+    case AuditLogEvent.GuildScheduledEventUpdate:
+      return mods.antiScheduledEvents !== false;
+    case AuditLogEvent.AutoModerationRuleCreate:
+    case AuditLogEvent.AutoModerationRuleDelete:
+    case AuditLogEvent.AutoModerationRuleUpdate:
+      return mods.antiAutomodUpdate !== false;
+    case AuditLogEvent.IntegrationCreate:
+    case AuditLogEvent.IntegrationUpdate:
+    case AuditLogEvent.IntegrationDelete:
+    case AuditLogEvent.ApplicationCommandPermissionUpdate:
+      return mods.antiAppCommands !== false;
+    default:
+      return true;
+  }
+}
+
 export async function directStrike(guild, auditType, eventType, targetId, rollbackFn, options = {}) {
   if (guild?.id) knownGuildRefs.set(guild.id, guild);
   const clearQueuedLock = () => {
@@ -3197,54 +3299,8 @@ export async function directStrike(guild, auditType, eventType, targetId, rollba
   }
   const mods = config.antinukeModules || {};
 
-  // Module check
-  const moduleMap = {
-    [AuditLogEvent.ChannelDelete]:     mods.antiChannelDelete,
-    [AuditLogEvent.ChannelCreate]:     mods.antiChannelCreate,
-    [AuditLogEvent.ThreadDelete]:      mods.antiChannelDelete,
-    [AuditLogEvent.ThreadCreate]:      mods.antiChannelCreate,
-    [AuditLogEvent.ThreadUpdate]:      mods.antiChannelUpdate,
-    [AuditLogEvent.RoleDelete]:        mods.antiRoleDelete,
-    [AuditLogEvent.RoleCreate]:        mods.antiRoleCreate,
-    [AuditLogEvent.EmojiDelete]:       mods.antiEmojiDelete,
-    [AuditLogEvent.EmojiCreate]:       mods.antiEmojiCreate,
-    [AuditLogEvent.EmojiUpdate]:       mods.antiEmojiUpdate,
-    [AuditLogEvent.StickerDelete]:     mods.antiEmojiDelete,
-    [AuditLogEvent.StickerCreate]:     mods.antiEmojiCreate,
-    [AuditLogEvent.StickerUpdate]:     mods.antiEmojiUpdate,
-    [AuditLogEvent.WebhookCreate]:     mods.antiWebhooks,
-    [AuditLogEvent.WebhookUpdate]:     mods.antiWebhooks,
-    [AuditLogEvent.WebhookDelete]:     mods.antiWebhooks,
-    [AuditLogEvent.MemberBanAdd]:      (mods.antiBan !== false || mods.antiMassBan !== false),
-    [AuditLogEvent.MemberKick]:        (mods.antiKick !== false || mods.antiMemberPurge !== false),
-    [AuditLogEvent.MemberPrune]:       (mods.antiMemberPurge !== false || mods.antiKick !== false),
-    [AuditLogEvent.MemberUpdate]:      (mods.antiMemberPurge !== false || mods.antiKick !== false),
-    [AuditLogEvent.BotAdd]:            mods.antiBotAdd,
-    [AuditLogEvent.GuildUpdate]:       (mods.antiServerUpdate !== false || mods.antiVanitySteal !== false),
-    [AuditLogEvent.StageInstanceCreate]: mods.antiServerUpdate,
-    [AuditLogEvent.StageInstanceUpdate]: mods.antiServerUpdate,
-    [AuditLogEvent.StageInstanceDelete]: mods.antiServerUpdate,
-    [AuditLogEvent.ChannelUpdate]:     mods.antiChannelUpdate,
-    [AuditLogEvent.ChannelOverwriteCreate]: mods.antiChannelPermUpdate,
-    [AuditLogEvent.ChannelOverwriteUpdate]: mods.antiChannelPermUpdate,
-    [AuditLogEvent.ChannelOverwriteDelete]: mods.antiChannelPermUpdate,
-    [AuditLogEvent.RoleUpdate]:        (mods.antiRoleUpdate !== false || mods.antiRoleReorder !== false || mods.antiRolePermUpdate !== false),
-    [AuditLogEvent.MemberRoleUpdate]:  mods.antiMemberRoleUpdate,
-    [AuditLogEvent.MemberBanRemove]:   mods.antiUnban,
-    [AuditLogEvent.InviteCreate]:      mods.antiInvite,
-    [AuditLogEvent.InviteDelete]:      (mods.antiInviteDelete !== false || mods.antiInvite !== false),
-    [AuditLogEvent.SoundboardSoundCreate]: mods.antiSoundboardCreate,
-    [AuditLogEvent.SoundboardSoundUpdate]: (mods.antiSoundboardCreate !== false || mods.antiSoundboardDelete !== false),
-    [AuditLogEvent.SoundboardSoundDelete]: mods.antiSoundboardDelete,
-    [AuditLogEvent.GuildScheduledEventCreate]: mods.antiScheduledEvents,
-    [AuditLogEvent.GuildScheduledEventDelete]: mods.antiScheduledEvents,
-    [AuditLogEvent.GuildScheduledEventUpdate]: mods.antiScheduledEvents,
-    [AuditLogEvent.AutoModerationRuleCreate]:  mods.antiAutomodUpdate,
-    [AuditLogEvent.AutoModerationRuleDelete]:  mods.antiAutomodUpdate,
-    [AuditLogEvent.AutoModerationRuleUpdate]:  mods.antiAutomodUpdate,
-    [AuditLogEvent.ApplicationCommandPermissionUpdate]: mods.antiAppCommands,
-  };
-  if (moduleMap[auditType] === false) {
+  // Module check (hoisted zero-allocation switch)
+  if (!isDirectStrikeModuleEnabled(auditType, mods)) {
     clearQueuedLock();
     return;
   }
@@ -3682,7 +3738,7 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
     case AuditLogEvent.ChannelOverwriteCreate:
     case AuditLogEvent.ChannelOverwriteUpdate:
     case AuditLogEvent.ChannelOverwriteDelete:
-      if (mods.antiChannelPermUpdate === false && mods.antiChannelUpdate === false) return;
+      if (mods.antiChannelPermUpdate === false) return;
       if (!isAuthorized(guild, cachedMember || executor, 'antiChannelPermUpdate', authOpts)) {
         eventType = 'Channel Permission Tampering';
         forceBan = true;
@@ -3752,7 +3808,7 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
         targetId === guild.members.me?.roles?.botRole?.id
       );
 
-      if (pChange && (mods.antiRolePermUpdate !== false || mods.antiRoleUpdate !== false || isSentinelOrBot)) {
+      if (pChange && (mods.antiRolePermUpdate !== false || isSentinelOrBot)) {
         const oldPerms = new PermissionsBitField(BigInt(pChange.old || 0));
         const newPerms = new PermissionsBitField(BigInt(pChange.new || 0));
         const escalated = DANGEROUS_PERMS.some(p => !oldPerms.has(p) && newPerms.has(p));
@@ -3780,14 +3836,13 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
       const roleActor = cachedMember || (hasRoleWhitelist(guild.id) && typeof guild.members?.fetch === 'function'
         ? await guild.members.fetch(executor.id).catch(() => executor)
         : executor);
-      if (executor && (
+      const isRootRoleActor = Boolean(executor && (
         executor.id === guild.client.user.id ||
         executor.id === guild.ownerId ||
         isBotOwnerSync(executor.id) ||
-        db.isExtraOwner(guild.id, executor.id) ||
-        isAuthorized(guild, roleActor, 'antiMemberRoleUpdate', authOpts) ||
-        isAuthorized(guild, roleActor, 'antiLinkedRole', { ...authOpts, consume: false })
-      )) {
+        db.isExtraOwner(guild.id, executor.id)
+      ));
+      if (isRootRoleActor) {
         if (targetId && db.isExploitTainted?.(guild.id, targetId)) db.removeExploitTaint(guild.id, targetId);
         return;
       }
@@ -3806,21 +3861,32 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
         });
         const isLinked = mods.antiLinkedRole !== false && addedList.some(rObj => Boolean(guild.roles.cache.get(rObj.id)?.tags?.guildConnections));
         const isTainted = targetId ? db.isExploitTainted(guild.id, targetId) : false;
-        if ((mods.antiMemberRoleUpdate !== false && (dangerous || isTainted)) || isLinked) {
-          eventType = isTainted ? 'Privilege Grant to Exploit-Tainted Member' : (dangerous ? 'Unauthorized Dangerous Role Grant' : 'Linked Role Exploit');
-          forceBan = true;
+        const needDang = mods.antiMemberRoleUpdate !== false && (dangerous || isTainted);
+        const needLink = mods.antiLinkedRole !== false && isLinked;
+        if (!needDang && !needLink) return;
+        const dangOk = !needDang || isAuthorized(guild, roleActor, 'antiMemberRoleUpdate', authOpts);
+        const linkOk = !needLink || isAuthorized(guild, roleActor, 'antiLinkedRole', authOpts);
+        if (dangOk && linkOk) {
+          if (targetId && db.isExploitTainted?.(guild.id, targetId)) db.removeExploitTaint(guild.id, targetId);
+          return;
         }
+        eventType = isTainted && needDang
+          ? 'Privilege Grant to Exploit-Tainted Member'
+          : (!dangOk ? 'Unauthorized Dangerous Role Grant' : 'Linked Role Exploit');
+        forceBan = true;
       }
       break;
     }
 
     case AuditLogEvent.GuildUpdate: {
       const vanityChange = entry.changes?.find(c => c.key === 'vanity_url_code');
-      if (vanityChange) {
-        if (mods.antiVanitySteal === false && mods.antiServerUpdate === false) return;
+      const hasOtherGuildChange = (entry.changes || []).some(c => c.key !== 'vanity_url_code');
+      if (vanityChange && mods.antiVanitySteal !== false) {
         if (isAuthorized(guild, cachedMember || executor, 'antiVanitySteal', authOpts)) return;
         eventType = 'Vanity URL Hijacking / Sniping';
         forceBan = true;
+      } else if (vanityChange && !hasOtherGuildChange) {
+        return;
       } else {
         if (mods.antiServerUpdate === false) return;
         if (isAuthorized(guild, cachedMember || executor, 'antiServerUpdate', authOpts)) return;
@@ -3831,7 +3897,7 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
     }
 
     case AuditLogEvent.InviteDelete:
-      if (mods.antiInviteDelete === false && mods.antiInvite === false) return;
+      if (mods.antiInviteDelete === false) return;
       if (isAuthorized(guild, cachedMember || executor, 'antiInviteDelete', authOpts)) return;
       eventType = 'Unauthorized Invite Deletion';
       forceBan = true;
@@ -3855,12 +3921,15 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
       const cpChange = entry.changes?.find(c => c.key === 'permission_overwrites');
       const cnChange = entry.changes?.find(c => c.key === 'name');
       const cposChange = entry.changes?.find(c => c.key === 'position');
+      const hasOtherChannelSetting = (entry.changes || []).some(c =>
+        c.key !== 'permission_overwrites' && c.key !== 'name' && c.key !== 'position'
+      );
 
-      if (cpChange && (mods.antiChannelPermUpdate !== false || mods.antiChannelUpdate !== false)) {
+      if (cpChange && mods.antiChannelPermUpdate !== false) {
         if (isAuthorized(guild, cachedMember || executor, 'antiChannelPermUpdate', authOpts)) return;
         eventType = 'Channel Permission Tampering';
         forceBan = true;
-      } else if (cnChange && (mods.antiChannelNameMod !== false || mods.antiChannelUpdate !== false)) {
+      } else if (cnChange && mods.antiChannelNameMod !== false) {
         if (isAuthorized(guild, cachedMember || executor, 'antiChannelNameMod', authOpts)) return;
         eventType = 'Channel Name Modification';
         forceBan = true;
@@ -3868,7 +3937,7 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
         if (isAuthorized(guild, cachedMember || executor, 'antiChannelReorder', authOpts)) return;
         eventType = 'Channel Reorder / Tampering';
         forceBan = true;
-      } else if (mods.antiChannelUpdate !== false && !cposChange) {
+      } else if (mods.antiChannelUpdate !== false && (hasOtherChannelSetting || !(entry.changes || []).length)) {
         if (isAuthorized(guild, cachedMember || executor, 'antiChannelUpdate', authOpts)) return;
         eventType = 'Channel Settings Tampering';
         forceBan = true;
@@ -3936,12 +4005,14 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
       forceBan = true;
       break;
 
-    case AuditLogEvent.SoundboardSoundUpdate:
+    case AuditLogEvent.SoundboardSoundUpdate: {
       if (mods.antiSoundboardCreate === false && mods.antiSoundboardDelete === false) return;
-      if (isAuthorized(guild, cachedMember || executor, 'antiSoundboardCreate', authOpts)) return;
+      const sbMod = mods.antiSoundboardCreate !== false ? 'antiSoundboardCreate' : 'antiSoundboardDelete';
+      if (isAuthorized(guild, cachedMember || executor, sbMod, authOpts)) return;
       eventType = 'Unauthorized Soundboard Sound Modified';
       forceBan = true;
       break;
+    }
 
     case AuditLogEvent.StageInstanceCreate:
     case AuditLogEvent.StageInstanceUpdate:
@@ -3956,7 +4027,8 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
       const timeoutChange = entry.changes?.find(c => c.key === 'communication_disabled_until');
       if (!timeoutChange || !timeoutChange.new) return;
       if (mods.antiMemberPurge === false && mods.antiKick === false) return;
-      if (isAuthorized(guild, cachedMember || executor, 'antiMemberPurge', authOpts) || isAuthorized(guild, cachedMember || executor, 'antiKick', authOpts)) return;
+      const timeoutMod = mods.antiMemberPurge !== false ? 'antiMemberPurge' : 'antiKick';
+      if (isAuthorized(guild, cachedMember || executor, timeoutMod, authOpts)) return;
       eventType = 'Unauthorized Member Timeout';
       forceBan = true;
       break;
@@ -3972,12 +4044,14 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
       forceBan = true;
       break;
 
-    case AuditLogEvent.MemberKick:
+    case AuditLogEvent.MemberKick: {
       if (mods.antiMemberPurge === false && mods.antiKick === false) return;
-      if (isAuthorized(guild, cachedMember || executor, 'antiKick', authOpts) || isAuthorized(guild, cachedMember || executor, 'antiMemberPurge', authOpts)) return;
-      eventType = 'Unauthorized Kick (Purge Module)';
+      const kickMod = mods.antiKick !== false ? 'antiKick' : 'antiMemberPurge';
+      if (isAuthorized(guild, cachedMember || executor, kickMod, authOpts)) return;
+      eventType = mods.antiKick !== false ? 'Member Kick (Mass Kick Attack)' : 'Unauthorized Kick (Purge Module)';
       forceBan = true;
       break;
+    }
 
     case AuditLogEvent.MemberPrune:
       if (mods.antiMemberPurge === false) return;
@@ -3986,12 +4060,14 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
       forceBan = true;
       break;
 
-    case AuditLogEvent.MemberBanAdd:
+    case AuditLogEvent.MemberBanAdd: {
       if (mods.antiMassBan === false && mods.antiBan === false) return;
-      if (isAuthorized(guild, cachedMember || executor, 'antiBan', authOpts) || isAuthorized(guild, cachedMember || executor, 'antiMassBan', authOpts)) return;
-      eventType = 'Unauthorized Ban (Mass Ban Module)';
+      const banMod = mods.antiBan !== false ? 'antiBan' : 'antiMassBan';
+      if (isAuthorized(guild, cachedMember || executor, banMod, authOpts)) return;
+      eventType = mods.antiBan !== false ? 'Member Ban (Mass Ban Attack)' : 'Unauthorized Ban (Mass Ban Module)';
       forceBan = true;
       break;
+    }
 
     default: return;
   }
@@ -4132,25 +4208,50 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
 
     if (action === AuditLogEvent.RoleUpdate) {
       const posChange = entry.changes?.find(c => c.key === 'position');
-      if (posChange && mods.antiRoleReorder) {
-        await triggerRoleStructureRestore(guild, 'Athena Anti-Nuke: Restored full role structure after unauthorized reordering');
-        rollbackResult = `Restored full server role structure to baseline snapshot`;
-      } else {
-        const r = guild.roles.cache.get(targetId);
-        if (r) {
-          const edits = {};
-          for (const change of entry.changes || []) {
-            if (change.key === 'permissions') edits.permissions = BigInt(change.old || 0);
-            if (change.key === 'name') edits.name = change.old;
-            if (change.key === 'color') edits.color = change.old;
-            if (change.key === 'hoist') edits.hoist = change.old;
-            if (change.key === 'mentionable') edits.mentionable = change.old;
-          }
-          if (Object.keys(edits).length > 0) {
-            await r.edit(edits, 'Athena Anti-Nuke: Reverted unauthorized role modifications').catch(() => null);
-            rollbackResult = `Reverted modifications for role **${r.name}**`;
-          }
+      const roleNotes = [];
+      const r = guild.roles.cache.get(targetId);
+      if (r) {
+        const edits = {};
+        for (const change of entry.changes || []) {
+          if (change.key === 'permissions' && mods.antiRolePermUpdate !== false) edits.permissions = BigInt(change.old || 0);
+          if (change.key === 'name' && mods.antiRoleUpdate !== false) edits.name = change.old;
+          if (change.key === 'color' && mods.antiRoleUpdate !== false) edits.color = change.old;
+          if (change.key === 'hoist' && mods.antiRoleUpdate !== false) edits.hoist = change.old;
+          if (change.key === 'mentionable' && mods.antiRoleUpdate !== false) edits.mentionable = change.old;
         }
+        if (Object.keys(edits).length > 0) {
+          markRoleRestoring(targetId, 5_000);
+          await r.edit(edits, 'Athena Anti-Nuke: Reverted unauthorized role modifications').catch(() => null);
+          roleNotes.push(`Reverted modifications for role **${r.name}**`);
+        }
+      }
+      if (posChange && mods.antiRoleReorder !== false) {
+        await triggerRoleStructureRestore(guild, 'Athena Anti-Nuke: Restored full role structure after unauthorized reordering');
+        roleNotes.push('Restored full server role structure to baseline snapshot');
+      }
+      if (roleNotes.length > 0) rollbackResult = roleNotes.join('; ');
+    }
+
+    if (
+      (action === AuditLogEvent.ChannelOverwriteCreate ||
+        action === AuditLogEvent.ChannelOverwriteUpdate ||
+        action === AuditLogEvent.ChannelOverwriteDelete) &&
+      targetId &&
+      mods.antiChannelPermUpdate !== false
+    ) {
+      const ch = guild.channels.cache.get(targetId);
+      const snap = getChannelSnapshot(guild.id, targetId);
+      const snapOverwrites = snap?.permissionOverwrites || snap?.permission_overwrites;
+      if (ch && Array.isArray(snapOverwrites)) {
+        const mapped = snapOverwrites.map(o => ({
+          id: o.id,
+          type: o.type,
+          allow: BigInt(o.allow || 0),
+          deny: BigInt(o.deny || 0)
+        }));
+        markChannelRestoring(targetId, 5_000);
+        await ch.permissionOverwrites.set(mapped, 'Athena Anti-Nuke: Reverted unauthorized permission overwrite tampering').catch(() => null);
+        rollbackResult = `Reverted permission overwrites for ${formatChannelLink(ch, guild)}`;
       }
     }
 
@@ -4164,8 +4265,10 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
           if (change.key === 'topic' && mods.antiChannelUpdate !== false) edits.topic = change.old;
           if (change.key === 'rate_limit_per_user' && mods.antiChannelUpdate !== false) edits.rateLimitPerUser = change.old;
           if (change.key === 'nsfw' && mods.antiChannelUpdate !== false) edits.nsfw = change.old;
+          if (change.key === 'bitrate' && mods.antiChannelUpdate !== false) edits.bitrate = change.old;
+          if (change.key === 'user_limit' && mods.antiChannelUpdate !== false) edits.userLimit = change.old;
           if (change.key === 'position' && mods.antiChannelReorder !== false) edits.position = change.old;
-          if (change.key === 'permission_overwrites' && (mods.antiChannelPermUpdate !== false || mods.antiChannelUpdate !== false)) permissionOverwrites = change.old;
+          if (change.key === 'permission_overwrites' && mods.antiChannelPermUpdate !== false) permissionOverwrites = change.old;
         }
         const chLink = formatChannelLink(ch, guild);
         if (Object.keys(edits).length > 0) {
@@ -4196,25 +4299,45 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
       }
     }
 
+    if (action === AuditLogEvent.StickerUpdate) {
+      const st = guild.stickers?.cache?.get(targetId);
+      if (st) {
+        const edits = {};
+        for (const change of entry.changes || []) {
+          if (change.key === 'name' && change.old) edits.name = change.old;
+          if (change.key === 'description' && change.old !== undefined) edits.description = change.old;
+          if (change.key === 'tags' && change.old !== undefined) edits.tags = change.old;
+        }
+        if (Object.keys(edits).length > 0) {
+          await st.edit(edits, 'Athena Anti-Nuke: Reverted unauthorized sticker edit').catch(() => null);
+          rollbackResult = `Reverted sticker modification for **${st.name}**`;
+        }
+      }
+    }
+
     if (action === AuditLogEvent.GuildUpdate) {
       const rollbacks = [];
       for (const change of (entry.changes || [])) {
         try {
-          if (change.key === 'name' && change.old) {
+          if (change.key === 'name' && change.old && mods.antiServerUpdate !== false) {
             await guild.setName(change.old, 'Athena Anti-Nuke: Reverted name').catch(() => null);
             rollbacks.push(`Server name restored to **${change.old}**`);
           }
-          if (change.key === 'vanity_url_code' && change.old && !wiretapHandledRollback && !wiretapHandledVanity) {
+          if (change.key === 'vanity_url_code' && change.old && mods.antiVanitySteal !== false && !wiretapHandledRollback && !wiretapHandledVanity) {
             await rawVanityReclaim(guild.id, change.old, guild.client.token, 'Athena Anti-Nuke: Vanity restored');
             rollbacks.push(`Vanity restored to **discord.gg/${change.old}**`);
           }
-          if (change.key === 'verification_level' && change.old != null) {
+          if (change.key === 'verification_level' && change.old != null && mods.antiServerUpdate !== false) {
             await guild.setVerificationLevel(change.old, 'Athena Anti-Nuke: Reverted verification').catch(() => null);
             rollbacks.push('Verification level restored');
           }
-          if (change.key === 'explicit_content_filter' && change.old != null) {
+          if (change.key === 'explicit_content_filter' && change.old != null && mods.antiServerUpdate !== false) {
             await guild.setExplicitContentFilter(change.old, 'Athena Anti-Nuke: Reverted content filter').catch(() => null);
             rollbacks.push('Content filter restored');
+          }
+          if (change.key === 'default_message_notifications' && change.old != null && mods.antiServerUpdate !== false) {
+            await guild.setDefaultMessageNotifications(change.old, 'Athena Anti-Nuke: Reverted default notifications').catch(() => null);
+            rollbacks.push('Default message notifications restored');
           }
         } catch {}
       }
@@ -4234,13 +4357,52 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
   }
 }
 
-// Periodic memory cleanup
+// Periodic memory cleanup across all hot-path Anti-Nuke Maps
 setInterval(() => {
   const now = Date.now();
   for (const [key, times] of actionTracker.entries()) {
-    if (times.filter(t => now - t < TRACKER_WINDOW_MS).length === 0) actionTracker.delete(key);
+    const fresh = times.filter(t => now - t < TRACKER_WINDOW_MS);
+    if (fresh.length === 0) actionTracker.delete(key);
+    else if (fresh.length !== times.length) actionTracker.set(key, fresh);
   }
   for (const [key, times] of velocityTracker.entries()) {
-    if (times.filter(t => now - t < VELOCITY_WINDOW_MS).length === 0) velocityTracker.delete(key);
+    const fresh = times.filter(t => now - t < VELOCITY_WINDOW_MS);
+    if (fresh.length === 0) velocityTracker.delete(key);
+    else if (fresh.length !== times.length) velocityTracker.set(key, fresh);
+  }
+  for (const [gid, times] of globalDestructiveLog.entries()) {
+    const fresh = times.filter(t => now - t < GLOBAL_BURST_WINDOW_MS);
+    if (fresh.length === 0) globalDestructiveLog.delete(gid);
+    else if (fresh.length !== times.length) globalDestructiveLog.set(gid, fresh);
+  }
+  for (const [k, exp] of restAuditCooldowns.entries()) {
+    if (now >= exp) restAuditCooldowns.delete(k);
+  }
+  for (const [k, exp] of recentSelfBans.entries()) {
+    if (now >= exp) recentSelfBans.delete(k);
+  }
+  for (const [k, exp] of recentSelfUnbans.entries()) {
+    if (now >= exp) recentSelfUnbans.delete(k);
+  }
+  for (const [k, ts] of recentBans.entries()) {
+    if (now - ts > 30_000) recentBans.delete(k);
+  }
+  for (const [k, entry] of pendingSelfCreates.entries()) {
+    if (now > entry.expiresAt) pendingSelfCreates.delete(k);
+  }
+  for (const [k, exp] of inFlightChannelRestores.entries()) {
+    if (now >= exp) inFlightChannelRestores.delete(k);
+  }
+  for (const [k, exp] of inFlightRoleRestores.entries()) {
+    if (now >= exp) inFlightRoleRestores.delete(k);
+  }
+  for (const [k, exp] of guildReorderSuppressions.entries()) {
+    if (now >= exp) guildReorderSuppressions.delete(k);
+  }
+  for (const [k, exp] of selfGuildUpdateSuppressions.entries()) {
+    if (now >= exp) selfGuildUpdateSuppressions.delete(k);
+  }
+  for (const [id, ts] of restorationRegistry.restored.entries()) {
+    if (now - ts > 15 * 60_000) restorationRegistry.restored.delete(id);
   }
 }, 60_000).unref();

@@ -4015,7 +4015,7 @@ export async function getSecurityHealthPanel(guild) {
     ? '`Triple-Layer Persistence Active & Synced`'
     : '`Degraded (Run !setup persistence)`';
 
-  const modKeys = Object.keys(ANTI_NUKE_SERVER_MODULES || {});
+  const modKeys = ANTINUKE_ALL_KEYS;
   const isSecured = Boolean(config.securityEnabled && config.antiNukeEnabled);
   const armedShields = isSecured ? modKeys.filter(k => config.antinukeModules?.[k] !== false).length : 0;
   const extraOwnersCount = db.getExtraOwners ? db.getExtraOwners(guild.id).length : 0;

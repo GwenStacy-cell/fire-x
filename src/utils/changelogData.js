@@ -16,6 +16,24 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '23 December 2026',
+    version: 'v4.1.43',
+    author: 'Dev Prince',
+    headline: 'Full 32-Module Anti-Nuke Audit, Toggle Isolation, Rollback Fixes & Hot-Path Optimization',
+    summary: 'Audited all 32 Anti-Nuke security modules end-to-end across database.js, antinuke.js, fastWiretap.js, event handlers, security.js, and web API; fixed toggle-coupling bugs, cross-module whitelist bypasses, missing rollbacks, and composite/alias mismatches; hoisted directStrike module dispatch and added full periodic map cleanup.',
+    whatsNew: [],
+    improvements: [
+      '**Zero-Allocation `directStrike` Module Dispatch (`antinuke.js`)**: Hoisted `isDirectStrikeModuleEnabled(auditType, mods)` out of `directStrike()` to eliminate per-event 45-key object allocations.',
+      '**Bounded Anti-Nuke Memory Cleanup (`antinuke.js`)**: Extended the 60s cleanup timer to prune `globalDestructiveLog`, `restAuditCooldowns`, `recentSelfBans`, `recentSelfUnbans`, `recentBans`, `pendingSelfCreates`, restore/reorder suppression maps, and expired `restorationRegistry.restored` entries.',
+      '**Dual-Layer `antiChannelUpdate` Coverage (`channelUpdate.js`)**: Added `topic`, `rateLimitPerUser`, `nsfw`, `bitrate`, `userLimit`, and `defaultAutoArchiveDuration` detection and rollback alongside Wiretap.'
+    ],
+    fixes: [
+      '**Toggle Independence Across All 32 Modules (`antinuke.js`, `fastWiretap.js`, `inviteCreate.js`, `guildMemberAdd.js`)**: Fixed `directStrike` blocking `antiChannelPermUpdate`/`antiChannelNameMod`/`antiChannelReorder` when `antiChannelUpdate` was off and blocking `antiLinkedRole` when `antiMemberRoleUpdate` was off; isolated `ChannelOverwrite*`, `RoleUpdate` permissions, `ChannelUpdate` name/perms, `GuildUpdate` vanity, `InviteDelete`, `MemberPrune`, and `INVITE_CREATE` / `inviteCreate.js` / `guildMemberAdd.js` toggles.',
+      '**Cross-Module Whitelist Bypass & Alias Parity (`antinuke.js`, `fastWiretap.js`, `guildMemberUpdate.js`, `database.js`)**: Stopped `antiLinkedRole`-only whitelists from excusing dangerous non-linked role grants and stopped `antiBan`/`antiKick`-only whitelists from bypassing `antiMassBan`/`antiMemberPurge`; passed active `banModCheckKey` into Wiretap `raceAuditExecutor`; made `isAuthorized` enforce all sub-events on composite `" + "` labels; synced `WHITELIST_EVENT_ALIAS` with `EVENT_TO_MODULE_MAP` (threads, stickers, vanity stealer, timeout, soundboard, invite deletion, shield breach); added role-whitelist resolution to Wiretap raw vanity and invite guards and `antiInvite` whitelist check to `inviteCreate.js`.',
+      '**Missing Rollbacks & Safety Guards (`antinuke.js`, `fastWiretap.js`, `roleUpdate.js`, `security.js`)**: Fixed `posChange && mods.antiRoleReorder` default-ON check (`!== false`) and executed role edit + hierarchy restore together; added snapshot overwrite revert for `ChannelOverwriteCreate/Update/Delete`, `StickerUpdate` revert, and `GuildUpdate` `default_message_notifications` revert; guarded Wiretap `MemberBanAdd` rollback against unbanning condemned/self-banned nukers; scoped `isSyncingSupportingRoles` inside reorder check in `roleUpdate.js` so perm/name/log checks never drop; fixed `!health` shield counter (`security.js`) to count all 32 `ANTINUKE_ALL_KEYS` instead of 17 server modules.'
+    ]
+  },
+  {
+    date: '23 December 2026',
     version: 'v4.1.42',
     author: 'Dev Prince',
     headline: 'Voice Logs Static Dispatch & Error Diagnostics',

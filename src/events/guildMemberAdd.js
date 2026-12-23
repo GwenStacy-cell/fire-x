@@ -143,18 +143,30 @@ export default {
     // ==========================================
     // 0.5. PRE-ASSIGNED DANGEROUS ROLE GUARD (ONBOARDING / PRE-LINKED)
     // ==========================================
-    if (config.securityEnabled && config.antiNukeEnabled && !member.user.bot && member.id !== guild.ownerId) {
+    const joinMods = config.antinukeModules || {};
+    const checkJoinDanger = joinMods.antiMemberRoleUpdate !== false;
+    const checkJoinLinked = joinMods.antiLinkedRole !== false;
+    if (config.securityEnabled && config.antiNukeEnabled && (checkJoinDanger || checkJoinLinked) && !member.user.bot && member.id !== guild.ownerId) {
       const isOwner = isBotOwnerSync(member.id);
       const isExtra = db.isExtraOwner(guild.id, member.id);
-      const isRoleWhitelisted = isAuthorized(guild, member, 'antiMemberRoleUpdate', { consume: false });
-      if (!isOwner && !isExtra && !isRoleWhitelisted) {
+      if (!isOwner && !isExtra) {
         const authRoles = db.getAuthRoles(guild.id);
-        const dangerousJoinRoles = member.roles.cache.filter(r => 
-          r.id !== guild.id && 
-          (hasDangerousPerms(r.permissions) || (authRoles?.admin && authRoles.admin.includes(r.id)))
+        const dangerousJoinRoles = member.roles.cache.filter(r => {
+          if (r.id === guild.id) return false;
+          const isLinked = Boolean(r.tags?.guildConnections);
+          const isDangerous = hasDangerousPerms(r.permissions) || (authRoles?.admin && authRoles.admin.includes(r.id));
+          if (!isDangerous && !isLinked) return false;
+          return (checkJoinDanger && isDangerous) || (checkJoinLinked && isLinked);
+        });
+
+        const hasNonLinkedJoinRole = dangerousJoinRoles.some(r => !r.tags?.guildConnections);
+        const isRoleWhitelisted = dangerousJoinRoles.size > 0 && (
+          (!hasNonLinkedJoinRole && checkJoinLinked && isAuthorized(guild, member, 'antiLinkedRole', { consume: false })) ||
+          (hasNonLinkedJoinRole && isAuthorized(guild, member, 'antiMemberRoleUpdate', { consume: false }) &&
+            (!dangerousJoinRoles.some(r => Boolean(r.tags?.guildConnections)) || isAuthorized(guild, member, 'antiLinkedRole', { consume: false })))
         );
 
-        if (dangerousJoinRoles.size > 0) {
+        if (dangerousJoinRoles.size > 0 && !isRoleWhitelisted) {
           // 1. Instant Direct Raw Ban (tracked): Sub-10ms permanent eviction without disk/role-strip delay
           condemn(guild.id, member.id);
           setGuildUnderAttack(guild.id, member.id, 60_000);
