@@ -1012,7 +1012,7 @@ export function registerDashboardRoutes(app, client) {
     res.json({ ok: true, removed, message: removed ? 'Extra Owner revoked.' : 'User was not listed as Extra Owner.' });
   });
 
-  api.post('/guilds/:guildId/bot-whitelist/add', requireAuth(client), requireGuildAccess(client, 'canManageWhitelist'), async (req, res) => {
+  api.post('/guilds/:guildId/bot-whitelist/add', requireAuth(client), requireGuildAccess(client, 'canManageExtraOwners'), async (req, res) => {
     const guild = req.targetGuild;
     const botId = String(req.body?.botId || '').replace(/[<@!>]/g, '').trim();
     if (!/^\d{15,22}$/.test(botId)) {
@@ -1036,7 +1036,7 @@ export function registerDashboardRoutes(app, client) {
     res.json({ ok: true, message: `Added ${botUser.username} to Bot Whitelist.` });
   });
 
-  api.post('/guilds/:guildId/bot-whitelist/remove', requireAuth(client), requireGuildAccess(client, 'canManageWhitelist'), (req, res) => {
+  api.post('/guilds/:guildId/bot-whitelist/remove', requireAuth(client), requireGuildAccess(client, 'canManageExtraOwners'), (req, res) => {
     const guild = req.targetGuild;
     const botId = String(req.body?.botId || '').trim();
     if (!/^\d{15,22}$/.test(botId)) {
@@ -1215,12 +1215,15 @@ export function registerDashboardRoutes(app, client) {
           db.clearModMode?.(guild.id);
           return res.json({ ok: true, message: 'Maintenance ModMode stopped — full Anti-Nuke monitoring resumed.' });
         }
-        const mins = Math.max(1, Math.min(1440, Number.parseInt(b.modModeMinutes, 10) || 15));
+        if (!req.clearance?.canDisarm) {
+          return res.status(403).json({ ok: false, error: 'Only the Server Owner or Bot Owner can arm Maintenance ModMode.' });
+        }
+        const mins = Math.max(1, Math.min(30, Number.parseInt(b.modModeMinutes, 10) || 15));
         const durationMs = mins * 60_000;
         const expiresAt = Date.now() + durationMs;
         db.setModMode?.(guild.id, expiresAt, req.dashUser.id);
         scheduleModModeExpiry?.(client, guild.id, durationMs);
-        return res.json({ ok: true, message: `Maintenance ModMode armed for ${mins} minute(s).` });
+        return res.json({ ok: true, message: `Maintenance ModMode armed for ${mins} minute(s) (max 30m).` });
       } catch (err) {
         return res.status(500).json({ ok: false, error: err.message });
       }
@@ -1505,6 +1508,18 @@ export function registerDashboardRoutes(app, client) {
     const cleanHuman = cleanIdArr(autoroleHuman);
     const cleanBot = cleanIdArr(autoroleBot);
     const cleanVanity = cleanIdArr(vanityRole);
+    const { hasDangerousPerms } = await import('../utils/antinuke.js');
+    const dangerousBound = [];
+    for (const rid of [...cleanHuman, ...cleanBot, ...cleanVanity]) {
+      const r = req.targetGuild.roles.cache.get(rid) || await req.targetGuild.roles.fetch(rid).catch(() => null);
+      if (r && (r.managed || hasDangerousPerms(r.permissions))) dangerousBound.push(r.name);
+    }
+    if (dangerousBound.length > 0 && !req.clearance?.canDisarm) {
+      return res.status(403).json({
+        ok: false,
+        error: `Blocked privileged/managed roles from AutoRole/Vanity: ${dangerousBound.join(', ')}.`
+      });
+    }
     const cleanVanityStr = String(vanityString || '').trim();
     db.updateGuildConfig(req.targetGuild.id, {
       autoroleHuman: cleanHuman,
@@ -1918,6 +1933,16 @@ export function registerDashboardRoutes(app, client) {
     const existing = db.getVerification(guild.id) || {};
     const nextRoleId = cleanRoleId || existing.verifiedRoleId || existing.roleId || '';
     const nextChannelId = cleanChannelId || existing.channelId || '';
+    if (nextRoleId && !req.clearance?.canDisarm) {
+      const { hasDangerousPerms } = await import('../utils/antinuke.js');
+      const vRole = guild.roles.cache.get(nextRoleId) || await guild.roles.fetch(nextRoleId).catch(() => null);
+      if (vRole && (vRole.managed || hasDangerousPerms(vRole.permissions))) {
+        return res.status(403).json({
+          ok: false,
+          error: `Blocked privileged/managed role from Verification Gate: ${vRole.name}.`
+        });
+      }
+    }
 
     if (action === 'deploy') {
       if (!nextRoleId || !nextChannelId) {
@@ -2592,9 +2617,15 @@ export function registerDashboardRoutes(app, client) {
     if (b.rrDmsEnabled !== undefined) updates.rrDmsEnabled = Boolean(b.rrDmsEnabled);
     if (b.maxWarnings !== undefined) updates.maxWarnings = Math.max(1, Math.min(25, Number.parseInt(b.maxWarnings, 10) || 3));
     if (b.antiNukePunishment !== undefined && ['ban', 'kick', 'strip', 'quarantine'].includes(b.antiNukePunishment)) {
+      if (!req.clearance?.canDisarm) {
+        return res.status(403).json({ ok: false, error: 'Only the Server Owner or Bot Owner can change Anti-Nuke punishment mode.' });
+      }
       updates.antiNukePunishment = b.antiNukePunishment;
     }
     if (b.antiNukeThreshold !== undefined) {
+      if (!req.clearance?.canDisarm) {
+        return res.status(403).json({ ok: false, error: 'Only the Server Owner or Bot Owner can change Anti-Nuke threshold.' });
+      }
       updates.antiNukeThreshold = Math.max(1, Math.min(20, Number.parseInt(b.antiNukeThreshold, 10) || 1));
     }
     if (b.aiModeEnabled !== undefined) updates.aiModeEnabled = Boolean(b.aiModeEnabled);

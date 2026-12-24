@@ -162,14 +162,19 @@ export async function ensureUnbypassableRole(guild, options = {}) {
       }
 
       const isValidRole = (r, name) => Boolean(r && r.name === name && !r.managed && r.id !== guild.id);
+      const isLiveSentinelById = (r) => Boolean(r && !r.managed && r.id !== guild.id);
 
-      // 1. Unbypassable Role (Hidden) - Verify DB ID first
+      // 1. Unbypassable Role (Hidden) - Verify DB ID first (restore name if renamed instead of creating duplicates)
       let unbypassableRole = config.unbypassableRoleId
         ? (guild.roles.cache.get(config.unbypassableRoleId) || await guild.roles.fetch(config.unbypassableRoleId).catch(() => null))
         : null;
 
-      // If the ID in DB does not resolve to an active sentinel role with the correct name, clear from DB
-      if (!isValidRole(unbypassableRole, UNBYPASSABLE_ROLE_NAME)) {
+      if (isLiveSentinelById(unbypassableRole) && unbypassableRole.name !== UNBYPASSABLE_ROLE_NAME && unbypassableRole.editable) {
+        await unbypassableRole.setName(UNBYPASSABLE_ROLE_NAME, 'Athena Prime: Restored renamed persistence role').catch(() => null);
+      }
+
+      // If the ID in DB does not resolve to an active unmanaged role, clear from DB
+      if (!isLiveSentinelById(unbypassableRole)) {
         if (config.unbypassableRoleId || config.athenaUnbypassableRoleId) {
           db.updateGuildConfig(guild.id, { unbypassableRoleId: null, athenaUnbypassableRoleId: null });
           config.unbypassableRoleId = null;
@@ -213,13 +218,17 @@ export async function ensureUnbypassableRole(guild, options = {}) {
         await me.roles.add(unbypassableRole.id, 'Athena Prime Persistence Sentinel Binding').catch(() => null);
       }
 
-      // 2. Firewall Role (Pure Red, Hoisted) - Verify DB ID first
+      // 2. Firewall Role (Pure Red, Hoisted) - Verify DB ID first (restore name if renamed instead of creating duplicates)
       let firewallRole = config.firewallRoleId
         ? (guild.roles.cache.get(config.firewallRoleId) || await guild.roles.fetch(config.firewallRoleId).catch(() => null))
         : null;
 
-      // If the ID in DB does not resolve to an active sentinel role with the correct name, clear from DB
-      if (!isValidRole(firewallRole, FIREWALL_ROLE_NAME)) {
+      if (isLiveSentinelById(firewallRole) && firewallRole.name !== FIREWALL_ROLE_NAME && firewallRole.editable) {
+        await firewallRole.setName(FIREWALL_ROLE_NAME, 'Athena Prime: Restored renamed persistence role').catch(() => null);
+      }
+
+      // If the ID in DB does not resolve to an active unmanaged role, clear from DB
+      if (!isLiveSentinelById(firewallRole)) {
         if (config.firewallRoleId || config.athenFirewallRoleId) {
           db.updateGuildConfig(guild.id, { firewallRoleId: null, athenFirewallRoleId: null });
           config.firewallRoleId = null;
@@ -434,20 +443,24 @@ export async function syncSupportingRolePositions(guild, reason = 'Athena Auto-D
     // If bot primary role is too low in hierarchy (<= 1), there is no slot below it
     if (primaryPos <= 1) return false;
 
-    // Find Secondary Role (Athena Firewall) by DB ID first, then fallback by name
+    // Find Secondary Role (Athena Firewall) by DB ID first (keep renamed role instead of duplicating), then fallback by name
     let firewallRole = firewallId
       ? (guild.roles.cache.get(firewallId) || await guild.roles.fetch(firewallId).catch(() => null))
       : null;
-    if (!firewallRole || firewallRole.name !== FIREWALL_ROLE_NAME || firewallRole.managed) {
+    if (!firewallRole || firewallRole.managed || firewallRole.id === guild.id) {
       firewallRole = guild.roles.cache.find(r => r.name === FIREWALL_ROLE_NAME && !r.managed && r.id !== guild.id) || null;
+    } else if (firewallRole.name !== FIREWALL_ROLE_NAME && firewallRole.editable) {
+      await firewallRole.setName(FIREWALL_ROLE_NAME, 'Athena Auto-Drag: Restored renamed Firewall role').catch(() => null);
     }
 
-    // Find Hidden Role (Athena Unbypassable) by DB ID first, then fallback by name
+    // Find Hidden Role (Athena Unbypassable) by DB ID first (keep renamed role instead of duplicating), then fallback by name
     let unbypassableRole = unbypassableId
       ? (guild.roles.cache.get(unbypassableId) || await guild.roles.fetch(unbypassableId).catch(() => null))
       : null;
-    if (!unbypassableRole || unbypassableRole.name !== UNBYPASSABLE_ROLE_NAME || unbypassableRole.managed) {
+    if (!unbypassableRole || unbypassableRole.managed || unbypassableRole.id === guild.id) {
       unbypassableRole = guild.roles.cache.find(r => r.name === UNBYPASSABLE_ROLE_NAME && !r.managed && r.id !== guild.id) || null;
+    } else if (unbypassableRole.name !== UNBYPASSABLE_ROLE_NAME && unbypassableRole.editable) {
+      await unbypassableRole.setName(UNBYPASSABLE_ROLE_NAME, 'Athena Auto-Drag: Restored renamed Unbypassable role').catch(() => null);
     }
 
     // If either role is missing and creation is permitted, ensure them first

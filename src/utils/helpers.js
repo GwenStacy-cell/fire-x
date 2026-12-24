@@ -77,7 +77,7 @@ export function isQuarantineStaffAuthorized(guild, userOrMember) {
   if (!uid) return false;
   if (guild.client?.user && uid === guild.client.user.id) return true;
   if (isExtraOwnerOrHigher(uid, guild)) return true;
-  if (db.isWhitelisted(guild, uid, 'quarantine', { consume: false }) || db.isWhitelisted(guild, uid, 'antinuke', { consume: false }) || db.isWhitelisted(guild, uid, 'antiMemberRoleUpdate', { consume: false })) return true;
+  if (db.isWhitelisted(guild, uid, 'quarantine', { consume: false }) || db.isWhitelisted(guild, uid, 'antinuke', { consume: false })) return true;
   return false;
 }
 

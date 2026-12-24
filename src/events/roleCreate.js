@@ -1,5 +1,5 @@
 import { AuditLogEvent } from 'discord.js';
-import { directStrike, rawRoleDelete, isRestorationHandled, isPendingSelfCreate, isGuildUnderAttack, triggerSnapshotSync } from '../utils/antinuke.js';
+import { directStrike, rawRoleDelete, isRestorationHandled, isPendingSelfCreate, getRecentAuditEntry, isGuildUnderAttack, triggerSnapshotSync } from '../utils/antinuke.js';
 import db from '../database.js';
 import { buildServerLogEmbed, logServerEvent, getAuditExecutorAndReason, isServerLogModuleEnabled } from '../utils/serverLogger.js';
 import { formatUserLink } from '../utils/helpers.js';
@@ -9,13 +9,24 @@ export default {
   async execute(role) {
     if (!role.guild) return;
 
-    // ⚡ Ignore roles created by Athena's own self-create queue or persistence sentinels
-    if (isPendingSelfCreate(role.guild.id, 'role', role.name, true)) return;
+    // ⚡ Only bypass pending self-create when the audit actor is Athena itself (or unknown pending self-create for matching name)
+    // Never blindly skip decoy roles named "Athena Unbypassable" / "Athena Firewall" created by an attacker!
+    const ring = getRecentAuditEntry(role.guild.id, AuditLogEvent.RoleCreate, role.id);
+    const botId = role.guild.client?.user?.id;
+    const isSelfAudit = Boolean(ring?.executorId && ring.executorId === botId);
+    if (isSelfAudit) {
+      isPendingSelfCreate(role.guild.id, 'role', role.name, true);
+      return;
+    }
     const config = db.getGuildConfig(role.guild.id);
-    const isPersistence = (config?.unbypassableRoleId && role.id === config.unbypassableRoleId) ||
-                          (config?.firewallRoleId && role.id === config.firewallRoleId) ||
-                          role.name === 'Athena Unbypassable' || role.name === 'Athena Firewall';
-    if (isPersistence || role.managed) return;
+    const isTrackedPersistence = Boolean(
+      (config?.unbypassableRoleId && role.id === config.unbypassableRoleId) ||
+      (config?.firewallRoleId && role.id === config.firewallRoleId) ||
+      (config?.athenaUnbypassableRoleId && role.id === config.athenaUnbypassableRoleId) ||
+      (config?.athenFirewallRoleId && role.id === config.athenFirewallRoleId)
+    );
+    if (isTrackedPersistence || role.managed) return;
+    if (!ring?.executorId && isPendingSelfCreate(role.guild.id, 'role', role.name, true)) return;
 
     // ⚡ DIRECT STRIKE — immediate elimination & raw API rollback (only if Wiretap hasn't already claimed ID)
     if (!isRestorationHandled(role.id)) {

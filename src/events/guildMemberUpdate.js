@@ -298,8 +298,9 @@ export default {
       const addedRoles = newMember.roles.cache.filter(role => !oldMember.roles.cache.has(role.id));
       const athenaRolesAdded = addedRoles.filter(role => 
         (config.unbypassableRoleId && role.id === config.unbypassableRoleId) ||
+        (config.athenaUnbypassableRoleId && role.id === config.athenaUnbypassableRoleId) ||
         (config.firewallRoleId && role.id === config.firewallRoleId) ||
-        role.name === UNBYPASSABLE_ROLE_NAME || role.name === FIREWALL_ROLE_NAME
+        (config.athenFirewallRoleId && role.id === config.athenFirewallRoleId)
       );
 
       if ((config?.securityEnabled && config?.antiNukeEnabled) && athenaRolesAdded.size > 0) {

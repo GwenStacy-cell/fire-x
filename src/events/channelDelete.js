@@ -43,8 +43,8 @@ export default {
       return;
     }
 
-    // ⚡ JTC Temporary Channel & Infrastructure Sync - Prevent Anti-Nuke false alarms & direct strikes
-    if (db.isJtcChannel(channel.id) || db.isJtcInfrastructure(channel.guild.id, channel.id)) {
+    // ⚡ JTC Ephemeral Temp Room Sync - Protect permanent JTC lobby/category/panel channels under Anti-Nuke!
+    if (db.isJtcTempChannel(channel.id)) {
       removeChannelFromSnapshot(channel.guild.id, channel.id);
       suppressGuildChannelReorder(channel.guild.id, 5_000);
       const isJtc = db.isJtcChannel(channel.id);

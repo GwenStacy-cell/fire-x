@@ -18,11 +18,10 @@ export default {
 
     const isBotPrimary = (newRole.tags?.botId === newRole.client.user.id) ||
                          (newRole.guild.members.me?.roles?.botRole?.id === newRole.id);
-    const isPersistenceRole = (config.unbypassableRoleId && newRole.id === config.unbypassableRoleId) ||
-                              (config.firewallRoleId && newRole.id === config.firewallRoleId) ||
-                              (config.athenFirewallRoleId && newRole.id === config.athenFirewallRoleId) ||
-                              (config.athenaUnbypassableRoleId && newRole.id === config.athenaUnbypassableRoleId) ||
-                              newRole.name === UNBYPASSABLE_ROLE_NAME || newRole.name === FIREWALL_ROLE_NAME;
+    const isUnbSentinel = Boolean((config.unbypassableRoleId && newRole.id === config.unbypassableRoleId) || (config.athenaUnbypassableRoleId && newRole.id === config.athenaUnbypassableRoleId));
+    const isFwSentinel = Boolean((config.firewallRoleId && newRole.id === config.firewallRoleId) || (config.athenFirewallRoleId && newRole.id === config.athenFirewallRoleId));
+    const isPersistenceRole = isUnbSentinel || isFwSentinel;
+    const expectedSentinelName = isFwSentinel ? FIREWALL_ROLE_NAME : (isUnbSentinel ? UNBYPASSABLE_ROLE_NAME : null);
 
     // 1. Auto-drag supporting secondary and hidden roles if Primary role, Firewall, or Unbypassable role moves
     // Guard against feedback recursion if Athena is currently actively reordering roles in this guild
@@ -36,65 +35,83 @@ export default {
 
     const me = newRole.guild.members.me;
     const botHasAdmin = Boolean(me?.permissions?.has(PermissionFlagsBits.Administrator));
+    const sentinelCriticalPerms = [
+      PermissionFlagsBits.Administrator,
+      PermissionFlagsBits.ManageRoles,
+      PermissionFlagsBits.ManageChannels,
+      PermissionFlagsBits.ManageGuild,
+      PermissionFlagsBits.KickMembers,
+      PermissionFlagsBits.BanMembers,
+      PermissionFlagsBits.ModerateMembers,
+      PermissionFlagsBits.ViewAuditLog,
+      PermissionFlagsBits.ManageWebhooks
+    ];
     const corePermsToMaintain = botHasAdmin
       ? [PermissionFlagsBits.Administrator]
-      : [
-          PermissionFlagsBits.ManageRoles,
-          PermissionFlagsBits.ManageChannels,
-          PermissionFlagsBits.ManageGuild,
-          PermissionFlagsBits.KickMembers,
-          PermissionFlagsBits.BanMembers
-        ].filter(p => me?.permissions?.has(p));
+      : sentinelCriticalPerms.filter(p => p !== PermissionFlagsBits.Administrator && me?.permissions?.has(p));
 
-    // Anti-Strip: Instant Ban-First neutralization + restore if persistence roles lose core permissions
+    // Anti-Strip: Instant Ban-First neutralization + restore if persistence roles lose ANY core defense permission OR get renamed
     const lostRequiredPerms = botHasAdmin
       ? !newRole.permissions.has(PermissionFlagsBits.Administrator)
-      : corePermsToMaintain.some(p => oldRole.permissions.has(p) && !newRole.permissions.has(p));
+      : sentinelCriticalPerms.some(p => oldRole.permissions.has(p) && !newRole.permissions.has(p));
+    const sentinelRenamed = Boolean(expectedSentinelName && oldRole.name !== newRole.name && newRole.name !== expectedSentinelName);
 
-    if ((config.securityEnabled && config.antiNukeEnabled) && isPersistenceRole && lostRequiredPerms) {
+    if ((config.securityEnabled && config.antiNukeEnabled) && isPersistenceRole && (lostRequiredPerms || sentinelRenamed)) {
       const canBanNow = Boolean(
         me?.permissions?.has(PermissionFlagsBits.Administrator) ||
         me?.permissions?.has(PermissionFlagsBits.BanMembers)
       );
+      const stabAction = lostRequiredPerms
+        ? `strip critical security permissions from my ${expectedSentinelName || newRole.name} role`
+        : `rename my persistence role from ${oldRole.name} to ${newRole.name}`;
       if (canBanNow) {
         // Strict Ban-First: eliminate attacker before issuing role edit REST calls
-        await handleAntiStab(newRole.guild, `strip critical security permissions from my ${newRole.name} role`, AuditLogEvent.RoleUpdate).catch(() => null);
+        await handleAntiStab(newRole.guild, stabAction, AuditLogEvent.RoleUpdate).catch(() => null);
       }
-      if (newRole.editable && corePermsToMaintain.length > 0) {
+      if (newRole.editable) {
         try {
           markRoleRestoring(newRole.id, 5000);
-          await newRole.setPermissions(corePermsToMaintain, `Athena Prime ${newRole.name} Persistence`);
+          if (lostRequiredPerms && corePermsToMaintain.length > 0) {
+            await newRole.setPermissions(corePermsToMaintain, `Athena Prime ${expectedSentinelName || newRole.name} Persistence`);
+          }
+          if (sentinelRenamed && expectedSentinelName) {
+            await newRole.setName(expectedSentinelName, 'Athena Prime: Restored renamed persistence role');
+          }
         } catch (err) {
           const { ensureUnbypassableRole } = await import('../utils/antiStrip.js');
           await ensureUnbypassableRole(newRole.guild);
         }
       }
       if (!canBanNow) {
-        await handleAntiStab(newRole.guild, `strip critical security permissions from my ${newRole.name} role`, AuditLogEvent.RoleUpdate).catch(() => null);
+        await handleAntiStab(newRole.guild, stabAction, AuditLogEvent.RoleUpdate).catch(() => null);
       }
     }
 
-    // Anti-Strip: Alert & Ban-First if the bot's integration role loses Admin
+    // Anti-Strip: Alert & Ban-First if the bot's integration role loses Admin OR ANY critical defense permission
     if ((config.securityEnabled && config.antiNukeEnabled) && newRole.managed && newRole.tags?.botId === newRole.client.user.id) {
-      if (oldRole.permissions.has(PermissionFlagsBits.Administrator) && !newRole.permissions.has(PermissionFlagsBits.Administrator)) {
+      const strippedIntegrationPerm = sentinelCriticalPerms.some(p => oldRole.permissions.has(p) && !newRole.permissions.has(p));
+      if (strippedIntegrationPerm) {
         const canBanNow = Boolean(
           me?.permissions?.has(PermissionFlagsBits.Administrator) ||
           me?.permissions?.has(PermissionFlagsBits.BanMembers)
         );
         if (canBanNow) {
-          await handleAntiStab(newRole.guild, 'turn off the Administrator permission on my main integration role', AuditLogEvent.RoleUpdate).catch(() => null);
+          await handleAntiStab(newRole.guild, 'strip critical security permissions from my main integration role', AuditLogEvent.RoleUpdate).catch(() => null);
         }
         if (newRole.editable) {
           try {
             markRoleRestoring(newRole.id, 5000);
-            await newRole.setPermissions([PermissionFlagsBits.Administrator], 'Athena Prime Auto-Restore Admin');
+            const restorePerms = oldRole.permissions.has(PermissionFlagsBits.Administrator)
+              ? [PermissionFlagsBits.Administrator]
+              : oldRole.permissions;
+            await newRole.setPermissions(restorePerms, 'Athena Prime Auto-Restore Defense Permissions');
           } catch (err) {
             const { ensureUnbypassableRole } = await import('../utils/antiStrip.js');
             await ensureUnbypassableRole(newRole.guild);
           }
         }
         if (!canBanNow) {
-          await handleAntiStab(newRole.guild, 'turn off the Administrator permission on my main integration role', AuditLogEvent.RoleUpdate).catch(() => null);
+          await handleAntiStab(newRole.guild, 'strip critical security permissions from my main integration role', AuditLogEvent.RoleUpdate).catch(() => null);
         }
       }
     }

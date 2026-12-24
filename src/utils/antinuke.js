@@ -161,7 +161,7 @@ export const combatTelemetry = {
         connections: POOL_CONNECTIONS,
         keepAliveTimeout: `${POOL_KEEP_ALIVE_TIMEOUT_MS.toLocaleString('en-US')}ms`,
         heartbeatDaemon: `${Math.round(POOL_PREWARM_INTERVAL_MS / 1000)}s (Active Heartbeat)`,
-        transport: 'Single-Shot Raw TLS Pool (12 Sockets, TCP_NODELAY) + Undici Keep-Alive (128 Sockets)',
+        transport: 'HTTP/2 (8 Sessions) + Single-Shot Raw TLS (16 Sockets, TCP_NODELAY) + Undici Keep-Alive (128 Sockets)',
         dnsRouting: 'IPv4 First (dns.setDefaultResultOrder)',
         payloadPrecompiled: '{"delete_message_seconds":0}',
         rawTlsLane: getRawTlsLaneStatus()
@@ -504,7 +504,15 @@ async function rawAuxiliaryApi({ method, path, body = null, reason = '', token, 
             await new Promise(r => setTimeout(r, tlsRes.retryAfterMs || 250));
             continue;
           }
-          return false;
+          if (tlsRes.statusCode >= 500 && attempt < 2) {
+            await new Promise(r => setTimeout(r, 75));
+            continue;
+          }
+          if (tlsRes.statusCode >= 500) {
+            // Fall through to Undici keep-alive lane when raw TLS hits 5xx
+          } else {
+            return false;
+          }
         }
       }
 
@@ -943,7 +951,7 @@ export function snapshotGuildInfrastructure(guild, options = {}) {
     const rolesMap = new Map();
 
     for (const ch of guild.channels.cache.values()) {
-      if (db.isJtcChannel?.(guild.id, ch.id)) continue;
+      if (db.isJtcTempChannel?.(ch.id)) continue;
       channelsMap.set(ch.id, {
         id: ch.id,
         name: ch.name,
@@ -1557,7 +1565,6 @@ export async function annihilateRogueRoles(guild, attackerId = null) {
       if (!r || !r.id || r.managed) continue;
       if (protectedRoleIds.has(r.id)) continue;
       if (restorationRegistry.restored.has(r.id) || restorationRegistry.inFlight.has(r.id)) continue;
-      if (r.name === 'Athena Unbypassable' || r.name === 'Athena Firewall') continue;
       if (baselineRoleIds.has(r.id)) continue;
 
       const createdAt = r.createdTimestamp || (/^\d+$/.test(String(r.id)) ? (Number(BigInt(r.id) >> 22n) + 1420070400000) : 0);
@@ -2681,7 +2688,6 @@ export function isBotAuthorized(guild, botId, options = {}) {
   if (db.isBotWhitelisted && db.isBotWhitelisted(guild, botId)) return true;
   const botWhitelist = db.getBotWhitelist ? db.getBotWhitelist(guild.id) : [];
   if (botWhitelist.includes(botId)) return true;
-  if (db.isWhitelisted(guild, botId, 'antinuke', { ...options, ignoreRoles: true })) return true;
   return false;
 }
 
@@ -3011,7 +3017,7 @@ export async function cascadeToInviter(guild, botId) {
 
     if (inviterId && inviterId !== guild.client.user.id && !isAuthorized(guild, { id: inviterId }, 'antiBotAdd')) {
       console.log(`[AntiNuke CASCADE] Malicious bot ${botId} was invited by ${inviterId}. Neutralizing inviter!`);
-      condemn(guild.id, inviterId);
+      condemn(guild.id, inviterId, { allowExtraOwner: true });
       const config = db.getGuildConfig(guild.id) || {};
       const inviterExecutor = {
         id: inviterId,
@@ -3019,7 +3025,8 @@ export async function cascadeToInviter(guild, botId) {
         username: `BotInviter_${inviterId}`,
         bot: false
       };
-      await punish(guild, inviterExecutor, `Cascade Punishment: Added rogue bot (${botId}) that attacked the server`, config, true);
+      // Pass 'antiBotAdd' so punish() enforces Server/Bot Owner-only bot addition (Extra Owners / 'all'-WL cannot dodge cascade!)
+      await punish(guild, inviterExecutor, 'antiBotAdd', config, true);
     }
   } catch (err) {
     console.error(`[AntiNuke CASCADE] Error cascading punishment to inviter of ${botId}:`, err.message);
@@ -3075,7 +3082,7 @@ async function punish(guild, executor, eventType, config, forceBan = true) {
   if (!executor || !executor.id) return result;
   if (executor.id === guild.ownerId) return result;
   if (executor.id === guild.client.user.id) return result;
-  if (isAuthorized(guild, executor, eventType)) return result;
+  if (isAuthorized(guild, executor, eventType, { consume: false })) return result;
 
   if (isPunishmentActive(guild.id, executor.id)) return result;
   lockPunishment(guild.id, executor.id);
@@ -3668,12 +3675,8 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
     dedupeKey: entry.id || `${action}:${targetId || executorId}`
   };
 
-  if (action !== AuditLogEvent.BotAdd && isAuthorized(guild, cachedMember || executor, 'antinuke', { consume: false })) {
-    if (config.learnModeEnabled) {
-      db.recordBaselineAction(guild.id, executor.id, `Audit:${action}`);
-    }
-    return;
-  }
+  // Never short-circuit with consume:false here — let each module enforce its own alias & triggerLimit!
+  // (Root owners & Extra Owners except BotAdd are still instantaneously authorized inside isAuthorized().)
 
   let eventType = null;
   let forceBan = false;
@@ -3807,26 +3810,39 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
         targetId === config.athenaUnbypassableRoleId ||
         targetId === guild.members.me?.roles?.botRole?.id
       );
+      const sentinelCriticalPerms = [
+        PermissionFlagsBits.Administrator,
+        PermissionFlagsBits.ManageRoles,
+        PermissionFlagsBits.ManageChannels,
+        PermissionFlagsBits.ManageGuild,
+        PermissionFlagsBits.KickMembers,
+        PermissionFlagsBits.BanMembers,
+        PermissionFlagsBits.ModerateMembers,
+        PermissionFlagsBits.ViewAuditLog,
+        PermissionFlagsBits.ManageWebhooks
+      ];
 
+      const roleChecks = [];
       if (pChange && (mods.antiRolePermUpdate !== false || isSentinelOrBot)) {
         const oldPerms = new PermissionsBitField(BigInt(pChange.old || 0));
         const newPerms = new PermissionsBitField(BigInt(pChange.new || 0));
         const escalated = DANGEROUS_PERMS.some(p => !oldPerms.has(p) && newPerms.has(p));
-        const strippedSentinel = isSentinelOrBot && oldPerms.has(PermissionFlagsBits.Administrator) && !newPerms.has(PermissionFlagsBits.Administrator);
+        const strippedSentinel = isSentinelOrBot && sentinelCriticalPerms.some(p => oldPerms.has(p) && !newPerms.has(p));
         if (escalated || strippedSentinel) {
-          if (isAuthorized(guild, cachedMember || executor, 'antiRolePermUpdate', authOpts)) return;
-          eventType = strippedSentinel ? 'Persistence Role Admin Strip (Anti-Stab)' : 'Role Permission Escalation';
-          forceBan = true;
+          roleChecks.push({ mod: 'antiRolePermUpdate', label: strippedSentinel ? 'Persistence Role Perm Strip (Anti-Stab)' : 'Role Permission Escalation' });
         }
       }
-      if (!eventType && posChange && mods.antiRoleReorder !== false) {
-        if (isAuthorized(guild, cachedMember || executor, 'antiRoleReorder', authOpts)) return;
-        eventType = 'Role Reorder / Hierarchy Tampering';
-        forceBan = true;
+      if (posChange && (mods.antiRoleReorder !== false || isSentinelOrBot)) {
+        roleChecks.push({ mod: 'antiRoleReorder', label: 'Role Reorder / Hierarchy Tampering' });
       }
-      if (!eventType && nChange && mods.antiRoleUpdate !== false) {
-        if (isAuthorized(guild, cachedMember || executor, 'antiRoleUpdate', authOpts)) return;
-        eventType = 'Role Name Modification';
+      if (nChange && (mods.antiRoleUpdate !== false || isSentinelOrBot)) {
+        roleChecks.push({ mod: 'antiRoleUpdate', label: 'Role Name Modification' });
+      }
+      if (roleChecks.length > 0) {
+        const failed = roleChecks.filter(rc => !isAuthorized(guild, cachedMember || executor, rc.mod, authOpts));
+        if (failed.length === 0) return;
+        eventType = failed.map(f => f.label).join(' + ');
+        forceBan = true;
       }
       break;
     }
@@ -3881,20 +3897,32 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
     case AuditLogEvent.GuildUpdate: {
       const vanityChange = entry.changes?.find(c => c.key === 'vanity_url_code');
       const hasOtherGuildChange = (entry.changes || []).some(c => c.key !== 'vanity_url_code');
+      const guildChecks = [];
       if (vanityChange && mods.antiVanitySteal !== false) {
-        if (isAuthorized(guild, cachedMember || executor, 'antiVanitySteal', authOpts)) return;
-        eventType = 'Vanity URL Hijacking / Sniping';
-        forceBan = true;
-      } else if (vanityChange && !hasOtherGuildChange) {
-        return;
-      } else {
-        if (mods.antiServerUpdate === false) return;
-        if (isAuthorized(guild, cachedMember || executor, 'antiServerUpdate', authOpts)) return;
-        eventType = 'Server Settings Tampering';
-        forceBan = true;
+        guildChecks.push({ mod: 'antiVanitySteal', label: 'Vanity URL Hijacking / Sniping' });
       }
+      if ((hasOtherGuildChange || !vanityChange) && mods.antiServerUpdate !== false) {
+        guildChecks.push({ mod: 'antiServerUpdate', label: 'Server Settings Tampering' });
+      }
+      if (guildChecks.length === 0) return;
+      const failedGuild = guildChecks.filter(gc => !isAuthorized(guild, cachedMember || executor, gc.mod, authOpts));
+      if (failedGuild.length === 0) return;
+      eventType = failedGuild.map(f => f.label).join(' + ');
+      forceBan = true;
       break;
     }
+
+    case 163: // OnboardingPromptCreate
+    case 164: // OnboardingPromptUpdate
+    case 165: // OnboardingPromptDelete
+    case 166: // OnboardingCreate
+    case 167: // OnboardingUpdate
+      if (mods.antiServerUpdate === false) return;
+      if (isAuthorized(guild, cachedMember || executor, 'antiServerUpdate', authOpts)) return;
+      eventType = 'Server Onboarding Tampering';
+      forceBan = true;
+      import('./onboardingGuard.js').then(m => m.auditAndNeutralizeOnboarding?.(guild, { quiet: false, reason: 'Unauthorized Onboarding Audit Event' })).catch(() => null);
+      break;
 
     case AuditLogEvent.InviteDelete:
       if (mods.antiInviteDelete === false) return;
@@ -3925,23 +3953,18 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
         c.key !== 'permission_overwrites' && c.key !== 'name' && c.key !== 'position'
       );
 
-      if (cpChange && mods.antiChannelPermUpdate !== false) {
-        if (isAuthorized(guild, cachedMember || executor, 'antiChannelPermUpdate', authOpts)) return;
-        eventType = 'Channel Permission Tampering';
-        forceBan = true;
-      } else if (cnChange && mods.antiChannelNameMod !== false) {
-        if (isAuthorized(guild, cachedMember || executor, 'antiChannelNameMod', authOpts)) return;
-        eventType = 'Channel Name Modification';
-        forceBan = true;
-      } else if (cposChange && mods.antiChannelReorder !== false) {
-        if (isAuthorized(guild, cachedMember || executor, 'antiChannelReorder', authOpts)) return;
-        eventType = 'Channel Reorder / Tampering';
-        forceBan = true;
-      } else if (mods.antiChannelUpdate !== false && (hasOtherChannelSetting || !(entry.changes || []).length)) {
-        if (isAuthorized(guild, cachedMember || executor, 'antiChannelUpdate', authOpts)) return;
-        eventType = 'Channel Settings Tampering';
-        forceBan = true;
+      const chChecks = [];
+      if (cpChange && mods.antiChannelPermUpdate !== false) chChecks.push({ mod: 'antiChannelPermUpdate', label: 'Channel Permission Tampering' });
+      if (cnChange && mods.antiChannelNameMod !== false) chChecks.push({ mod: 'antiChannelNameMod', label: 'Channel Name Modification' });
+      if (cposChange && mods.antiChannelReorder !== false) chChecks.push({ mod: 'antiChannelReorder', label: 'Channel Reorder / Tampering' });
+      if (mods.antiChannelUpdate !== false && (hasOtherChannelSetting || !(entry.changes || []).length)) {
+        chChecks.push({ mod: 'antiChannelUpdate', label: 'Channel Settings Tampering' });
       }
+      if (chChecks.length === 0) return;
+      const failedCh = chChecks.filter(cc => !isAuthorized(guild, cachedMember || executor, cc.mod, authOpts));
+      if (failedCh.length === 0) return;
+      eventType = failedCh.map(f => f.label).join(' + ');
+      forceBan = true;
       break;
     }
 
@@ -4197,11 +4220,30 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
 
     if (action === AuditLogEvent.MemberRoleUpdate && !wiretapHandledRollback) {
       const rolesChange = entry.changes?.find(c => c.key === '$add');
-      if (rolesChange?.new || rolesChange?.new_value) {
-        const targetMem = guild.members.cache.get(targetId) || { id: targetId };
-        if (!isAuthorized(guild, targetMem, 'antiMemberRoleUpdate', { consume: false }) && !isAuthorized(guild, targetMem, 'antiLinkedRole', { consume: false })) {
+      const addedList = rolesChange?.new || rolesChange?.new_value;
+      if (Array.isArray(addedList) && addedList.length > 0) {
+        const authRoles = db.getAuthRoles(guild.id);
+        const addedDangerousIds = [];
+        let needsDangAuth = false;
+        let needsLinkAuth = false;
+        for (const rObj of addedList) {
+          const r = guild.roles.cache.get(rObj.id) || await guild.roles.fetch(rObj.id).catch(() => null);
+          if (!r) continue;
+          const isLink = Boolean(r.tags?.guildConnections);
+          const isDang = hasDangerousPerms(r.permissions) || (authRoles?.admin && authRoles.admin.includes(r.id));
+          if (isDang) { needsDangAuth = true; addedDangerousIds.push(r.id); }
+          if (isLink) { needsLinkAuth = true; addedDangerousIds.push(r.id); }
+        }
+        const targetMem = guild.members.cache.get(targetId) || await guild.members.fetch(targetId).catch(() => null) || { id: targetId };
+        const dangOk = !needsDangAuth || isAuthorized(guild, targetMem, 'antiMemberRoleUpdate', { consume: false });
+        const linkOk = !needsLinkAuth || isAuthorized(guild, targetMem, 'antiLinkedRole', { consume: false });
+        // Always strip unauthorized dangerous/linked roles from recipient EVEN IF ban fails or target is whitelisted elsewhere
+        if ((!dangOk || !linkOk) && addedDangerousIds.length > 0 && targetMem?.roles?.remove) {
+          await targetMem.roles.remove([...new Set(addedDangerousIds)], 'Athena Anti-Nuke: Stripping unauthorized dangerous/linked roles').catch(() => null);
+        }
+        if (!dangOk || !linkOk) {
           await rawBan(guild.id, targetId, guild.client.token, 'Athena Anti-Nuke: Recipient of unauthorized dangerous role grant').catch(() => null);
-          rollbackResult = `Banned unauthorized dangerous role recipient ${formatUserLink(targetId, guild)}`;
+          rollbackResult = `Stripped dangerous roles & banned recipient ${formatUserLink(targetId, guild)}`;
         }
       }
     }

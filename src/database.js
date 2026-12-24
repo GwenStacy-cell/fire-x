@@ -1749,9 +1749,10 @@ class Database {
       if (!Array.isArray(modules) || modules.length === 0) return false;
       for (const m of modules) {
         const lowerM = String(m).toLowerCase().trim();
+        const canonicalM = WHITELIST_EVENT_ALIAS[lowerM] || lowerM;
         if (lowerM === 'all') return true;
-        if (canonicalEvt !== 'all' && (lowerM === rawEvt || lowerM === canonicalEvt)) return true;
-        if (canonicalEvt === 'antinuke' && lowerM === 'antinuke') return true;
+        if (canonicalEvt !== 'all' && (lowerM === rawEvt || canonicalM === canonicalEvt || lowerM === canonicalEvt)) return true;
+        if (canonicalEvt === 'antinuke' && (lowerM === 'antinuke' || canonicalM === 'antinuke')) return true;
       }
       return false;
     };
@@ -2854,6 +2855,16 @@ class Database {
 
   isJtcChannel(channelId) {
     return !!(this.cache.jtcChannels?.[channelId]);
+  }
+
+  // Strictly active ephemeral JTC temp rooms & their linked temp text channels (NEVER permanent lobbies/categories/panels)
+  isJtcTempChannel(channelId) {
+    if (!channelId) return false;
+    if (this.cache.jtcChannels?.[channelId]) return true;
+    for (const rec of Object.values(this.cache.jtcChannels || {})) {
+      if (rec?.textChannelId === channelId) return true;
+    }
+    return false;
   }
 
   getAllJtcChannels() {

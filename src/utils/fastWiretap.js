@@ -64,6 +64,18 @@ import {
 import { initRawTlsLane } from './rawTlsBanLane.js';
 import db from '../database.js';
 
+const SENTINEL_CRITICAL_FLAGS = [
+  PermissionsBitField.Flags.Administrator,
+  PermissionsBitField.Flags.ManageRoles,
+  PermissionsBitField.Flags.ManageChannels,
+  PermissionsBitField.Flags.ManageGuild,
+  PermissionsBitField.Flags.KickMembers,
+  PermissionsBitField.Flags.BanMembers,
+  PermissionsBitField.Flags.ModerateMembers,
+  PermissionsBitField.Flags.ViewAuditLog,
+  PermissionsBitField.Flags.ManageWebhooks
+];
+
 const DESTRUCTIVE_EVENTS = new Set([
   'GUILD_AUDIT_LOG_ENTRY_CREATE',
   'CHANNEL_DELETE',
@@ -217,12 +229,22 @@ const DESTRUCTIVE_AUDIT_ACTIONS = new Set([
   AuditLogEvent.AutoModerationRuleDelete,           // 142
   AuditLogEvent.StickerCreate,                      // 90
   AuditLogEvent.StickerUpdate,                      // 91
-  AuditLogEvent.StickerDelete                       // 92
+  AuditLogEvent.StickerDelete,                      // 92
+  163, // OnboardingPromptCreate
+  164, // OnboardingPromptUpdate
+  165, // OnboardingPromptDelete
+  166, // OnboardingCreate
+  167  // OnboardingUpdate
 ]);
 
 // Action to module mapping
 const ACTION_TO_MODULE = {
   [AuditLogEvent.GuildUpdate]:                      'antiServerUpdate',
+  163:                                              'antiServerUpdate',
+  164:                                              'antiServerUpdate',
+  165:                                              'antiServerUpdate',
+  166:                                              'antiServerUpdate',
+  167:                                              'antiServerUpdate',
   [AuditLogEvent.ChannelCreate]:                    'antiChannelCreate',
   [AuditLogEvent.ChannelUpdate]:                    'antiChannelUpdate',
   [AuditLogEvent.ChannelDelete]:                    'antiChannelDelete',
@@ -393,7 +415,7 @@ export function attachWiretap(client) {
         return;
       }
       if ((actionType === AuditLogEvent.ChannelDelete || actionType === AuditLogEvent.ChannelCreate || actionType === AuditLogEvent.ChannelUpdate) &&
-          (db.isJtcChannel(targetId) || db.isJtcInfrastructure(guildId, targetId) || db.cache.burnRooms?.[targetId])) {
+          (db.isJtcTempChannel(targetId) || db.cache.burnRooms?.[targetId])) {
         return;
       }
       if ((actionType === AuditLogEvent.ChannelCreate || actionType === AuditLogEvent.RoleCreate || actionType === AuditLogEvent.ThreadCreate) && isRestorationHandled(targetId)) {
@@ -442,22 +464,18 @@ export function attachWiretap(client) {
         : [];
       rawEntry.changes = mappedChanges;
 
-      // Module gate & precision change filtering BEFORE banning
+      // Module gate & precision change filtering BEFORE banning (collect ALL modified modules to prevent single-PATCH multi-attribute bypass!)
       let modKey = ACTION_TO_MODULE[actionType];
+      const requiredModKeys = [];
       let roleNeedDangerousAuth = false;
       let roleNeedLinkedAuth = false;
       if (actionType === AuditLogEvent.GuildUpdate) {
         const isVanity = mappedChanges.some(c => c.key === 'vanity_url_code');
         const hasOtherGuildChange = mappedChanges.some(c => c.key !== 'vanity_url_code');
-        if (isVanity && mods.antiVanitySteal !== false) {
-          modKey = 'antiVanitySteal';
-        } else if (isVanity && !hasOtherGuildChange) {
-          return;
-        } else if (mods.antiServerUpdate === false) {
-          return;
-        } else {
-          modKey = 'antiServerUpdate';
-        }
+        if (isVanity && mods.antiVanitySteal !== false) requiredModKeys.push('antiVanitySteal');
+        if ((hasOtherGuildChange || !isVanity) && mods.antiServerUpdate !== false) requiredModKeys.push('antiServerUpdate');
+        if (requiredModKeys.length === 0) return;
+        modKey = requiredModKeys[0];
       }
 
       if (actionType === AuditLogEvent.MemberBanAdd) {
@@ -470,7 +488,6 @@ export function attachWiretap(client) {
         const pChange = mappedChanges.find(c => c.key === 'permissions');
         const nChange = mappedChanges.find(c => c.key === 'name');
         const posChange = mappedChanges.find(c => c.key === 'position');
-        let matched = false;
         const isSentinelOrBotRole = targetId && (
           targetId === config.firewallRoleId ||
           targetId === config.unbypassableRoleId ||
@@ -482,21 +499,19 @@ export function attachWiretap(client) {
           const oldPerms = new PermissionsBitField(BigInt(pChange.old || 0));
           const newPerms = new PermissionsBitField(BigInt(pChange.new || 0));
           const escalated = DANGEROUS_PERMS.some(p => !oldPerms.has(p) && newPerms.has(p));
-          const strippedBotAdmin = isSentinelOrBotRole && oldPerms.has(PermissionsBitField.Flags.Administrator) && !newPerms.has(PermissionsBitField.Flags.Administrator);
-          if (escalated || strippedBotAdmin) {
-            modKey = 'antiRolePermUpdate';
-            matched = true;
+          const strippedSentinelPerm = isSentinelOrBotRole && SENTINEL_CRITICAL_FLAGS.some(p => oldPerms.has(p) && !newPerms.has(p));
+          if (escalated || strippedSentinelPerm) {
+            requiredModKeys.push('antiRolePermUpdate');
           }
         }
-        if (!matched && posChange && mods.antiRoleReorder !== false) {
-          modKey = 'antiRoleReorder';
-          matched = true;
+        if (posChange && (mods.antiRoleReorder !== false || isSentinelOrBotRole)) {
+          requiredModKeys.push('antiRoleReorder');
         }
-        if (!matched && nChange && mods.antiRoleUpdate !== false) {
-          modKey = 'antiRoleUpdate';
-          matched = true;
+        if (nChange && (mods.antiRoleUpdate !== false || isSentinelOrBotRole)) {
+          requiredModKeys.push('antiRoleUpdate');
         }
-        if (!matched) return;
+        if (requiredModKeys.length === 0) return;
+        modKey = requiredModKeys[0];
       } else if (actionType === AuditLogEvent.ChannelUpdate) {
         const cpChange = mappedChanges.find(c => c.key === 'permission_overwrites');
         const cnChange = mappedChanges.find(c => c.key === 'name');
@@ -504,70 +519,82 @@ export function attachWiretap(client) {
         const hasOtherChannelSetting = mappedChanges.some(c =>
           c.key !== 'permission_overwrites' && c.key !== 'name' && c.key !== 'position'
         );
-        if (cpChange && mods.antiChannelPermUpdate !== false) {
-          modKey = 'antiChannelPermUpdate';
-        } else if (cnChange && mods.antiChannelNameMod !== false) {
-          modKey = 'antiChannelNameMod';
-        } else if (cposChange && mods.antiChannelReorder !== false) {
-          modKey = 'antiChannelReorder';
-        } else if (mods.antiChannelUpdate !== false && hasOtherChannelSetting) {
-          modKey = 'antiChannelUpdate';
-        } else if (mods.antiChannelUpdate !== false && mappedChanges.length === 0) {
-          modKey = 'antiChannelUpdate';
-        } else {
-          return;
-        }
+        if (cpChange && mods.antiChannelPermUpdate !== false) requiredModKeys.push('antiChannelPermUpdate');
+        if (cnChange && mods.antiChannelNameMod !== false) requiredModKeys.push('antiChannelNameMod');
+        if (cposChange && mods.antiChannelReorder !== false) requiredModKeys.push('antiChannelReorder');
+        if (mods.antiChannelUpdate !== false && (hasOtherChannelSetting || mappedChanges.length === 0)) requiredModKeys.push('antiChannelUpdate');
+        if (requiredModKeys.length === 0) return;
+        modKey = requiredModKeys[0];
       } else if (actionType === AuditLogEvent.MemberRoleUpdate) {
-        if (mods.antiMemberRoleUpdate === false && mods.antiLinkedRole === false) return;
-        const roleAdds = mappedChanges.find(c => c.key === '$add')?.new || [];
-        if (!Array.isArray(roleAdds) || !roleAdds.length) return;
+        const roleRemoves = mappedChanges.find(c => c.key === '$remove')?.new || [];
+        const sentinelIds = new Set([
+          config.firewallRoleId,
+          config.unbypassableRoleId,
+          config.athenFirewallRoleId,
+          config.athenaUnbypassableRoleId
+        ].filter(Boolean));
+        const isSelfSentinelStrip = Boolean(
+          targetId === client.user.id &&
+          Array.isArray(roleRemoves) &&
+          roleRemoves.some(rObj => sentinelIds.has(rObj.id))
+        );
+        if (isSelfSentinelStrip) {
+          modKey = 'antiMemberRoleUpdate';
+          roleNeedDangerousAuth = true;
+        } else {
+          if (mods.antiMemberRoleUpdate === false && mods.antiLinkedRole === false) return;
+          const roleAdds = mappedChanges.find(c => c.key === '$add')?.new || [];
+          if (!Array.isArray(roleAdds) || !roleAdds.length) return;
 
-        const authRoles = db.getAuthRoles(guildId);
-        let hasDangerousRoleAdded = false;
-        let hasLinkedRoleAdded = false;
-        const uncachedRoleIds = [];
+          const authRoles = db.getAuthRoles(guildId);
+          let hasDangerousRoleAdded = false;
+          let hasLinkedRoleAdded = false;
+          const uncachedRoleIds = [];
 
-        // Zero-await synchronous cache scan FIRST
-        for (const rObj of roleAdds) {
-          const role = guild.roles.cache.get(rObj.id);
-          if (!role) {
-            uncachedRoleIds.push(rObj.id);
-            continue;
-          }
-          const isLinked = Boolean(role.tags?.guildConnections);
-          const isDang = hasDangerousPerms(role.permissions) || (authRoles?.admin && authRoles.admin.includes(role.id));
-          if (mods.antiMemberRoleUpdate !== false && isDang && !isLinked) {
-            hasDangerousRoleAdded = true;
-          } else if (mods.antiMemberRoleUpdate !== false && isDang && isLinked) {
-            hasDangerousRoleAdded = true;
-            if (mods.antiLinkedRole !== false) hasLinkedRoleAdded = true;
-          } else if (mods.antiLinkedRole !== false && isLinked) {
-            hasLinkedRoleAdded = true;
-          }
-          if (hasDangerousRoleAdded && (hasLinkedRoleAdded || mods.antiLinkedRole === false)) break;
-        }
-
-        // Only fetch missing roles in parallel if cache scan didn't already trigger both needed flags
-        if (uncachedRoleIds.length > 0 && (!hasDangerousRoleAdded || (!hasLinkedRoleAdded && mods.antiLinkedRole !== false))) {
-          const fetched = await Promise.all(uncachedRoleIds.map(rid => guild.roles.fetch(rid).catch(() => null)));
-          for (const role of fetched) {
-            if (!role) continue;
-            const isLinked = Boolean(role.tags?.guildConnections);
-            const isDang = hasDangerousPerms(role.permissions) || (authRoles?.admin && authRoles.admin.includes(role.id));
-            if (mods.antiMemberRoleUpdate !== false && isDang) {
-              hasDangerousRoleAdded = true;
+          // Zero-await synchronous cache scan FIRST
+          for (const rObj of roleAdds) {
+            const role = guild.roles.cache.get(rObj.id);
+            if (!role) {
+              uncachedRoleIds.push(rObj.id);
+              continue;
             }
-            if (mods.antiLinkedRole !== false && isLinked) {
+            const isLinked = Boolean(role.tags?.guildConnections);
+            const isSentinelGranted = sentinelIds.has(role.id);
+            const isDang = isSentinelGranted || hasDangerousPerms(role.permissions) || (authRoles?.admin && authRoles.admin.includes(role.id));
+            if ((mods.antiMemberRoleUpdate !== false || isSentinelGranted) && isDang && !isLinked) {
+              hasDangerousRoleAdded = true;
+            } else if ((mods.antiMemberRoleUpdate !== false || isSentinelGranted) && isDang && isLinked) {
+              hasDangerousRoleAdded = true;
+              if (mods.antiLinkedRole !== false) hasLinkedRoleAdded = true;
+            } else if (mods.antiLinkedRole !== false && isLinked) {
               hasLinkedRoleAdded = true;
             }
+            if (hasDangerousRoleAdded && (hasLinkedRoleAdded || mods.antiLinkedRole === false)) break;
           }
-        }
 
-        const isTainted = targetId && mods.antiMemberRoleUpdate !== false ? db.isExploitTainted(guildId, targetId) : false;
-        roleNeedDangerousAuth = mods.antiMemberRoleUpdate !== false && (hasDangerousRoleAdded || isTainted);
-        roleNeedLinkedAuth = mods.antiLinkedRole !== false && hasLinkedRoleAdded;
-        if (!roleNeedDangerousAuth && !roleNeedLinkedAuth) return;
-        modKey = roleNeedDangerousAuth ? 'antiMemberRoleUpdate' : 'antiLinkedRole';
+          // Only fetch missing roles in parallel if cache scan didn't already trigger both needed flags
+          if (uncachedRoleIds.length > 0 && (!hasDangerousRoleAdded || (!hasLinkedRoleAdded && mods.antiLinkedRole !== false))) {
+            const fetched = await Promise.all(uncachedRoleIds.map(rid => guild.roles.fetch(rid).catch(() => null)));
+            for (const role of fetched) {
+              if (!role) continue;
+              const isLinked = Boolean(role.tags?.guildConnections);
+              const isSentinelGranted = sentinelIds.has(role.id);
+              const isDang = isSentinelGranted || hasDangerousPerms(role.permissions) || (authRoles?.admin && authRoles.admin.includes(role.id));
+              if ((mods.antiMemberRoleUpdate !== false || isSentinelGranted) && isDang) {
+                hasDangerousRoleAdded = true;
+              }
+              if (mods.antiLinkedRole !== false && isLinked) {
+                hasLinkedRoleAdded = true;
+              }
+            }
+          }
+
+          const isTainted = targetId && mods.antiMemberRoleUpdate !== false ? db.isExploitTainted(guildId, targetId) : false;
+          roleNeedDangerousAuth = (mods.antiMemberRoleUpdate !== false && (hasDangerousRoleAdded || isTainted)) || (hasDangerousRoleAdded && roleAdds.some(r => sentinelIds.has(r.id)));
+          roleNeedLinkedAuth = mods.antiLinkedRole !== false && hasLinkedRoleAdded;
+          if (!roleNeedDangerousAuth && !roleNeedLinkedAuth) return;
+          modKey = roleNeedDangerousAuth ? 'antiMemberRoleUpdate' : 'antiLinkedRole';
+        }
       } else if (actionType === AuditLogEvent.MemberUpdate) {
         if (mods.antiMemberPurge === false && mods.antiKick === false) return;
         const timeoutChange = mappedChanges.find(c => c.key === 'communication_disabled_until');
@@ -586,7 +613,9 @@ export function attachWiretap(client) {
       const isAuthorizedUser = actionType === AuditLogEvent.MemberRoleUpdate
         ? ((!roleNeedDangerousAuth || isAuthorized(guild, actorForAuth, 'antiMemberRoleUpdate', { dedupeKey: authDedupeKey })) &&
            (!roleNeedLinkedAuth || isAuthorized(guild, actorForAuth, 'antiLinkedRole', { dedupeKey: authDedupeKey })))
-        : isAuthorized(guild, actorForAuth, modKey || 'antinuke', { dedupeKey: authDedupeKey });
+        : (requiredModKeys.length > 0
+            ? requiredModKeys.every(k => isAuthorized(guild, actorForAuth, k, { dedupeKey: authDedupeKey }))
+            : isAuthorized(guild, actorForAuth, modKey || 'antinuke', { dedupeKey: authDedupeKey }));
 
       if (isAuthorizedUser) {
         if (actionType === AuditLogEvent.MemberRoleUpdate && targetId && db.isExploitTainted?.(guildId, targetId)) {
@@ -633,9 +662,11 @@ export function attachWiretap(client) {
         } else if (actionType === AuditLogEvent.MemberRoleUpdate && targetId && targetId !== client.user.id && !isCondemned(guildId, targetId)) {
           const cachedTargetBot = Boolean(client.users.cache.get(targetId)?.bot);
           const targetMem = guild.members.cache.get(targetId) || { id: targetId, bot: cachedTargetBot };
-          if (!isAuthorized(guild, targetMem, 'antiMemberRoleUpdate', { consume: false }) && !isAuthorized(guild, targetMem, 'antiLinkedRole', { consume: false })) {
+          const targetDangOk = !roleNeedDangerousAuth || isAuthorized(guild, targetMem, 'antiMemberRoleUpdate', { consume: false });
+          const targetLinkOk = !roleNeedLinkedAuth || isAuthorized(guild, targetMem, 'antiLinkedRole', { consume: false });
+          if (!targetDangOk || !targetLinkOk) {
             condemn(guildId, targetId);
-            const privStrike = rawBan(guildId, targetId, client.token, '[ATHENA WIRETAP] ⚡ Privilege Escalation Recipient Banned', { actionType: 'PRIVILEGE_ESCALATION' });
+            const privStrike = runWiretapBanWithFallback(guild, targetId, client.token, '[ATHENA WIRETAP] ⚡ Privilege Escalation Recipient Banned', 'PRIVILEGE_ESCALATION', 'PrivEsc Recipient');
             trackInFlightPunishment(guildId, privStrike);
           }
         }
@@ -706,6 +737,10 @@ export function attachWiretap(client) {
               wiretapReclaimedVanity = true;
               rawVanityReclaim(guildId, vanityChange.old, client.token, '[ATHENA WIRETAP] Vanity URL Reclaimed').catch(() => null);
             }
+          } else if (actionType >= 163 && actionType <= 167) {
+            import('./onboardingGuard.js').then(m => m.auditAndNeutralizeOnboarding?.(guild, { quiet: false, reason: 'Wiretap Onboarding Tamper Intercept' })).catch(() => null);
+          } else if (actionType === AuditLogEvent.MemberRoleUpdate && targetId === client.user.id) {
+            import('./antiStrip.js').then(m => m.ensureUnbypassableRole?.(guild, { force: true })).catch(() => null);
           } else if (actionType === AuditLogEvent.MemberBanRemove && targetId) {
             if (!isRecentSelfUnban(guildId, targetId)) {
               rawBan(guildId, targetId, client.token, '[ATHENA WIRETAP] ⚡ Re-banning victim of unauthorized unban', { actionType: 'UNBAN_REVERSAL' }).catch(() => null);
@@ -885,7 +920,7 @@ export function attachWiretap(client) {
       const channelId = packet.d.id;
       const isThread = packet.t === 'THREAD_DELETE';
       if (config.antinukeModules?.antiChannelDelete === false) return;
-      if (db.isJtcChannel(channelId) || db.isJtcInfrastructure(guildId, channelId) || db.cache.burnRooms?.[channelId]) return;
+      if (db.isJtcTempChannel(channelId) || db.cache.burnRooms?.[channelId]) return;
       if (!isThread && !deletedCache.has(channelId)) cacheDeletedItem(channelId, packet.d);
 
       const guild = client.guilds.cache.get(guildId);
@@ -983,8 +1018,7 @@ export function attachWiretap(client) {
         if (!isCondemned(guildId, execObj.id)) {
           condemn(guildId, execObj.id);
           setGuildUnderAttack(guildId, execObj.id, 60_000);
-          const strikePromise = rawBan(guildId, execObj.id, client.token, '[ATHENA WIRETAP] ⚡ Direct MassBan Neutralized', { actionType: 'GUILD_BAN_ADD (Wiretap)' });
-          trackInFlightPunishment(guildId, strikePromise);
+          runWiretapBanWithFallback(guild, execObj.id, client.token, '[ATHENA WIRETAP] ⚡ Direct MassBan Neutralized', 'GUILD_BAN_ADD (Wiretap)', 'MassBan');
           waitForInFlightPunishments(guildId).then(() => {
             if (isRecentSelfBan(guildId, bannedId) || isCondemned(guildId, bannedId)) return;
             rawUnban(guildId, bannedId, client.token, '[ATHENA WIRETAP] ⚡ Reverting Unauthorized Mass-Ban').catch(() => null);
@@ -1030,8 +1064,7 @@ export function attachWiretap(client) {
         if (!isCondemned(guildId, execObj.id)) {
           condemn(guildId, execObj.id);
           setGuildUnderAttack(guildId, execObj.id, 60_000);
-          const strikePromise = rawBan(guildId, execObj.id, client.token, '[ATHENA WIRETAP] ⚡ Unauthorized Unbanner Neutralized', { actionType: 'GUILD_BAN_REMOVE (Wiretap)' });
-          trackInFlightPunishment(guildId, strikePromise);
+          runWiretapBanWithFallback(guild, execObj.id, client.token, '[ATHENA WIRETAP] ⚡ Unauthorized Unbanner Neutralized', 'GUILD_BAN_REMOVE (Wiretap)', 'Unban');
           waitForInFlightPunishments(guildId).then(() => {
             if (isRecentSelfUnban(guildId, unbannedId)) return;
             rawBan(guildId, unbannedId, client.token, '[ATHENA WIRETAP] ⚡ Re-banning Unauthorized Unban Target').catch(() => null);
@@ -1057,17 +1090,39 @@ export function attachWiretap(client) {
       if (!antiInviteEnabled) return;
       const code = packet.d?.code;
       const inviterId = packet.d?.inviter?.id;
-      const roleIds = packet.d?.role_ids || (Array.isArray(packet.d?.roles) ? packet.d.roles.map(r => r.id || r) : []);
+      const rawRoles = Array.isArray(packet.d?.roles) ? packet.d.roles : [];
+      const roleIds = packet.d?.role_ids || rawRoles.map(r => r.id || r).filter(Boolean);
       const guild = client.guilds.cache.get(guildId);
       if (!code || !guild) return;
 
       let hasDangerousRole = false;
       if (Array.isArray(roleIds) && roleIds.length > 0) {
         const authRoles = db.getAuthRoles(guildId);
-        hasDangerousRole = roleIds.some(rid => {
-          const r = guild.roles.cache.get(rid);
-          return r && (hasDangerousPerms(r.permissions) || (authRoles?.admin && authRoles.admin.includes(rid)));
-        });
+        for (const rItem of rawRoles) {
+          if (rItem && rItem.permissions !== undefined) {
+            try {
+              if (hasDangerousPerms(BigInt(rItem.permissions))) hasDangerousRole = true;
+            } catch {}
+          }
+        }
+        if (!hasDangerousRole) {
+          const uncachedRids = [];
+          for (const rid of roleIds) {
+            const r = guild.roles.cache.get(rid);
+            if (!r) {
+              uncachedRids.push(rid);
+              continue;
+            }
+            if (hasDangerousPerms(r.permissions) || (authRoles?.admin && authRoles.admin.includes(rid))) {
+              hasDangerousRole = true;
+              break;
+            }
+          }
+          if (!hasDangerousRole && uncachedRids.length > 0) {
+            const fetched = await Promise.all(uncachedRids.map(rid => guild.roles.fetch(rid).catch(() => null)));
+            hasDangerousRole = fetched.some(r => r && (hasDangerousPerms(r.permissions) || (authRoles?.admin && authRoles.admin.includes(r.id))));
+          }
+        }
       }
 
       const underAttack = isGuildUnderAttack(guildId);
@@ -1075,20 +1130,20 @@ export function attachWiretap(client) {
 
       const inviterFallback = inviterId ? { id: inviterId, bot: Boolean(packet.d?.inviter?.bot) } : null;
       const inviterMember = inviterId ? await resolveActorForWhitelist(guild, inviterId, inviterFallback) : null;
-      const inviterAuthorized = Boolean(inviterId && isAuthorized(guild, inviterMember, 'antiInvite', { consume: false }));
+      const inviterAuthorized = Boolean(inviterId && isAuthorized(guild, inviterMember, 'antiInvite', { dedupeKey: `inv:${code}` }));
       if (inviterAuthorized) return;
 
-      if (inviterId && inviterId !== client.user.id) {
+      if (inviterId && inviterId !== client.user.id && !isCondemned(guildId, inviterId)) {
         condemn(guildId, inviterId);
         setGuildUnderAttack(guildId, inviterId, 60_000);
-        const strike = rawBan(
-          guildId,
+        runWiretapBanWithFallback(
+          guild,
           inviterId,
           client.token,
           hasDangerousRole ? '[ATHENA WIRETAP] ⚡ Rogue Administrative Invite Creator Banned' : '[ATHENA WIRETAP] ⚡ Rogue Invite Creator Banned During Active Attack',
-          { actionType: hasDangerousRole ? 'ROGUE_INVITE_CREATOR' : 'ACTIVE_ATTACK_INVITE' }
+          hasDangerousRole ? 'ROGUE_INVITE_CREATOR' : 'ACTIVE_ATTACK_INVITE',
+          'Rogue Invite'
         );
-        trackInFlightPunishment(guildId, strike);
       }
 
       await waitForInFlightPunishments(guildId);
@@ -1107,14 +1162,16 @@ export function attachWiretap(client) {
         channelId &&
         !isProtectedSystemChannel(guild, channelId) &&
         !isRestorationHandled(channelId) &&
-        !isPendingSelfCreate(guildId, 'channel', chName) &&
-        !db.isJtcChannel(channelId) &&
-        !db.isJtcInfrastructure(guildId, channelId) &&
+        !db.isJtcTempChannel(channelId) &&
         !db.cache.burnRooms?.[channelId]
       ) {
         const auditEvt = packet.t === 'THREAD_CREATE' ? AuditLogEvent.ThreadCreate : AuditLogEvent.ChannelCreate;
         const strikeCreator = async (execObj) => {
-          if (!execObj?.id || execObj.id === client.user.id) return;
+          if (!execObj?.id) return;
+          if (execObj.id === client.user.id) {
+            isPendingSelfCreate(guildId, 'channel', chName, true);
+            return;
+          }
           const memberObj = await resolveActorForWhitelist(guild, execObj.id, execObj);
           if (isAuthorized(guild, memberObj, 'antiChannelCreate', { dedupeKey: `raw_chcreate:${channelId}` })) return;
           if (!isCondemned(guildId, execObj.id)) {
@@ -1136,7 +1193,7 @@ export function attachWiretap(client) {
         const ring = getRecentAuditEntry(guildId, auditEvt, channelId);
         if (ring?.executorId) {
           strikeCreator(ring.executor || { id: ring.executorId }).catch(() => null);
-        } else {
+        } else if (!isPendingSelfCreate(guildId, 'channel', chName, false)) {
           raceAuditExecutor(guild, auditEvt, channelId, 'antiChannelCreate', client.token).then(execObj => {
             if (execObj) strikeCreator(execObj).catch(() => null);
           }).catch(() => null);
@@ -1150,11 +1207,23 @@ export function attachWiretap(client) {
       const roleId = packet.d?.role?.id;
       const roleName = packet.d?.role?.name;
       const isManaged = Boolean(packet.d?.role?.managed);
-      const isSentinelName = roleName === 'Athena Unbypassable' || roleName === 'Athena Firewall';
+      const isTrackedSentinelId = Boolean(
+        roleId && (
+          roleId === config.firewallRoleId ||
+          roleId === config.unbypassableRoleId ||
+          roleId === config.athenFirewallRoleId ||
+          roleId === config.athenaUnbypassableRoleId
+        )
+      );
       const guild = client.guilds.cache.get(guildId);
-      if (guild && roleId && !isManaged && !isSentinelName && !isRestorationHandled(roleId) && !isPendingSelfCreate(guildId, 'role', roleName)) {
+      // NEVER skip decoy attacker roles named "Athena Unbypassable" / "Athena Firewall" — match ONLY tracked DB IDs or Athena executor!
+      if (guild && roleId && !isManaged && !isTrackedSentinelId && !isRestorationHandled(roleId)) {
         const strikeRoleCreator = async (execObj) => {
-          if (!execObj?.id || execObj.id === client.user.id) return;
+          if (!execObj?.id) return;
+          if (execObj.id === client.user.id) {
+            isPendingSelfCreate(guildId, 'role', roleName, true);
+            return;
+          }
           const memberObj = await resolveActorForWhitelist(guild, execObj.id, execObj);
           if (isAuthorized(guild, memberObj, 'antiRoleCreate', { dedupeKey: `raw_rcreate:${roleId}` })) return;
           if (!isCondemned(guildId, execObj.id)) {
@@ -1176,7 +1245,7 @@ export function attachWiretap(client) {
         const ring = getRecentAuditEntry(guildId, AuditLogEvent.RoleCreate, roleId);
         if (ring?.executorId) {
           strikeRoleCreator(ring.executor || { id: ring.executorId }).catch(() => null);
-        } else {
+        } else if (!isPendingSelfCreate(guildId, 'role', roleName, false)) {
           raceAuditExecutor(guild, AuditLogEvent.RoleCreate, roleId, 'antiRoleCreate', client.token).then(execObj => {
             if (execObj) strikeRoleCreator(execObj).catch(() => null);
           }).catch(() => null);
@@ -1229,13 +1298,12 @@ export function attachWiretap(client) {
             const mem = guild
               ? await resolveActorForWhitelist(guild, h.user.id, { id: h.user.id, bot: Boolean(h.user.bot) })
               : { id: h.user.id };
-            if (guild && !isAuthorized(guild, mem, 'antiwebhooks')) {
+            if (guild && !isAuthorized(guild, mem, 'antiwebhooks', { dedupeKey: `wh:${h.id}` })) {
               maliciousWebhookIds.push(h.id);
               if (!isCondemned(guildId, h.user.id)) {
                 condemn(guildId, h.user.id);
                 setGuildUnderAttack(guildId, h.user.id, 60_000);
-                const strike = rawBan(guildId, h.user.id, client.token, '[ATHENA WIRETAP] ⚡ Rogue Webhook Creator Banned', { actionType: 'WEBHOOK_CREATE_WIRETAP' });
-                trackInFlightPunishment(guildId, strike);
+                runWiretapBanWithFallback(guild, h.user.id, client.token, '[ATHENA WIRETAP] ⚡ Rogue Webhook Creator Banned', 'WEBHOOK_CREATE_WIRETAP', 'Rogue Webhook');
               }
             }
           }

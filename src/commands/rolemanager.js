@@ -383,6 +383,21 @@ export async function handleRoleManagerInteraction(interaction) {
   }
 
   // Select Menus
+  const checkRoleAccess = (role) => {
+    const botHighest = guild.members.me?.roles.highest.position ?? 0;
+    const userHighest = interaction.member?.roles.highest.position ?? 0;
+    if (role.position >= botHighest) {
+      return `Hierarchy Error | ${WRONG_EMOJI}\nMy highest role must be above ${role.name} to modify it.`;
+    }
+    if (!isBotOwnerSync(interaction.user.id) && guild.ownerId !== interaction.user.id && role.position >= userHighest) {
+      return `Hierarchy Error | ${WRONG_EMOJI}\nYour highest role must be above ${role.name} to modify it.`;
+    }
+    if (role.managed) {
+      return `Integration Error | ${WRONG_EMOJI}\nThis role is managed by an integration/bot and cannot be altered.`;
+    }
+    return null;
+  };
+
   if (interaction.isStringSelectMenu()) {
     if (!(await isAuthorized(interaction.user, guild))) {
       return interaction.reply({ content: `Access Denied | ${WRONG_EMOJI}\nYou lack authorization to manage roles.`, flags: MessageFlags.Ephemeral });
@@ -392,6 +407,8 @@ export async function handleRoleManagerInteraction(interaction) {
       const roleId = interaction.customId.replace('rm_sel_color:', '');
       const role = guild.roles.cache.get(roleId);
       if (!role) return interaction.reply({ content: `Role not found | ${WRONG_EMOJI}`, flags: MessageFlags.Ephemeral });
+      const hierarchyErr = checkRoleAccess(role);
+      if (hierarchyErr) return interaction.reply({ content: hierarchyErr, flags: MessageFlags.Ephemeral });
 
       const val = interaction.values[0];
       const hex = val === 'color_default' ? 0 : val.replace('color_', '');
@@ -407,6 +424,8 @@ export async function handleRoleManagerInteraction(interaction) {
       const roleId = interaction.customId.replace('rm_sel_perm:', '');
       const role = guild.roles.cache.get(roleId);
       if (!role) return interaction.reply({ content: `Role not found | ${WRONG_EMOJI}`, flags: MessageFlags.Ephemeral });
+      const hierarchyErr = checkRoleAccess(role);
+      if (hierarchyErr) return interaction.reply({ content: hierarchyErr, flags: MessageFlags.Ephemeral });
 
       const permKey = interaction.values[0].replace('perm_', '');
       const flagBit = PermissionFlagsBits[permKey];
@@ -433,6 +452,8 @@ export async function handleRoleManagerInteraction(interaction) {
       const roleId = interaction.customId.replace('rm_modal_name:', '');
       const role = guild.roles.cache.get(roleId);
       if (!role) return interaction.reply({ content: `Role not found | ${WRONG_EMOJI}`, flags: MessageFlags.Ephemeral });
+      const hierarchyErr = checkRoleAccess(role);
+      if (hierarchyErr) return interaction.reply({ content: hierarchyErr, flags: MessageFlags.Ephemeral });
 
       const newName = interaction.fields.getTextInputValue('new_name').trim();
       try {
@@ -447,6 +468,8 @@ export async function handleRoleManagerInteraction(interaction) {
       const roleId = interaction.customId.replace('rm_modal_color:', '');
       const role = guild.roles.cache.get(roleId);
       if (!role) return interaction.reply({ content: `Role not found | ${WRONG_EMOJI}`, flags: MessageFlags.Ephemeral });
+      const hierarchyErr = checkRoleAccess(role);
+      if (hierarchyErr) return interaction.reply({ content: hierarchyErr, flags: MessageFlags.Ephemeral });
 
       let input = interaction.fields.getTextInputValue('new_color').trim().toLowerCase();
       try {
@@ -469,6 +492,8 @@ export async function handleRoleManagerInteraction(interaction) {
       const roleId = interaction.customId.replace('rm_modal_pos:', '');
       const role = guild.roles.cache.get(roleId);
       if (!role) return interaction.reply({ content: `Role not found | ${WRONG_EMOJI}`, flags: MessageFlags.Ephemeral });
+      const hierarchyErr = checkRoleAccess(role);
+      if (hierarchyErr) return interaction.reply({ content: hierarchyErr, flags: MessageFlags.Ephemeral });
 
       const pos = parseInt(interaction.fields.getTextInputValue('new_pos').trim(), 10);
       if (isNaN(pos) || pos < 1 || pos >= guild.roles.cache.size) {
@@ -476,8 +501,12 @@ export async function handleRoleManagerInteraction(interaction) {
       }
 
       const botHighest = guild.members.me?.roles.highest.position ?? 0;
+      const userHighest = interaction.member?.roles.highest.position ?? 0;
       if (pos >= botHighest) {
         return interaction.reply({ content: `Hierarchy Error | ${WRONG_EMOJI}\nCannot move role above or equal to Athena's highest role (#${botHighest}).`, flags: MessageFlags.Ephemeral });
+      }
+      if (!isBotOwnerSync(interaction.user.id) && guild.ownerId !== interaction.user.id && pos >= userHighest) {
+        return interaction.reply({ content: `Hierarchy Error | ${WRONG_EMOJI}\nCannot move role above or equal to your highest role (#${userHighest}).`, flags: MessageFlags.Ephemeral });
       }
 
       try {

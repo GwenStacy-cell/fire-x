@@ -15,6 +15,28 @@ import { sanitizeCV2Payload } from '../cv2.js';
  */
 export const CHANGELOG_ENTRIES = [
   {
+    date: '24 December 2026',
+    version: 'v4.1.48',
+    author: 'Dev Prince',
+    headline: 'Anti-Nuke Red-Team Hardening — Closed Bot-Whitelist, Disarm, Sentinel, JTC, Onboarding & Component Auth Bypasses',
+    summary: 'Executed a full adversarial red-team audit of Athena Prime Anti-Nuke across Wiretap, AntiStrip, Raw TLS/H2 lanes, Event Listeners, Discord Commands/Components, and the Web Dashboard API. Sealed 14 concrete bypasses and privilege-escalation paths while preserving Extra Owner immunity (except Bot Add), independent 32-module toggles, and authorized unban handling.',
+    whatsNew: [
+      '**Onboarding Audit Interception (`src/utils/fastWiretap.js`, `src/utils/antinuke.js`)**: Added Discord Onboarding audit events (`163`–`167`) to `DESTRUCTIVE_AUDIT_ACTIONS`, `ACTION_TO_MODULE`, Wiretap Phase 2, and `handleAuditLogEntry` — immediately banning unauthorized onboarding editors and triggering `auditAndNeutralizeOnboarding()`.',
+      '**Dedicated `db.isJtcTempChannel()` Guard (`src/database.js`)**: Separates ephemeral JTC temp rooms and their companion text channels from permanent JTC lobbies, categories, and control panels.'
+    ],
+    improvements: [
+      '**Ban-First Fallback Coverage (`src/utils/fastWiretap.js`, `src/utils/antinuke.js`, `src/utils/rawTlsBanLane.js`)**: Routed `GUILD_BAN_ADD`, `GUILD_BAN_REMOVE`, `INVITE_CREATE`, `WEBHOOKS_UPDATE`, and privilege-escalation recipient strikes through `runWiretapBanWithFallback`; added 5xx retry + Undici failover in `rawAuxiliaryApi()` and `Connection: close` `429 retry_after` parsing in `rawTlsBanLane.js`.',
+      '**Expanded Server Settings Rollback (`src/events/guildUpdate.js`)**: Restores `description`, `splash`, `defaultMessageNotifications`, `explicitContentFilter`, `systemChannelId`, `rulesChannelId`, `afkChannelId`, and `afkTimeout` in addition to name/icon/banner/verification.',
+      '**Recipient Dangerous-Role Stripping (`src/utils/antinuke.js`)**: `MemberRoleUpdate` rollback now fetches uncached roles and strips unauthorized dangerous/linked roles from recipients even if ban fails or target holds unrelated whitelist clearance.'
+    ],
+    fixes: [
+      '**Closed 3 Bot-Immunity Smuggling Paths (`src/utils/antinuke.js`, `src/web/api.js`)**: Removed `db.isWhitelisted(..., "antinuke")` from `isBotAuthorized()` so `!whitelist` can never exempt nuke bots; locked `POST /bot-whitelist/add|remove` to `canManageExtraOwners` (Server/Bot Owner only); fixed `cascadeToInviter()` passing `"antiBotAdd"` into `punish()`.',
+      '**Closed Extra-Owner Disarm & Downgrade Paths (`src/commands/security.js`, `src/events/interactionCreate.js`, `src/web/api.js`)**: Restricted `!antinuke disable`, `/antinuke disable_all`, `!security disable`, `/security disable_all`, `sec_disable_all_btn`, `toggle_antinuke` (disable), ModMode start (capped at 30m), `antiNukePunishment`, and `antiNukeThreshold` strictly to Server Owner / Bot Owner; blocked privileged/managed roles in AutoRole and Verification Web API bindings for non-owners.',
+      '**Closed Unauthenticated Discord Component & Modal Handlers (`src/events/interactionCreate.js`, `src/commands/rolemanager.js`)**: Added `isExtraOwnerOrHigher` / owner gates to `scanserver_*` (and fixed `config.botWhitelist` → `db.getBotWhitelist()`), `xp_*` modals (blocking dangerous roles from XP rewards), `modal_entry_deny_` (cross-guild kick block), `modal_entry_add_q`, and `record_stop` (cross-guild MP3 exfil block); enforced hierarchy & `role.managed` checks across Role Manager select menus and modals.',
+      '**Sealed Wiretap, Sentinel & Multi-Attribute Bypasses (`src/utils/fastWiretap.js`, `src/utils/antiStrip.js`, `src/utils/antinuke.js`, `src/events/roleCreate.js`, `src/events/roleUpdate.js`, `src/events/roleDelete.js`, `src/events/channelCreate.js`, `src/events/channelUpdate.js`, `src/events/channelDelete.js`, `src/events/guildMemberUpdate.js`, `src/utils/helpers.js`, `src/database.js`)**: Added `$remove`-only sentinel-strip detection in Wiretap; protected all 9 critical defense perms (not just `Administrator`) and sentinel renames on tracked DB IDs; removed name-based decoy sentinel skips (`Athena Firewall`/`Athena Unbypassable`); fixed cross-module recipient WL bypass; stopped `handleAuditLogEntry` early bypass, `INVITE_CREATE` uncached role bypass, and `isPendingSelfCreate` token hijacking; closed single-PATCH multi-attribute `if/else if` bypasses on `GuildUpdate`, `RoleUpdate`, and `ChannelUpdate`; fixed permanent JTC lobby/category/panel deletion exemption; normalized aliases in limited `triggerLimit` matching; removed `antiMemberRoleUpdate` from `isQuarantineStaffAuthorized`.'
+    ]
+  },
+  {
     date: '23 December 2026',
     version: 'v4.1.47',
     author: 'Dev Prince',

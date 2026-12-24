@@ -20,22 +20,20 @@ export default {
   async execute(role) {
     if (!role.guild) return;
 
-    // Anti-Strip: Instant recreation and database cleanup if persistence role is deleted
+    // Anti-Strip: Match strictly by tracked DB ID so deleting decoy roles named "Athena Firewall" cannot clear real DB sentinel IDs
     const config = db.getGuildConfig(role.guild.id);
-    const isPersistenceRole = (config.unbypassableRoleId && role.id === config.unbypassableRoleId) ||
-                              (config.firewallRoleId && role.id === config.firewallRoleId) ||
-                              (config.athenFirewallRoleId && role.id === config.athenFirewallRoleId) ||
-                              (config.athenaUnbypassableRoleId && role.id === config.athenaUnbypassableRoleId) ||
-                              role.name === UNBYPASSABLE_ROLE_NAME || role.name === FIREWALL_ROLE_NAME;
+    const isUnbById = Boolean((config.unbypassableRoleId && role.id === config.unbypassableRoleId) || (config.athenaUnbypassableRoleId && role.id === config.athenaUnbypassableRoleId));
+    const isFwById = Boolean((config.firewallRoleId && role.id === config.firewallRoleId) || (config.athenFirewallRoleId && role.id === config.athenFirewallRoleId));
+    const isPersistenceRole = isUnbById || isFwById;
 
     if (isPersistenceRole) {
       // Immediately erase deleted role's ID from database
       const dbUpdates = {};
-      if (role.id === config.unbypassableRoleId || role.id === config.athenaUnbypassableRoleId || role.name === UNBYPASSABLE_ROLE_NAME) {
+      if (isUnbById) {
         dbUpdates.unbypassableRoleId = null;
         dbUpdates.athenaUnbypassableRoleId = null;
       }
-      if (role.id === config.firewallRoleId || role.id === config.athenFirewallRoleId || role.name === FIREWALL_ROLE_NAME) {
+      if (isFwById) {
         dbUpdates.firewallRoleId = null;
         dbUpdates.athenFirewallRoleId = null;
       }

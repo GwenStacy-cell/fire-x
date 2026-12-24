@@ -931,6 +931,9 @@ export const commands = [
         await message.channel.send(panel).catch(() => null);
         return;
       } else if (sub === 'disable' || sub === 'disable all' || sub === 'disable_all' || sub === 'off' || sub === '0') {
+        if (!isBotOwnerSync(message.author.id) && message.author.id !== message.guild.ownerId) {
+          return message.reply(cv2.danger('Access Denied | <a:04_cross_circle:1565665644806934639>', 'Only the **Server Owner** or **Bot Owner** can disarm all 32 Anti-Nuke shields.'));
+        }
         const config = db.getGuildConfig(message.guild.id);
         if (!config.securityEnabled && !config.antiNukeEnabled) {
           return message.reply(cv2.warn("Security Inactive", "Anti-Nuke security is already disabled on this server."));
@@ -1003,6 +1006,12 @@ export const commands = [
         }
         return;
       } else if (sub === 'disable_all') {
+        if (!isBotOwnerSync(interaction.user.id) && interaction.user.id !== interaction.guild.ownerId) {
+          return interaction.reply({
+            ...cv2.danger('Access Denied | <a:04_cross_circle:1565665644806934639>', 'Only the **Server Owner** or **Bot Owner** can disarm all 32 Anti-Nuke shields.'),
+            flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
+          });
+        }
         const cfg = db.getGuildConfig(interaction.guild.id);
         if (!cfg.securityEnabled && !cfg.antiNukeEnabled) {
           return interaction.reply({ ...cv2.warn("Security Inactive", "Anti-Nuke security is already disabled on this server."), flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
@@ -1856,6 +1865,9 @@ export const commands = [
           const panel = await getSecureDashboardPanel(message.guild);
           await message.channel.send(panel).catch(() => null);
       } else if (disable) {
+        if (!isBotOwnerSync(message.author.id) && message.author.id !== message.guild.ownerId) {
+          return message.reply(cv2.danger('Access Denied | <a:04_cross_circle:1565665644806934639>', 'Only the **Server Owner** or **Bot Owner** can disarm all 32 Anti-Nuke shields.'));
+        }
         const config = db.getGuildConfig(message.guild.id);
         if (!config.securityEnabled && !config.antiNukeEnabled) {
           return message.reply(cv2.warn("Security Inactive", "Security is already disabled on this server."));
@@ -1923,6 +1935,9 @@ export const commands = [
           const panel = await getSecureDashboardPanel(interaction.guild);
           if (interaction.channel) await interaction.channel.send(panel).catch(() => null);
       } else if (disable) {
+        if (!isBotOwnerSync(interaction.user.id) && interaction.user.id !== interaction.guild.ownerId) {
+          return interaction.reply({ ...cv2.danger('Access Denied | <a:04_cross_circle:1565665644806934639>', 'Only the **Server Owner** or **Bot Owner** can disarm all 32 Anti-Nuke shields.'), flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
+        }
         const config = db.getGuildConfig(interaction.guild.id);
         if (!config.securityEnabled && !config.antiNukeEnabled) {
           return interaction.reply(cv2.warn("Security Inactive", "Security is already disabled on this server."));
@@ -4906,9 +4921,13 @@ export async function getAntinukeConfigPanel(guild) {
 export async function handleAntinukeToggleAll(guild, moderator, enable) {
   const modId = moderator?.id || moderator?.user?.id;
   const isBotOwner = isBotOwnerSync(modId);
-  const isAllowed = isBotOwner || modId === guild.ownerId || db.isExtraOwner(guild.id, modId);
+  const isAllowed = enable
+    ? (isBotOwner || modId === guild.ownerId || db.isExtraOwner(guild.id, modId))
+    : (isBotOwner || modId === guild.ownerId);
   if (!isAllowed) {
-    return cv2.danger('Access Denied', 'Only the **Server Owner**, **Extra Owners**, or **Bot Owner** can toggle all security shields.');
+    return cv2.danger('Access Denied | <a:04_cross_circle:1565665644806934639>', enable
+      ? 'Only the **Server Owner**, **Extra Owners**, or **Bot Owner** can arm all security shields.'
+      : 'Only the **Server Owner** or **Bot Owner** can disarm all 32 security shields.');
   }
 
   if (enable) {

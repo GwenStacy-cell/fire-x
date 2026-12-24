@@ -5,6 +5,7 @@ import {
   triggerSnapshotSync, 
   isRestorationHandled, 
   isPendingSelfCreate,
+  getRecentAuditEntry,
   rawChannelDelete,
   isGuildUnderAttack,
   waitForInFlightPunishments,
@@ -19,12 +20,16 @@ export default {
   async execute(channel) {
     if (!channel.guild) return;
 
-    // ⚡ Ignore channels created by Athena's own self-create queue or JTC infrastructure
-    if (
-      isPendingSelfCreate(channel.guild.id, 'channel', channel.name, true) ||
-      db.isJtcChannel(channel.id) ||
-      db.isJtcInfrastructure(channel.guild.id, channel.id)
-    ) {
+    // ⚡ Ignore channels created by Athena itself or active ephemeral JTC temp rooms (NEVER skip nuker channels sharing a restoring name!)
+    const ring = getRecentAuditEntry(channel.guild.id, AuditLogEvent.ChannelCreate, channel.id);
+    const botId = channel.guild.client?.user?.id;
+    const isSelfAudit = Boolean(ring?.executorId && ring.executorId === botId);
+    if (isSelfAudit) {
+      isPendingSelfCreate(channel.guild.id, 'channel', channel.name, true);
+      suppressGuildChannelReorder(channel.guild.id, 5_000);
+      return;
+    }
+    if (db.isJtcTempChannel(channel.id) || (!ring?.executorId && isPendingSelfCreate(channel.guild.id, 'channel', channel.name, true))) {
       suppressGuildChannelReorder(channel.guild.id, 5_000);
       return;
     }

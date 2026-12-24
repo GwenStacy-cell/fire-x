@@ -84,16 +84,35 @@ export default {
 
     if (config.antinukeModules?.antiServerUpdate !== false) {
       const nameChanged = oldGuild.name !== newGuild.name;
+      const descChanged = oldGuild.description !== newGuild.description;
       const iconChanged = oldGuild.icon !== newGuild.icon;
       const bannerChanged = oldGuild.banner !== newGuild.banner;
+      const splashChanged = oldGuild.splash !== newGuild.splash;
       const verifChanged = oldGuild.verificationLevel !== newGuild.verificationLevel;
+      const notifChanged = oldGuild.defaultMessageNotifications !== newGuild.defaultMessageNotifications;
+      const filterChanged = oldGuild.explicitContentFilter !== newGuild.explicitContentFilter;
+      const sysChanged = oldGuild.systemChannelId !== newGuild.systemChannelId;
+      const rulesChanged = oldGuild.rulesChannelId !== newGuild.rulesChannelId;
+      const afkChanged = oldGuild.afkChannelId !== newGuild.afkChannelId;
+      const afkTimeoutChanged = oldGuild.afkTimeout !== newGuild.afkTimeout;
 
-      if (nameChanged || iconChanged || bannerChanged || verifChanged) {
+      if (nameChanged || descChanged || iconChanged || bannerChanged || splashChanged || verifChanged || notifChanged || filterChanged || sysChanged || rulesChanged || afkChanged || afkTimeoutChanged) {
         reasons.push('Server Settings Tampering');
         rollbacks.push(async () => {
           const revertPromises = [];
-          if (nameChanged) revertPromises.push(newGuild.setName(oldGuild.name, 'Athena Anti-Nuke: Server Name Restored').catch(() => null));
-          if (verifChanged) revertPromises.push(newGuild.setVerificationLevel(oldGuild.verificationLevel, 'Athena Anti-Nuke: Verification Level Restored').catch(() => null));
+          const editPatch = {};
+          if (nameChanged) editPatch.name = oldGuild.name;
+          if (descChanged) editPatch.description = oldGuild.description ?? null;
+          if (verifChanged) editPatch.verificationLevel = oldGuild.verificationLevel;
+          if (notifChanged) editPatch.defaultMessageNotifications = oldGuild.defaultMessageNotifications;
+          if (filterChanged) editPatch.explicitContentFilter = oldGuild.explicitContentFilter;
+          if (sysChanged) editPatch.systemChannel = oldGuild.systemChannelId || null;
+          if (rulesChanged) editPatch.rulesChannel = oldGuild.rulesChannelId || null;
+          if (afkChanged) editPatch.afkChannel = oldGuild.afkChannelId || null;
+          if (afkTimeoutChanged) editPatch.afkTimeout = oldGuild.afkTimeout;
+          if (Object.keys(editPatch).length > 0) {
+            revertPromises.push(newGuild.edit(editPatch, 'Athena Anti-Nuke: Server Settings Restored').catch(() => null));
+          }
           if (iconChanged) {
             revertPromises.push(
               (oldGuild.iconURL()
@@ -108,8 +127,15 @@ export default {
                 : newGuild.setBanner(null, 'Athena Anti-Nuke: Server Banner Restored')).catch(() => null)
             );
           }
+          if (splashChanged) {
+            revertPromises.push(
+              (oldGuild.splashURL()
+                ? newGuild.setSplash(oldGuild.splashURL({ extension: 'png', size: 2048 }), 'Athena Anti-Nuke: Server Splash Restored')
+                : newGuild.setSplash(null, 'Athena Anti-Nuke: Server Splash Restored')).catch(() => null)
+            );
+          }
           await Promise.allSettled(revertPromises);
-          return 'Server name, icon, banner, and verification level restored';
+          return 'Server settings, channels, icon, banner, splash, and safety levels restored';
         });
       }
     }

@@ -2212,8 +2212,11 @@ export default {
     }
   }
 
-  // XP MODAL SUBMITS
+  // XP MODAL SUBMITS (strictly Extra Owner+ and block dangerous roles from level rewards!)
       if (interaction.customId === 'xp_announce_modal') {
+        if (!interaction.guild || !isExtraOwnerOrHigher(interaction.user.id, interaction.guild)) {
+          return interaction.reply({ content: '<a:04_cross_circle:1565665644806934639> Only the **Server Owner**, **Extra Owners**, or **Bot Owner** can configure XP settings.', flags: 64 }).catch(() => null);
+        }
         const rawInput = interaction.fields.getTextInputValue('channel_id').trim();
         const inputLower = rawInput.toLowerCase();
         const system = db.getXpSystem(interaction.guild.id);
@@ -2241,11 +2244,23 @@ export default {
       }
 
       if (interaction.customId === 'xp_reward_level_modal') {
+        if (!interaction.guild || !isExtraOwnerOrHigher(interaction.user.id, interaction.guild)) {
+          return interaction.reply({ content: '<a:04_cross_circle:1565665644806934639> Only the **Server Owner**, **Extra Owners**, or **Bot Owner** can bind XP role rewards.', flags: 64 }).catch(() => null);
+        }
         const levelStr = interaction.fields.getTextInputValue('level').trim();
         const level = parseInt(levelStr);
         if (isNaN(level) || level < 1) return interaction.reply({ content: 'Invalid level. Please enter a number >= 1.', flags: 64 });
         const roleIds = interaction.client._xpRewardRoleCache?.get(interaction.user.id) || [];
         if (roleIds.length === 0) return interaction.reply({ content: 'Session expired. Please re-select the roles.', flags: 64 });
+        const { hasDangerousPerms } = await import('../utils/antinuke.js');
+        const blocked = [];
+        for (const roleId of roleIds) {
+          const r = interaction.guild.roles.cache.get(roleId) || await interaction.guild.roles.fetch(roleId).catch(() => null);
+          if (r && (r.managed || hasDangerousPerms(r.permissions))) blocked.push(r.name);
+        }
+        if (blocked.length > 0) {
+          return interaction.reply({ content: `<a:04_cross_circle:1565665644806934639> Blocked privileged/managed roles from XP rewards: \`${blocked.join(', ')}\`.`, flags: 64 }).catch(() => null);
+        }
         const system = db.getXpSystem(interaction.guild.id);
         const rewards = system.roleRewards || {};
         for (const roleId of roleIds) rewards[level] = roleId;
@@ -2255,6 +2270,9 @@ export default {
       }
 
       if (interaction.customId === 'xp_cmd_modal') {
+        if (!interaction.guild || !isExtraOwnerOrHigher(interaction.user.id, interaction.guild)) {
+          return interaction.reply({ content: '<a:04_cross_circle:1565665644806934639> Only the **Server Owner**, **Extra Owners**, or **Bot Owner** can configure XP channels.', flags: 64 }).catch(() => null);
+        }
         const channelId = interaction.fields.getTextInputValue('channel_id').trim();
         const channel = interaction.guild.channels.cache.get(channelId);
         if (!channel) return interaction.reply({ content: 'Invalid channel ID. Make sure you paste the channel ID, not the name.', flags: 64 });
@@ -2468,11 +2486,17 @@ export default {
       const parts = interaction.customId.split('_');
       const targetGuildId = parts[3];
       const targetUserId = parts[4];
+      const targetGuild = interaction.client.guilds.cache.get(targetGuildId) || await interaction.client.guilds.fetch(targetGuildId).catch(() => null);
+      const isAuthorizedReviewer = isBotOwnerSync(interaction.user.id) || Boolean(
+        targetGuild && interaction.guild?.id === targetGuildId && isExtraOwnerOrHigher(interaction.user.id, targetGuild)
+      );
+      if (!isAuthorizedReviewer) {
+        return interaction.reply({ content: '<a:04_cross_circle:1565665644806934639> Only the **Server Owner**, **Extra Owners**, or **Bot Owner** can deny/kick join applicants.', flags: MessageFlags.Ephemeral }).catch(() => null);
+      }
       const reason = interaction.fields.getTextInputValue('deny_reason') || 'Application did not meet requirements.';
 
       await interaction.deferUpdate().catch(() => null);
 
-      const targetGuild = interaction.client.guilds.cache.get(targetGuildId) || await interaction.client.guilds.fetch(targetGuildId).catch(() => null);
       const isDM = !interaction.guild;
 
       if (targetGuild) {
@@ -2495,7 +2519,7 @@ export default {
       const filtered = origComponents.filter(c => c.type !== 1);
       filtered.push({
         type: 10,
-        content: `### Result: Denied & Kicked\n> Rejected by <@${interaction.user.id}> (\`${interaction.user.tag}\`)${isDM ? ' *(Remote Bot Owner)*' : ''}\n> **Reason:** ${reason}`
+        content: `### Result: Denied & Kicked\n> Rejected by ${formatUserLink(interaction.user, targetGuild)} (\`${interaction.user.tag}\`)${isDM ? ' *(Remote Bot Owner)*' : ''}\n> **Reason:** ${reason}`
       });
 
       await interaction.editReply({ components: filtered, flags: MessageFlags.IsComponentsV2 }).catch(() => null);
@@ -2503,6 +2527,9 @@ export default {
     }
 
     if (interaction.customId === 'modal_entry_add_q') {
+      if (!interaction.guild || !isExtraOwnerOrHigher(interaction.user.id, interaction.guild)) {
+        return interaction.reply({ content: '<a:04_cross_circle:1565665644806934639> Only the **Server Owner**, **Extra Owners**, or **Bot Owner** can modify entry questions.', flags: 64 }).catch(() => null);
+      }
       const qText = interaction.fields.getTextInputValue('entry_q_text');
       const config = db.getEntryConfig(interaction.guild.id);
       if (config.questions.length >= 5) {
@@ -3299,8 +3326,11 @@ export default {
         }
       }
 
-      // SERVER SCANNER BUTTONS
+      // SERVER SCANNER BUTTONS (strictly Extra Owner+ and uses db.getBotWhitelist!)
       if (interaction.customId.startsWith('scanserver_')) {
+        if (!interaction.guild || !isExtraOwnerOrHigher(interaction.user.id, interaction.guild)) {
+          return interaction.reply({ content: '<a:04_cross_circle:1565665644806934639> Only the **Server Owner**, **Extra Owners**, or **Bot Owner** can operate the Bot Scanner.', flags: MessageFlags.Ephemeral }).catch(() => null);
+        }
         await interaction.deferUpdate().catch(() => null);
         const { handleScanServer } = await import('../commands/security.js');
         const parts = interaction.customId.split('_');
@@ -3317,16 +3347,20 @@ export default {
             return await cv2.respond(interaction, newPanel, 7);
           }
           if (action === 'ban') {
+             if (!isBotOwnerSync(interaction.user.id) && interaction.user.id !== interaction.guild.ownerId) {
+               return interaction.followUp({ content: '<a:04_cross_circle:1565665644806934639> Only the **Server Owner** or **Bot Owner** can ban bots via Scanner.', flags: MessageFlags.Ephemeral }).catch(() => null);
+             }
              const botId = interaction.values[0];
              await interaction.guild.members.ban(botId, { reason: 'Unauthorized Bot Banned via Scanner' }).catch(() => null);
              const newPanel = await handleScanServer(interaction.guild, page);
              return await cv2.respond(interaction, newPanel, 7);
           }
           if (action === 'banall') {
+             if (!isBotOwnerSync(interaction.user.id) && interaction.user.id !== interaction.guild.ownerId) {
+               return interaction.followUp({ content: '<a:04_cross_circle:1565665644806934639> Only the **Server Owner** or **Bot Owner** can mass-ban bots via Scanner.', flags: MessageFlags.Ephemeral }).catch(() => null);
+             }
              await interaction.guild.members.fetch();
-             const db = (await import('../database.js')).default;
-             const config = db.getGuildConfig(interaction.guild.id);
-             const whitelistedIds = config.botWhitelist || [];
+             const whitelistedIds = db.getBotWhitelist(interaction.guild.id) || [];
              const allBots = interaction.guild.members.cache.filter(m => m.user.bot && !whitelistedIds.includes(m.id) && m.id !== interaction.client.user.id);
              
              for (const [id, bot] of allBots) {
@@ -3424,10 +3458,17 @@ export default {
       }
 
 
-      // RECORD BUTTONS
+      // RECORD BUTTONS (strictly authorized guild staff or Bot Owner; prevent cross-guild MP3 exfil!)
       if (interaction.customId.startsWith('record_stop')) {
         const targetGuildId = interaction.customId.split('_')[2] || interaction.guild?.id;
         if (!targetGuildId) return interaction.reply({ content: '<a:04_cross_circle:1565665644806934639> Cannot determine target server.', flags: 64 });
+        const authGuild = interaction.client.guilds.cache.get(targetGuildId) || interaction.guild;
+        const canStopRec = isBotOwnerSync(interaction.user.id) || Boolean(
+          authGuild && interaction.guild?.id === targetGuildId && isExtraOwnerOrHigher(interaction.user.id, authGuild)
+        );
+        if (!canStopRec) {
+          return interaction.reply({ content: '<a:04_cross_circle:1565665644806934639> Only the **Server Owner**, **Extra Owners**, or **Bot Owner** can stop and export voice recordings.', flags: MessageFlags.Ephemeral }).catch(() => null);
+        }
         const vc = interaction.member?.voice?.channel;
         const vcName = vc ? vc.name : 'Voice Channel';
         const container = {
@@ -3943,9 +3984,9 @@ export async function handleSecurityInteractions(interaction, guild) {
 
     if (customId === 'sec_disable_all_btn') {
       const isBotOwner = isBotOwnerSync(interaction.user.id);
-      const isAllowed = isBotOwner || interaction.user.id === guild.ownerId || db.isExtraOwner(guild.id, interaction.user.id);
+      const isAllowed = isBotOwner || interaction.user.id === guild.ownerId;
       if (!isAllowed) {
-        return interaction.reply({ content: '-# Only the **Server Owner**, **Extra Owners**, or **Bot Owner** can disengage security shields.', flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Only the **Server Owner** or **Bot Owner** can disengage all 32 security shields.', flags: MessageFlags.Ephemeral });
       }
       const cfg = db.getGuildConfig(guild.id);
       if (!cfg.securityEnabled && !cfg.antiNukeEnabled) {
@@ -4675,6 +4716,9 @@ export async function handleSecurityInteractions(interaction, guild) {
           const sec = await import('../commands/security.js');
           const isCurrentlyActive = Boolean(config.securityEnabled && config.antiNukeEnabled);
           const isEnabling = !isCurrentlyActive;
+          if (!isEnabling && !isBotOwner && interaction.user.id !== guild.ownerId) {
+            return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Only the **Server Owner** or **Bot Owner** can disarm all 32 Anti-Nuke shields.', flags: MessageFlags.Ephemeral });
+          }
 
           if (isEnabling) {
             const req = sec.checkSecurityRequirements(guild, interaction.user);

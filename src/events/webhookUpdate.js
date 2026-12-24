@@ -57,7 +57,7 @@ export default {
           if (!ownerMember && hasRoleWhitelist(guild.id) && typeof guild.members?.fetch === 'function') {
             ownerMember = await guild.members.fetch(owner.id).catch(() => null);
           }
-          if (isAuthorized(guild, ownerMember || owner, 'antiwebhooks')) continue;
+          if (isAuthorized(guild, ownerMember || owner, 'antiwebhooks', { dedupeKey: `wh:${whId}` })) continue;
 
           // ⚡ Phase 1: Ban offender FIRST (and let logging/DM pipeline still execute on first strike!)
           const alreadyCondemned = isCondemned(guild.id, owner.id);

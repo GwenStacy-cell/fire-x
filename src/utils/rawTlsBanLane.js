@@ -332,7 +332,18 @@ function spawnSocket() {
     if (sock._active && !sock._active.settled) {
       if (sock._active.closeAfter && sock._active.headerEnd !== -1 && sock._active.statusCode > 0) {
         const sc = sock._active.statusCode;
-        finalizeRequest(sock, { handled: true, statusCode: sc, ok: sc === 200 || sc === 204 }, false);
+        let retryAfterMs = 0;
+        let retryAfterSec = null;
+        if (sc === 429 && sock._active.buf.length > sock._active.headerEnd + 4) {
+          const bodyText = sock._active.buf.subarray(sock._active.headerEnd + 4).toString('utf8');
+          const match = bodyText.match(/"retry_after"\s*:\s*([0-9.]+)/);
+          const sec = match ? Number(match[1]) : 0.25;
+          if (Number.isFinite(sec) && sec > 0) retryAfterSec = sec;
+          retryAfterMs = Math.min(5000, Math.max(50, Math.ceil((Number.isFinite(sec) ? sec : 0.25) * 1000)));
+        }
+        const tracked = recordRateLimitState(sock._active.routeKey, sc, sock._active.headersLower, retryAfterSec);
+        if (tracked > retryAfterMs) retryAfterMs = tracked;
+        finalizeRequest(sock, { handled: true, statusCode: sc, ok: sc === 200 || sc === 204, retryAfterMs }, false);
       } else {
         finalizeRequest(sock, { handled: false, error: 'socket_closed' }, false);
       }

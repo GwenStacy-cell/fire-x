@@ -9,8 +9,8 @@ export default {
   async execute(oldChannel, newChannel) {
     if (!newChannel.guild) return;
 
-    // ⚡ Ignore update events fired by Athena's own restoration, JTC rooms, or JTC infrastructure
-    if (isChannelRestoring(newChannel.id) || db.isJtcChannel(newChannel.id) || db.isJtcInfrastructure(newChannel.guild.id, newChannel.id)) return;
+    // ⚡ Ignore update events fired by Athena's own restoration or ephemeral JTC temp rooms (NEVER permanent JTC lobbies/categories/panels)
+    if (isChannelRestoring(newChannel.id) || db.isJtcTempChannel(newChannel.id)) return;
 
     const guild = newChannel.guild;
 
