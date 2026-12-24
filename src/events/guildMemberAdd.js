@@ -219,7 +219,14 @@ export default {
             console.error('[AntiNuke] Failed to trace rogue invite:', e);
           }
 
-          if (inviterId && inviterId !== guild.ownerId && !isBotOwnerSync(inviterId) && !db.isExtraOwner(guild.id, inviterId)) {
+          const isInviterWhitelisted = inviterId
+            ? (() => {
+                const invMem = guild.members.cache.get(inviterId) || { id: inviterId };
+                return inviterId === guild.ownerId || isBotOwnerSync(inviterId) || db.isExtraOwner(guild.id, inviterId) || isAuthorized(guild, invMem, 'antiInvite', { consume: false });
+              })()
+            : true;
+
+          if (inviterId && !isInviterWhitelisted) {
             // DIRECT BAN the inviter FIRST (tracked in inFlightPunishments)
             condemn(guild.id, inviterId);
             setGuildUnderAttack(guild.id, inviterId, 60_000);
@@ -230,7 +237,7 @@ export default {
           // Strict Ban-First Barrier: ensure BOTH member & inviter bans settle BEFORE disk taint writes / invite / role / onboarding cleanup
           await waitForInFlightPunishments(guild.id);
           db.addExploitTaint(guild.id, member.id, 'Joined server with pre-assigned administrative role');
-          if (inviterId && inviterId !== guild.ownerId && !isBotOwnerSync(inviterId) && !db.isExtraOwner(guild.id, inviterId)) {
+          if (inviterId && !isInviterWhitelisted) {
             db.addExploitTaint(guild.id, inviterId, `Created rogue administrative invite link (${rogueInviteCode || 'unknown'}) that granted administrative roles to joiners`);
           }
 

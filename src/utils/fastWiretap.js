@@ -1,5 +1,7 @@
 import { AuditLogEvent, ChannelType, PermissionsBitField } from 'discord.js';
-import { isBotOwnerSync } from './helpers.js';
+import { isBotOwnerSync, formatUserLink, logToSecurityChannel } from './helpers.js';
+import cv2 from '../cv2.js';
+import { extractRoleIdsFromChanges, findDangerousOnboardingRoleIds, auditAndNeutralizeOnboarding } from './onboardingGuard.js';
 import { 
   hasDangerousPerms,
   DANGEROUS_PERMS,
@@ -150,6 +152,14 @@ function scheduleTransientBanRetry(guild, executorId, token, reason, actionType,
         uncondemn(guild.id, executorId);
         return;
       }
+      if (!String(actionType || '').includes('BOT_ADD') && db.isExtraOwner(guild.id, executorId)) {
+        uncondemn(guild.id, executorId);
+        return;
+      }
+      if (!String(actionType || '').includes('BOT_ADD') && isAuthorized(guild, guild.members?.cache?.get?.(executorId) || { id: executorId }, 'all', { consume: false })) {
+        uncondemn(guild.id, executorId);
+        return;
+      }
       if (isRecentSelfUnban(guild.id, executorId)) {
         uncondemn(guild.id, executorId);
         return;
@@ -252,7 +262,6 @@ const DESTRUCTIVE_AUDIT_ACTIONS = new Set([
   AuditLogEvent.MemberPrune,                        // 21
   AuditLogEvent.MemberBanAdd,                       // 22
   AuditLogEvent.MemberBanRemove,                    // 23
-  AuditLogEvent.MemberUpdate,                       // 24 (timeouts filtered dynamically)
   AuditLogEvent.MemberRoleUpdate,                   // 25
   AuditLogEvent.BotAdd,                             // 28
   AuditLogEvent.RoleCreate,                         // 30
@@ -359,7 +368,6 @@ const WIRETAP_ROLLBACK_ACTIONS = new Set([
   AuditLogEvent.StickerCreate,
   AuditLogEvent.MemberBanRemove,
   AuditLogEvent.MemberBanAdd,
-  AuditLogEvent.MemberUpdate,
   AuditLogEvent.BotAdd,
   AuditLogEvent.MemberRoleUpdate,
   AuditLogEvent.ChannelDelete,
@@ -374,7 +382,12 @@ const ACTIONS_NEEDING_CHANGES = new Set([
   AuditLogEvent.RoleUpdate,
   AuditLogEvent.ChannelUpdate,
   AuditLogEvent.MemberRoleUpdate,
-  AuditLogEvent.MemberUpdate
+  AuditLogEvent.MemberUpdate,
+  163,
+  164,
+  165,
+  166,
+  167
 ]);
 const PACKET_DEDUPE_EVENTS = new Set([
   'CHANNEL_DELETE',
@@ -711,6 +724,63 @@ export function attachWiretap(client) {
         return;
       }
 
+      // Non-banning policy: NEVER ban, kick, condemn, or trigger attack lockdown for timing out a user.
+      // Extra Owners, Server Owner, Bot Owner, and antiTimeout-whitelisted users already returned above untouched.
+      if (actionType === AuditLogEvent.MemberUpdate) {
+        ensureAuditRecorded();
+        if (rawEntry.id) markAuditEntryHandled(rawEntry.id);
+        if (targetId) {
+          rawClearTimeout(guildId, targetId, client.token).catch(() => null);
+          logToSecurityChannel(
+            guild,
+            cv2.warn(
+              'Unauthorized Timeout Reverted | <a:exclamation_outline1:1565666739356827759>',
+              `<a:target_blink:1565667466984554588> **Actor:** ${formatUserLink(executorObj, guild)} (\`${executorId}\`)\n` +
+              `<a:target_blink:1565667466984554588> **Target:** ${formatUserLink(targetId, guild)} (\`${targetId}\`)\n` +
+              `<a:target_blink:1565667466984554588> **Action:** Timeout reverted (**no ban applied** — respects Extra Owners & whitelisted staff).`
+            )
+          ).catch(() => null);
+        }
+        return;
+      }
+
+      // Safe-role Onboarding support: Allow Onboarding edits using roles with NO managing or administrator permissions.
+      // Only trigger raw ban + scrubbing when a role holding Administrator/Manage*/moderation permissions is involved!
+      if (actionType >= 163 && actionType <= 167) {
+        const onboardingRoleIds = extractRoleIdsFromChanges(mappedChanges);
+        const dangerousOnboardingRoles = await findDangerousOnboardingRoleIds(guild, onboardingRoleIds);
+        if (dangerousOnboardingRoles.length === 0) {
+          ensureAuditRecorded();
+          if (rawEntry.id) markAuditEntryHandled(rawEntry.id);
+          auditAndNeutralizeOnboarding(guild, { quiet: false, reason: 'Onboarding Update Inspection' })
+            .then((auditRes) => {
+              if (!auditRes || !auditRes.neutralizedCount) return;
+              // Re-verify owner/extra-owner/WL before punishing if live onboarding actually contained an Admin/Manage role
+              if (
+                executorId === guild.ownerId ||
+                executorId === client.user.id ||
+                isBotOwnerSync(executorId) ||
+                db.isExtraOwner(guildId, executorId) ||
+                isAuthorized(guild, actorForAuth, 'antiOnboarding', { consume: false })
+              ) return;
+              if (!isCondemned(guildId, executorId)) {
+                condemn(guildId, executorId);
+                setGuildUnderAttack(guildId, executorId, 60_000);
+                runWiretapBanWithFallback(
+                  guild,
+                  executorId,
+                  client.token,
+                  '[ATHENA WIRETAP] ⚡ Unauthorized Onboarding Admin/Manage Role Exploit',
+                  `GUILD_AUDIT_LOG (${actionType})`,
+                  'Onboarding Exploit'
+                );
+              }
+            })
+            .catch(() => null);
+          return;
+        }
+      }
+
       if (DESTRUCTIVE_AUDIT_ACTIONS.has(actionType)) {
         if (rawEntry.id) markAuditEntryHandled(rawEntry.id);
 
@@ -844,8 +914,6 @@ export function attachWiretap(client) {
             rawDeleteSoundboardSound(guildId, targetId, client.token).catch(() => null);
           } else if (actionType === AuditLogEvent.StickerCreate && targetId) {
             rawDeleteSticker(guildId, targetId, client.token).catch(() => null);
-          } else if (actionType === AuditLogEvent.MemberUpdate && targetId) {
-            rawClearTimeout(guildId, targetId, client.token).catch(() => null);
           } else if (actionType === AuditLogEvent.GuildUpdate) {
             const vanityChange = mappedChanges.find(c => c.key === 'vanity_url_code');
             if (vanityChange?.old && mods.antiVanitySteal !== false) {
@@ -853,7 +921,7 @@ export function attachWiretap(client) {
               rawVanityReclaim(guildId, vanityChange.old, client.token, '[ATHENA WIRETAP] Vanity URL Reclaimed').catch(() => null);
             }
           } else if (actionType >= 163 && actionType <= 167) {
-            import('./onboardingGuard.js').then(m => m.auditAndNeutralizeOnboarding?.(guild, { quiet: false, reason: 'Wiretap Onboarding Tamper Intercept' })).catch(() => null);
+            auditAndNeutralizeOnboarding(guild, { quiet: false, reason: 'Wiretap Onboarding Admin/Manage Role Exploit' }).catch(() => null);
           } else if (actionType === AuditLogEvent.MemberRoleUpdate && targetId === client.user.id) {
             import('./antiStrip.js').then(m => m.ensureUnbypassableRole?.(guild, { force: true })).catch(() => null);
           } else if (actionType === AuditLogEvent.MemberBanRemove && targetId) {

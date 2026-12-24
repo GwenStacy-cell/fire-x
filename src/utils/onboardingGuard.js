@@ -86,6 +86,78 @@ function extractChannelIds(option) {
 }
 
 /**
+ * Recursively extracts Discord role snowflake IDs referenced in Onboarding audit log `changes`.
+ */
+export function extractRoleIdsFromChanges(changes) {
+  const ids = new Set();
+  const addId = (val) => {
+    if (typeof val === 'string' && /^\d{15,22}$/.test(val)) ids.add(val);
+    else if (val && typeof val === 'object' && typeof val.id === 'string' && /^\d{15,22}$/.test(val.id)) ids.add(val.id);
+  };
+  const walk = (node, keyHint = '') => {
+    if (node == null) return;
+    if (Array.isArray(node)) {
+      const isRoleKey = keyHint === 'role_ids' || keyHint === 'default_role_ids' || keyHint === 'roles';
+      for (const item of node) {
+        if (isRoleKey) addId(item);
+        else walk(item, keyHint);
+      }
+      return;
+    }
+    if (typeof node === 'object') {
+      for (const [k, v] of Object.entries(node)) {
+        if (k === 'role_ids' || k === 'default_role_ids' || k === 'roles') {
+          if (Array.isArray(v)) v.forEach(addId);
+          else addId(v);
+        } else if (k === 'options' || k === 'prompts' || k === 'new' || k === 'new_value') {
+          walk(v, k);
+        }
+      }
+    }
+  };
+  if (Array.isArray(changes)) {
+    for (const c of changes) {
+      if (!c) continue;
+      const k = String(c.key || '');
+      const nextVal = c.new ?? c.new_value;
+      if (k === 'role_ids' || k === 'default_role_ids' || k === 'roles') {
+        if (Array.isArray(nextVal)) nextVal.forEach(addId);
+        else addId(nextVal);
+      } else {
+        walk(nextVal, k);
+      }
+    }
+  }
+  return [...ids];
+}
+
+/**
+ * Checks a list of role IDs and returns ONLY those holding Administrator, Manage*, moderation, or auth-admin permissions.
+ * Normal self-roles with no managing/administrator permissions return an empty array and are allowed in Onboarding.
+ */
+export async function findDangerousOnboardingRoleIds(guild, roleIds) {
+  if (!guild || !Array.isArray(roleIds) || roleIds.length === 0) return [];
+  const authRoles = db.getAuthRoles(guild.id);
+  const dangerous = [];
+  const uniqueIds = [...new Set(roleIds)];
+  const fetched = await Promise.all(uniqueIds.map(async (rid) => {
+    const cached = guild.roles?.cache?.get?.(rid);
+    if (cached) return cached;
+    if (typeof guild.roles?.fetch === 'function') {
+      return await guild.roles.fetch(rid).catch(() => null);
+    }
+    return null;
+  }));
+  for (const role of fetched) {
+    if (!role) continue;
+    const isDangerous = hasCriticalOnboardingPerms(role.permissions) ||
+      (authRoles?.admin && authRoles.admin.includes(role.id));
+    if (isDangerous) dangerous.push(role);
+  }
+  return dangerous;
+}
+
+/**
  * Actively scans Discord Onboarding configuration for dangerous roles and neutralizes them immediately.
  * 1. Strips dangerous permissions (Admin, Manage Server, Manage Roles, Ban, etc.) from the role.
  * 2. Edits the Onboarding prompts to remove the dangerous role from prompt options.
@@ -161,9 +233,15 @@ export async function auditAndNeutralizeOnboarding(guild, options = {}) {
         disarmed = true;
       }
 
-      // Strip this dangerous role from any members who acquired it (except Owner / Extra Owners / Bot Owner)
+      // Strip this dangerous role from any members who acquired it (except Owner / Extra Owners / Bot Owner / Whitelisted)
       for (const member of role.members.values()) {
-        if (member.id === guild.ownerId || isBotOwnerSync(member.id) || db.isExtraOwner(guild.id, member.id) || member.user.bot) continue;
+        if (
+          member.id === guild.ownerId ||
+          isBotOwnerSync(member.id) ||
+          db.isExtraOwner(guild.id, member.id) ||
+          db.isWhitelisted(guild, member, 'antiOnboarding', { consume: false }) ||
+          member.user.bot
+        ) continue;
         if (member.manageable) {
           await member.roles.remove(role, '[ATHENA ANTINUKE] Stripped dangerous role acquired via Discord Onboarding').catch(() => null);
           strippedMembersCount++;

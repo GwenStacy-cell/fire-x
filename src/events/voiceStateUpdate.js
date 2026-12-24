@@ -223,10 +223,11 @@ export default {
                   culpritUser = executor;
                 }
                 
-                // Do not quarantine bot owner, server owner, extra owner, or whitelisted members
+                // Do not quarantine bot owner, server owner, extra owner, or whitelisted members (user or role WL)
                 if (culpritId === guild.ownerId) return;
                 if (db.isExtraOwner(guild.id, culpritId)) return;
-                if (db.isWhitelisted(guild, culpritId, 'all', { consume: false })) return;
+                const culpritMem = guild.members.cache.get(culpritId) || culpritId;
+                if (db.isWhitelisted(guild, culpritMem, 'all', { consume: false })) return;
                 const { isBotOwnerSync } = await import('../utils/helpers.js');
                 if (isBotOwnerSync(culpritId)) return;
                 

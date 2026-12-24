@@ -3,6 +3,7 @@ import { performance } from 'perf_hooks';
 import db from '../database.js';
 import cv2 from '../cv2.js';
 import { logToSecurityChannel, isBotOwnerSync, isServerAdmin, formatUserLink, formatChannelLink } from './helpers.js';
+import { extractRoleIdsFromChanges, findDangerousOnboardingRoleIds, auditAndNeutralizeOnboarding } from './onboardingGuard.js';
 import { executeQuarantine } from '../commands/security.js';
 import { recordAndLearnThreat } from './botThreatLearner.js';
 import dns from 'dns';
@@ -3961,15 +3962,31 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
     case 164: // OnboardingPromptUpdate
     case 165: // OnboardingPromptDelete
     case 166: // OnboardingCreate
-    case 167: // OnboardingUpdate
+    case 167: { // OnboardingUpdate
       if (mods.antiOnboarding === false) return;
       if (isAuthorized(guild, cachedMember || executor, 'antiOnboarding', authOpts)) return;
-      eventType = 'Server Onboarding Tampering';
-      forceBan = true;
-      if (!fromWiretap) {
-        import('./onboardingGuard.js').then(m => m.auditAndNeutralizeOnboarding?.(guild, { quiet: false, reason: 'Unauthorized Onboarding Audit Event' })).catch(() => null);
+      const roleIds = extractRoleIdsFromChanges(entry.changes);
+      const dangerousRoles = await findDangerousOnboardingRoleIds(guild, roleIds);
+      if (dangerousRoles.length === 0) {
+        // Safe onboarding update (no managing/admin roles in changes): inspect live config quietly;
+        // ONLY neutralize & punish if live onboarding actually contains a managing/admin role!
+        if (!fromWiretap) {
+          const auditRes = await auditAndNeutralizeOnboarding(guild, { quiet: false, reason: 'Onboarding Update Inspection' }).catch(() => null);
+          if (!auditRes || !auditRes.neutralizedCount) return;
+          eventType = 'Server Onboarding Admin/Manage Role Exploit';
+          forceBan = true;
+        } else {
+          return;
+        }
+      } else {
+        eventType = 'Server Onboarding Admin/Manage Role Exploit';
+        forceBan = true;
+        if (!fromWiretap) {
+          auditAndNeutralizeOnboarding(guild, { quiet: false, reason: 'Unauthorized Onboarding Dangerous Role Event' }).catch(() => null);
+        }
       }
       break;
+    }
 
     case AuditLogEvent.InviteDelete:
       if (mods.antiInviteDelete === false) return;
@@ -4098,9 +4115,21 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
       if (!timeoutChange || !timeoutChange.new) return;
       if (mods.antiTimeout === false) return;
       if (isAuthorized(guild, cachedMember || executor, 'antiTimeout', authOpts)) return;
-      eventType = 'Unauthorized Member Timeout';
-      forceBan = true;
-      break;
+      // Non-banning policy: NEVER ban, kick, condemn, or trigger attack lockdown for timing out a user.
+      // Clear the unauthorized timeout and log an advisory alert only.
+      if (!fromWiretap && targetId) {
+        await rawClearTimeout(guild.id, targetId, guild.client?.token).catch(() => null);
+        logToSecurityChannel(
+          guild,
+          cv2.warn(
+            'Unauthorized Timeout Reverted | <a:exclamation_outline1:1565666739356827759>',
+            `<a:target_blink:1565667466984554588> **Actor:** ${formatUserLink(executor, guild)} (\`${executor.id}\`)\n` +
+            `<a:target_blink:1565667466984554588> **Target:** ${formatUserLink(targetId, guild)} (\`${targetId}\`)\n` +
+            `<a:target_blink:1565667466984554588> **Action:** Timeout reverted (**no ban applied** — timeout guard respects Extra Owners & whitelisted staff).`
+          )
+        ).catch(() => null);
+      }
+      return;
     }
 
     case AuditLogEvent.IntegrationCreate:

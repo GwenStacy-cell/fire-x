@@ -4199,7 +4199,7 @@ export const ANTI_NUKE_SERVER_MODULES = {
   antiWebhooks: 'Anti Webhook',
   antiBotAdd: 'Anti Bot Add',
   antiServerUpdate: 'Anti Server Update',
-  antiOnboarding: 'Anti Onboarding Tamper',
+  antiOnboarding: 'Anti Onboarding Admin Exploit',
   antiVanitySteal: 'Anti Vanity Stealer',
   antiScheduledEvents: 'Anti Scheduled Events'
 };

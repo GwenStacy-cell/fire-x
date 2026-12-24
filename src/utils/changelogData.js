@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '24 December 2026',
+    version: 'v4.1.50',
+    author: 'Dev Prince',
+    headline: 'Safe-Role Onboarding Support, Non-Banning Timeout Guard & Full WL/Extra-Owner Respect',
+    summary: 'Refined antiOnboarding to fully allow Discord Onboarding updates using normal roles with no Administrator or Management permissions, converted antiTimeout to strictly non-banning (reverts unauthorized timeouts + logs warning, never bans), and closed remaining whitelist/Extra-Owner exemption gaps.',
+    whatsNew: [
+      '**Safe Onboarding Role Support (`src/utils/onboardingGuard.js`, `src/utils/fastWiretap.js`, `src/utils/antinuke.js`)**: Added `extractRoleIdsFromChanges()` and `findDangerousOnboardingRoleIds()`, and added events `163`–`167` to `ACTIONS_NEEDING_CHANGES`. Onboarding prompts/roles without Administrator or Manage*/moderation permissions pass 100% untouched; only Admin/Manage roles trigger raw ban + scrubbing.'
+    ],
+    improvements: [
+      '**Non-Banning Timeout Guard (`src/utils/fastWiretap.js`, `src/utils/antinuke.js`)**: Removed `MemberUpdate` from `DESTRUCTIVE_AUDIT_ACTIONS` and `WIRETAP_ROLLBACK_ACTIONS`. Unauthorized timeouts are now reverted with `rawClearTimeout()` and logged as an advisory card — never banned, kicked, condemned, or triggering lockdown.'
+    ],
+    fixes: [
+      '**Full Whitelist & Extra-Owner Respect (`onboardingGuard.js`, `fastWiretap.js`, `guildMemberAdd.js`, `voiceStateUpdate.js`)**: Added `antiOnboarding` whitelist check inside `auditAndNeutralizeOnboarding()`, aborted transient ban retries if an actor becomes Extra Owner or whitelisted, exempted `antiInvite`-whitelisted inviters from dangerous-join inviter bans/tainting, and passed member objects to `db.isWhitelisted()` in `voiceStateUpdate.js` so role-based whitelists are honored.',
+      '**Dashboard Shield Descriptions (`src/web/api.js`)**: Updated `antiOnboarding` and `antiTimeout` shield metadata text to reflect safe-role Onboarding support and non-banning timeout handling.'
+    ]
+  },
+  {
+    date: '24 December 2026',
     version: 'v4.1.49',
     author: 'Dev Prince',
     headline: '34-Module Anti-Nuke Expansion & Sub-12ms Single-Hit Killshot Engine',
