@@ -1849,7 +1849,7 @@
     );
     setText('ovArmedBig', `${sec.armedCount ?? 0} / ${sec.totalModules ?? 34} ACTIVE`);
     setText('ovStatusBadge', sec.underAttack ? 'UNDER ATTACK' : sec.isSecured ? 'PERIMETER ARMED' : 'DISARMED');
-    setText('ovStatusSub', sec.isSecured ? 'Sub-12ms H2 + Raw TLS gateway interception active across server.' : 'Click ARM ALL 34 SHIELDS to protect channels, roles, and members.');
+    setText('ovStatusSub', sec.isSecured ? 'Single-Hit Killshot active — H2 + 12ms Raw TLS hedge across 34 shields (safe onboarding, no-ban timeout).' : 'Click ARM ALL 34 SHIELDS to protect channels, roles, and members.');
     setText('ovHierarchyStatus', g.hierarchy?.meetsTop3 ? 'TOP-3 OK' : `POS ${g.hierarchy?.botPos ?? 0}/${g.hierarchy?.maxPos ?? 0}`);
     setText('ov2faPill', sec.twoFactorVerified ? `2FA (${sec.twoFactorEmailMasked || 'LOCKED'})` : 'NO 2FA BOUND');
 

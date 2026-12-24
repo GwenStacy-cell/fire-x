@@ -237,7 +237,7 @@ function buildTransportSection(d) {
     {
       type: 10,
       content:
-        `### **I. 12-Socket Raw TLS Fast-Lane Telemetry**\n` +
+        `### **I. 16 Raw TLS + 8 HTTP/2 Fast-Lane Telemetry**\n` +
         `> -# ${BULLET_EMOJI} **Lane State:** ${tls.initialized ? `${ON_EMOJI} **WARM & ARMED**` : `${OFF_EMOJI} **Initializing**`} \u2022 Target: \`${tls.target}\` (\`IPv4: ${tls.cachedIpv4 || 'resolving'}\`)\n` +
         `> -# ${BULLET_EMOJI} **Socket Capacity:** \`${tls.warmIdleSockets} idle / ${tls.totalSockets} open / ${tls.poolCapacity} target pool\` (\`TCP_NODELAY\` disabled Nagle buffering)\n` +
         `> -# ${BULLET_EMOJI} **Keep-Alive Heartbeat:** \`Every ${(tls.heartbeatMs / 1000).toFixed(0)}s\` (\`GET /api/v10/gateway\`) \u2022 DNS Refresh: \`${(tls.dnsRefreshMs / 1000).toFixed(0)}s\` \u2022 Timeout: \`${tls.requestTimeoutMs}ms\`\n` +
@@ -282,11 +282,11 @@ function buildWiretapSection(d) {
         `> -# ${BULLET_EMOJI} **Duplicate Audit Deduplicator:** \`${track.ring.handledAuditCount} / 3000\` handled entry IDs in RAM\n` +
         `> -# ${BULLET_EMOJI} **REST Audit Cooldowns (\`canFetchRestAudit\`):** \`${track.restCooldowns.activeForGuild} active\` in guild (\`${track.restCooldowns.minIntervalMs}ms\` per-action throttle under raid)\n` +
         `${ringLines}\n\n` +
-        `### **II. Single-Shot Raw Ban Combat & Burst Tracker**\n` +
+        `### **II. Single-Hit Killshot Combat & Burst Tracker**\n` +
         `> -# ${BULLET_EMOJI} **Attack Status:** ${track.attackState.underAttack ? `**UNDER ATTACK** (Primary Actor: ${attackActor})` : '`Standby / Perimeter Clean`'} (\`${track.attackState.totalActiveGuildAttacks} global guild locks\`)\n` +
         `> -# ${BULLET_EMOJI} **2-Second Burst Velocity:** \`${track.burstTracker.eventsInWindow} / ${track.burstTracker.threshold}\` destructive ops (\`GLOBAL_BURST_WINDOW_MS = ${track.burstTracker.windowMs}ms\`)\n` +
         `> -# ${BULLET_EMOJI} **RAM Condemned Attackers:** \`${track.condemned.inGuild}\` \u2022 **In-Flight Ban Locks:** \`${track.condemned.inFlightBans}\`\n` +
-        `> -# ${BULLET_EMOJI} **Single-Shot Raw Ban Record:** \`${c.successfulStrikes} hits / ${c.failedStrikes} fail\` (Avg: \`${c.hasLiveLatency ? c.avgLatency + 'ms' : 'Armed'}\`)\n` +
+        `> -# ${BULLET_EMOJI} **Single-Hit Killshot Record:** \`${c.successfulStrikes} hits / ${c.failedStrikes} fail\` (Avg: \`${c.hasLiveLatency ? c.avgLatency + 'ms' : 'Armed'}\`)\n` +
         `${strikeLines}\n\n` +
         `### **III. Architectural Explanations**\n` +
         `> -# ${BULLET_EMOJI} **\`raceFirstTruthy\` Wiretap:** Unlike \`Promise.race\`, if the 250ms ring timeout finishes with \`null\`, Athena waits for the in-flight REST audit fetch instead of dropping attribution.\n` +
@@ -450,7 +450,7 @@ export async function buildSectrackPayload(guild, client, activeView = 'overview
       { type: 14, divider: true },
       {
         type: 10,
-        content: `-# **Athena Prime Military-Grade Security Tracker \u2022 Single-Shot Direct Raw Ban Engine**`
+        content: `-# **Athena Prime Military-Grade Security Tracker \u2022 Single-Hit Killshot Engine**`
       }
     ]
   };
@@ -514,7 +514,7 @@ export const commands = [
         required: false,
         choices: [
           { name: 'All Trackers + Explanations (Overview)', value: 'overview' },
-          { name: '12-Socket Raw TLS & X-RateLimit Buckets', value: 'transport' },
+          { name: '16 Raw TLS + 8 HTTP/2 & X-RateLimit Buckets', value: 'transport' },
           { name: '0ms Audit Ring, Combat & Burst Tracker', value: 'wiretap' },
           { name: 'O(1) Whitelist, BotAdd & Inviter Cascade', value: 'auth' },
           { name: 'RAM Snapshots, Self-Creates & Restoration', value: 'recovery' },

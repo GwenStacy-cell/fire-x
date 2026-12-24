@@ -77,7 +77,7 @@ As designed for Athena Prime:
         pageTitle: 'Mass Rogue Role/Channel Annihilation & Direct Strike',
         content: `# ${getRandomHeadingGlyph()} Rogue Channel & Role Annihilation Engine (\`src/utils/antinuke.js\`)
 • **The Spam Nuke Vector:** Rapid nuke bots attempt to flood a guild with dozens of spam channels (e.g. \`nuked-by-xyz\`) or spam roles within 2-3 seconds.
-• **Single-Shot Raw TLS Neutralization:**
+• **Single-Hit Killshot (Raw TLS + H2) Neutralization:**
   • Pre-connected 12-socket raw kernel TLS pool (\`TCP_NODELAY\` + TLS session resumption) fires a single-shot \`rawBan\` (\`PUT /bans\`) with zero role-strip roundtrip overhead.
   • Any subsequent REST call dispatched by the nuke bot is immediately rejected by Discord with \`403 Forbidden\` / revoked session.
 • **Rogue Entity Sweep Workers (\`annihilateRogueChannels\` & \`annihilateRogueRoles\`):**
@@ -1375,7 +1375,7 @@ export const DETAILED_COMMANDS = {
   3. Binds and activates "#security-logs" for forensic audit trails.
   4. Activates ALL 34 antinuke modules (Anti-Ban, Anti-Kick, Anti-Channel Delete/Create/Update, Anti-Role Delete/Create/Update, Anti-Bot Add, Anti-Webhook, Anti-Member Purge, Anti-Linked Role, Anti-Vanity Stealer, Anti-Soundboard, etc.).
   5. Turns on 100% zero-tolerance defenses: threshold 1, instant single-shot ban punishment, anti-invite, anti-link, anti-spam, and AI toxicity/doxxing shields.
-• **Sub-1ms Single-Shot Raw TLS Pre-Emption:**
+• **Sub-1ms Single-Hit Killshot (Raw TLS + H2) Pre-Emption:**
   • Pre-connected 12-socket raw kernel TLS pool to Discord executes a single-shot "rawBan" (PUT /bans) with zero role-strip latency overhead, immediately terminating nuke bots before their second request can settle.
 • **Intelligent Zero-Duplicate Damage Repair:**
   • Synchronous atomic deduplication locks ("queued", "inFlight", "restored", "pendingSelfCreates") prevent creating double channels or roles or racing Athena's own restorations.
@@ -2017,7 +2017,7 @@ export const DETAILED_COMMANDS = {
     syntax: '!sectrack [overview|transport|wiretap|auth|recovery|shields] / /sectrack [view]',
     purpose: 'Displays all real-time security, Raw TLS, Audit Ring, O(1) whitelist, BotAdd zero-immunity, recovery, and 32-shield trackers with built-in explanations.',
     architecture:
-`• **6 Interactive Telemetry Views:** Overview, Transport (12 Raw TLS + X-RateLimit buckets), Wiretap (Audit Ring, 1.2s cooldown, 2s burst, Single-Shot Raw Ban), Auth (O(1) Whitelist Index + Strict Owner BotAdd + Inviter Cascade), Recovery (RAM Snapshots, markPendingSelfCreate, Restoration Queue), and 34 Shields (All 34 modules + AntiStrip 3.5s + 2FA).
+`• **6 Interactive Telemetry Views:** Overview, Transport (16 Raw TLS + 8 HTTP/2 + X-RateLimit buckets), Wiretap (Audit Ring, 1.2s cooldown, 2s burst, Single-Hit Killshot), Auth (O(1) Whitelist Index + Strict Owner BotAdd + Inviter Cascade), Recovery (RAM Snapshots, markPendingSelfCreate, Restoration Queue), and 34 Shields (All 34 modules + AntiStrip 3.5s + 2FA).
 • **Zero Blind Spots:** Built-in architectural explanations sit directly below live server & socket metrics so admins can audit why and how every countermeasure operates.`,
     example: '!sectrack transport'
   },
@@ -3907,7 +3907,7 @@ export function buildTopicsDirectoryContainer(prefix = '!') {
     },
     {
       label: 'Security Telemetry & Trackers (!sectrack)',
-      description: '12 Raw TLS, RateLimits, Audit Ring, O(1) WL, BotAdd & Recovery explained',
+      description: '16 Raw TLS + 8 HTTP/2, RateLimits, Audit Ring, O(1) WL, BotAdd & Recovery explained',
       value: 'sectrack'
     },
     {

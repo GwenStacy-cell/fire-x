@@ -16,6 +16,18 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '24 December 2026',
+    version: 'v4.1.51',
+    author: 'Dev Prince',
+    headline: 'Single-Hit Killshot UI Branding & 16 Raw TLS + 8 HTTP/2 Transport Sync',
+    summary: 'Updated all Discord security UIs, !sectrack, !simnuke, !help/!about, explainer panels, AI knowledge base, and the WebLogin dashboard to clearly highlight the Single-Hit Killshot engine, 16 Raw TLS + 8 HTTP/2 + 128 Undici transport pool, safe-role onboarding, and non-banning timeout guard.',
+    whatsNew: [
+      '**Single-Hit Killshot Across All UIs (`security.js`, `sectrack.js`, `utility.js`, `liveOpsMonitor.js`, `explainerRegistry.js`, `botGuideKnowledge.js`, `web/index.html`, `web/js/app.js`)**: Standardized strike-engine labels to **Single-Hit Killshot** and replaced remaining stale `12-Socket Raw TLS` text with **16 Raw TLS + 8 HTTP/2** (plus 12ms warm TLS micro-hedge, safe onboarding, and no-ban timeout notes).'
+    ],
+    improvements: [],
+    fixes: []
+  },
+  {
+    date: '24 December 2026',
     version: 'v4.1.50',
     author: 'Dev Prince',
     headline: 'Safe-Role Onboarding Support, Non-Banning Timeout Guard & Full WL/Extra-Owner Respect',

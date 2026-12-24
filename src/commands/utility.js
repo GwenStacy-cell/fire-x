@@ -897,9 +897,9 @@ export const commands = [
                     `> ${BULLET_EMOJI} **Related Dashboards:** \`${prefix}sectrack\`, \`${prefix}liveops combat\`\n\n` +
                     `> -# **__Single-Strike Combat Architecture:__**\n` +
                     `> ${BULLET_EMOJI} **Zero-Day Bot Eviction (<1ms):** Strict Owner/BotOwner-only unwhitelisted BotAdd; owner-added unwhitelisted bots retain zero immunity across all 34 shields.\n` +
-                    `> ${BULLET_EMOJI} **Sub-12ms Single-Shot Raw Ban:** Fires one direct \`PUT /bans\` payload over 12 pre-connected Raw TLS sockets with zero role-strip roundtrip overhead.\n` +
+                    `> ${BULLET_EMOJI} **Sub-12ms Single-Hit Killshot:** Fires one direct \`PUT /bans\` payload over 12 pre-connected Raw TLS sockets with zero role-strip roundtrip overhead.\n` +
                     `> ${BULLET_EMOJI} **Second Strike Annihilation:** Discord acknowledges ban in milliseconds; attacker's second destructive request is rejected with \`403 Forbidden\`.\n` +
-                    `> ${BULLET_EMOJI} **High-Velocity Socket Pool:** 12 Raw TLS \`TCP_NODELAY\` sockets + 128 Undici keep-alive connections + live \`X-RateLimit\` bucket sharing.\n` +
+                    `> ${BULLET_EMOJI} **High-Velocity Socket Pool:** 16 Raw TLS + 8 HTTP/2 \`TCP_NODELAY\` sockets + 128 Undici keep-alive connections + live \`X-RateLimit\` bucket sharing.\n` +
                     `> ${BULLET_EMOJI} **Intelligent Restoration Queue:** Restores deleted channels, roles, and permissions from RAM snapshots while yielding bandwidth to active strikes.`;
               } else if (targetCmd.name === "about" || targetCmd.name === "aboutathena" || targetCmd.name === "botabout" || targetCmd.name === "whoisathena") {
                   descContent = `Learn about Athena Prime and its military-grade security & anti-nuke architecture.\n\n` +
@@ -910,7 +910,7 @@ export const commands = [
                     `> ${BULLET_EMOJI} **Slash Command:** \`/about\`\n\n` +
                     `> -# **__Core Architectural Highlights:__**\n` +
                     `> ${BULLET_EMOJI} **Military-Grade Anti-Nuke:** Zero-Day bot eviction (<1ms), single-shot sub-12ms direct raw ban, 34 antinuke shields, and zero Discord native emoji compliance.\n` +
-                    `> ${BULLET_EMOJI} **High-Velocity Infrastructure:** 12 Raw TLS + 128 Undici persistent sockets, IPv4-first DNS resolution, and raw TCP WebSocket packet wiretaps.\n` +
+                    `> ${BULLET_EMOJI} **High-Velocity Infrastructure:** 16 Raw TLS + 8 HTTP/2 + 128 Undici persistent sockets, IPv4-first DNS resolution, and raw TCP WebSocket packet wiretaps.\n` +
                     `> ${BULLET_EMOJI} **Enterprise Profile:** Real-time cluster scope, node runtime, latency telemetry, and developer credentials.`;
               } else if (targetCmd.name === "botstats" || targetCmd.name === "botinfo" || targetCmd.name === "bi" || targetCmd.name === "binfo") {
                   descContent = `Athena Prime System Intelligence, Statistics & Military-Grade Security Profile.\n\n` +
@@ -921,7 +921,7 @@ export const commands = [
                     `> ${BULLET_EMOJI} **Slash Command:** \`/botstats\`\n\n` +
                     `> -# **__Live Telemetry Metrics:__**\n` +
                     `> ${BULLET_EMOJI} **Identity & Architecture:** Host runtime, gateway ping, active servers, total users, and loaded commands.\n` +
-                    `> ${BULLET_EMOJI} **Military-Grade Security:** 34 antinuke shields, <1ms zero-day bot eviction, sub-12ms single-shot raw ban, 12 Raw TLS + 128 Undici pool, and RAM snapshots.\n` +
+                    `> ${BULLET_EMOJI} **Military-Grade Security:** 34 antinuke shields, <1ms zero-day bot eviction, sub-12ms Single-Hit Killshot, 16 Raw TLS + 8 HTTP/2 + 128 Undici pool, and RAM snapshots.\n` +
                     `> ${BULLET_EMOJI} **System Footprint:** V8 heap consumption, host RAM, CPU topology, codebase line metrics, and emoji counts.`;
               } else if (targetCmd.name === "liveops" || targetCmd.name === "livemonitor" || targetCmd.name === "telemetry" || targetCmd.name === "sysmon" || targetCmd.name === "matrixmon" || targetCmd.name === "perfmon" || targetCmd.name === "mon") {
                   descContent = `Real-Time LiveOps Telemetry Matrix - Real-time system monitoring, execution speeds, antinuke telemetry, and background daemons.\n\n` +
@@ -933,7 +933,7 @@ export const commands = [
                     `> ${BULLET_EMOJI} **Direct View Jump:** \`${prefix}liveops speed\`, \`${prefix}liveops antinuke\`, \`${prefix}liveops combat\`, \`${prefix}liveops voice\`, \`${prefix}liveops daemons\`\n\n` +
                     `> -# **__Live Telemetry Subsystems:__**\n` +
                     `> ${BULLET_EMOJI} **Master Overview:** Realtime memory heap, RSS, external buffers, CPU user/system clock, Node.js event loop lag, SQLite WAL cache status, WebSocket heartbeat, and live REST HTTPS roundtrip ping.\n` +
-                    `> ${BULLET_EMOJI} **Combat & Strike Telemetry:** Single-strike timeline breakdown, 0ms wiretap, sub-12ms single-shot raw ban, 12 Raw TLS + 128 Undici pool, and RAM condemned actors.\n` +
+                    `> ${BULLET_EMOJI} **Combat & Strike Telemetry:** Single-strike timeline breakdown, 0ms wiretap, sub-12ms Single-Hit Killshot, 16 Raw TLS + 8 HTTP/2 + 128 Undici pool, and RAM condemned actors.\n` +
                     `> ${BULLET_EMOJI} **Speed & Latencies:** Sub-10ms execution benchmarks for raw ban, channel lock, timeout, DB read/write, and audit log polling.\n` +
                     `> ${BULLET_EMOJI} **Antinuke & Heuristics:** All 34 shields, burst tracker, zero-trust enforcement velocity, and hostile elimination stats.\n` +
                     `> ${BULLET_EMOJI} **Voice Telemetry:** Active voice connections, audio pipeline latency, soundboard buffers, and channel sweepers.\n` +
@@ -1959,9 +1959,9 @@ export const commands = [
             `> ${BULLET_EMOJI} **Related Dashboards:** \`${prefix}sectrack\`, \`${prefix}liveops combat\`\n\n` +
             `> -# **__Single-Strike Combat Architecture:__**\n` +
             `> ${BULLET_EMOJI} **Zero-Day Bot Eviction (<1ms):** Strict Owner/BotOwner-only unwhitelisted BotAdd; owner-added unwhitelisted bots retain zero immunity across all 34 shields.\n` +
-            `> ${BULLET_EMOJI} **Sub-12ms Single-Shot Raw Ban:** Fires one direct \`PUT /bans\` payload over 12 pre-connected Raw TLS sockets with zero role-strip roundtrip overhead.\n` +
+            `> ${BULLET_EMOJI} **Sub-12ms Single-Hit Killshot:** Fires one direct \`PUT /bans\` payload over 12 pre-connected Raw TLS sockets with zero role-strip roundtrip overhead.\n` +
             `> ${BULLET_EMOJI} **Second Strike Annihilation:** Discord acknowledges ban in milliseconds; attacker's second destructive request is rejected with \`403 Forbidden\`.\n` +
-            `> ${BULLET_EMOJI} **High-Velocity Socket Pool:** 12 Raw TLS \`TCP_NODELAY\` sockets + 128 Undici keep-alive connections + live \`X-RateLimit\` bucket sharing.\n` +
+            `> ${BULLET_EMOJI} **High-Velocity Socket Pool:** 16 Raw TLS + 8 HTTP/2 \`TCP_NODELAY\` sockets + 128 Undici keep-alive connections + live \`X-RateLimit\` bucket sharing.\n` +
             `> ${BULLET_EMOJI} **Intelligent Restoration Queue:** Restores deleted channels, roles, and permissions from RAM snapshots while yielding bandwidth to active strikes.`;
         } else if (targetCmd.name === "about" || targetCmd.name === "aboutathena" || targetCmd.name === "botabout" || targetCmd.name === "whoisathena") {
           descContent = `Learn about Athena Prime and its military-grade security & anti-nuke architecture.\n\n` +
@@ -1972,7 +1972,7 @@ export const commands = [
             `> ${BULLET_EMOJI} **Slash Command:** \`/about\`\n\n` +
             `> -# **__Core Architectural Highlights:__**\n` +
             `> ${BULLET_EMOJI} **Military-Grade Anti-Nuke:** Zero-Day bot eviction (<1ms), single-shot sub-12ms direct raw ban, 34 antinuke shields, and zero Discord native emoji compliance.\n` +
-            `> ${BULLET_EMOJI} **High-Velocity Infrastructure:** 12 Raw TLS + 128 Undici persistent sockets, IPv4-first DNS resolution, and raw TCP WebSocket packet wiretaps.\n` +
+            `> ${BULLET_EMOJI} **High-Velocity Infrastructure:** 16 Raw TLS + 8 HTTP/2 + 128 Undici persistent sockets, IPv4-first DNS resolution, and raw TCP WebSocket packet wiretaps.\n` +
             `> ${BULLET_EMOJI} **Enterprise Profile:** Real-time cluster scope, node runtime, latency telemetry, and developer credentials.`;
         } else if (targetCmd.name === "botstats" || targetCmd.name === "botinfo" || targetCmd.name === "bi" || targetCmd.name === "binfo") {
           descContent = `Athena Prime System Intelligence, Statistics & Military-Grade Security Profile.\n\n` +
@@ -1983,7 +1983,7 @@ export const commands = [
             `> ${BULLET_EMOJI} **Slash Command:** \`/botstats\`\n\n` +
             `> -# **__Live Telemetry Metrics:__**\n` +
             `> ${BULLET_EMOJI} **Identity & Architecture:** Host runtime, gateway ping, active servers, total users, and loaded commands.\n` +
-            `> ${BULLET_EMOJI} **Military-Grade Security:** 34 antinuke shields, <1ms zero-day bot eviction, sub-12ms single-shot raw ban, 12 Raw TLS + 128 Undici pool, and RAM snapshots.\n` +
+            `> ${BULLET_EMOJI} **Military-Grade Security:** 34 antinuke shields, <1ms zero-day bot eviction, sub-12ms Single-Hit Killshot, 16 Raw TLS + 8 HTTP/2 + 128 Undici pool, and RAM snapshots.\n` +
             `> ${BULLET_EMOJI} **System Footprint:** V8 heap consumption, host RAM, CPU topology, codebase line metrics, and emoji counts.`;
         } else if (targetCmd.name === "liveops" || targetCmd.name === "livemonitor" || targetCmd.name === "telemetry" || targetCmd.name === "sysmon" || targetCmd.name === "matrixmon" || targetCmd.name === "perfmon" || targetCmd.name === "mon") {
           descContent = `Real-Time LiveOps Telemetry Matrix - Real-time system monitoring, execution speeds, antinuke telemetry, and background daemons.\n\n` +
@@ -1995,7 +1995,7 @@ export const commands = [
             `> ${BULLET_EMOJI} **Direct View Jump:** \`${prefix}liveops speed\`, \`${prefix}liveops antinuke\`, \`${prefix}liveops combat\`, \`${prefix}liveops voice\`, \`${prefix}liveops daemons\`\n\n` +
             `> -# **__Live Telemetry Subsystems:__**\n` +
             `> ${BULLET_EMOJI} **Master Overview:** Realtime memory heap, RSS, external buffers, CPU user/system clock, Node.js event loop lag, SQLite WAL cache status, WebSocket heartbeat, and live REST HTTPS roundtrip ping.\n` +
-            `> ${BULLET_EMOJI} **Combat & Strike Telemetry:** Single-strike timeline breakdown, 0ms wiretap, sub-12ms single-shot raw ban, 12 Raw TLS + 128 Undici pool, and RAM condemned actors.\n` +
+            `> ${BULLET_EMOJI} **Combat & Strike Telemetry:** Single-strike timeline breakdown, 0ms wiretap, sub-12ms Single-Hit Killshot, 16 Raw TLS + 8 HTTP/2 + 128 Undici pool, and RAM condemned actors.\n` +
             `> ${BULLET_EMOJI} **Speed & Latencies:** Sub-10ms execution benchmarks for raw ban, channel lock, timeout, DB read/write, and audit log polling.\n` +
             `> ${BULLET_EMOJI} **Antinuke & Heuristics:** All 34 shields, burst tracker, zero-trust enforcement velocity, and hostile elimination stats.\n` +
             `> ${BULLET_EMOJI} **Voice Telemetry:** Active voice connections, audio pipeline latency, soundboard buffers, and channel sweepers.\n` +

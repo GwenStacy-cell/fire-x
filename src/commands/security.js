@@ -5835,7 +5835,7 @@ export async function getAntinukeArchitecturePanel(guild) {
         type: 10,
         content:
           "# ANTINUKE EXPLOIT DEFENSE ARCHITECTURE\n" +
-          "-# **Autonomous Zero-Day Exploit Mitigation, Single-Shot Raw Ban & Self-Healing Matrix**"
+          "-# **Autonomous Zero-Day Exploit Mitigation, Single-Hit Killshot & Self-Healing Matrix**"
       },
       { type: 14, divider: true },
       {
@@ -5857,7 +5857,7 @@ export async function getAntinukeArchitecturePanel(guild) {
         content: '# ' + getRandomHeadingGlyph() + " **3. Mass Rogue Role & Channel Annihilation (`antinuke.js` & `roleCreate.js`)**\n" +
           "-# " + BULLET_EMOJI + " **Flood Interceptor:** In-flight gateway interceptor vaporizes newly arriving spam channels/roles in sub-5ms during active attacks.\n" +
           "-# " + BULLET_EMOJI + " **Parallel Sweep Workers:** Parallel batch deletions (10 concurrent requests per batch over pre-warmed Raw TLS & Undici sockets) eliminate spam entities created in the last 60s.\n" +
-          "-# " + BULLET_EMOJI + " **Single-Shot Raw Ban Pre-Emption:** Dispatches a direct `PUT /bans` frame over warm TCP_NODELAY TLS sockets with zero role-strip delay, forcing Discord to reject request #2 with `403 Forbidden`."
+          "-# " + BULLET_EMOJI + " **Single-Hit Killshot Pre-Emption:** Dispatches a direct `PUT /bans` frame over warm TCP_NODELAY TLS sockets with zero role-strip delay, forcing Discord to reject request #2 with `403 Forbidden`."
       },
       { type: 14, divider: true },
       {
@@ -6503,7 +6503,7 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
             components: [
               {
                 type: 10,
-                content: `# ${getRandomHeadingGlyph()} Athena Prime Defense Matrix Online | <a:03_tick_circle:1565665642084827206>\n-# **Server Security & Antinuke:** \`100% Bulletproof Active\`\n-# **Enforcement Mode:** \`Instant Single-Shot Raw Ban (Threshold 1)\`\n-# **Monitored Vectors:** \`All ${ANTINUKE_ALL_KEYS.length} Antinuke Modules + AI Toxicity/Doxxing Shield\``
+                content: `# ${getRandomHeadingGlyph()} Athena Prime Defense Matrix Online | <a:03_tick_circle:1565665642084827206>\n-# **Server Security & Antinuke:** \`100% Bulletproof Active\`\n-# **Enforcement Mode:** \`Instant Single-Hit Killshot (Threshold 1)\`\n-# **Monitored Vectors:** \`All ${ANTINUKE_ALL_KEYS.length} Antinuke Modules + AI Toxicity/Doxxing Shield\``
               }
             ]
           }
@@ -8122,7 +8122,7 @@ export async function handleSimNukeCommand(guild, moderator) {
                      `> -# <a:uptime:1552608831060844575> **Execution Mode:** Real Internal Micro-Benchmark (Non-Destructive)\n` +
                      `> -# ${BULLET_EMOJI} **Warm Raw TLS Ban Sockets:** \`${tlsStats.warmIdleSockets}/${tlsStats.poolCapacity || tlsStats.totalSockets}\` pre-connected (\`${tlsStats.cachedIpv4 || 'resolving'}\`)\n` +
                      `> -# ${BULLET_EMOJI} **Measured Strike Network RTT:** ${networkLine}\n` +
-                     `> -# ${BULLET_EMOJI} **Strike Mode:** \`Single-Shot Direct Raw Ban\` (zero role-strip latency)\n\n` +
+                     `> -# ${BULLET_EMOJI} **Strike Mode:** \`Single-Hit Killshot (rawBan)\` (zero role-strip latency)\n\n` +
                      `### Measured Hot-Path Benchmarks (${ANTINUKE_ALL_KEYS.length} Modules)\n` +
                      `> **1. Bitmask Escalation Scan (\`O(1)\`)** | <a:03_tick_circle:1565665642084827206>\n` +
                      `> -# Evaluated in \`${bitmaskMs}ms\` • Checks 16 dangerous flags (Admin, Threads, Timeout, Expressions)\n\n` +
@@ -8227,7 +8227,7 @@ export async function getSecurityMatrixHub(guild, moderator) {
     .setCustomId('sec_matrix_module_select')
     .setPlaceholder('Select a Defense Vector to Configure...')
     .addOptions([
-      { label: 'Anti-Nuke Single-Shot Raw Ban Engine', description: isAntiNukeArmed ? 'Status: ARMED (34 Shields)' : 'Status: DISARMED', value: 'mod_antinuke' },
+      { label: 'Anti-Nuke Single-Hit Killshot Engine', description: isAntiNukeArmed ? 'Status: ARMED (34 Shields)' : 'Status: DISARMED', value: 'mod_antinuke' },
       { label: 'Honeypot Raider Trap Sentry', description: isHoneypotArmed ? `Status: ACTIVE (${hp.punishment.toUpperCase()} · ${hp.triggersCount} hits)` : 'Status: DISARMED', value: 'mod_honeypot' },
       { label: 'Anti-GhostPing In-Channel Sentry', description: isGhostPingArmed ? 'Status: ARMED' : 'Status: DISABLED', value: 'mod_ghostping' },
       { label: 'Quarantine Vault & Containment', description: `Subjects in containment: ${qCount}`, value: 'mod_quarantine' },

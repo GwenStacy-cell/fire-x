@@ -922,7 +922,7 @@ export async function buildLiveOpsPanel(guild, client, activeView = 'overview') 
       content:
         `### **I. Hostile Elimination & Interception Architecture**\n` +
         `> -# ${BULLET_EMOJI} **Interception Engine:** \`DirectStrike (0ms WebSocket Audit Ring Buffer)\`\n` +
-        `> -# ${BULLET_EMOJI} **Elimination Speed:** \`Sub-1ms Single-Shot Direct Raw Ban (Zero Role-Strip Delay)\`\n` +
+        `> -# ${BULLET_EMOJI} **Elimination Speed:** \`Sub-12ms Single-Hit Killshot (H2 + 12ms Raw TLS Hedge, Zero Role-Strip Delay)\`\n` +
         `> -# ${BULLET_EMOJI} **Zero-Immunity Owners Bot Policy:** Unwhitelisted bots banned immediately on 1st strike\n` +
         `> -# ${BULLET_EMOJI} **Audit Ring Buffer:** \`${data.security.ring.size} / ${data.security.ring.maxCapacity} entries\` (TTL: \`${data.security.ring.ttlMs / 1000}s\` \u00b7 \`${data.security.ring.resolversActive} resolvers\`)\n` +
         `> -# ${BULLET_EMOJI} **RAM Snapshots:** \`${data.security.snapshots.channelsCount} ch\` \u00b7 \`${data.security.snapshots.rolesCount} roles\` \u00b7 **Queue:** \`${data.security.snapshots.restorationsQueued} queued\` (\`${data.security.snapshots.deletedItemsCached} deleted cached\`)\n` +
