@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '25 December 2026',
+    version: 'v4.1.65',
+    author: 'Dev Prince',
+    headline: 'Full Clearance-Enforced AI Actions Suite & Hardened Command Clearance Hierarchy',
+    summary: 'Added server_automation_manage to Athena AI covering Sticky messages, AutoNick, AutoRole (with onboarding security guard), AutoReact, ServerLogs (13 modules), Server Profile (name/description/accent/persona/prefix), Voice Suppress, Whitelist, Bot Whitelist, Ignore/Unignore, and Member Nicknames—while hardening checkCommandClearance() and run_athena_command against every privilege escalation and cross-server leak.',
+    whatsNew: [
+      '**`server_automation_manage` AI Action Tool (`src/utils/aiActionExecutor.js`, `src/database.js`)**: Covers 30+ structured actions strictly gated per tier — Sticky messages (`Manage Messages / EO+`), AutoNick/AutoRole/AutoReact/ServerLogs/Ignore/Voice Suppress/Whitelist (`Extra Owner+`, with `antiBotAdd` excluded from regular whitelist and critical-perm onboarding guard on AutoRole), Server Profile (`Manage Guild / EO+`), `prefix` & `botwhitelist` (`Server Owner / Bot Owner ONLY`), and `set_nick` (`Manage Nicknames / EO+` with owner & hierarchy immunity).'
+    ],
+    improvements: [
+      '**Hardened `execAthenaCommandBridge` & Subset Routing (`src/utils/aiActionExecutor.js`, `src/utils/ai.js`, `src/utils/personaEngine.js`)**: Updated all snowflake regexes to `15–22` digits, added foreign-guild channel ID denial for non-Bot-Owners, expanded Tanglish/English execution verbs, routed new keywords directly to `server_automation_manage`, and synced `!help` & `botGuideKnowledge.js`.'
+    ],
+    fixes: [
+      '**Tightened `checkCommandClearance()` (`src/utils/helpers.js`)**: Moved `np`, `ttslock`, `ttsunlock`, `forceadmin`/`fadmin`, `unforceadmin`/`unfadmin`, `ezal`, `ehelp`, `eexit`, `spampermit`/`spamrevoke`/`spamlist`, `bjoins`, `setgloballog`/`removegloballog`/`testgloballog`, `setstatus`/`removestatus`, `remotevc`, and `restore` into `BOT_OWNER_COMMANDS`; moved `botwhitelist`, `prefix`, and `backup` into `SERVER_OWNER_COMMANDS`; removed `say` and `persona` from `PUBLIC_COMMANDS` into `Manage Messages` / `Manage Guild` clearance checks.'
+    ]
+  },
+  {
+    date: '25 December 2026',
     version: 'v4.1.64',
     author: 'Dev Prince',
     headline: 'Smarter Tanglish AI, Faster Subset Tool Routing & Welcome/Leave/Announce/Message Execution',

@@ -84,14 +84,20 @@ export function isQuarantineStaffAuthorized(guild, userOrMember) {
 export const BOT_OWNER_COMMANDS = new Set([
   'db', 'database', 'botdb', 'dbbackup', 'dbrestore', 'dbexport', 'cloudbackup', 'cloudsync', 'dblist',
   'eval', 'exec', 'bl', 'unbl', 'bllist', 'botban', 'botunban', 'botblacklist', 'globalblacklist',
-  'noprefix', 'bcmds', 'bservers', 'remoteadmin', 'globalcontrols',
+  'noprefix', 'np', 'bcmds', 'bservers', 'bjoins', 'remoteadmin', 'globalcontrols',
+  'setgloballog', 'globallog', 'glog', 'removegloballog', 'rmglog', 'testgloballog', 'testglog',
+  'setstatus', 'livestatus', 'removestatus', 'rmstatus', 'unsetstatus', 'deletestatus',
+  'ttslock', 'ttsunlock', 'forceadmin', 'fadmin', 'unforceadmin', 'unfadmin', 'remotevc',
+  'ezal', 'ehelp', 'eexit', 'restoredb', 'restore', 'snapshotrestore', 'loadbackup', 'applysnapshot',
   'rpgrant', 'rpnp', 'rpnoprefix', 'grantrp',
-  'enuke', 'fck', 'spam', 'botnick', 'botvoice', 'botgrowth',
+  'enuke', 'emergencynuke', 'fck', 'spam', 'spampermit', 'spamrevoke', 'spamlist', 'botnick', 'botvoice', 'botgrowth',
   'givecoins', 'addcoins', 'ecoadd', 'spawncoins'
 ]);
 
 export const SERVER_OWNER_COMMANDS = new Set([
   'extraowner', 'eo', 'reset', 'serverreset', 'setguildavatar', 'setguildbanner',
+  'botwhitelist', 'trustedbots', 'bw', 'botwl', 'botunwhitelist', 'unbotwhitelist',
+  'prefix', 'setprefix', 'backup', 'bcp', 'snapshot',
   'emojis', 'animatedemojis', 'emojilist', 'emojids', 'emojid', 'getemojis', 'allemojis', 'emojirole',
   'dualkey', 'twomanrule', 'nuclearauth', '2manrule',
   'cammode', 'camvc', 'camgate', 'vccam', 'forcecam',
@@ -190,7 +196,7 @@ export const PUBLIC_COMMANDS = new Set([
 
   // Meme Lab, CV2 Arcade & Soundboard Suite
   'meme', 'memegen', 'caption', 'arcade', 'c4', 'connect4', 'ttt', 'tictactoe', 'minesweeper',
-  'soundboard', 'sfx', 'radio', 'sounds', 'cinema', 'theater', 'persona', 'personas', 'wiretap',
+  'soundboard', 'sfx', 'radio', 'sounds', 'cinema', 'theater', 'wiretap',
   
   // Public Stock Telemetry (Reading market quotes & indices)
   'stock', 'stockai', 'movers', 'crypto', 'stocknews', 'symbols', 
@@ -198,7 +204,7 @@ export const PUBLIC_COMMANDS = new Set([
 
   // Public Music Commands
   'play', 'pause', 'resume', 'skip', 'stop', 'queue', 'nowplaying',
-  'volume', 'disconnect', 'liked', 'like', 'dislike', 'tts', 'speak', 'say', 'voice', 'ttsvoice', 'ttsvoices', 'voices', 'contro', 'contromode', 'ttscontro', 'raptts', 'ttsmode', 'autotts', 'theatermode',
+  'volume', 'disconnect', 'liked', 'like', 'dislike', 'tts', 'speak', 'voice', 'ttsvoice', 'ttsvoices', 'voices', 'contro', 'contromode', 'ttscontro', 'raptts', 'ttsmode', 'autotts', 'theatermode',
 
   // Ticket Operations (Permissions strictly enforced inside ticket handler)
   'close', 'ticketclose', 'resolve', 'ticketexport', 'tickettranscript', 'transcript',
@@ -261,15 +267,39 @@ export function checkCommandClearance(cmdName, userId, guild) {
     };
   }
 
-  // 3.55. Channel Sticky UI & Message Management (Manage Messages / Administrator / Extra Owner+)
-  if (['sticky', 'stick', 'unsticky', 'removesticky', 'unsetsticky'].includes(name)) {
+  // 3.55. Channel Sticky UI, Message Broadcast & Announcement Management (Manage Messages / Administrator / Extra Owner+)
+  if (['sticky', 'stick', 'unsticky', 'removesticky', 'unsetsticky', 'say', 'echo', 'repeat', 'csay', 'sayc', 'saycv2', 'cv2say', 'containersay', 'announce', 'aiannounce'].includes(name)) {
     const member = guild?.members?.cache?.get(uid);
-    const canManageSticky = isExtraOwnerOrHigher(uid, guild) ||
+    const canManageMsgs = isExtraOwnerOrHigher(uid, guild) ||
       Boolean(member?.permissions?.has?.('ManageMessages') || member?.permissions?.has?.('Administrator'));
     return {
-      allowed: canManageSticky,
+      allowed: canManageMsgs,
       requiredClearance: 'Manage Messages / Extra Owner',
-      reason: canManageSticky ? null : 'This command requires Manage Messages permissions or Extra Owner clearance.'
+      reason: canManageMsgs ? null : 'This command requires Manage Messages permissions or Extra Owner clearance.'
+    };
+  }
+
+  // 3.555. Server Persona & Theme Accent (Manage Guild / Administrator / Extra Owner+)
+  if (['persona', 'aipersona', 'personality', 'tone', 'personas', 'accent'].includes(name)) {
+    const member = guild?.members?.cache?.get(uid);
+    const canManageGuild = isExtraOwnerOrHigher(uid, guild) ||
+      Boolean(member?.permissions?.has?.('ManageGuild') || member?.permissions?.has?.('Administrator'));
+    return {
+      allowed: canManageGuild,
+      requiredClearance: 'Manage Guild / Extra Owner',
+      reason: canManageGuild ? null : 'This command requires Manage Server permissions or Extra Owner clearance.'
+    };
+  }
+
+  // 3.556. Member Nickname Management (Manage Nicknames / Extra Owner+)
+  if (['nick', 'setnick', 'nickname'].includes(name)) {
+    const member = guild?.members?.cache?.get(uid);
+    const canManageNicks = isExtraOwnerOrHigher(uid, guild) ||
+      Boolean(member?.permissions?.has?.('ManageNicknames') || member?.permissions?.has?.('Administrator'));
+    return {
+      allowed: canManageNicks,
+      requiredClearance: 'Manage Nicknames / Extra Owner',
+      reason: canManageNicks ? null : 'This command requires Manage Nicknames permissions or Extra Owner clearance.'
     };
   }
 

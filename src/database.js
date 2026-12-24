@@ -17,7 +17,7 @@ const SNAPSHOTS_FILE = path.join(DB_DIR, 'snapshots.json');
 const BACKUPS_DIR = path.join(DB_DIR, 'backups');
 
 const COLD_SNAPSHOT_KEYS = ['serverSnapshots', 'infraSnapshots', 'backups', 'timeMachineSnapshots'];
-const ALL_SERVER_LOG_MODULES = [
+export const ALL_SERVER_LOG_MODULES = [
   'bans', 'kicks', 'leaves', 'joins', 'msgDeletes', 'msgEdits',
   'channels', 'roles', 'voice', 'server', 'emojis', 'webhooks', 'invites'
 ];

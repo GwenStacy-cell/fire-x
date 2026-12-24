@@ -1358,6 +1358,8 @@ export async function generateAthenaGuideResponse(userQuestion, { guild, user, m
     '  • Requires `Manage Messages` permission (or Extra Owner+).',
     '- When asked how to send pure text in a borderless CV2 container (`!csay`, container say):',
     '  • Use `' + prefix + 'csay [#channel | id] <message>` (aliases: `' + prefix + 'sayc`, `' + prefix + 'saycv2`, `' + prefix + 'cv2say`, `' + prefix + 'containersay`) or `/csay`. Supports multi-line text, `\\n` escapes, optional image attachment/URL, and requires `Manage Messages` (cross-server channel IDs are Bot Owner only).',
+    '- When asked what actions Athena AI can execute directly in `!aimode` channels:',
+    '  • Strictly clearance-gated across 12 structured tools: `welcome_leave_manage` (EO+), `announcement_manage` & `message_manage` (Manage Messages/EO+), `server_automation_manage` (sticky, autonick, autorole, autoreact, serverlogs across 13 modules, server name/desc/accent/persona, prefix [SO/BO], voice suppress, whitelist [antiBotAdd excluded], botwhitelist [SO/BO], ignore/unignore, set_nick), `voice_control`, `moderate_member`, `server_channel_manage`, `server_role_manage`, `reaction_role_setup`, `server_config_action`, `run_athena_command` (universal bridge honoring `checkCommandClearance`), and `request_enuke` (Bot Owner confirmation + password gate).',
     '  • **STRICT ANTI-HALLUCINATION CONSTRAINT (CRITICAL):**',
     '    - NEVER claim there is a command like `' + prefix + 'config welcome membercount`, `' + prefix + 'config welcome membercount reset`, or `' + prefix + 'setup welcome`. Such commands DO NOT EXIST in Athena Prime.',
     '    - NEVER confuse welcome member count placeholders with the counting minigame (`!counting`) or its `saves <0-20>` mechanic.',

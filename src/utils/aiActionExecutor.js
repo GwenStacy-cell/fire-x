@@ -1,5 +1,5 @@
 import { ChannelType, Collection, EmbedBuilder, MessageFlags, PermissionFlagsBits } from 'discord.js';
-import db, { ALL_ANTINUKE_MODULE_KEYS } from '../database.js';
+import db, { ALL_ANTINUKE_MODULE_KEYS, ALL_SERVER_LOG_MODULES } from '../database.js';
 import {
   canModerate,
   canBotOwnerEnuke,
@@ -14,6 +14,8 @@ import {
   logToSecurityChannel,
   parseDuration
 } from './helpers.js';
+import { hasCriticalOnboardingPerms } from './onboardingGuard.js';
+import { AI_PERSONAS } from './personaEngine.js';
 import cv2 from '../cv2.js';
 import { UPTIME_EMOJI } from './emojis.js';
 import { markPendingSelfCreate, trackSelfBan, clearSelfBan, trackSelfUnban, clearSelfUnban } from './antinuke.js';
@@ -306,6 +308,48 @@ export const AI_ACTION_DECLARATIONS = [
     }
   },
   {
+    name: 'server_automation_manage',
+    description: 'Manage server automation, identity, logging, access lists, and nicknames with strict per-action clearance: Sticky messages (Manage Messages/EO+), AutoNick (EO+), AutoRole human/bot/vanity (EO+), AutoReact (EO+), ServerLogs enable/disable/toggle/channel/inspect across 13 modules (EO+), Server profile name/description/accentColor/persona (Manage Guild/EO+) & prefix (Server Owner/Bot Owner ONLY), Voice Suppress add/remove/clear (EO+, root/EO/vcProtected immune), Anti-Nuke Whitelist add/remove/list (EO+, antiBotAdd excluded), Bot Whitelist add/remove/list (Server Owner/Bot Owner ONLY), Ignore/Unignore channels/categories (EO+), and member set_nick (Manage Nicknames/EO+ with hierarchy immunity).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        action: {
+          type: 'STRING',
+          enum: [
+            'sticky_set', 'sticky_footer', 'sticky_remove', 'sticky_clear_all',
+            'autonick_config',
+            'autorole_add', 'autorole_remove', 'autorole_clear', 'autorole_set_vanity',
+            'autoreact_set', 'autoreact_remove', 'autoreact_clear_all',
+            'serverlogs_enable', 'serverlogs_disable', 'serverlogs_toggle', 'serverlogs_set_channel', 'serverlogs_inspect',
+            'server_profile',
+            'voice_suppress_add', 'voice_suppress_remove', 'voice_suppress_clear',
+            'whitelist_add', 'whitelist_remove', 'whitelist_list',
+            'botwhitelist_add', 'botwhitelist_remove', 'botwhitelist_list',
+            'ignore_channel', 'unignore_channel', 'ignore_category', 'unignore_category', 'ignore_clear_all',
+            'set_nick'
+          ]
+        },
+        targetChannelIdOrName: { type: 'STRING', description: 'Channel or category ID, #mention, or name (defaults to current channel where applicable).' },
+        targetUserIdOrName: { type: 'STRING', description: 'User/bot ID, @mention, or display name.' },
+        targetRoleIdOrName: { type: 'STRING', description: 'Role ID, @&mention, or name.' },
+        roleType: { type: 'STRING', enum: ['human', 'bot', 'vanity'], description: 'AutoRole bucket.' },
+        logModule: { type: 'STRING', description: 'ServerLogs module key (bans, kicks, leaves, joins, msgDeletes, msgEdits, channels, roles, voice, server, emojis, webhooks, invites, all, or default).' },
+        enabled: { type: 'BOOLEAN', description: 'Toggle boolean for autonick or serverlogs.' },
+        value: { type: 'STRING', description: 'Generic value: sticky text/footer, space-separated emojis, vanity string, or whitelist modules comma list.' },
+        prefix: { type: 'STRING', description: 'AutoNick prefix or Server command prefix (server_profile requires Server Owner/Bot Owner).' },
+        suffix: { type: 'STRING', description: 'AutoNick suffix.' },
+        layout: { type: 'STRING', description: 'AutoNick layout template (default "{name}").' },
+        serverName: { type: 'STRING', description: 'New guild name (server_profile).' },
+        serverDescription: { type: 'STRING', description: 'New guild description (server_profile, "none" to clear).' },
+        accentColor: { type: 'STRING', description: 'Hex color like #00E5FF or "none" (server_profile).' },
+        persona: { type: 'STRING', description: 'AI persona key: default, medical, tsundere, cyberpunk, butler, sensei (server_profile).' },
+        newNickname: { type: 'STRING', description: 'New nickname for set_nick ("none" to reset).' },
+        reason: { type: 'STRING', description: 'Optional reason.' }
+      },
+      required: ['action']
+    }
+  },
+  {
     name: 'request_enuke',
     description: 'Request Bot-Owner-only !enuke server wipe initiation inside an AI-bound channel. NEVER executes directly — always initiates the mandatory Bot Owner confirmation + password verification gate.',
     parameters: {
@@ -330,7 +374,7 @@ function denyClearance(requiredClearance, reason) {
 }
 
 function cleanSnowflake(raw = '') {
-  const m = String(raw || '').match(/\d{17,20}/);
+  const m = String(raw || '').match(/\d{15,22}/);
   return m ? m[0] : null;
 }
 
@@ -579,7 +623,7 @@ export async function initiateEnukeChallenge({ message, args = {}, deferReplyToA
   }
 
   let targetGuild = guild;
-  if (args.targetGuildId && /^\d{17,20}$/.test(String(args.targetGuildId))) {
+  if (args.targetGuildId && /^\d{15,22}$/.test(String(args.targetGuildId))) {
     targetGuild = message.client?.guilds?.cache?.get(String(args.targetGuildId)) || null;
     if (!targetGuild) {
       const msg = `Server ID \`${args.targetGuildId}\` could not be resolved in bot cache.`;
@@ -1709,7 +1753,7 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
   const userMsgRaw = String(message.content || '').trim();
   const cmdCategory = String(cmd.category || '').toLowerCase();
   const asksWhichCommand = /\b(?:what(?:'s| is)?\s+(?:the\s+)?(?:cmd|command)|which\s+(?:cmd|command)|cmd\s+for|command\s+for|how\s+(?:do\s+i|to))\b/i.test(userMsgRaw);
-  const explicitExecVerb = /\b(?:run|execute|open|launch|start|set|enable|disable|add|remove|delete|move|mute|ban|kick|timeout|quarantine|lock|unlock|pannu|podu|kudu|vaipu)\b/i.test(userMsgRaw);
+  const explicitExecVerb = /\b(?:run|execute|open|launch|start|set|enable|disable|add|remove|delete|edit|replace|setup|test|reset|on|off|allow|deny|clear|toggle|move|mute|ban|kick|timeout|quarantine|lock|unlock|suppress|unsuppress|ignore|unignore|sticky|unsticky|whitelist|unwhitelist|nick|rename|pannu|podu|kudu|vaipu|maathu|maathunga|maathi|maathiru|azhi|azhichu|neekku|anuppu|anuppunga|vechidu|vachiru|potru|potturu|thooku|thudai)\b/i.test(userMsgRaw);
 
   const cmdNameLow = (cmd.name || rawName).toLowerCase();
   const BOT_KEYWORDS = new Set(['bot', 'athena', 'you', 'yourself']);
@@ -1763,7 +1807,7 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
       firstPassTokens.push(`<@${botMem.id}>`);
       continue;
     }
-    const idMatch = tok.match(/^<(@!?|#|@&)?(\d{17,20})>$/) || tok.match(/^(\d{17,20})$/);
+    const idMatch = tok.match(/^<(@!?|#|@&)?(\d{15,22})>$/) || tok.match(/^(\d{15,22})$/);
     if (idMatch) {
       const id = idMatch[idMatch.length - 1];
       const ch = guild.channels?.cache?.get(id);
@@ -1771,6 +1815,10 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
       if (ch) channelsColl.set(ch.id, ch);
       else if (rl) rolesColl.set(rl.id, rl);
       else {
+        const foreignCh = message.client?.channels?.cache?.get(id);
+        if (foreignCh?.guild?.id && foreignCh.guild.id !== guild.id && !isBotOwnerSync(user.id)) {
+          return denyClearance('Bot Owner', 'Cross-server channel targeting is strictly restricted to the Bot Owner.');
+        }
         const mem = guild.members?.cache?.get(id) || await guild.members?.fetch?.(id).catch(() => null);
         if (mem) {
           membersColl.set(mem.id, mem);
@@ -1819,7 +1867,7 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
   const normalizedTokens = [];
   for (let i = 0; i < firstPassTokens.length; i++) {
     const tok = firstPassTokens[i];
-    if (/^\d{17,20}$|^<[#@]&?!?\d+>$/.test(tok) || SUBCMD_STOPWORDS.has(tok.toLowerCase()) || /^\d+$/.test(tok)) {
+    if (/^\d{15,22}$|^<[#@]&?!?\d+>$/.test(tok) || SUBCMD_STOPWORDS.has(tok.toLowerCase()) || /^\d+$/.test(tok)) {
       normalizedTokens.push(tok);
       continue;
     }
@@ -1828,7 +1876,7 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
     const maxWin = Math.min(4, firstPassTokens.length - i);
     for (let w = maxWin; w >= 1; w--) {
       const slice = firstPassTokens.slice(i, i + w);
-      if (slice.some(t => /^\d{17,20}$|^<[#@]&?!?\d+>$/.test(t) || SUBCMD_STOPWORDS.has(t.toLowerCase()))) {
+      if (slice.some(t => /^\d{15,22}$|^<[#@]&?!?\d+>$/.test(t) || SUBCMD_STOPWORDS.has(t.toLowerCase()))) {
         continue;
       }
       if (w === 1 && /^\d+$/.test(slice[0])) continue;
@@ -2448,6 +2496,479 @@ async function execMessageManage(args, { message, guild, channel, member, user }
   return { ok: true, action: 'replace_message', oldMessageId: resolved.targetMsg.id, newMessageId: sent.id, channelName: resolved.targetChannel.name };
 }
 
+function hasManageGuildClearance(user, member, guild) {
+  if (!guild || !user) return false;
+  if (isExtraOwnerOrHigher(user.id, guild)) return true;
+  return Boolean(
+    member?.permissions?.has?.(PermissionFlagsBits.ManageGuild) ||
+    member?.permissions?.has?.(PermissionFlagsBits.Administrator)
+  );
+}
+
+function hasManageNicknamesClearance(user, member, guild) {
+  if (!guild || !user) return false;
+  if (isExtraOwnerOrHigher(user.id, guild)) return true;
+  return Boolean(
+    member?.permissions?.has?.(PermissionFlagsBits.ManageNicknames) ||
+    member?.permissions?.has?.(PermissionFlagsBits.Administrator)
+  );
+}
+
+function isServerOwnerOrBotOwner(user, guild) {
+  if (!user) return false;
+  const uid = typeof user === 'object' ? user.id : String(user);
+  return isBotOwnerSync(uid) || Boolean(guild && String(guild.ownerId) === uid);
+}
+
+function resolveServerLogModuleKey(raw = '') {
+  const key = String(raw || '').trim().toLowerCase().replace(/[^a-z]/g, '');
+  if (!key) return null;
+  if (key === 'all' || key === 'default') return key;
+  const aliasMap = {
+    ban: 'bans', bans: 'bans',
+    kick: 'kicks', kicks: 'kicks',
+    leave: 'leaves', leaves: 'leaves',
+    join: 'joins', joins: 'joins',
+    delete: 'msgDeletes', deletes: 'msgDeletes', msgdelete: 'msgDeletes', msgdeletes: 'msgDeletes', messagedelete: 'msgDeletes', messagedeletes: 'msgDeletes',
+    edit: 'msgEdits', edits: 'msgEdits', msgedit: 'msgEdits', msgedits: 'msgEdits', messageedit: 'msgEdits', messageedits: 'msgEdits',
+    channel: 'channels', channels: 'channels',
+    role: 'roles', roles: 'roles',
+    voice: 'voice', vc: 'voice',
+    server: 'server', guild: 'server',
+    emoji: 'emojis', emojis: 'emojis', sticker: 'emojis', stickers: 'emojis',
+    webhook: 'webhooks', webhooks: 'webhooks',
+    invite: 'invites', invites: 'invites'
+  };
+  if (aliasMap[key]) return aliasMap[key];
+  return ALL_SERVER_LOG_MODULES.find(m => m.toLowerCase() === key) || null;
+}
+
+async function execServerAutomationManage(args, { message, guild, channel, member, user }) {
+  const action = String(args.action || '').trim();
+
+  // 1. Sticky Messages (Manage Messages / Extra Owner+)
+  if (action.startsWith('sticky_')) {
+    if (!hasManageMessagesClearance(user, member, guild)) {
+      return denyClearance('Manage Messages / Extra Owner+', 'You need Manage Messages permission (or Extra Owner+) to manage sticky messages.');
+    }
+    if (action === 'sticky_clear_all') {
+      const removed = db.clearGuildStickyMessages ? db.clearGuildStickyMessages(guild.id) : [];
+      db.flushSync?.();
+      return { ok: true, action, clearedCount: Array.isArray(removed) ? removed.length : 0 };
+    }
+    const targetCh = args.targetChannelIdOrName
+      ? await resolveChannelEntity(guild, args.targetChannelIdOrName, c => c?.isTextBased?.())
+      : channel;
+    if (!targetCh?.isTextBased?.()) return { ok: false, error: 'Target text channel not found.' };
+    if (action === 'sticky_remove') {
+      const existing = db.getStickyMessage?.(guild.id, targetCh.id);
+      if (!existing) return { ok: false, error: `No sticky message active in #${targetCh.name}.` };
+      db.removeStickyMessage(guild.id, targetCh.id);
+      db.flushSync?.();
+      return { ok: true, action, channelId: targetCh.id, channelName: targetCh.name };
+    }
+    const text = String(args.value || '').replace(/\\n/g, '\n').trim();
+    if (!text) return { ok: false, error: 'Provide sticky text in value.' };
+    if (action === 'sticky_footer') {
+      const existing = db.getStickyMessage?.(guild.id, targetCh.id);
+      if (!existing) return { ok: false, error: `No sticky message active in #${targetCh.name} to update footer.` };
+      db.setStickyFooter(guild.id, targetCh.id, text.slice(0, 200));
+      db.flushSync?.();
+      return { ok: true, action, channelId: targetCh.id, channelName: targetCh.name, footer: text.slice(0, 200) };
+    }
+    db.setStickyMessage(guild.id, targetCh.id, text.slice(0, 1900), { authorId: user.id });
+    db.flushSync?.();
+    return { ok: true, action, channelId: targetCh.id, channelName: targetCh.name };
+  }
+
+  // 2. Server Profile (name/description/accentColor/persona = Manage Guild / Extra Owner+; prefix = Server Owner / Bot Owner ONLY)
+  if (action === 'server_profile') {
+    const wantsPrefix = args.prefix !== undefined && String(args.prefix).trim() !== '';
+    const wantsGuildProps = [args.serverName, args.serverDescription, args.accentColor, args.persona].some(v => v !== undefined);
+    if (!wantsPrefix && !wantsGuildProps) {
+      const cfg = db.getGuildConfig(guild.id) || {};
+      return {
+        ok: true,
+        action,
+        serverName: guild.name,
+        serverDescription: guild.description || null,
+        accentColor: cfg.accentColor || null,
+        persona: db.getGuildPersona?.(guild.id) || 'default',
+        prefix: cfg.prefix || '!'
+      };
+    }
+    if (wantsPrefix && !isServerOwnerOrBotOwner(user, guild)) {
+      return denyClearance('Server Owner / Bot Owner', 'Only the Server Owner or Bot Owner can change the server command prefix.');
+    }
+    if (wantsGuildProps && !hasManageGuildClearance(user, member, guild)) {
+      return denyClearance('Manage Guild / Extra Owner+', 'You need Manage Server permission (or Extra Owner+) to update server profile, accent color, or AI persona.');
+    }
+    const changed = [];
+    if (wantsPrefix) {
+      const nextPrefix = String(args.prefix).trim().slice(0, 5);
+      db.updateGuildConfig(guild.id, { prefix: nextPrefix });
+      changed.push(`prefix=${nextPrefix}`);
+    }
+    if (args.serverName !== undefined) {
+      const nextName = String(args.serverName).trim();
+      if (!nextName || nextName.length < 2 || nextName.length > 100) {
+        return { ok: false, error: 'Server name must be between 2 and 100 characters.' };
+      }
+      await guild.setName(nextName, `Athena AI server_profile by ${user.id}`);
+      changed.push(`serverName=${nextName}`);
+    }
+    if (args.serverDescription !== undefined) {
+      const rawDesc = String(args.serverDescription).trim();
+      const nextDesc = (!rawDesc || ['none', 'clear', 'remove'].includes(rawDesc.toLowerCase())) ? null : rawDesc.slice(0, 120);
+      await guild.setDescription(nextDesc, `Athena AI server_profile by ${user.id}`);
+      changed.push(`serverDescription=${nextDesc || 'cleared'}`);
+    }
+    if (args.accentColor !== undefined) {
+      const rawHex = String(args.accentColor).trim();
+      if (!rawHex || ['none', 'clear', 'reset', 'default'].includes(rawHex.toLowerCase())) {
+        db.updateGuildConfig(guild.id, { accentColor: null });
+        changed.push('accentColor=reset');
+      } else {
+        const hex = rawHex.startsWith('#') ? rawHex : `#${rawHex}`;
+        if (!/^#[0-9a-fA-F]{6}$/.test(hex)) {
+          return { ok: false, error: 'Invalid accentColor. Use a 6-digit hex like #00E5FF or "none".' };
+        }
+        db.updateGuildConfig(guild.id, { accentColor: hex.toUpperCase() });
+        changed.push(`accentColor=${hex.toUpperCase()}`);
+      }
+    }
+    if (args.persona !== undefined) {
+      const key = String(args.persona).trim().toLowerCase();
+      if (!AI_PERSONAS[key]) {
+        return { ok: false, error: `Unknown persona "${key}". Valid: ${Object.keys(AI_PERSONAS).join(', ')}.` };
+      }
+      db.setGuildPersona(guild.id, key);
+      changed.push(`persona=${key}`);
+    }
+    db.saveCritical?.();
+    return { ok: true, action, changed };
+  }
+
+  // 3. Member Nickname (Manage Nicknames / Extra Owner+ with owner/hierarchy immunity)
+  if (action === 'set_nick') {
+    if (!hasManageNicknamesClearance(user, member, guild)) {
+      return denyClearance('Manage Nicknames / Extra Owner+', 'You need Manage Nicknames permission (or Extra Owner+) to change member nicknames.');
+    }
+    const target = await resolveMemberEntity(guild, args.targetUserIdOrName, message);
+    if (!target) return { ok: false, error: 'Target member not found.' };
+    if (target.id === String(guild.ownerId) && user.id !== String(guild.ownerId) && !isBotOwnerSync(user.id)) {
+      return denyClearance('Server Owner / Bot Owner', 'Cannot change the Server Owner nickname.');
+    }
+    if (isBotOwnerSync(target.id) && !isBotOwnerSync(user.id)) {
+      return denyClearance('Bot Owner', 'Cannot change a Bot Owner nickname.');
+    }
+    if (!isServerOwnerOrBotOwner(user, guild) && member && target.id !== user.id && !canModerate(member, target)) {
+      return denyClearance('Higher Role Hierarchy', 'Cannot change the nickname of a member with an equal or higher role.');
+    }
+    const rawNick = String(args.newNickname ?? '').trim();
+    const nextNick = (!rawNick || ['none', 'clear', 'reset', 'remove'].includes(rawNick.toLowerCase())) ? null : rawNick.slice(0, 32);
+    await target.setNickname(nextNick, args.reason || `Athena AI set_nick by ${user.id}`);
+    return { ok: true, action, target: cleanDisplayName(target.displayName), targetId: target.id, nickname: nextNick || '(reset)' };
+  }
+
+  // 4. Bot Whitelist (STRICTLY Server Owner / Bot Owner ONLY — NEVER Extra Owner!)
+  if (action.startsWith('botwhitelist_')) {
+    if (action === 'botwhitelist_list') {
+      if (!isExtraOwnerOrHigher(user.id, guild)) {
+        return denyClearance('Extra Owner+', 'You need Extra Owner+ clearance to inspect the Bot Whitelist.');
+      }
+      const list = db.getBotWhitelist(guild.id) || [];
+      return { ok: true, action, count: list.length, botIds: list };
+    }
+    if (!isServerOwnerOrBotOwner(user, guild)) {
+      return denyClearance('Server Owner / Bot Owner', 'Only the Server Owner or Bot Owner can add or remove trusted bots in the Bot Whitelist (Extra Owners cannot bypass antiBotAdd).');
+    }
+    const rawTarget = String(args.targetUserIdOrName || args.value || '').trim();
+    const botId = cleanSnowflake(rawTarget);
+    if (!botId) return { ok: false, error: 'Provide a valid bot user ID (15-22 digits).' };
+    if (action === 'botwhitelist_add') {
+      db.addBotToWhitelist(guild.id, botId);
+      return { ok: true, action, botId };
+    }
+    const removed = db.removeBotFromWhitelist(guild.id, botId);
+    return removed
+      ? { ok: true, action, botId }
+      : { ok: false, error: `Bot ID \`${botId}\` is not in the Bot Whitelist.` };
+  }
+
+  // All remaining actions strictly require Extra Owner+
+  if (!isExtraOwnerOrHigher(user.id, guild)) {
+    return denyClearance('Extra Owner+', 'Only the Server Owner, Extra Owners, or Bot Owner can manage this server automation setting.');
+  }
+
+  // 5. AutoNick
+  if (action === 'autonick_config') {
+    const cfg = db.getGuildConfig(guild.id) || {};
+    const prev = cfg.autonick || { enabled: false, prefix: '', suffix: '', layout: '{name}' };
+    const next = {
+      enabled: args.enabled !== undefined ? Boolean(args.enabled) : Boolean(prev.enabled),
+      prefix: args.prefix !== undefined ? (['none', 'clear'].includes(String(args.prefix).toLowerCase()) ? '' : String(args.prefix).slice(0, 16)) : (prev.prefix || ''),
+      suffix: args.suffix !== undefined ? (['none', 'clear'].includes(String(args.suffix).toLowerCase()) ? '' : String(args.suffix).slice(0, 16)) : (prev.suffix || ''),
+      layout: args.layout !== undefined ? (String(args.layout).trim().slice(0, 48) || '{name}') : (prev.layout || '{name}')
+    };
+    db.updateGuildConfig(guild.id, { autonick: next });
+    db.saveCritical?.();
+    return { ok: true, action, autonick: next };
+  }
+
+  // 6. AutoRole (Human / Bot / Vanity with critical onboarding perm guard)
+  if (action.startsWith('autorole_')) {
+    const cfg = db.getGuildConfig(guild.id) || {};
+    if (action === 'autorole_clear') {
+      db.updateGuildConfig(guild.id, { autoroleHuman: null, autoroleIds: [], autoroleBot: null, vanityRole: null, vanityString: null });
+      db.flushSync?.();
+      return { ok: true, action };
+    }
+    if (action === 'autorole_set_vanity') {
+      const raw = String(args.value || '').trim();
+      const nextStr = (!raw || ['none', 'clear', 'off'].includes(raw.toLowerCase())) ? null : raw.slice(0, 64);
+      db.updateGuildConfig(guild.id, { vanityString: nextStr });
+      db.flushSync?.();
+      return { ok: true, action, vanityString: nextStr };
+    }
+    const roleType = ['bot', 'vanity'].includes(args.roleType) ? args.roleType : 'human';
+    const role = resolveRoleEntity(guild, args.targetRoleIdOrName || args.value);
+    if (!role || role.id === guild.id) return { ok: false, error: 'Valid role not found.' };
+    if (action === 'autorole_add') {
+      const authRoles = db.getAuthRoles?.(guild.id);
+      if (hasCriticalOnboardingPerms(role.permissions) || (authRoles?.admin && authRoles.admin.includes(role.id))) {
+        return { ok: false, denied: true, error: `Rejected dangerous role "${role.name}" — roles with Administrator, Manage Server, Manage Roles, or moderation permissions cannot be bound to AutoRole/Vanity.` };
+      }
+      const fieldKey = roleType === 'bot' ? 'autoroleBot' : (roleType === 'vanity' ? 'vanityRole' : 'autoroleHuman');
+      const existingRaw = cfg[fieldKey];
+      const existing = Array.isArray(existingRaw) ? [...existingRaw] : (existingRaw ? [existingRaw] : []);
+      if (roleType === 'human' && Array.isArray(cfg.autoroleIds)) {
+        for (const id of cfg.autoroleIds) if (!existing.includes(id)) existing.push(id);
+      }
+      if (!existing.includes(role.id)) existing.push(role.id);
+      if (existing.length > 5) return { ok: false, error: `Maximum 5 ${roleType} auto-roles allowed.` };
+      const patch = roleType === 'human' ? { autoroleHuman: existing, autoroleIds: [] } : { [fieldKey]: existing };
+      db.updateGuildConfig(guild.id, patch);
+      db.flushSync?.();
+      return { ok: true, action, roleType, role: role.name, roleId: role.id, count: existing.length };
+    }
+    // autorole_remove
+    const fieldKey = roleType === 'bot' ? 'autoroleBot' : (roleType === 'vanity' ? 'vanityRole' : 'autoroleHuman');
+    const existingRaw = cfg[fieldKey];
+    const existing = Array.isArray(existingRaw) ? [...existingRaw] : (existingRaw ? [existingRaw] : []);
+    if (roleType === 'human' && Array.isArray(cfg.autoroleIds)) {
+      for (const id of cfg.autoroleIds) if (!existing.includes(id)) existing.push(id);
+    }
+    const next = existing.filter(id => id !== role.id);
+    const patch = roleType === 'human' ? { autoroleHuman: next, autoroleIds: [] } : { [fieldKey]: next };
+    db.updateGuildConfig(guild.id, patch);
+    db.flushSync?.();
+    return { ok: true, action, roleType, role: role.name, roleId: role.id, remaining: next.length };
+  }
+
+  // 7. AutoReact
+  if (action.startsWith('autoreact_')) {
+    if (action === 'autoreact_clear_all') {
+      db.updateGuildConfig(guild.id, { autoReacts: {} });
+      db.flushSync?.();
+      return { ok: true, action };
+    }
+    const targetCh = args.targetChannelIdOrName
+      ? await resolveChannelEntity(guild, args.targetChannelIdOrName, c => c?.isTextBased?.())
+      : channel;
+    if (!targetCh?.isTextBased?.()) return { ok: false, error: 'Target text channel not found.' };
+    const reacts = { ...(db.getGuildConfig(guild.id)?.autoReacts || {}) };
+    if (action === 'autoreact_remove') {
+      delete reacts[targetCh.id];
+      db.updateGuildConfig(guild.id, { autoReacts: reacts });
+      db.flushSync?.();
+      return { ok: true, action, channelId: targetCh.id, channelName: targetCh.name };
+    }
+    const emojis = String(args.value || '').split(/\s+/).filter(Boolean).slice(0, 10);
+    if (!emojis.length) return { ok: false, error: 'Provide one or more space-separated emojis in value.' };
+    reacts[targetCh.id] = emojis;
+    db.updateGuildConfig(guild.id, { autoReacts: reacts });
+    db.flushSync?.();
+    return { ok: true, action, channelId: targetCh.id, channelName: targetCh.name, emojis };
+  }
+
+  // 8. ServerLogs (13 modules + default/all)
+  if (action.startsWith('serverlogs_')) {
+    const cfg = db.getGuildConfig(guild.id) || {};
+    const prevSl = cfg.serverLogs || { enabled: false, defaultChannelId: null, categoryId: null, modules: {} };
+    const sl = {
+      enabled: Boolean(prevSl.enabled),
+      defaultChannelId: prevSl.defaultChannelId || null,
+      categoryId: prevSl.categoryId || null,
+      modules: { ...(prevSl.modules || {}) }
+    };
+    for (const m of ALL_SERVER_LOG_MODULES) {
+      sl.modules[m] = { enabled: sl.modules[m]?.enabled !== false, channelId: sl.modules[m]?.channelId || null };
+    }
+    if (action === 'serverlogs_inspect') {
+      return {
+        ok: true,
+        action,
+        enabled: sl.enabled,
+        defaultChannelId: sl.defaultChannelId,
+        modules: sl.modules
+      };
+    }
+    if (action === 'serverlogs_enable' || action === 'serverlogs_disable') {
+      sl.enabled = action === 'serverlogs_enable';
+      if (sl.enabled && args.targetChannelIdOrName) {
+        const ch = await resolveChannelEntity(guild, args.targetChannelIdOrName, c => c?.isTextBased?.());
+        if (!ch) return { ok: false, error: `Could not find text channel "${args.targetChannelIdOrName}".` };
+        sl.defaultChannelId = ch.id;
+      }
+      db.updateGuildConfig(guild.id, { serverLogs: sl });
+      db.saveCritical?.();
+      return { ok: true, action, enabled: sl.enabled, defaultChannelId: sl.defaultChannelId };
+    }
+    const modKey = resolveServerLogModuleKey(args.logModule || args.value || 'default');
+    if (!modKey) {
+      return { ok: false, error: `Unknown log module. Valid: ${ALL_SERVER_LOG_MODULES.join(', ')}, all, default.` };
+    }
+    if (action === 'serverlogs_toggle') {
+      const nextOn = args.enabled !== undefined ? Boolean(args.enabled) : true;
+      if (modKey === 'all' || modKey === 'default') {
+        for (const m of ALL_SERVER_LOG_MODULES) sl.modules[m].enabled = nextOn;
+        sl.enabled = nextOn;
+      } else {
+        sl.modules[modKey].enabled = nextOn;
+      }
+      db.updateGuildConfig(guild.id, { serverLogs: sl });
+      db.saveCritical?.();
+      return { ok: true, action, logModule: modKey, enabled: nextOn };
+    }
+    // serverlogs_set_channel
+    const targetCh = args.targetChannelIdOrName
+      ? await resolveChannelEntity(guild, args.targetChannelIdOrName, c => c?.isTextBased?.())
+      : channel;
+    if (!targetCh?.isTextBased?.()) return { ok: false, error: 'Target log channel not found.' };
+    if (modKey === 'default') {
+      sl.defaultChannelId = targetCh.id;
+      sl.enabled = true;
+    } else if (modKey === 'all') {
+      sl.defaultChannelId = targetCh.id;
+      sl.enabled = true;
+      for (const m of ALL_SERVER_LOG_MODULES) {
+        sl.modules[m].channelId = targetCh.id;
+        sl.modules[m].enabled = true;
+      }
+    } else {
+      sl.modules[modKey].channelId = targetCh.id;
+      sl.modules[modKey].enabled = true;
+      sl.enabled = true;
+    }
+    db.updateGuildConfig(guild.id, { serverLogs: sl });
+    db.saveCritical?.();
+    return { ok: true, action, logModule: modKey, channelId: targetCh.id, channelName: targetCh.name };
+  }
+
+  // 9. Voice Suppress (Extra Owner+; Bot/Server Owner always immune; Extra Owner cannot suppress EO/vcProtected)
+  if (action.startsWith('voice_suppress_')) {
+    if (action === 'voice_suppress_clear') {
+      const res = db.clearVoiceSuppressions(guild.id);
+      return { ok: true, action, clearedCount: res?.removedIds?.length || 0 };
+    }
+    const target = await resolveMemberEntity(guild, args.targetUserIdOrName, message);
+    if (!target) return { ok: false, error: 'Target member not found.' };
+    if (action === 'voice_suppress_remove') {
+      const res = db.removeVoiceSuppressions(guild.id, [target.id]);
+      return { ok: true, action, target: cleanDisplayName(target.displayName), targetId: target.id, removedCount: res?.removedIds?.length || 0 };
+    }
+    if (isBotOwnerSync(target.id)) return denyClearance('Root Immunity', 'Cannot suppress a Bot Owner.');
+    if (target.id === String(guild.ownerId)) return denyClearance('Root Immunity', 'Cannot suppress the Server Owner.');
+    const actorIsRoot = isServerOwnerOrBotOwner(user, guild);
+    if (!actorIsRoot && db.isExtraOwner(guild.id, target.id)) {
+      return denyClearance('Server Owner / Bot Owner', 'Extra Owners cannot voice-suppress another Extra Owner.');
+    }
+    if (!actorIsRoot && db.isVcProtected?.(guild.id, target.id)) {
+      return denyClearance('Server Owner / Bot Owner', 'Target is VC Protected and cannot be suppressed by an Extra Owner.');
+    }
+    db.addVoiceSuppressions(guild.id, [target.id], { addedBy: user.id, addedAt: Date.now(), reason: args.reason || 'AI Voice Suppress' });
+    return { ok: true, action, target: cleanDisplayName(target.displayName), targetId: target.id };
+  }
+
+  // 10. Anti-Nuke Whitelist (Extra Owner+; antiBotAdd remains excluded from generic user/role whitelist)
+  if (action.startsWith('whitelist_')) {
+    if (action === 'whitelist_list') {
+      const stats = db.getWhitelistStats?.(guild.id) || {};
+      const cfg = db.getGuildConfig(guild.id) || {};
+      return {
+        ok: true,
+        action,
+        users: Object.keys(cfg.whitelist?.users || {}),
+        roles: Object.keys(cfg.whitelist?.roles || {}),
+        botWhitelistCount: stats.botWhitelistCount || 0
+      };
+    }
+    let targetId = null;
+    let wlType = 'users';
+    let targetName = '';
+    if (args.targetRoleIdOrName) {
+      const rl = resolveRoleEntity(guild, args.targetRoleIdOrName);
+      if (!rl || rl.id === guild.id) return { ok: false, error: 'Target role not found.' };
+      targetId = rl.id;
+      wlType = 'roles';
+      targetName = rl.name;
+    } else {
+      const mem = await resolveMemberEntity(guild, args.targetUserIdOrName, message);
+      if (!mem) return { ok: false, error: 'Target user or role not found.' };
+      targetId = mem.id;
+      wlType = 'users';
+      targetName = cleanDisplayName(mem.displayName);
+    }
+    if (action === 'whitelist_remove') {
+      db.updateWhitelist(guild.id, targetId, wlType, null);
+      db.saveCritical?.();
+      return { ok: true, action, type: wlType, target: targetName, targetId };
+    }
+    const rawMods = String(args.value || 'all').split(/[\s,]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
+    const sanitizedMods = rawMods.filter(m => m !== 'antibotadd' && m !== 'botadd' && m !== 'antibot');
+    if (!sanitizedMods.length) {
+      return denyClearance('Server Owner / Bot Owner', 'antiBotAdd immunity cannot be granted via regular whitelist — use botwhitelist (Server Owner / Bot Owner ONLY).');
+    }
+    db.updateWhitelist(guild.id, targetId, wlType, { modules: sanitizedMods, triggerLimit: 0, currentUsage: 0 });
+    db.saveCritical?.();
+    return {
+      ok: true,
+      action,
+      type: wlType,
+      target: targetName,
+      targetId,
+      modules: sanitizedMods,
+      note: 'antiBotAdd always requires Server Owner / Bot Owner (or botwhitelist).'
+    };
+  }
+
+  // 11. Ignore / Unignore Channels & Categories
+  if (action === 'ignore_clear_all') {
+    db.updateIgnoredChannels(guild.id, []);
+    db.updateIgnoredCategories(guild.id, []);
+    return { ok: true, action };
+  }
+  if (action === 'ignore_channel' || action === 'unignore_channel') {
+    const ch = args.targetChannelIdOrName ? await resolveChannelEntity(guild, args.targetChannelIdOrName) : channel;
+    if (!ch) return { ok: false, error: 'Target channel not found.' };
+    const list = [...(db.getIgnoredChannels(guild.id) || [])];
+    const next = action === 'ignore_channel' ? Array.from(new Set([...list, ch.id])) : list.filter(id => id !== ch.id);
+    db.updateIgnoredChannels(guild.id, next);
+    return { ok: true, action, channelId: ch.id, channelName: ch.name, ignoredCount: next.length };
+  }
+  if (action === 'ignore_category' || action === 'unignore_category') {
+    const cat = await resolveChannelEntity(guild, args.targetChannelIdOrName, c => c?.type === ChannelType.GuildCategory);
+    if (!cat) return { ok: false, error: 'Target category not found.' };
+    const list = [...(db.getIgnoredCategories(guild.id) || [])];
+    const next = action === 'ignore_category' ? Array.from(new Set([...list, cat.id])) : list.filter(id => id !== cat.id);
+    db.updateIgnoredCategories(guild.id, next);
+    return { ok: true, action, categoryId: cat.id, categoryName: cat.name, ignoredCount: next.length };
+  }
+
+  return { ok: false, error: `Unknown server_automation_manage action: ${action}` };
+}
+
 export async function executeAiToolCall(toolName, args = {}, context = {}) {
   const { message, guild, channel, member, user, client } = context;
   if (!guild || !user || !message) {
@@ -2473,6 +2994,8 @@ export async function executeAiToolCall(toolName, args = {}, context = {}) {
     result = await execAnnouncementManage(args, { message, guild, channel, member, user });
   } else if (toolName === 'message_manage') {
     result = await execMessageManage(args, { message, guild, channel, member, user });
+  } else if (toolName === 'server_automation_manage') {
+    result = await execServerAutomationManage(args, { message, guild, channel, member, user });
   } else if (toolName === 'run_athena_command') {
     result = await execAthenaCommandBridge(args, { message, guild, user });
   } else if (toolName === 'request_enuke') {
