@@ -20,6 +20,15 @@ import { markPendingSelfCreate, trackSelfBan, clearSelfBan, trackSelfUnban, clea
 import { executeQuarantine, executeUnquarantine } from '../commands/security.js';
 import { executeNuke, HOME_SERVERS, stripAccentBorder } from '../commands/enuke.js';
 import { commands as rrCommands } from '../commands/rr.js';
+import { executeWelcomeTest } from '../commands/welcome.js';
+import {
+  buildAnnouncementContainer,
+  parseAnnouncementTarget,
+  resolveLiveAnnouncementDraft
+} from '../commands/announce.js';
+import { resolveMediaUrl, isPinterestUrl } from './pinterest.js';
+import { clearCachedWelcomeMediaFile, invalidateMediaHealthCache } from './mediaRefresh.js';
+import { syncWelcomeLeaveToMongoNow } from './mongoSync.js';
 import { detectConversationLanguageHint, fuzzyScoreName, normalizeSearchText } from './athenaSelfState.js';
 import {
   getGuildRecentVoiceMovesSummary,
@@ -233,6 +242,67 @@ export const AI_ACTION_DECLARATIONS = [
         argsText: { type: 'STRING', description: 'Space-separated arguments/IDs/@mentions to pass after the command.' }
       },
       required: ['commandName']
+    }
+  },
+  {
+    name: 'welcome_leave_manage',
+    description: 'Configure, update, enable, disable, test, inspect, or reset Welcome/Leave greeting messages (supports channel, topText, authorText, authorIcon, title, description, imageUrl, thumbnailUrl, footerText, footerIcon, avatarPos, nameFormat, timestamp, showDetails, Pinterest URLs, and "none" to clear fields). Strictly requires Extra Owner+.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        type: { type: 'STRING', enum: ['welcome', 'leave'] },
+        action: { type: 'STRING', enum: ['setup', 'update', 'enable', 'disable', 'test', 'inspect', 'reset'] },
+        channelIdOrName: { type: 'STRING', description: 'Target channel ID, #mention, or name.' },
+        topText: { type: 'STRING', description: 'Message content shown above the embed (use "none" to clear).' },
+        authorText: { type: 'STRING', description: 'Author line text.' },
+        authorIcon: { type: 'STRING', description: 'Author icon URL, Pinterest link, {avatar}, {server.icon}, or "none".' },
+        title: { type: 'STRING', description: 'Embed title text.' },
+        description: { type: 'STRING', description: 'Embed body text.' },
+        imageUrl: { type: 'STRING', description: 'Large banner image URL, Pinterest link, or "none".' },
+        thumbnailUrl: { type: 'STRING', description: 'Thumbnail URL, Pinterest link, or "none".' },
+        footerText: { type: 'STRING', description: 'Footer text.' },
+        footerIcon: { type: 'STRING', description: 'Footer icon URL, Pinterest link, {avatar}, {server.icon}, or "none".' },
+        avatarPos: { type: 'STRING', enum: ['thumbnail', 'author', 'footer', 'image', 'off'] },
+        nameFormat: { type: 'STRING', enum: ['tag', 'user_link', 'nick_link'] },
+        timestamp: { type: 'BOOLEAN' },
+        showDetails: { type: 'BOOLEAN', description: 'Leave only: show Created, Joined, and Leave Reason fields.' }
+      },
+      required: ['type', 'action']
+    }
+  },
+  {
+    name: 'announcement_manage',
+    description: 'Publish, live-edit, delete, replace, or list CV2 announcements, or send a pure borderless !csay container. Supports message links, #channel <id>, bare message IDs (cross-channel scan), or replying directly to the target message. Strictly requires Manage Messages or Extra Owner+.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        action: { type: 'STRING', enum: ['send_announce', 'edit_announce', 'delete_announce', 'replace_announce', 'list_published', 'csay'] },
+        targetChannelIdOrName: { type: 'STRING', description: 'Target channel ID, #mention, or name (defaults to current channel).' },
+        targetMessageIdOrLink: { type: 'STRING', description: 'Published message link, #channel <id>, or bare ID (defaults to replied-to message).' },
+        title: { type: 'STRING', description: 'Announcement title.' },
+        description: { type: 'STRING', description: 'Announcement body text (or exact text for csay).' },
+        imageUrl: { type: 'STRING', description: 'Large image/banner URL, Pinterest link, or "none".' },
+        thumbnailUrl: { type: 'STRING', description: 'Thumbnail URL, Pinterest link, or "none".' },
+        colorHex: { type: 'STRING', description: 'Optional accent hex color.' }
+      },
+      required: ['action']
+    }
+  },
+  {
+    name: 'message_manage',
+    description: 'Edit, delete, replace, pin, unpin messages, or purge recent messages by a specific user. Editing/replacing works on Athena-authored messages (text or CV2 container); deleting/pinning/purging honors Manage Messages clearance. Supports replied-to message automatically.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        action: { type: 'STRING', enum: ['edit_message', 'delete_message', 'replace_message', 'pin_message', 'unpin_message', 'purge_user'] },
+        targetChannelIdOrName: { type: 'STRING', description: 'Channel ID, #mention, or name (defaults to current channel).' },
+        targetMessageIdOrLink: { type: 'STRING', description: 'Message link or ID (defaults to replied-to message).' },
+        targetUserIdOrName: { type: 'STRING', description: 'User ID/name for purge_user.' },
+        newContent: { type: 'STRING', description: 'Replacement text (for edit_message / replace_message).' },
+        asContainer: { type: 'BOOLEAN', description: 'Wrap edited/replaced text in a borderless CV2 container.' },
+        purgeAmount: { type: 'INTEGER', description: 'Number of messages to scan/delete for purge_user (1-100).' }
+      },
+      required: ['action']
     }
   },
   {
@@ -1948,6 +2018,436 @@ async function execAthenaCommandBridge(args, { message, guild, user }) {
   }
 }
 
+function hasManageMessagesClearance(user, member, guild) {
+  if (!guild || !user) return false;
+  if (isExtraOwnerOrHigher(user.id, guild)) return true;
+  return Boolean(
+    member?.permissions?.has?.(PermissionFlagsBits.ManageMessages) ||
+    member?.permissions?.has?.(PermissionFlagsBits.Administrator)
+  );
+}
+
+function normalizeAiMediaField(raw) {
+  if (raw === undefined) return { provided: false, value: undefined };
+  if (raw === null) return { provided: true, value: null };
+  const s = String(raw).trim().replace(/^<|>$/g, '').trim();
+  if (!s || ['none', 'off', 'clear', 'remove'].includes(s.toLowerCase())) return { provided: true, value: null };
+  return { provided: true, value: s };
+}
+
+async function execWelcomeLeaveManage(args, { guild, user }) {
+  if (!isExtraOwnerOrHigher(user.id, guild)) {
+    return denyClearance('Extra Owner+', 'Only the Server Owner, Extra Owners, or Bot Owner can configure Welcome/Leave messages.');
+  }
+
+  const type = args.type === 'leave' ? 'leave' : 'welcome';
+  const action = String(args.action || '').trim();
+  const isWelcome = type === 'welcome';
+  const getCfg = isWelcome ? () => db.getWelcomeConfig(guild.id) : () => db.getLeaveConfig(guild.id);
+  const setCfg = isWelcome ? (c) => db.setWelcomeConfig(guild.id, c) : (c) => db.setLeaveConfig(guild.id, c);
+
+  if (action === 'inspect') {
+    const cfg = getCfg() || {};
+    return {
+      ok: true,
+      type,
+      enabled: Boolean(cfg.enabled),
+      channelId: cfg.channelId || null,
+      channelName: cfg.channelId ? (guild.channels.cache.get(cfg.channelId)?.name || cfg.channelId) : null,
+      hasTopText: Boolean(cfg.message),
+      author: cfg.from || null,
+      hasAuthorIcon: Boolean(cfg.fromIcon),
+      title: cfg.title || null,
+      hasDescription: Boolean(cfg.description),
+      hasImage: Boolean(cfg.image),
+      hasThumbnail: Boolean(cfg.thumbnailUrl),
+      footer: cfg.footer || null,
+      hasFooterIcon: Boolean(cfg.footerIcon),
+      avatarPos: cfg.avatarPos || 'thumbnail',
+      nameFormat: cfg.nameFormat || 'tag',
+      timestamp: cfg.timestamp !== false,
+      ...(isWelcome ? {} : { showDetails: Boolean(cfg.showDetails) })
+    };
+  }
+
+  if (action === 'reset') {
+    for (const f of ['image', 'thumbnailUrl', 'fromIcon', 'footerIcon']) {
+      clearCachedWelcomeMediaFile(guild.id, type, f);
+    }
+    setCfg({});
+    await syncWelcomeLeaveToMongoNow(db, guild.id).catch(() => false);
+    return { ok: true, type, action: 'reset', summary: `${isWelcome ? 'Welcome' : 'Leave'} configuration reset.` };
+  }
+
+  if (action === 'test') {
+    const member = guild.members.cache.get(user.id) || await guild.members.fetch(user.id).catch(() => null);
+    if (!member) return { ok: false, error: 'Could not resolve member for test preview.' };
+    const out = await executeWelcomeTest(guild, member, type);
+    if (!out?.success) return { ok: false, error: out?.error || `Failed to send ${type} test.` };
+    return {
+      ok: true,
+      type,
+      action: 'test',
+      channelId: out.channelId,
+      channelName: out.targetChannel?.name || out.channelId,
+      brokenFields: out.brokenFields || []
+    };
+  }
+
+  const cfg = { ...(getCfg() || {}) };
+  if (action === 'enable') {
+    if (args.channelIdOrName) {
+      const ch = await resolveChannelEntity(guild, args.channelIdOrName, c => c?.isTextBased?.());
+      if (!ch) return { ok: false, error: `Could not find text channel "${args.channelIdOrName}".` };
+      cfg.channelId = ch.id;
+    }
+    if (!cfg.channelId) return { ok: false, error: `Set a ${type} channel first (provide channelIdOrName).` };
+    cfg.enabled = true;
+    setCfg(cfg);
+    await syncWelcomeLeaveToMongoNow(db, guild.id).catch(() => false);
+    return { ok: true, type, action: 'enable', channelId: cfg.channelId, channelName: guild.channels.cache.get(cfg.channelId)?.name || cfg.channelId };
+  }
+
+  if (action === 'disable') {
+    cfg.enabled = false;
+    setCfg(cfg);
+    await syncWelcomeLeaveToMongoNow(db, guild.id).catch(() => false);
+    return { ok: true, type, action: 'disable', summary: `${isWelcome ? 'Welcome' : 'Leave'} system disabled.` };
+  }
+
+  // setup / update
+  const changed = [];
+  if (args.channelIdOrName) {
+    const ch = await resolveChannelEntity(guild, args.channelIdOrName, c => c?.isTextBased?.());
+    if (!ch) return { ok: false, error: `Could not find text channel "${args.channelIdOrName}".` };
+    cfg.channelId = ch.id;
+    changed.push(`channel=#${ch.name}`);
+  }
+  const textPairs = [
+    ['topText', 'message'],
+    ['authorText', 'from'],
+    ['title', 'title'],
+    ['description', 'description'],
+    ['footerText', 'footer']
+  ];
+  for (const [argKey, cfgKey] of textPairs) {
+    if (args[argKey] !== undefined) {
+      const raw = String(args[argKey] ?? '').trim();
+      if (!raw || ['none', 'clear', 'remove'].includes(raw.toLowerCase())) {
+        delete cfg[cfgKey];
+        changed.push(`${cfgKey}=cleared`);
+      } else {
+        cfg[cfgKey] = raw.replace(/\\n/g, '\n');
+        changed.push(cfgKey);
+      }
+    }
+  }
+  const mediaPairs = [
+    ['imageUrl', 'image'],
+    ['thumbnailUrl', 'thumbnailUrl'],
+    ['authorIcon', 'fromIcon'],
+    ['footerIcon', 'footerIcon']
+  ];
+  for (const [argKey, cfgKey] of mediaPairs) {
+    const norm = normalizeAiMediaField(args[argKey]);
+    if (!norm.provided) continue;
+    clearCachedWelcomeMediaFile(guild.id, type, cfgKey);
+    if (!norm.value) {
+      delete cfg[cfgKey];
+      changed.push(`${cfgKey}=cleared`);
+      continue;
+    }
+    let finalVal = norm.value;
+    if (!finalVal.includes('{') && isPinterestUrl(finalVal)) {
+      finalVal = await resolveMediaUrl(finalVal).catch(() => finalVal);
+    }
+    if (!finalVal.includes('{') && !/^https?:\/\//i.test(finalVal)) {
+      return { ok: false, error: `Invalid URL for ${cfgKey}. Use https://..., Pinterest link, {avatar}, {server.icon}, or "none".` };
+    }
+    invalidateMediaHealthCache(finalVal);
+    cfg[cfgKey] = finalVal;
+    changed.push(cfgKey);
+  }
+  if (args.avatarPos && ['thumbnail', 'author', 'footer', 'image', 'off'].includes(args.avatarPos)) {
+    cfg.avatarPos = args.avatarPos;
+    changed.push(`avatarPos=${args.avatarPos}`);
+  }
+  if (args.nameFormat && ['tag', 'user_link', 'nick_link'].includes(args.nameFormat)) {
+    cfg.nameFormat = args.nameFormat;
+    changed.push(`nameFormat=${args.nameFormat}`);
+  }
+  if (typeof args.timestamp === 'boolean') {
+    cfg.timestamp = args.timestamp;
+    changed.push(`timestamp=${args.timestamp}`);
+  }
+  if (!isWelcome && typeof args.showDetails === 'boolean') {
+    cfg.showDetails = args.showDetails;
+    changed.push(`showDetails=${args.showDetails}`);
+  }
+  if (action === 'setup' && cfg.channelId) {
+    cfg.enabled = true;
+    changed.push('enabled=true');
+  }
+  setCfg(cfg);
+  await syncWelcomeLeaveToMongoNow(db, guild.id).catch(() => false);
+  return {
+    ok: true,
+    type,
+    action,
+    enabled: Boolean(cfg.enabled),
+    channelId: cfg.channelId || null,
+    channelName: cfg.channelId ? (guild.channels.cache.get(cfg.channelId)?.name || cfg.channelId) : null,
+    changed
+  };
+}
+
+async function resolveMessageForAiAction(guild, channel, message, rawTarget, explicitCh) {
+  const refId = message?.reference?.messageId || null;
+  const parsed = rawTarget ? parseAnnouncementTarget(rawTarget, explicitCh?.id || channel?.id) : (refId ? { channelId: channel?.id, messageId: refId } : null);
+  if (!parsed?.messageId) {
+    return { ok: false, error: 'Provide a message link/ID or reply directly to the target message.' };
+  }
+  if (parsed.guildId && parsed.guildId !== guild.id && !isBotOwnerSync(message.author?.id)) {
+    return denyClearance('Bot Owner', 'Cross-server message actions are strictly restricted to the Bot Owner.');
+  }
+  const targetGuild = (parsed.guildId && message.client?.guilds?.cache?.get(parsed.guildId)) || guild;
+  const resolved = await resolveLiveAnnouncementDraft(targetGuild, parsed, message.author?.id, explicitCh || channel);
+  if (!resolved.ok) {
+    // Allow non-bot messages for delete/pin/unpin directly when explicit channel is known
+    const chId = parsed.channelId || explicitCh?.id || channel?.id;
+    const ch = chId ? (targetGuild.channels.cache.get(chId) || await targetGuild.channels.fetch(chId).catch(() => null)) : null;
+    const rawMsg = ch?.messages?.fetch ? await ch.messages.fetch(parsed.messageId).catch(() => null) : null;
+    if (rawMsg && ch) {
+      return { ok: true, targetGuild, targetChannel: ch, targetMsg: rawMsg, isBotAuthored: rawMsg.author?.id === targetGuild.client?.user?.id, draft: null };
+    }
+    return resolved;
+  }
+  return {
+    ok: true,
+    targetGuild,
+    targetChannel: resolved.targetChannel,
+    targetMsg: resolved.targetMsg,
+    isBotAuthored: true,
+    draft: resolved.draft
+  };
+}
+
+async function execAnnouncementManage(args, { message, guild, channel, member, user }) {
+  if (!hasManageMessagesClearance(user, member, guild)) {
+    return denyClearance('Manage Messages / Extra Owner+', 'You need Manage Messages permission (or Extra Owner+) to manage announcements or send CV2 containers.');
+  }
+
+  const action = String(args.action || '').trim();
+  const targetCh = args.targetChannelIdOrName
+    ? await resolveChannelEntity(guild, args.targetChannelIdOrName, c => c?.isTextBased?.())
+    : channel;
+
+  if (action === 'list_published') {
+    const rows = db.getPublishedAnnouncements?.(guild.id, 15) || [];
+    return {
+      ok: true,
+      count: rows.length,
+      announcements: rows.map(r => ({
+        messageId: r.messageId,
+        channelId: r.channelId,
+        channelName: guild.channels.cache.get(r.channelId)?.name || r.channelId,
+        title: r.title || '(Untitled)',
+        jumpUrl: `https://discord.com/channels/${guild.id}/${r.channelId}/${r.messageId}`
+      }))
+    };
+  }
+
+  if (action === 'csay') {
+    if (!targetCh?.isTextBased?.()) return { ok: false, error: 'Target text channel not found.' };
+    if (targetCh.guild?.id !== guild.id && !isBotOwnerSync(user.id)) {
+      return denyClearance('Bot Owner', 'Cross-server container dispatch requires Bot Owner clearance.');
+    }
+    const text = String(args.description || '').replace(/\\n/g, '\n').trim();
+    const imgNorm = normalizeAiMediaField(args.imageUrl);
+    let imgUrl = imgNorm.provided ? imgNorm.value : null;
+    if (imgUrl && isPinterestUrl(imgUrl)) imgUrl = await resolveMediaUrl(imgUrl).catch(() => imgUrl);
+    const comps = [];
+    if (text) comps.push({ type: 10, content: text.slice(0, 3900) });
+    if (imgUrl && /^https?:\/\//i.test(imgUrl)) comps.push({ type: 12, items: [{ media: { url: imgUrl } }] });
+    if (comps.length === 0) return { ok: false, error: 'Provide message text or a valid image URL.' };
+    const sent = await targetCh.send({ components: [cv2.sanitizeCV2Payload({ type: 17, components: comps })], flags: MessageFlags.IsComponentsV2 });
+    return { ok: true, action: 'csay', channelId: targetCh.id, channelName: targetCh.name, messageId: sent?.id || null };
+  }
+
+  if (action === 'send_announce') {
+    if (!targetCh?.isTextBased?.()) return { ok: false, error: 'Target announcement channel not found.' };
+    let imgUrl = normalizeAiMediaField(args.imageUrl).value || null;
+    let thumbUrl = normalizeAiMediaField(args.thumbnailUrl).value || null;
+    if (imgUrl && isPinterestUrl(imgUrl)) imgUrl = await resolveMediaUrl(imgUrl).catch(() => imgUrl);
+    if (thumbUrl && isPinterestUrl(thumbUrl)) thumbUrl = await resolveMediaUrl(thumbUrl).catch(() => thumbUrl);
+    const color = args.colorHex || db.getGuildConfig(guild.id)?.accentColor || '#5865F2';
+    const draft = {
+      title: args.title ? String(args.title).trim() : null,
+      description: args.description ? String(args.description).replace(/\\n/g, '\n').trim() : null,
+      imageUrl: imgUrl && /^https?:\/\//i.test(imgUrl) ? imgUrl : null,
+      thumbnailUrl: thumbUrl && /^https?:\/\//i.test(thumbUrl) ? thumbUrl : null,
+      color
+    };
+    if (!draft.title && !draft.description && !draft.imageUrl && !draft.thumbnailUrl) {
+      return { ok: false, error: 'Provide at least title, description, or image URL for the announcement.' };
+    }
+    const container = buildAnnouncementContainer(draft, color);
+    const sent = await targetCh.send({ components: [container], flags: MessageFlags.IsComponentsV2 });
+    db.savePublishedAnnouncement?.(guild.id, {
+      messageId: sent.id,
+      channelId: targetCh.id,
+      authorId: user.id,
+      ...draft,
+      publishedAt: Date.now(),
+      updatedBy: user.id
+    });
+    return {
+      ok: true,
+      action: 'send_announce',
+      channelId: targetCh.id,
+      channelName: targetCh.name,
+      messageId: sent.id,
+      jumpUrl: `https://discord.com/channels/${guild.id}/${targetCh.id}/${sent.id}`
+    };
+  }
+
+  // edit_announce / delete_announce / replace_announce
+  const resolved = await resolveMessageForAiAction(guild, channel, message, args.targetMessageIdOrLink, args.targetChannelIdOrName ? targetCh : null);
+  if (!resolved.ok) return resolved;
+
+  if (action === 'delete_announce') {
+    await resolved.targetMsg.delete();
+    db.deletePublishedAnnouncement?.(resolved.targetGuild.id, resolved.targetMsg.id);
+    return {
+      ok: true,
+      action: 'delete_announce',
+      deletedMessageId: resolved.targetMsg.id,
+      channelId: resolved.targetChannel.id,
+      channelName: resolved.targetChannel.name
+    };
+  }
+
+  if (!resolved.isBotAuthored) {
+    return { ok: false, error: 'Athena can only edit or replace announcements authored by Athena itself.' };
+  }
+
+  const base = resolved.draft || {};
+  const imgNorm = normalizeAiMediaField(args.imageUrl);
+  const thumbNorm = normalizeAiMediaField(args.thumbnailUrl);
+  let nextImg = imgNorm.provided ? imgNorm.value : base.imageUrl;
+  let nextThumb = thumbNorm.provided ? thumbNorm.value : base.thumbnailUrl;
+  if (nextImg && isPinterestUrl(nextImg)) nextImg = await resolveMediaUrl(nextImg).catch(() => nextImg);
+  if (nextThumb && isPinterestUrl(nextThumb)) nextThumb = await resolveMediaUrl(nextThumb).catch(() => nextThumb);
+
+  const nextDraft = {
+    title: args.title !== undefined ? (String(args.title).trim() || null) : (base.title || null),
+    description: args.description !== undefined ? (String(args.description).replace(/\\n/g, '\n').trim() || null) : (base.description || null),
+    imageUrl: nextImg && /^https?:\/\//i.test(nextImg) ? nextImg : null,
+    thumbnailUrl: nextThumb && /^https?:\/\//i.test(nextThumb) ? nextThumb : null,
+    color: args.colorHex || base.color || db.getGuildConfig(resolved.targetGuild.id)?.accentColor || '#5865F2'
+  };
+  const container = buildAnnouncementContainer(nextDraft, nextDraft.color);
+
+  if (action === 'edit_announce') {
+    await resolved.targetMsg.edit({ components: [container], flags: MessageFlags.IsComponentsV2 });
+    db.savePublishedAnnouncement?.(resolved.targetGuild.id, {
+      messageId: resolved.targetMsg.id,
+      channelId: resolved.targetChannel.id,
+      ...nextDraft,
+      updatedBy: user.id
+    });
+    return {
+      ok: true,
+      action: 'edit_announce',
+      messageId: resolved.targetMsg.id,
+      channelId: resolved.targetChannel.id,
+      channelName: resolved.targetChannel.name,
+      jumpUrl: `https://discord.com/channels/${resolved.targetGuild.id}/${resolved.targetChannel.id}/${resolved.targetMsg.id}`
+    };
+  }
+
+  // replace_announce: post new announcement first, then delete the old one!
+  const destCh = (args.targetChannelIdOrName && targetCh?.isTextBased?.()) ? targetCh : resolved.targetChannel;
+  const sent = await destCh.send({ components: [container], flags: MessageFlags.IsComponentsV2 });
+  db.savePublishedAnnouncement?.(destCh.guild.id, {
+    messageId: sent.id,
+    channelId: destCh.id,
+    authorId: user.id,
+    ...nextDraft,
+    publishedAt: Date.now(),
+    updatedBy: user.id
+  });
+  await resolved.targetMsg.delete().catch(() => null);
+  db.deletePublishedAnnouncement?.(resolved.targetGuild.id, resolved.targetMsg.id);
+  return {
+    ok: true,
+    action: 'replace_announce',
+    oldMessageId: resolved.targetMsg.id,
+    newMessageId: sent.id,
+    channelId: destCh.id,
+    channelName: destCh.name,
+    jumpUrl: `https://discord.com/channels/${destCh.guild.id}/${destCh.id}/${sent.id}`
+  };
+}
+
+async function execMessageManage(args, { message, guild, channel, member, user }) {
+  if (!hasManageMessagesClearance(user, member, guild)) {
+    return denyClearance('Manage Messages / Extra Owner+', 'You need Manage Messages permission (or Extra Owner+) to edit, delete, replace, pin, or purge messages.');
+  }
+
+  const action = String(args.action || '').trim();
+  const explicitCh = args.targetChannelIdOrName
+    ? await resolveChannelEntity(guild, args.targetChannelIdOrName, c => c?.isTextBased?.())
+    : null;
+
+  if (action === 'purge_user') {
+    const ch = explicitCh || channel;
+    const targetMember = await resolveMemberEntity(guild, args.targetUserIdOrName, message);
+    if (!targetMember) return { ok: false, error: `Could not find member "${args.targetUserIdOrName || ''}".` };
+    const limit = Math.min(100, Math.max(1, Number.parseInt(args.purgeAmount, 10) || 25));
+    const fetched = await ch.messages.fetch({ limit: 100 });
+    const hits = fetched.filter(m => m.author?.id === targetMember.id && (Date.now() - m.createdTimestamp) < 14 * 86400 * 1000).first(limit);
+    if (!hits.length) return { ok: false, error: `No recent deletable messages (<14 days) from ${cleanDisplayName(targetMember.displayName)} in #${ch.name}.` };
+    const deleted = await ch.bulkDelete(hits, true);
+    return { ok: true, action: 'purge_user', deletedCount: deleted.size, target: cleanDisplayName(targetMember.displayName), channelName: ch.name };
+  }
+
+  const resolved = await resolveMessageForAiAction(guild, channel, message, args.targetMessageIdOrLink, explicitCh);
+  if (!resolved.ok) return resolved;
+
+  if (action === 'delete_message') {
+    await resolved.targetMsg.delete();
+    db.deletePublishedAnnouncement?.(resolved.targetGuild.id, resolved.targetMsg.id);
+    return { ok: true, action: 'delete_message', messageId: resolved.targetMsg.id, channelName: resolved.targetChannel.name };
+  }
+  if (action === 'pin_message') {
+    await resolved.targetMsg.pin();
+    return { ok: true, action: 'pin_message', messageId: resolved.targetMsg.id, channelName: resolved.targetChannel.name };
+  }
+  if (action === 'unpin_message') {
+    await resolved.targetMsg.unpin();
+    return { ok: true, action: 'unpin_message', messageId: resolved.targetMsg.id, channelName: resolved.targetChannel.name };
+  }
+
+  const newText = String(args.newContent || '').replace(/\\n/g, '\n').trim();
+  if (!newText) return { ok: false, error: 'Provide newContent for edit/replace.' };
+  const payload = args.asContainer
+    ? { components: [cv2.sanitizeCV2Payload({ type: 17, components: [{ type: 10, content: newText.slice(0, 3900) }] })], flags: MessageFlags.IsComponentsV2 }
+    : { content: newText.slice(0, 2000) };
+
+  if (action === 'edit_message') {
+    if (!resolved.isBotAuthored) return { ok: false, error: 'Discord only allows Athena to edit messages sent by Athena itself.' };
+    await resolved.targetMsg.edit(payload);
+    return { ok: true, action: 'edit_message', messageId: resolved.targetMsg.id, channelName: resolved.targetChannel.name };
+  }
+
+  // replace_message: send new message first, then delete old message
+  const sent = await resolved.targetChannel.send(payload);
+  await resolved.targetMsg.delete().catch(() => null);
+  db.deletePublishedAnnouncement?.(resolved.targetGuild.id, resolved.targetMsg.id);
+  return { ok: true, action: 'replace_message', oldMessageId: resolved.targetMsg.id, newMessageId: sent.id, channelName: resolved.targetChannel.name };
+}
+
 export async function executeAiToolCall(toolName, args = {}, context = {}) {
   const { message, guild, channel, member, user, client } = context;
   if (!guild || !user || !message) {
@@ -1967,6 +2467,12 @@ export async function executeAiToolCall(toolName, args = {}, context = {}) {
     result = await execReactionRoleSetup(args, { message, guild, channel, user });
   } else if (toolName === 'server_config_action') {
     result = await execServerConfig(args, { message, guild, member, user });
+  } else if (toolName === 'welcome_leave_manage') {
+    result = await execWelcomeLeaveManage(args, { guild, user });
+  } else if (toolName === 'announcement_manage') {
+    result = await execAnnouncementManage(args, { message, guild, channel, member, user });
+  } else if (toolName === 'message_manage') {
+    result = await execMessageManage(args, { message, guild, channel, member, user });
   } else if (toolName === 'run_athena_command') {
     result = await execAthenaCommandBridge(args, { message, guild, user });
   } else if (toolName === 'request_enuke') {

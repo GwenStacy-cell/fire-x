@@ -361,7 +361,7 @@ export async function getOrFetchDraft(interaction) {
   return draft;
 }
 
-async function resolveLiveAnnouncementDraft(guild, target, authorId, fallbackChannel = null) {
+export async function resolveLiveAnnouncementDraft(guild, target, authorId, fallbackChannel = null) {
   if (!guild || !target?.messageId) {
     return { ok: false, error: 'Provide a valid message ID or Discord message link.' };
   }

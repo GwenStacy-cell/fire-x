@@ -1110,6 +1110,15 @@ export const commands = [
                     `> ${BULLET_EMOJI} **Interactive Customization:** Buttons, dropdown reasons, target channels, transcript archive channels, and closing roles.\n\n` +
                     `> -# **__Usage Syntax:__**\n` +
                     `> ${BULLET_EMOJI} \`${prefix}ticketpanel\` - Open the interactive panel manager.`;
+              } else if (targetCmd.name === "csay") {
+                  descContent = `Send your exact text (multi-line markdown + optional image) inside a clean borderless **Components V2 container**—no forced heading, divider, or footer.\n\n` +
+                    `> -# **__Features:__**\n` +
+                    `> ${BULLET_EMOJI} **Pure Container Output:** Preserves real newlines & \`\\n\` escapes and auto-chunks messages past 3,900 chars.\n` +
+                    `> ${BULLET_EMOJI} **Safe Image Uploads:** Re-uploads attached images before deleting your trigger message.\n` +
+                    `> ${BULLET_EMOJI} **Remote Guard:** Cross-server channel IDs are restricted to the **Bot Owner**.\n\n` +
+                    `> -# **__Usage Syntax:__**\n` +
+                    `> ${BULLET_EMOJI} \`${prefix}csay [#channel | id] <message>\` / \`/csay message:<text> [channel] [image]\`\n` +
+                    `> ${BULLET_EMOJI} **Aliases:** \`${prefix}sayc\`, \`${prefix}saycv2\`, \`${prefix}cv2say\`, \`${prefix}containersay\` • **Perms:** \`Manage Messages\`.`;
               } else if (targetCmd.name === "announce" || targetCmd.name === "aiannounce") {
                   descContent = targetCmd.name === "announce"
                     ? `Interactive announcement builder to craft, preview, publish, and **live-edit published announcements anytime**.\n\n` +
@@ -2093,6 +2102,15 @@ export const commands = [
             `> ${BULLET_EMOJI} **Interactive Customization:** Buttons, dropdown reasons, target channels, transcript archive channels, and closing roles.\n\n` +
             `> -# **__Usage Syntax:__**\n` +
             `> ${BULLET_EMOJI} \`${prefix}ticketpanel\` - Open the interactive panel manager.`;
+        } else if (targetCmd.name === "csay") {
+          descContent = `Send your exact text (multi-line markdown + optional image) inside a clean borderless **Components V2 container**—no forced heading, divider, or footer.\n\n` +
+            `> -# **__Features:__**\n` +
+            `> ${BULLET_EMOJI} **Pure Container Output:** Preserves real newlines & \`\\n\` escapes and auto-chunks messages past 3,900 chars.\n` +
+            `> ${BULLET_EMOJI} **Safe Image Uploads:** Re-uploads attached images before deleting your trigger message.\n` +
+            `> ${BULLET_EMOJI} **Remote Guard:** Cross-server channel IDs are restricted to the **Bot Owner**.\n\n` +
+            `> -# **__Usage Syntax:__**\n` +
+            `> ${BULLET_EMOJI} \`${prefix}csay [#channel | id] <message>\` / \`/csay message:<text> [channel] [image]\`\n` +
+            `> ${BULLET_EMOJI} **Aliases:** \`${prefix}sayc\`, \`${prefix}saycv2\`, \`${prefix}cv2say\`, \`${prefix}containersay\` • **Perms:** \`Manage Messages\`.`;
         } else if (targetCmd.name === "announce" || targetCmd.name === "aiannounce") {
           descContent = targetCmd.name === "announce"
             ? `Interactive announcement builder to craft, preview, publish, and **live-edit published announcements anytime**.\n\n` +
@@ -3533,7 +3551,7 @@ export const helpModules = [
     "`!archivethread / !ta / !deletethread / !td` - Archive or delete thread `[Extra Owner]`",
     "`!say <message>` - Send raw text message via bot `[Extra Owner]`",
     "`!csay / !sayc / !saycv2 [#channel|id] <message>` - Send exact text (multi-line & optional image) inside a borderless CV2 container `[Manage Messages]`",
-    "`!announce` / `/announce` - Interactive announcement builder with **Edit Published** picker `[Manage Messages]`",
+    "`!announce` / `/announce` - Interactive announcement builder with **Edit Published** & **Load by ID / Link** `[Manage Messages]`",
     "`!announce edit <messageLink|messageId|#channel id>` / `/announce edit` - Live-edit any published announcement anytime `[Manage Messages]`",
     "`!aiannounce [prompt] [#channel]` - AI Announcement Studio with live preview `[Extra Owner]`",
     "`!fck @user <reason>` - Direct official warning DM `[Server Owner]`"
@@ -3587,6 +3605,7 @@ export const helpModules = [
     "-# <a:target_blink:1565667466984554588> **__Medical & Health Companion (August AI Style):__** Jargon-free symptom triage, emergency red-flag alerts, blood/lab PDF & photo breakdown (`!med lab`), and prescription/pill decoding (`!med rx`).",
     "-# <a:target_blink:1565667466984554588> **__AI Announcement Studio:__** Turns brief, typo-laden notes into polished Discord announcements with custom emojis, live ephemeral preview, and channel targeting.",
     "-# <a:target_blink:1565667466984554588> **__390+ Command Deep-Dive & Live Knowledge Base:__** Full awareness of all live commands, aliases, slash availability, permissions, and features across every bot module.",
+    "-# <a:target_blink:1565667466984554588> **__Clearance-Enforced Live Actions (English & Tanglish):__** In `!aimode` channels, ask Athena directly to set up/update/test `!welcome` & `!leave`, publish/edit/delete/replace announcements, send `!csay` containers, edit/delete/replace/pin messages, moderate, manage channels/roles/VCs, and toggle shields—strictly obeying your ownership & permission tier with zero bypasses and faster subset tool routing.",
     "-# <a:target_blink:1565667466984554588> **__Fuzzy Typo Auto-Correction:__** Powered by Damerau-Levenshtein distance. Typo variations (e.g. `!athena how to use rnkthme`, `tcikets`, `atninuke`) are automatically recognized and resolved.",
     "-# <a:target_blink:1565667466984554588> **__Prefix-First Step-by-Step Walkthroughs:__** Guides users step-by-step with clean markdown codeblocks (`!command ...`) while clarifying if slash commands or dashboard alternatives exist.",
     "-# <a:target_blink:1565667466984554588> **__Context-Aware Multi-Turn Thread Memory:__** Retains conversation history for 10 minutes in each channel, allowing natural follow-up questions without re-typing context.",

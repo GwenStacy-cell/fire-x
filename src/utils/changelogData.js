@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '25 December 2026',
+    version: 'v4.1.64',
+    author: 'Dev Prince',
+    headline: 'Smarter Tanglish AI, Faster Subset Tool Routing & Welcome/Leave/Announce/Message Execution',
+    summary: 'Expanded Athena AI with clearance-enforced tools for Welcome/Leave setup, Announcement publish/edit/delete/replace & !csay, and Message edit/delete/replace/pin/purge-user; boosted Tanglish understanding and speed via smart subset tool routing and zero-thinking Gemini action turns; and updated !help & AI guide.',
+    whatsNew: [
+      '**3 New Clearance-Enforced AI Action Tools (`src/utils/aiActionExecutor.js`, `src/database.js`, `src/commands/announce.js`)**:\n  - `welcome_leave_manage` (**Extra Owner+**): setup, update, enable, disable, test, inspect, or reset Welcome & Leave messages (channels, text, media, icons, Pinterest links, `none` clear, Mongo sync).\n  - `announcement_manage` (**Manage Messages / Extra Owner+**): publish, live-edit, delete, replace (post new + delete old), list published, and `!csay` containers—via link, `#channel <id>`, bare ID cross-channel scan, or message reply.\n  - `message_manage` (**Manage Messages / Extra Owner+**): edit/replace bot messages, delete/pin/unpin messages, and purge recent messages by a specific user.',
+      '**`!help csay` / `/help csay` & Updated AI Help (`src/commands/utility.js`, `src/utils/botGuideKnowledge.js`)**: Added dedicated `!csay` help cards, updated `!announce` summary to highlight **Load by ID / Link**, and documented live English/Tanglish AI capabilities with strict clearance enforcement.'
+    ],
+    improvements: [
+      '**Faster AI Responses (`src/utils/ai.js`)**: Added `selectRelevantTools()` so action turns send only the matching 2–4 tool schemas instead of all 11 (cutting prompt tokens ~50–65%), enabled `thinkingBudget: 0` on non-complex Gemini action turns, and tightened conversational output cap to `900` tokens.',
+      '**Upgraded Tanglish Understanding (`src/utils/athenaSelfState.js`, `src/utils/personaEngine.js`)**: Expanded Tanglish detection & action cues (`maathiru`, `azhichu`, `anuppu`, `vechidu`, `potru`, `neekku`, `varaverpu`, `pirivu`, `arivippu`, etc.) with crisp, polite Tanglish examples.'
+    ],
+    fixes: []
+  },
+  {
+    date: '25 December 2026',
     version: 'v4.1.63',
     author: 'Dev Prince',
     headline: 'Added !csay / /csay Borderless CV2 Container Say Command',

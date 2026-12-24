@@ -6945,6 +6945,17 @@ class Database {
       .sort((a, b) => (b.updatedAt || b.publishedAt || 0) - (a.updatedAt || a.publishedAt || 0))
       .slice(0, Math.max(1, limit));
   }
+
+  deletePublishedAnnouncement(guildId, messageId) {
+    if (!guildId || !messageId) return false;
+    const gid = String(guildId);
+    const mid = String(messageId);
+    if (!this.cache.announcements?.[gid]?.[mid]) return false;
+    delete this.cache.announcements[gid][mid];
+    if (typeof this._touchDomain === 'function') this._touchDomain('announcements');
+    this.save();
+    return true;
+  }
 }
 const dbInstance = new Database();
 export default dbInstance;

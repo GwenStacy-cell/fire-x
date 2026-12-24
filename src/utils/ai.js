@@ -666,9 +666,41 @@ function matchGroundTruth(prompt) {
   return null;
 }
 
-const DISCORD_ACTION_TOOL_RE = /(?:^|\s)[!/][a-z]|\b(?:move|pull|drag|vcdrag|disconnect|join|leave|vc|voice|homevc|channel|channels|category|role|roles|ban|unban|kick|mute|unmute|deafen|undeafen|timeout|untimeout|warn|purge|clear|lock|unlock|slowmode|nick|nickname|rename|create|delete|remove|add|set|bind|unbind|enable|disable|arm|disarm|turn\s+(?:on|off)|switch|toggle|change|update|configure|setup|reset|restore|backup|shield|shields|antinuke|anti-?nuke|security|automod|antilink|antiinvite|antispam|honeypot|raid|lockdown|defcon|modmode|quarantine|unquarantine|serverlogs|logs|welcome|sticky|autonick|jtc|ticket|verify|reaction|rr|prefix|enuke|nuke|play|skip|stop|tts|run|execute|command|cmd|whitelist|wl|extraowner|pannu|panni|maathu|maathunga|vaiko|veiko|podu|edu|kudu|thooku|kondu\s+po|ezhu)\b/i;
+const DISCORD_ACTION_TOOL_RE = /(?:^|\s)[!/][a-z]|\b(?:move|pull|drag|vcdrag|disconnect|join|leave|vc|voice|homevc|channel|channels|category|role|roles|ban|unban|kick|mute|unmute|deafen|undeafen|timeout|untimeout|warn|purge|clear|lock|unlock|slowmode|nick|nickname|rename|create|delete|remove|add|set|bind|unbind|enable|disable|arm|disarm|turn\s+(?:on|off)|switch|toggle|change|update|configure|setup|reset|restore|backup|shield|shields|antinuke|anti-?nuke|security|automod|antilink|antiinvite|antispam|honeypot|raid|lockdown|defcon|modmode|quarantine|unquarantine|serverlogs|logs|welcome|farewell|goodbye|greeting|greet|announce|announcement|aiannounce|csay|saycv2|sayc|containersay|say|edit|modify|replace|swap|pin|unpin|message|msg|footer|author|banner|thumbnail|thumb|embed|container|sticky|autonick|jtc|ticket|verify|reaction|rr|prefix|enuke|nuke|play|skip|stop|tts|run|execute|command|cmd|whitelist|wl|extraowner|pannu|panni|panna|pannunga|maathu|maathunga|maathi|maathiru|vaiko|veiko|vechidu|vachiru|podu|potru|potturu|anuppu|anuppunga|edu|kudu|thooku|azhi|azhichu|neekku|thudai|kondu\s+po|ezhu|varaverpu|pirivu|arivippu|seithi|idha|adha)\b/i;
 const COMPLEX_REASONING_RE = /\b(?:code|script|debug|bug|error|exception|stack|sql|regex|algorithm|complexity|math|solve|calculate|derive|proof|equation|integral|compare|difference|architecture|design|plan|strategy|pros\s+and\s+cons|step[- ]by[- ]step|analyze|analyse|audit|benchmark|optimize|optimise|write\s+a\s+(?:function|program|class|script|essay|report))\b|```/i;
 const NON_WEATHER_CITY_RE = /^(?:discord|server|bot|here|this|that|my|your|our|it|now|today|vc|channel|room|ban|mute|role|voice|kick|timeout)$/i;
+
+const TOOL_GROUP_RULES = [
+  { re: /\b(?:welcome|leave|farewell|goodbye|greeting|greet|varaverpu|pirivu|footer|author|avatarpos|nameformat)\b/i, names: ['welcome_leave_manage'] },
+  { re: /\b(?:announce|announcement|aiannounce|csay|saycv2|sayc|containersay|say|arivippu|seithi|broadcast|publish)\b/i, names: ['announcement_manage', 'message_manage'] },
+  { re: /\b(?:edit|modify|replace|swap|delete|remove|pin|unpin|message|msg|azhi|azhichu|neekku|thudai|idha|adha|purge)\b/i, names: ['message_manage', 'announcement_manage'] },
+  { re: /\b(?:vc|voice|move|pull|drag|vcdrag|mute|unmute|deafen|undeafen|disconnect|homevc|kondu\s+po)\b/i, names: ['voice_control', 'server_config_action'] },
+  { re: /\b(?:ban|unban|kick|timeout|untimeout|warn|purge|quarantine|unquarantine)\b/i, names: ['moderate_member'] },
+  { re: /\b(?:channel|channels|category|categories|perm|permission|permissions|sync|slowmode|lock|unlock|hide|unhide|rename)\b/i, names: ['server_channel_manage'] },
+  { re: /\b(?:role|roles|reaction|rr|rrsetup)\b/i, names: ['server_role_manage', 'reaction_role_setup'] },
+  { re: /\b(?:shield|shields|antinuke|anti-?nuke|security|automod|antilink|antiinvite|antispam|lockdown|vcprotect|moveprotect|extraowner|homevc|punishment|threshold)\b/i, names: ['server_config_action'] },
+  { re: /\b(?:enuke|emergencynuke|wipe\s+server)\b/i, names: ['request_enuke'] }
+];
+
+export function selectRelevantTools(tools = [], prompt = '', replyText = '', history = []) {
+  if (!Array.isArray(tools) || tools.length <= 4) return tools;
+  const recent = Array.isArray(history) ? history.slice(-2).map(h => h.content || '').join(' ') : '';
+  const combined = [prompt, replyText, recent].filter(Boolean).join(' ');
+  // Prevent phrases like "welcome msg" / "leave msg" from falsely pulling message_manage/announcement_manage
+  const cleanedForGenericMsg = combined.replace(/\b(?:welcome|leave|farewell|goodbye|greeting|greet|varaverpu|pirivu)\s+(?:msg|message)\b/gi, '');
+  const chosen = new Set();
+  for (const rule of TOOL_GROUP_RULES) {
+    const targetText = rule.names[0] === 'message_manage' ? cleanedForGenericMsg : combined;
+    if (rule.re.test(targetText)) {
+      for (const n of rule.names) chosen.add(n);
+    }
+  }
+  if (chosen.size === 0) return tools;
+  // Always include universal command bridge as safety fallback
+  chosen.add('run_athena_command');
+  const filtered = tools.filter(t => chosen.has(t.name));
+  return filtered.length > 0 ? filtered : tools;
+}
 
 export function needsDiscordActionTools(prompt = '', replyText = '', history = []) {
   const combined = [prompt, replyText].filter(Boolean).join(' ').trim();
@@ -678,7 +710,7 @@ export function needsDiscordActionTools(prompt = '', replyText = '', history = [
   const wordCount = String(prompt || '').trim().split(/\s+/).filter(Boolean).length;
   if (wordCount <= 5 && Array.isArray(history) && history.length > 0) {
     const lastTwo = history.slice(-2).map(h => h.content || '').join(' ');
-    if (DISCORD_ACTION_TOOL_RE.test(lastTwo) && /\b(?:yes|yep|yeah|ok|okay|do it|go ahead|sure|confirm|no|cancel|that one|same|again|seri|aama|pannu|podu)\b/i.test(combined)) {
+    if (DISCORD_ACTION_TOOL_RE.test(lastTwo) && /\b(?:yes|yep|yeah|ok|okay|do it|go ahead|sure|confirm|no|cancel|that one|same|again|seri|sari|aama|pannu|podu|maathu|anuppu)\b/i.test(combined)) {
       return true;
     }
   }
@@ -936,11 +968,11 @@ export async function generateAIResponse(prompt, context = {}) {
   const wantsActionTools = needsDiscordActionTools(cleanPrompt, context.replyText || '', historyList);
   const isComplexReasoning = COMPLEX_REASONING_RE.test(cleanPrompt);
   const activeTools = (Array.isArray(context.tools) && context.tools.length > 0 && (isConversational ? wantsActionTools : (!isMedicalMode || wantsActionTools)))
-    ? context.tools
+    ? selectRelevantTools(context.tools, cleanPrompt, context.replyText || '', historyList)
     : undefined;
   const isFastCasualTurn = Boolean(isConversational && !isMedicalMode && !hasPdfAttachments && !activeTools?.length && !isComplexReasoning && inlineImages.length === 0);
   const effectiveTemperature = isMedicalMode ? 0.3 : (isConversational ? 0.55 : 0.65);
-  const effectiveMaxTokens = isMedicalMode ? (isConversational ? 1800 : 2800) : (isFastCasualTurn ? 650 : (isConversational ? 1000 : 2500));
+  const effectiveMaxTokens = isMedicalMode ? (isConversational ? 1800 : 2800) : (isFastCasualTurn ? 650 : (isConversational ? 900 : 2500));
 
   // Tier 1: ChatGPT / OpenAI Primary Engine (active whenever OPENAI_API_KEY is configured and no raw PDF requires Gemini inlineData)
   const openaiKey = process.env.OPENAI_API_KEY?.trim();
@@ -1134,8 +1166,8 @@ export async function generateAIResponse(prompt, context = {}) {
             generationConfig: {
               temperature: isMedicalMode ? 0.3 : (isConversational ? 0.38 : 0.65),
               topP: 0.9,
-              maxOutputTokens: isMedicalMode ? (isConversational ? 1800 : 3072) : (isFastCasualTurn ? 650 : (isConversational ? 1000 : 3072)),
-              ...(supportsThinkingBudget ? { thinkingConfig: { thinkingBudget: isMedicalMode ? 256 : (isFastCasualTurn ? 0 : (isConversational ? 128 : 512)) } } : {})
+              maxOutputTokens: isMedicalMode ? (isConversational ? 1800 : 3072) : (isFastCasualTurn ? 650 : (isConversational ? 900 : 3072)),
+              ...(supportsThinkingBudget ? { thinkingConfig: { thinkingBudget: isMedicalMode ? 256 : ((isFastCasualTurn || (isConversational && !isComplexReasoning && !hasPdfAttachments)) ? 0 : (isConversational ? 128 : 512)) } } : {})
             },
             safetySettings: [
               { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
