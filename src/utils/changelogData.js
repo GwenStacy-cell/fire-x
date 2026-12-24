@@ -16,6 +16,18 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '25 December 2026',
+    version: 'v4.1.60',
+    author: 'Dev Prince',
+    headline: 'Surface Live-Edit Feature Directly Inside !announce Builder',
+    summary: 'Highlighted anytime live editing directly inside the !announce builder card, always displays the Edit Published button in draft mode, and adds edit-anytime hints on published and updated card footers.',
+    whatsNew: [],
+    improvements: [
+      '**Always-Visible Live Edit Access (`src/commands/announce.js`)**: Mentioned **Edit Published** and `!announce edit <messageLink | messageId>` directly in the default `!announce` embed description and post-publish/update footers, and always show the **Edit Published** button on row 2 in draft mode.'
+    ],
+    fixes: []
+  },
+  {
+    date: '25 December 2026',
     version: 'v4.1.59',
     author: 'Dev Prince',
     headline: 'Updated Help, Explainer & AI Guide for Editable Announcements & Welcome/Leave Icons',

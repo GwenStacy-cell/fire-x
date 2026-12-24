@@ -177,18 +177,15 @@ export function buildAnnouncementActionRow(draft = null) {
 
 export function buildAnnouncementRows(draft = null, guildId = null) {
   const rows = [buildAnnouncementActionRow(draft)];
-  if (!draft?.editingMessageId && guildId) {
-    const published = db.getPublishedAnnouncements?.(guildId, 1) || [];
-    if (published.length > 0) {
-      rows.push(
-        new ActionRowBuilder().addComponents(
-          new ButtonBuilder()
-            .setCustomId('ann_list_published')
-            .setLabel('Edit Published')
-            .setStyle(ButtonStyle.Secondary)
-        )
-      );
-    }
+  if (!draft?.editingMessageId) {
+    rows.push(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('ann_list_published')
+          .setLabel('Edit Published')
+          .setStyle(ButtonStyle.Secondary)
+      )
+    );
   }
   return rows;
 }
@@ -232,7 +229,10 @@ export function buildPreviewEmbed(draft, guild = null) {
   if (draft?.description) {
     embed.setDescription(draft.description.slice(0, 4096));
   } else {
-    embed.setDescription('Click the buttons below to edit this announcement. You can seamlessly add links, images, and multiple lines of text!');
+    embed.setDescription(
+      'Click the buttons below to edit this announcement. You can seamlessly add links, images, Pinterest URLs, and multiple lines of text!\n\n' +
+      '-# **Edit Anytime:** After publishing, click **Edit Published** on the card, open the recent picker below, or run `!announce edit <messageLink | messageId>` (works on older Athena announcements too!).'
+    );
   }
 
   if (draft?.imageUrl && /^https?:\/\//i.test(draft.imageUrl)) {
@@ -651,7 +651,7 @@ export async function handleAnnouncementInteractions(interaction) {
           updatedBy: interaction.user.id
         });
         const embed = buildPreviewEmbed({ ...draft, editingChannelId: null, editingMessageId: null, targetChannelId: targetChannel.id }, interaction.guild);
-        embed.setFooter({ text: `Status: Updated live in #${targetChannel.name || targetChannel.id}` });
+        embed.setFooter({ text: `Status: Updated live in #${targetChannel.name || targetChannel.id} | Edit anytime with button or !announce edit` });
         if (interaction.message?.id) announcementDrafts.delete(interaction.message.id);
         return await interaction.update({
           embeds: [embed],
@@ -883,7 +883,7 @@ export async function handleAnnouncementInteractions(interaction) {
 
         const publishedRow = buildPublishedActionRow(interaction.guild.id, targetChannel.id, publishedMsg.id);
         const embed = buildPreviewEmbed(draft, interaction.guild);
-        embed.setFooter({ text: `Status: Published to #${targetChannel.name || draft.targetChannelId} | ID: ${publishedMsg.id}` });
+        embed.setFooter({ text: `Status: Published to #${targetChannel.name || draft.targetChannelId} | Edit anytime with button or !announce edit` });
 
         if (interaction.message?.id) announcementDrafts.delete(interaction.message.id);
 
