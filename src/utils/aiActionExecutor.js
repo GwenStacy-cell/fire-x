@@ -197,7 +197,7 @@ export const AI_ACTION_DECLARATIONS = [
   },
   {
     name: 'server_config_action',
-    description: 'Configure Athena server features, individual Anti-Nuke security shields (enable_shield / disable_shield for any of the 32 shields such as antiBan, antiKick, antiBotAdd, antiChannelDelete, antiRoleDelete, antiWebhooks, antiVanitySteal, or all), punishment/threshold, HomeVC, lockdown, automod toggles, or Server-Owner-only controls (vcprotect, moveprotect, extraowner). Strictly enforces Athena ownership tiers.',
+    description: 'Configure Athena server features, individual Anti-Nuke security shields (enable_shield / disable_shield for any of the 34 shields such as antiBan, antiKick, antiTimeout, antiOnboarding, antiBotAdd, antiChannelDelete, antiRoleDelete, antiWebhooks, antiVanitySteal, or all), punishment/threshold, HomeVC, lockdown, automod toggles, or Server-Owner-only controls (vcprotect, moveprotect, extraowner). Strictly enforces Athena ownership tiers.',
     parameters: {
       type: 'OBJECT',
       properties: {

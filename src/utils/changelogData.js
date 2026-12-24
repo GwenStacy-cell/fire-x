@@ -16,6 +16,27 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '24 December 2026',
+    version: 'v4.1.49',
+    author: 'Dev Prince',
+    headline: '34-Module Anti-Nuke Expansion & Sub-12ms Single-Hit Killshot Engine',
+    summary: 'Expanded Athena Prime Anti-Nuke from 32 to 34 real, independently toggleable, single-hit raw-ban modules (adding dedicated antiOnboarding and antiTimeout shields) and overhauled the Wiretap/Raw-TLS/H2 ban pipeline so every first hostile action triggers an instant raw ban with zero wasted follow-up fires.',
+    whatsNew: [
+      '**Dedicated `antiOnboarding` Shield (`src/database.js`, `src/utils/fastWiretap.js`, `src/utils/antinuke.js`, `src/commands/security.js`, `src/web/api.js`)**: Separated Discord Onboarding audit events (`163`–`167`) out of `antiServerUpdate` into an independent 33rd shield with instant single-hit raw ban + post-ban `auditAndNeutralizeOnboarding()` neutralization.',
+      '**Dedicated `antiTimeout` Shield (`src/database.js`, `src/utils/fastWiretap.js`, `src/utils/antinuke.js`, `src/commands/security.js`, `src/web/api.js`)**: Separated `MemberUpdate` (`communication_disabled_until`) out of `antiKick`/`antiMemberPurge` into an independent 34th shield so whitelisting kick/prune mods never grants silent mass-timeout authority; unauthorized timeouts trigger instant raw ban + `rawClearTimeout()`.'
+    ],
+    improvements: [
+      '**0ms Bot Nuker Auth Path (`src/utils/fastWiretap.js`)**: Skips REST `guild.members.fetch()` synchronously when `executor.bot === true` (bots never inherit role whitelists), removing 50–150ms of dead delay on uncached rogue bot packets.',
+      '**Pre-Ring Raw Ban Dispatch & Simultaneous Inviter Killshot (`src/utils/fastWiretap.js`)**: Dispatches `rawBan()` on the socket *before* recording into the audit ring on secured guilds (zero race condition — recorded synchronously on the next line) and bans cached rogue bot inviters in parallel during Phase 1 instead of waiting for post-barrier cascades.',
+      '**Bucket-Aware 12ms Warm Raw TLS Micro-Hedge (`src/utils/antinuke.js`, `src/utils/rawTlsBanLane.js`)**: Tightened the hostile `rawBan()` stall hedge from `65ms` to **12ms H2 → warm Raw TLS micro-hedge** (when `hasRouteHeadroom` confirms ≥2 remaining bucket slots) + **45ms Undici hedge**, paired with per-guild cached ban path prefixes (`guildBanPrefixCache`).',
+      '**Bounded Transient `429`/`5xx`/`0` Retry Daemon (`src/utils/fastWiretap.js`, `src/utils/antinuke.js`)**: Passes exact HTTP status via `metadata.onResult` so transient ban failures auto-retry (`250ms`, `650ms`, `1400ms`, max 3) without leaving a 5s blind spot, while `resolveBanFailureFallback()` preserves uneditable roles above Athena so emergency role-strips never fail with `403`.'
+    ],
+    fixes: [
+      '**Full 32 → 34 Module UI/API/Dashboard Sync (`security.js`, `api.js`, `web/index.html`, `web/js/app.js`, `sectrack.js`, `firewall.js`, `learn.js`, `databaseadmin.js`, `utility.js`, `interactionCreate.js`, `aiActionExecutor.js`, `athenaSelfState.js`, `botGuideKnowledge.js`, `commandDirectory.js`, `explainerRegistry.js`, `liveOpsMonitor.js`)**: Updated all hardcoded `32` labels and stale `12-Socket Raw TLS` text to `34` shields and `16 Raw TLS + 8 HTTP/2 + 128 Undici Pool`. Existing secured servers automatically arm `antiOnboarding` and `antiTimeout` on load while keeping intentional `false` toggles untouched.',
+      '**Eliminated Duplicate Onboarding Scan (`src/utils/antinuke.js`)**: Skipped the redundant `auditAndNeutralizeOnboarding()` trigger inside `handleAuditLogEntry` when already dispatched by Wiretap (`fromWiretap === true`).'
+    ]
+  },
+  {
+    date: '24 December 2026',
     version: 'v4.1.48',
     author: 'Dev Prince',
     headline: 'Anti-Nuke Red-Team Hardening — Closed Bot-Whitelist, Disarm, Sentinel, JTC, Onboarding & Component Auth Bypasses',

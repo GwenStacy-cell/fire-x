@@ -584,6 +584,29 @@ function dispatchRawFrame(sock, frame, routeKey = null, timeoutMs = REQUEST_TIME
   });
 }
 
+export function hasRouteHeadroom(routeKey, minRemaining = 2) {
+  const now = Date.now();
+  if (globalRateLimitUntilMs > now) return false;
+  if (!routeKey) return true;
+  const state = routeBuckets.get(routeKey);
+  if (!state || state.resetAtMs <= now) return true;
+  return state.remaining >= minRemaining;
+}
+
+const guildBanPrefixCache = new Map();
+function getGuildBanPrefix(gStr) {
+  let buf = guildBanPrefixCache.get(gStr);
+  if (!buf) {
+    if (guildBanPrefixCache.size >= 2000) {
+      const oldest = guildBanPrefixCache.keys().next().value;
+      if (oldest) guildBanPrefixCache.delete(oldest);
+    }
+    buf = Buffer.concat([REQ_PREFIX, Buffer.from(gStr, 'ascii'), REQ_BANS]);
+    guildBanPrefixCache.set(gStr, buf);
+  }
+  return buf;
+}
+
 export async function rawTlsSendBan(guildId, userId, authHeader, encodedReason) {
   const sock = acquireWarmSocket();
   if (!sock) return { handled: false };
@@ -592,19 +615,17 @@ export async function rawTlsSendBan(guildId, userId, authHeader, encodedReason) 
   const uStr = String(userId);
   const rStr = String(encodedReason || '');
   const authBuf = getAuthBuffer(authHeader);
+  const guildPrefix = getGuildBanPrefix(gStr);
 
-  const gLen = Buffer.byteLength(gStr, 'ascii');
   const uLen = Buffer.byteLength(uStr, 'ascii');
   const rLen = Buffer.byteLength(rStr, 'ascii');
   const totalLen =
-    REQ_PREFIX.length + gLen + REQ_BANS.length + uLen +
+    guildPrefix.length + uLen +
     REQ_VER_HOST.length + authBuf.length + REQ_HEADERS.length + rLen + REQ_TAIL.length;
 
   const frame = Buffer.allocUnsafe(totalLen);
   let off = 0;
-  REQ_PREFIX.copy(frame, off); off += REQ_PREFIX.length;
-  off += frame.write(gStr, off, 'ascii');
-  REQ_BANS.copy(frame, off); off += REQ_BANS.length;
+  guildPrefix.copy(frame, off); off += guildPrefix.length;
   off += frame.write(uStr, off, 'ascii');
   REQ_VER_HOST.copy(frame, off); off += REQ_VER_HOST.length;
   authBuf.copy(frame, off); off += authBuf.length;

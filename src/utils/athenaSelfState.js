@@ -570,7 +570,7 @@ export async function buildAthenaSelfAwarenessBrief({ guild = null, member = nul
       secReqLine = 'Master Security is currently DISARMED.';
     }
   } else {
-    secReqLine = `Master Security & Anti-Nuke ARMED (${armedModules.length}/${ALL_ANTINUKE_MODULE_KEYS.length} shields active${disabledModules.length ? `; disabled shields: ${disabledModules.join(', ')}` : '; all 32 shields active'}). Punishment=${cfg.antiNukePunishment || 'ban'}, Threshold=${cfg.antiNukeThreshold || 1}.`;
+    secReqLine = `Master Security & Anti-Nuke ARMED (${armedModules.length}/${ALL_ANTINUKE_MODULE_KEYS.length} shields active${disabledModules.length ? `; disabled shields: ${disabledModules.join(', ')}` : '; all 34 shields active'}). Punishment=${cfg.antiNukePunishment || 'ban'}, Threshold=${cfg.antiNukeThreshold || 1}.`;
   }
   lines.push(`- Security State: ${secReqLine}`);
 
@@ -609,7 +609,7 @@ export async function buildAthenaSelfAwarenessBrief({ guild = null, member = nul
   }
   if (/\b(security|antinuke|shield|shields|ss|arm|disarm|antiban|anti-ban|anti\s+ban|antikick|antibot|webhook|vanity|module|modules|32)\b/i.test(combinedLookupText)) {
     const shieldStates = ALL_ANTINUKE_MODULE_KEYS.map(k => `${k}=${isSecured && modsMap[k] !== false ? 'ON' : 'OFF'}`);
-    lines.push(`- Exact 32 Anti-Nuke Shields (Use server_config_action enable_shield/disable_shield with shieldName): ${shieldStates.join(', ')}`);
+    lines.push(`- Exact 34 Anti-Nuke Shields (Use server_config_action enable_shield/disable_shield with shieldName): ${shieldStates.join(', ')}`);
   }
   const serverLookups = collectGuildLookupLines({ guild, member, channel, combinedText: combinedLookupText });
   if (serverLookups.length > 0) {

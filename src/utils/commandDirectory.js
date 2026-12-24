@@ -16,13 +16,13 @@ export function sanitizeWebPlainText(input) {
 export const CONFIG_CATALOG = [
   {
     id: 'cfg_security_shields',
-    label: 'Anti-Nuke Master & 32 Shields',
+    label: 'Anti-Nuke Master & 34 Shields',
     category: 'Security & Defense',
     view: 'overview',
     targetId: null,
     commands: ['security', 'antinuke', 'firewall', 'unbypassable'],
-    keywords: ['antinuke', 'shield', '32 modules', 'arm', 'disarm', '2fa', 'punishment', 'threshold'],
-    description: 'Arm/disarm Master Security, configure all 32 Anti-Nuke modules, and view live firewall status.'
+    keywords: ['antinuke', 'shield', '34 modules', 'arm', 'disarm', '2fa', 'punishment', 'threshold'],
+    description: 'Arm/disarm Master Security, configure all 34 Anti-Nuke modules, and view live firewall status.'
   },
   {
     id: 'cfg_whitelist_access',

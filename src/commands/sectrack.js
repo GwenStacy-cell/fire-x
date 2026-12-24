@@ -210,7 +210,7 @@ function buildOverviewSections(d) {
         `> -# ${BULLET_EMOJI} **O(1) Whitelist Index:** \`${wl.indexed ? 'HOT IN RAM' : 'Built'}\` \u00b7 Users: \`${wl.totalUsers}\` \u00b7 Roles: \`${wl.totalRoles}\` \u00b7 Extra Owners: \`${d.extraOwners.length}\`\n` +
         `> -# ${BULLET_EMOJI} **Bot Whitelist & Inviters:** \`${wl.botWhitelistCount}\` immune bots (\`_botWhitelistSets\`) \u00b7 Inviters Mapped: \`${track.botInviters.trackedInGuild}\`\n` +
         `> -# ${BULLET_EMOJI} **BotAdd Owners:** ${ownerLink} & Bot Owners only (unwhitelisted owner-added bots run at **0 Immunity**)\n` +
-        `> -# **Why & How:** O(1) \`Set\`/\`Map\` lookups eliminate array scans. Only Server Owner & Bot Owner may add unwhitelisted bots — and unwhitelisted bots hold **0 immunity** across all 32 shields.`
+        `> -# **Why & How:** O(1) \`Set\`/\`Map\` lookups eliminate array scans. Only Server Owner & Bot Owner may add unwhitelisted bots — and unwhitelisted bots hold **0 immunity** across all 34 shields.`
     },
     { type: 14, divider: true },
     {
@@ -431,7 +431,7 @@ export async function buildSectrackPayload(guild, client, activeView = 'overview
   );
 
   const row2 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('sectrack:view:shields').setLabel('32 Shields & 2FA').setStyle(view === 'shields' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('sectrack:view:shields').setLabel('34 Shields & 2FA').setStyle(view === 'shields' ? ButtonStyle.Primary : ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(`sectrack:refresh:${view}`).setLabel('Live Refresh').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId('sectrack:close').setEmoji(NAV_EMOJI_IDS.DELETE).setStyle(ButtonStyle.Secondary)
   );
@@ -443,7 +443,7 @@ export async function buildSectrackPayload(guild, client, activeView = 'overview
         type: 10,
         content:
           `# ${getRandomHeadingGlyph()} Security Telemetry & Tracking Matrix | ${TICK_EMOJI}\n` +
-          `> -# ${UPTIME_EMOJI} **Active View:** \`${view.toUpperCase()}\` \u2022 **Posture:** ${d.isSecured ? '`ARMED (32 Modules + Zero-Immunity Bots)`' : '`IDLE`'} \u2022 **Synced:** <t:${nowSec}:R>`
+          `> -# ${UPTIME_EMOJI} **Active View:** \`${view.toUpperCase()}\` \u2022 **Posture:** ${d.isSecured ? '`ARMED (34 Modules + Zero-Immunity Bots)`' : '`IDLE`'} \u2022 **Synced:** <t:${nowSec}:R>`
       },
       { type: 14, divider: true },
       ...sections,
@@ -518,7 +518,7 @@ export const commands = [
           { name: '0ms Audit Ring, Combat & Burst Tracker', value: 'wiretap' },
           { name: 'O(1) Whitelist, BotAdd & Inviter Cascade', value: 'auth' },
           { name: 'RAM Snapshots, Self-Creates & Restoration', value: 'recovery' },
-          { name: 'All 32 Shields, Sentinels & 2FA Lock', value: 'shields' }
+          { name: 'All 34 Shields, Sentinels & 2FA Lock', value: 'shields' }
         ]
       }
     ],

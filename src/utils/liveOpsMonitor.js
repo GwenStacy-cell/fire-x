@@ -934,7 +934,7 @@ export async function buildLiveOpsPanel(guild, client, activeView = 'overview') 
     containerComponents.push({
       type: 10,
       content:
-        `### **II. All 32 Antinuke Defensive Modules Status**\n` +
+        `### **II. All 34 Antinuke Defensive Modules Status**\n` +
         `> -# ${BULLET_EMOJI} **Total Armed Modules:** \`${data.security.activeShields} / ${data.security.totalShields}\` (${data.security.pct}% Active)\n` +
         modulesList
     });

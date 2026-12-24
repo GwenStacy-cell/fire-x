@@ -108,8 +108,10 @@ const SHIELD_METADATA = {
   antiWebhooks: { label: 'Anti-Webhook Spammer', category: 'vectors', code: 'MOD_WEBHOOK', desc: 'Vaporizes rogue webhooks via Raw TLS and blocks spam.' },
   antiBotAdd: { label: 'Anti-Bot Add (Owner Only)', category: 'vectors', code: 'MOD_BOT_ADD', desc: 'Bans unwhitelisted bots and cascades to non-exempt inviters.' },
   antiServerUpdate: { label: 'Anti-Server Settings', category: 'vectors', code: 'MOD_SRV_UPD', desc: 'Protects server name, verification level, and icon state.' },
+  antiOnboarding: { label: 'Anti-Onboarding Tamper', category: 'authority', code: 'MOD_ONBOARD', desc: 'Blocks unauthorized Discord Onboarding & prompt role exploits.' },
   antiVanitySteal: { label: 'Anti-Vanity URL Hijack', category: 'vectors', code: 'MOD_VANITY', desc: 'Reclaims hijacked vanity invite codes via Raw TLS lane.' },
   antiScheduledEvents: { label: 'Anti-Scheduled Events', category: 'vectors', code: 'MOD_EVENTS', desc: 'Blocks unauthorized event creation, edits, or deletion.' },
+  antiTimeout: { label: 'Anti-Member Timeout', category: 'eviction', code: 'MOD_MBR_TMO', desc: 'Single-shot bans rogue timeouts and clears the mute immediately.' },
   antiInvite: { label: 'Anti-Invite Leak', category: 'vectors', code: 'MOD_INV_CRT', desc: 'Purges unauthorized server invite links on creation.' },
   antiInviteDelete: { label: 'Anti-Invite Deletion', category: 'vectors', code: 'MOD_INV_DEL', desc: 'Intercepts intentional wiping of existing server invites.' },
   antiAutomodUpdate: { label: 'Anti-AutoMod Tamper', category: 'vectors', code: 'MOD_AUTOMOD', desc: 'Protects native Discord AutoMod rules from tampering.' },
@@ -421,7 +423,7 @@ export function registerDashboardRoutes(app, client) {
       : await getCachedStats(guild);
     const shardId = Number.isInteger(guild.shardId) ? guild.shardId : 0;
 
-    // Resolve Shields (all 32)
+    // Resolve Shields (all 34)
     const modsMap = cfg.antinukeModules || {};
     const shields = ALL_ANTINUKE_MODULE_KEYS.map(key => {
       const meta = SHIELD_METADATA[key] || { label: key, category: 'vectors', code: key.toUpperCase(), desc: '' };
@@ -767,11 +769,11 @@ export function registerDashboardRoutes(app, client) {
       guild,
       cv2.log(
         `Web Dashboard Security Armed | ${TICK_EMOJI}`,
-        `${formatUserLink(req.dashUser, guild)} armed all **32 Anti-Nuke Shields** via Web Dashboard.`
+        `${formatUserLink(req.dashUser, guild)} armed all **${ALL_ANTINUKE_MODULE_KEYS.length} Anti-Nuke Shields** via Web Dashboard.`
       )
     );
 
-    res.json({ ok: true, message: 'All 32 Anti-Nuke Shields & persistence sentinels armed.' });
+    res.json({ ok: true, message: `All ${ALL_ANTINUKE_MODULE_KEYS.length} Anti-Nuke Shields & persistence sentinels armed.` });
   });
 
   api.post('/guilds/:guildId/security/disarm/challenge', requireAuth(client), requireGuildAccess(client, 'canDisarm'), async (req, res) => {
@@ -867,11 +869,11 @@ export function registerDashboardRoutes(app, client) {
       guild,
       cv2.log(
         `Web Dashboard Security Disarmed | ${WARN_EMOJI}`,
-        `${formatUserLink(req.dashUser, guild)} disengaged all **32 Anti-Nuke Shields** via Web Dashboard 2FA Gate.`
+        `${formatUserLink(req.dashUser, guild)} disengaged all **${ALL_ANTINUKE_MODULE_KEYS.length} Anti-Nuke Shields** via Web Dashboard 2FA Gate.`
       )
     );
 
-    res.json({ ok: true, message: 'All 32 shields disengaged and persistence roles removed.' });
+    res.json({ ok: true, message: `All ${ALL_ANTINUKE_MODULE_KEYS.length} shields disengaged and persistence roles removed.` });
   });
 
   api.post('/guilds/:guildId/modules/toggle', requireAuth(client), requireGuildAccess(client, 'canToggleModules'), (req, res) => {

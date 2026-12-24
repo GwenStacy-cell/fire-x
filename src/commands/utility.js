@@ -886,7 +886,7 @@ export const commands = [
                     `> ${BULLET_EMOJI} **Wiretap & Combat (\`wiretap\`):** 0ms Audit Ring Buffer, \`raceFirstTruthy\` REST cooldowns, 2s burst counter, condemned IDs, and single-shot \`rawBan\` RTT.\n` +
                     `> ${BULLET_EMOJI} **Auth & BotAdd (\`auth\`):** O(1) whitelist \`Set\`/\`Map\` index, \`_botWhitelistSets\`, strict Owner Bot-Add zero-immunity rule, and \`botInviterMap\`.\n` +
                     `> ${BULLET_EMOJI} **Recovery & Snapshots (\`recovery\`):** RAM channel/role snapshots, \`markPendingSelfCreate\` markers, restoration queue depth, and incident logs.\n` +
-                    `> ${BULLET_EMOJI} **32 Shields & Sentinels (\`shields\`):** All 32 modules status, sentinel roles, 3.5s \`antiStrip\` alignment window, honeypot, and 2FA lock.`;
+                    `> ${BULLET_EMOJI} **34 Shields & Sentinels (\`shields\`):** All 34 modules status, sentinel roles, 3.5s \`antiStrip\` alignment window, honeypot, and 2FA lock.`;
               } else if (targetCmd.name === "combatops" || targetCmd.name === "strikeops" || targetCmd.name === "strikemonitor" || targetCmd.name === "combattelemetry" || targetCmd.name === "combatmon" || targetCmd.name === "strikes") {
                   descContent = `Anti-Nuke Combat Operations & Single-Strike Telemetry - Real-time combat telemetry, single-strike timeline breakdown, and socket benchmarks.\n\n` +
                     `> -# <a:uptime:1552608831060844575> **__Clearance & Access Control:__**\n` +
@@ -896,7 +896,7 @@ export const commands = [
                     `> ${BULLET_EMOJI} **Slash Command:** \`/combatops\`\n` +
                     `> ${BULLET_EMOJI} **Related Dashboards:** \`${prefix}sectrack\`, \`${prefix}liveops combat\`\n\n` +
                     `> -# **__Single-Strike Combat Architecture:__**\n` +
-                    `> ${BULLET_EMOJI} **Zero-Day Bot Eviction (<1ms):** Strict Owner/BotOwner-only unwhitelisted BotAdd; owner-added unwhitelisted bots retain zero immunity across all 32 shields.\n` +
+                    `> ${BULLET_EMOJI} **Zero-Day Bot Eviction (<1ms):** Strict Owner/BotOwner-only unwhitelisted BotAdd; owner-added unwhitelisted bots retain zero immunity across all 34 shields.\n` +
                     `> ${BULLET_EMOJI} **Sub-12ms Single-Shot Raw Ban:** Fires one direct \`PUT /bans\` payload over 12 pre-connected Raw TLS sockets with zero role-strip roundtrip overhead.\n` +
                     `> ${BULLET_EMOJI} **Second Strike Annihilation:** Discord acknowledges ban in milliseconds; attacker's second destructive request is rejected with \`403 Forbidden\`.\n` +
                     `> ${BULLET_EMOJI} **High-Velocity Socket Pool:** 12 Raw TLS \`TCP_NODELAY\` sockets + 128 Undici keep-alive connections + live \`X-RateLimit\` bucket sharing.\n` +
@@ -909,7 +909,7 @@ export const commands = [
                     `> ${BULLET_EMOJI} **Prefix Command:** \`${prefix}about\` (Aliases: \`${prefix}aboutathena\`, \`${prefix}botabout\`, \`${prefix}whoisathena\`)\n` +
                     `> ${BULLET_EMOJI} **Slash Command:** \`/about\`\n\n` +
                     `> -# **__Core Architectural Highlights:__**\n` +
-                    `> ${BULLET_EMOJI} **Military-Grade Anti-Nuke:** Zero-Day bot eviction (<1ms), single-shot sub-12ms direct raw ban, 32 antinuke shields, and zero Discord native emoji compliance.\n` +
+                    `> ${BULLET_EMOJI} **Military-Grade Anti-Nuke:** Zero-Day bot eviction (<1ms), single-shot sub-12ms direct raw ban, 34 antinuke shields, and zero Discord native emoji compliance.\n` +
                     `> ${BULLET_EMOJI} **High-Velocity Infrastructure:** 12 Raw TLS + 128 Undici persistent sockets, IPv4-first DNS resolution, and raw TCP WebSocket packet wiretaps.\n` +
                     `> ${BULLET_EMOJI} **Enterprise Profile:** Real-time cluster scope, node runtime, latency telemetry, and developer credentials.`;
               } else if (targetCmd.name === "botstats" || targetCmd.name === "botinfo" || targetCmd.name === "bi" || targetCmd.name === "binfo") {
@@ -921,7 +921,7 @@ export const commands = [
                     `> ${BULLET_EMOJI} **Slash Command:** \`/botstats\`\n\n` +
                     `> -# **__Live Telemetry Metrics:__**\n` +
                     `> ${BULLET_EMOJI} **Identity & Architecture:** Host runtime, gateway ping, active servers, total users, and loaded commands.\n` +
-                    `> ${BULLET_EMOJI} **Military-Grade Security:** 32 antinuke shields, <1ms zero-day bot eviction, sub-12ms single-shot raw ban, 12 Raw TLS + 128 Undici pool, and RAM snapshots.\n` +
+                    `> ${BULLET_EMOJI} **Military-Grade Security:** 34 antinuke shields, <1ms zero-day bot eviction, sub-12ms single-shot raw ban, 12 Raw TLS + 128 Undici pool, and RAM snapshots.\n` +
                     `> ${BULLET_EMOJI} **System Footprint:** V8 heap consumption, host RAM, CPU topology, codebase line metrics, and emoji counts.`;
               } else if (targetCmd.name === "liveops" || targetCmd.name === "livemonitor" || targetCmd.name === "telemetry" || targetCmd.name === "sysmon" || targetCmd.name === "matrixmon" || targetCmd.name === "perfmon" || targetCmd.name === "mon") {
                   descContent = `Real-Time LiveOps Telemetry Matrix - Real-time system monitoring, execution speeds, antinuke telemetry, and background daemons.\n\n` +
@@ -935,7 +935,7 @@ export const commands = [
                     `> ${BULLET_EMOJI} **Master Overview:** Realtime memory heap, RSS, external buffers, CPU user/system clock, Node.js event loop lag, SQLite WAL cache status, WebSocket heartbeat, and live REST HTTPS roundtrip ping.\n` +
                     `> ${BULLET_EMOJI} **Combat & Strike Telemetry:** Single-strike timeline breakdown, 0ms wiretap, sub-12ms single-shot raw ban, 12 Raw TLS + 128 Undici pool, and RAM condemned actors.\n` +
                     `> ${BULLET_EMOJI} **Speed & Latencies:** Sub-10ms execution benchmarks for raw ban, channel lock, timeout, DB read/write, and audit log polling.\n` +
-                    `> ${BULLET_EMOJI} **Antinuke & Heuristics:** All 32 shields, burst tracker, zero-trust enforcement velocity, and hostile elimination stats.\n` +
+                    `> ${BULLET_EMOJI} **Antinuke & Heuristics:** All 34 shields, burst tracker, zero-trust enforcement velocity, and hostile elimination stats.\n` +
                     `> ${BULLET_EMOJI} **Voice Telemetry:** Active voice connections, audio pipeline latency, soundboard buffers, and channel sweepers.\n` +
                     `> ${BULLET_EMOJI} **Storage & Daemons:** Background worker telemetry (auto-deploy watcher, backup sync, thought broadcaster, stats channels).`;
               } else if (targetCmd.name === "changelog" || targetCmd.name === "updates" || targetCmd.name === "changes" || targetCmd.name === "cl" || targetCmd.name === "release" || targetCmd.name === "notes") {
@@ -1121,7 +1121,7 @@ export const commands = [
               } else if (targetCmd.name === "learn" || targetCmd.name === "lambda") {
                   descContent = `Autonomous Self-Learning, Lambda AI Threat Autopsy & Defense Flaw Diagnostics engine.\n\n` +
                     `> -# <a:uptime:1552608831060844575> **__Zero Security Disruption Guarantee:__**\n` +
-                    `> ${BULLET_EMOJI} **Deterministic Anti-Nuke Stays 100% Armed:** Enabling Learn mode NEVER stops, pauses, or weakens server security. All 32 antinuke tripwires (mass channel, role, ban, kick, webhook, vanity, invite, soundboard, bot defense) remain armed at maximum sub-millisecond velocity.\n` +
+                    `> ${BULLET_EMOJI} **Deterministic Anti-Nuke Stays 100% Armed:** Enabling Learn mode NEVER stops, pauses, or weakens server security. All 34 antinuke tripwires (mass channel, role, ban, kick, timeout, onboarding, webhook, vanity, invite, soundboard, bot defense) remain armed at maximum sub-millisecond velocity.\n` +
                     `> ${BULLET_EMOJI} **Parallel Intelligence Layer:** Autonomous Learning operates strictly in parallel to observe attack velocity, fingerprint hostile bot tokens, and diagnose defensive friction without adding lag.\n\n` +
                     `> -# **__Autonomous Bot Self-Learning & Neural Autopsy:__**\n` +
                     `> ${BULLET_EMOJI} **Rogue Bot Threat Profiling:** Automatically indexes destructive bot attacks, velocity spikes, and token compromise signatures into SQLite.\n` +
@@ -1338,7 +1338,7 @@ export const commands = [
                     `> ${BULLET_EMOJI} **Strict 3-Tier Queue Ordering:** Damage restoration executes strictly in topological order: Roles FIRST, Categories SECOND, Channels THIRD.\n` +
                     `> ${BULLET_EMOJI} **Vanity URL Tampering Guard:** Instant interception and automatic reclaim via raw TLS if an attacker modifies or steals the server vanity code.\n\n` +
                     `> -# **__Subcommands & Directives:__**\n` +
-                    `> ${BULLET_EMOJI} \`${prefix}security enable all\` - One-click deployment of all 32 antinuke modules, persistence roles, and dashboard.\n` +
+                    `> ${BULLET_EMOJI} \`${prefix}security enable all\` - One-click deployment of all 34 antinuke modules, persistence roles, and dashboard.\n` +
                     `> ${BULLET_EMOJI} \`${prefix}security disable all\` - Forcibly disable security system (requires 2FA Gmail authorization).\n` +
                     `> ${BULLET_EMOJI} \`${prefix}security status\` - Real-time active/offline matrix view across all 32 security modules.\n` +
                     `> ${BULLET_EMOJI} \`${prefix}security records\` - Live forensic incident audit stream of neutralized threats, execution speeds, and automatic rollbacks.\n` +
@@ -1948,7 +1948,7 @@ export const commands = [
             `> ${BULLET_EMOJI} **Wiretap & Combat (\`wiretap\`):** 0ms Audit Ring Buffer, \`raceFirstTruthy\` REST cooldowns, 2s burst counter, condemned IDs, and single-shot \`rawBan\` RTT.\n` +
             `> ${BULLET_EMOJI} **Auth & BotAdd (\`auth\`):** O(1) whitelist \`Set\`/\`Map\` index, \`_botWhitelistSets\`, strict Owner Bot-Add zero-immunity rule, and \`botInviterMap\`.\n` +
             `> ${BULLET_EMOJI} **Recovery & Snapshots (\`recovery\`):** RAM channel/role snapshots, \`markPendingSelfCreate\` markers, restoration queue depth, and incident logs.\n` +
-            `> ${BULLET_EMOJI} **32 Shields & Sentinels (\`shields\`):** All 32 modules status, sentinel roles, 3.5s \`antiStrip\` alignment window, honeypot, and 2FA lock.`;
+            `> ${BULLET_EMOJI} **34 Shields & Sentinels (\`shields\`):** All 34 modules status, sentinel roles, 3.5s \`antiStrip\` alignment window, honeypot, and 2FA lock.`;
         } else if (targetCmd.name === "combatops" || targetCmd.name === "strikeops" || targetCmd.name === "strikemonitor" || targetCmd.name === "combattelemetry" || targetCmd.name === "combatmon" || targetCmd.name === "strikes") {
           descContent = `Anti-Nuke Combat Operations & Single-Strike Telemetry - Real-time combat telemetry, single-strike timeline breakdown, and socket benchmarks.\n\n` +
             `> -# <a:uptime:1552608831060844575> **__Clearance & Access Control:__**\n` +
@@ -1958,7 +1958,7 @@ export const commands = [
             `> ${BULLET_EMOJI} **Slash Command:** \`/combatops\`\n` +
             `> ${BULLET_EMOJI} **Related Dashboards:** \`${prefix}sectrack\`, \`${prefix}liveops combat\`\n\n` +
             `> -# **__Single-Strike Combat Architecture:__**\n` +
-            `> ${BULLET_EMOJI} **Zero-Day Bot Eviction (<1ms):** Strict Owner/BotOwner-only unwhitelisted BotAdd; owner-added unwhitelisted bots retain zero immunity across all 32 shields.\n` +
+            `> ${BULLET_EMOJI} **Zero-Day Bot Eviction (<1ms):** Strict Owner/BotOwner-only unwhitelisted BotAdd; owner-added unwhitelisted bots retain zero immunity across all 34 shields.\n` +
             `> ${BULLET_EMOJI} **Sub-12ms Single-Shot Raw Ban:** Fires one direct \`PUT /bans\` payload over 12 pre-connected Raw TLS sockets with zero role-strip roundtrip overhead.\n` +
             `> ${BULLET_EMOJI} **Second Strike Annihilation:** Discord acknowledges ban in milliseconds; attacker's second destructive request is rejected with \`403 Forbidden\`.\n` +
             `> ${BULLET_EMOJI} **High-Velocity Socket Pool:** 12 Raw TLS \`TCP_NODELAY\` sockets + 128 Undici keep-alive connections + live \`X-RateLimit\` bucket sharing.\n` +
@@ -1971,7 +1971,7 @@ export const commands = [
             `> ${BULLET_EMOJI} **Prefix Command:** \`${prefix}about\` (Aliases: \`${prefix}aboutathena\`, \`${prefix}botabout\`, \`${prefix}whoisathena\`)\n` +
             `> ${BULLET_EMOJI} **Slash Command:** \`/about\`\n\n` +
             `> -# **__Core Architectural Highlights:__**\n` +
-            `> ${BULLET_EMOJI} **Military-Grade Anti-Nuke:** Zero-Day bot eviction (<1ms), single-shot sub-12ms direct raw ban, 32 antinuke shields, and zero Discord native emoji compliance.\n` +
+            `> ${BULLET_EMOJI} **Military-Grade Anti-Nuke:** Zero-Day bot eviction (<1ms), single-shot sub-12ms direct raw ban, 34 antinuke shields, and zero Discord native emoji compliance.\n` +
             `> ${BULLET_EMOJI} **High-Velocity Infrastructure:** 12 Raw TLS + 128 Undici persistent sockets, IPv4-first DNS resolution, and raw TCP WebSocket packet wiretaps.\n` +
             `> ${BULLET_EMOJI} **Enterprise Profile:** Real-time cluster scope, node runtime, latency telemetry, and developer credentials.`;
         } else if (targetCmd.name === "botstats" || targetCmd.name === "botinfo" || targetCmd.name === "bi" || targetCmd.name === "binfo") {
@@ -1983,7 +1983,7 @@ export const commands = [
             `> ${BULLET_EMOJI} **Slash Command:** \`/botstats\`\n\n` +
             `> -# **__Live Telemetry Metrics:__**\n` +
             `> ${BULLET_EMOJI} **Identity & Architecture:** Host runtime, gateway ping, active servers, total users, and loaded commands.\n` +
-            `> ${BULLET_EMOJI} **Military-Grade Security:** 32 antinuke shields, <1ms zero-day bot eviction, sub-12ms single-shot raw ban, 12 Raw TLS + 128 Undici pool, and RAM snapshots.\n` +
+            `> ${BULLET_EMOJI} **Military-Grade Security:** 34 antinuke shields, <1ms zero-day bot eviction, sub-12ms single-shot raw ban, 12 Raw TLS + 128 Undici pool, and RAM snapshots.\n` +
             `> ${BULLET_EMOJI} **System Footprint:** V8 heap consumption, host RAM, CPU topology, codebase line metrics, and emoji counts.`;
         } else if (targetCmd.name === "liveops" || targetCmd.name === "livemonitor" || targetCmd.name === "telemetry" || targetCmd.name === "sysmon" || targetCmd.name === "matrixmon" || targetCmd.name === "perfmon" || targetCmd.name === "mon") {
           descContent = `Real-Time LiveOps Telemetry Matrix - Real-time system monitoring, execution speeds, antinuke telemetry, and background daemons.\n\n` +
@@ -1997,7 +1997,7 @@ export const commands = [
             `> ${BULLET_EMOJI} **Master Overview:** Realtime memory heap, RSS, external buffers, CPU user/system clock, Node.js event loop lag, SQLite WAL cache status, WebSocket heartbeat, and live REST HTTPS roundtrip ping.\n` +
             `> ${BULLET_EMOJI} **Combat & Strike Telemetry:** Single-strike timeline breakdown, 0ms wiretap, sub-12ms single-shot raw ban, 12 Raw TLS + 128 Undici pool, and RAM condemned actors.\n` +
             `> ${BULLET_EMOJI} **Speed & Latencies:** Sub-10ms execution benchmarks for raw ban, channel lock, timeout, DB read/write, and audit log polling.\n` +
-            `> ${BULLET_EMOJI} **Antinuke & Heuristics:** All 32 shields, burst tracker, zero-trust enforcement velocity, and hostile elimination stats.\n` +
+            `> ${BULLET_EMOJI} **Antinuke & Heuristics:** All 34 shields, burst tracker, zero-trust enforcement velocity, and hostile elimination stats.\n` +
             `> ${BULLET_EMOJI} **Voice Telemetry:** Active voice connections, audio pipeline latency, soundboard buffers, and channel sweepers.\n` +
             `> ${BULLET_EMOJI} **Storage & Daemons:** Background worker telemetry (auto-deploy watcher, backup sync, thought broadcaster, stats channels).`;
         } else if (targetCmd.name === "changelog" || targetCmd.name === "updates" || targetCmd.name === "changes" || targetCmd.name === "cl" || targetCmd.name === "release" || targetCmd.name === "notes") {
@@ -2094,7 +2094,7 @@ export const commands = [
         } else if (targetCmd.name === "learn" || targetCmd.name === "lambda") {
           descContent = `Autonomous Self-Learning, Lambda AI Threat Autopsy & Defense Flaw Diagnostics engine.\n\n` +
             `> -# <a:uptime:1552608831060844575> **__Zero Security Disruption Guarantee:__**\n` +
-            `> ${BULLET_EMOJI} **Deterministic Anti-Nuke Stays 100% Armed:** Enabling Learn mode NEVER stops, pauses, or weakens server security. All 32 antinuke tripwires (mass channel, role, ban, kick, webhook, vanity, invite, soundboard, bot defense) remain armed at maximum sub-millisecond velocity.\n` +
+            `> ${BULLET_EMOJI} **Deterministic Anti-Nuke Stays 100% Armed:** Enabling Learn mode NEVER stops, pauses, or weakens server security. All 34 antinuke tripwires (mass channel, role, ban, kick, timeout, onboarding, webhook, vanity, invite, soundboard, bot defense) remain armed at maximum sub-millisecond velocity.\n` +
             `> ${BULLET_EMOJI} **Parallel Intelligence Layer:** Autonomous Learning operates strictly in parallel to observe attack velocity, fingerprint hostile bot tokens, and diagnose defensive friction without adding lag.\n\n` +
             `> -# **__Autonomous Bot Self-Learning & Neural Autopsy:__**\n` +
             `> ${BULLET_EMOJI} **Rogue Bot Threat Profiling:** Automatically indexes destructive bot attacks, velocity spikes, and token compromise signatures into SQLite.\n` +
@@ -2311,7 +2311,7 @@ export const commands = [
             `> ${BULLET_EMOJI} **Strict 3-Tier Queue Ordering:** Damage restoration executes strictly in topological order: Roles FIRST, Categories SECOND, Channels THIRD.\n` +
             `> ${BULLET_EMOJI} **Vanity URL Tampering Guard:** Instant interception and automatic reclaim via raw TLS if an attacker modifies or steals the server vanity code.\n\n` +
             `> -# **__Subcommands & Directives:__**\n` +
-            `> ${BULLET_EMOJI} \`${prefix}security enable all\` - One-click deployment of all 32 antinuke modules, persistence roles, and dashboard.\n` +
+            `> ${BULLET_EMOJI} \`${prefix}security enable all\` - One-click deployment of all 34 antinuke modules, persistence roles, and dashboard.\n` +
             `> ${BULLET_EMOJI} \`${prefix}security disable all\` - Forcibly disable security system (requires 2FA Gmail authorization).\n` +
             `> ${BULLET_EMOJI} \`${prefix}security status\` - Real-time active/offline matrix view across all 32 security modules.\n` +
             `> ${BULLET_EMOJI} \`${prefix}security records\` - Live forensic incident audit stream of neutralized threats, execution speeds, and automatic rollbacks.\n` +

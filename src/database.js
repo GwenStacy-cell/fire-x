@@ -109,8 +109,8 @@ export function isRootBotOwnerId(userId) {
 export const ALL_ANTINUKE_MODULE_KEYS = [
   'antiRoleCreate', 'antiRoleDelete', 'antiRoleUpdate', 'antiRolePermUpdate', 'antiMemberRoleUpdate', 'antiRoleReorder', 'antiLinkedRole',
   'antiChannelCreate', 'antiChannelDelete', 'antiChannelUpdate', 'antiChannelPermUpdate', 'antiChannelReorder', 'antiChannelNameMod',
-  'antiEmojiCreate', 'antiEmojiDelete', 'antiEmojiUpdate', 'antiWebhooks', 'antiBotAdd', 'antiServerUpdate', 'antiVanitySteal', 'antiScheduledEvents',
-  'antiBan', 'antiKick', 'antiUnban', 'antiMemberPurge', 'antiMassBan',
+  'antiEmojiCreate', 'antiEmojiDelete', 'antiEmojiUpdate', 'antiWebhooks', 'antiBotAdd', 'antiServerUpdate', 'antiVanitySteal', 'antiScheduledEvents', 'antiOnboarding',
+  'antiBan', 'antiKick', 'antiUnban', 'antiMemberPurge', 'antiMassBan', 'antiTimeout',
   'antiInvite', 'antiInviteDelete', 'antiAutomodUpdate', 'antiAppCommands',
   'antiSoundboardCreate', 'antiSoundboardDelete'
 ];
@@ -152,6 +152,10 @@ const WHITELIST_EVENT_ALIAS = {
   'bot addition': 'antibotadd',
   'server settings tampering': 'antiserverupdate',
   'stage instance tampering': 'antiserverupdate',
+  'server onboarding tampering': 'antionboarding',
+  'onboarding tampering': 'antionboarding',
+  'antionboarding': 'antionboarding',
+  'onboarding': 'antionboarding',
   'server vanity url tampering': 'antivanitysteal',
   'vanity url hijacking / sniping': 'antivanitysteal',
   'vanity url tampering': 'antivanitysteal',
@@ -166,8 +170,10 @@ const WHITELIST_EVENT_ALIAS = {
   'member kick (mass kick attack)': 'antikick',
   'unauthorized kick (purge module)': 'antimemberpurge',
   'unauthorized member purge': 'antimemberpurge',
-  'unauthorized member timeout': 'antimemberpurge',
-  'member timeout': 'antimemberpurge',
+  'unauthorized member timeout': 'antitimeout',
+  'member timeout': 'antitimeout',
+  'antitimeout': 'antitimeout',
+  'timeout': 'antitimeout',
   'unauthorized ban removal': 'antiunban',
   'unauthorized invite creation': 'antiinvite',
   'unauthorized invite deletion': 'antiinvitedelete',
@@ -952,11 +958,11 @@ class Database {
         updated = true;
       }
 
-      // Synchronize Antinuke Firewall & all 32 Modules cleanly without clobbering explicit per-module settings
+      // Synchronize Antinuke Firewall & all 34 Modules cleanly without clobbering explicit per-module settings
       const isSecured = Boolean(cfg.securityEnabled && cfg.antiNukeEnabled);
 
       if (!isSecured) {
-        // IDLE MODE: When security/antinuke is not enabled, all 32 Anti-Nuke modules and persistence role IDs remain off.
+        // IDLE MODE: When security/antinuke is not enabled, all 34 Anti-Nuke modules and persistence role IDs remain off.
         // Note: AutoMod settings (antiLink, antiInvite, antiFlood, antiSpam, etc.) are configured independently in !automod and must NOT be clobbered here.
         if (cfg.antiNukeEnabled) { cfg.antiNukeEnabled = false; updated = true; }
         if (cfg.securityEnabled) { cfg.securityEnabled = false; updated = true; }

@@ -17,6 +17,7 @@ import {
   rawTlsSendUnban,
   rawTlsRequest,
   getRouteWaitMs,
+  hasRouteHeadroom,
   recordRateLimitState,
   initRawTlsLane,
   getRawTlsLaneStatus,
@@ -343,16 +344,18 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
         await new Promise(r => setTimeout(r, banWaitMs));
       }
 
-      // Fast-path #1: Single Primary Fast Lane (HTTP/2 preferred when warm -> instant Raw TLS failover on reset -> 65ms Undici hedge).
-      // Zero duplicate route hits on healthy sockets while minimizing both P50 and P99 hostile ban latency.
+      // Fast-path #1: Single-Shot Killshot Hedge (H2 primary -> 12ms warm Raw TLS micro-hedge when bucket has headroom -> 45ms Undici hedge).
+      // Zero extra traffic on rate-pressured buckets; sub-12ms failover on any H2 stream stall or TCP jitter.
       if (canUseRawTls) {
         const outcome = await new Promise((resolve) => {
           let settled = false;
-          let fallbackTimer = null;
+          let tlsHedgeTimer = null;
+          let undiciHedgeTimer = null;
           const finish = (val) => {
             if (settled) return;
             settled = true;
-            if (fallbackTimer) clearTimeout(fallbackTimer);
+            if (tlsHedgeTimer) clearTimeout(tlsHedgeTimer);
+            if (undiciHedgeTimer) clearTimeout(undiciHedgeTimer);
             resolve(val);
           };
 
@@ -368,40 +371,67 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
             return;
           }
 
-          let fallbackStarted = false;
-          const runFallback = async (reasonRes) => {
-            if (settled || fallbackStarted) return;
-            fallbackStarted = true;
-            if (fallbackTimer) clearTimeout(fallbackTimer);
-            // If primary returned deterministic terminal status (400/401/403/404/429), return directly without burning another ban request
-            if (reasonRes?.handled && [400, 401, 403, 404, 429].includes(reasonRes.statusCode)) {
-              return finish({ ...reasonRes, via: primaryLabel });
-            }
-            // If H2 failed before a terminal HTTP status and Raw TLS is warm, immediately try Raw TLS before Undici
-            if (useH2 && !reasonRes?.handled && warm.tls && !settled) {
-              const tlsRes = await rawTlsSendBan(guildId, userId, authHeader, encodedReason).catch(() => ({ handled: false }));
-              if (tlsRes?.handled && (tlsRes.ok || [400, 401, 403, 404, 429].includes(tlsRes.statusCode))) {
-                return finish({ ...tlsRes, via: 'Raw TLS' });
-              }
-            }
-            const uRes = await fireUndiciAttempt().catch(() => ({ handled: false, ok: false, statusCode: 0 }));
-            finish(uRes || reasonRes || { handled: false, ok: false, statusCode: 0 });
+          let tlsHedgeStarted = false;
+          let undiciStarted = false;
+
+          const startUndici = (fallbackRes) => {
+            if (settled || undiciStarted) return;
+            undiciStarted = true;
+            if (undiciHedgeTimer) clearTimeout(undiciHedgeTimer);
+            fireUndiciAttempt()
+              .then((uRes) => finish(uRes || fallbackRes || { handled: false, ok: false, statusCode: 0 }))
+              .catch(() => finish(fallbackRes || { handled: false, ok: false, statusCode: 0 }));
           };
 
-          fallbackTimer = setTimeout(() => runFallback(null), 65);
-          fallbackTimer.unref?.();
+          const startTlsHedge = (primaryRes) => {
+            if (settled || tlsHedgeStarted) return;
+            if (!useH2 || !warm.tls) {
+              startUndici(primaryRes);
+              return;
+            }
+            tlsHedgeStarted = true;
+            if (tlsHedgeTimer) clearTimeout(tlsHedgeTimer);
+            rawTlsSendBan(guildId, userId, authHeader, encodedReason)
+              .then((tlsRes) => {
+                if (settled) return;
+                if (tlsRes?.handled && (tlsRes.ok || [400, 401, 403, 404, 429].includes(tlsRes.statusCode))) {
+                  return finish({ ...tlsRes, via: 'Raw TLS' });
+                }
+                startUndici(tlsRes || primaryRes);
+              })
+              .catch(() => startUndici(primaryRes));
+          };
+
+          const onPrimarySettled = (res) => {
+            if (settled) return;
+            if (res?.handled && res.ok) {
+              return finish({ ...res, via: primaryLabel });
+            }
+            if (res?.handled && [400, 401, 403, 404, 429].includes(res.statusCode)) {
+              return finish({ ...res, via: primaryLabel });
+            }
+            // Instant failover to secondary warm lane on error/reset (no timer wait)
+            if (useH2 && warm.tls && !tlsHedgeStarted) {
+              startTlsHedge(res);
+            } else {
+              startUndici(res);
+            }
+          };
+
+          if (useH2 && warm.tls && hasRouteHeadroom(`ban:${guildId}`, 2)) {
+            tlsHedgeTimer = setTimeout(() => startTlsHedge(null), 12);
+            tlsHedgeTimer.unref?.();
+          }
+          undiciHedgeTimer = setTimeout(() => startUndici(null), 45);
+          undiciHedgeTimer.unref?.();
 
           primaryFn()
-            .then((res) => {
-              if (res?.handled && res.ok) {
-                return finish({ ...res, via: primaryLabel });
-              }
-              return runFallback(res);
-            })
-            .catch(() => runFallback(null));
+            .then(onPrimarySettled)
+            .catch(() => onPrimarySettled(null));
         });
 
         statusCode = outcome?.statusCode || 0;
+        metadata.onResult?.(statusCode, outcome?.via || 'Raw TLS');
         if (outcome?.ok) {
           recordSuccessTelemetry(statusCode, outcome.via || 'Raw TLS');
           return true;
@@ -420,6 +450,7 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
       // Fallback lane (non-default mocked dispatcher or Raw TLS disabled)
       const uRes = await fireUndiciAttempt();
       statusCode = uRes.statusCode;
+      metadata.onResult?.(statusCode, 'Undici');
       if (uRes.ok) {
         recordSuccessTelemetry(statusCode, '');
         return true;
@@ -2742,8 +2773,12 @@ const EVENT_TO_MODULE_MAP = {
   'thread deletion': 'antiChannelDelete',
   'thread modification': 'antiChannelUpdate',
   'stage instance tampering': 'antiServerUpdate',
-  'unauthorized member timeout': 'antiMemberPurge',
-  'member timeout': 'antiMemberPurge',
+  'server onboarding tampering': 'antiOnboarding',
+  'onboarding tampering': 'antiOnboarding',
+  'antionboarding': 'antiOnboarding',
+  'unauthorized member timeout': 'antiTimeout',
+  'member timeout': 'antiTimeout',
+  'antitimeout': 'antiTimeout',
   'server settings tampering': 'antiServerUpdate',
   'server vanity url tampering': 'antiVanitySteal',
   'vanity url hijacking / sniping': 'antiVanitySteal',
@@ -3058,8 +3093,11 @@ export async function resolveBanFailureFallback(guild, executorId, reason = '[AT
       }
     }
     if (m?.roles?.cache && m.roles.set) {
-      const managedIds = m.roles.cache.filter(r => r.managed).map(r => r.id);
-      const ok = await m.roles.set(managedIds, reason + ' [Emergency role strip]').then(() => true).catch(() => false);
+      const botHighest = guild.members?.me?.roles?.highest?.position ?? 0;
+      const keepIds = m.roles.cache
+        .filter(r => r.managed || (botHighest > 0 && r.position >= botHighest))
+        .map(r => r.id);
+      const ok = await m.roles.set(keepIds, reason + ' [Emergency role strip]').then(() => true).catch(() => false);
       if (ok) return 'All Unmanaged Roles Stripped (Emergency fallback)';
     }
     return `Hierarchy blocked (Cannot ban or kick ${executorId} — role above Athena or missing BanMembers)`;
@@ -3238,8 +3276,9 @@ function isDirectStrikeModuleEnabled(auditType, mods) {
     case AuditLogEvent.MemberBanAdd:
       return mods.antiBan !== false || mods.antiMassBan !== false;
     case AuditLogEvent.MemberKick:
-    case AuditLogEvent.MemberUpdate:
       return mods.antiKick !== false || mods.antiMemberPurge !== false;
+    case AuditLogEvent.MemberUpdate:
+      return mods.antiTimeout !== false;
     case AuditLogEvent.MemberPrune:
       return mods.antiMemberPurge !== false;
     case AuditLogEvent.MemberBanRemove:
@@ -3248,6 +3287,12 @@ function isDirectStrikeModuleEnabled(auditType, mods) {
       return mods.antiBotAdd !== false;
     case AuditLogEvent.GuildUpdate:
       return mods.antiServerUpdate !== false || mods.antiVanitySteal !== false;
+    case 163:
+    case 164:
+    case 165:
+    case 166:
+    case 167:
+      return mods.antiOnboarding !== false;
     case AuditLogEvent.StageInstanceCreate:
     case AuditLogEvent.StageInstanceUpdate:
     case AuditLogEvent.StageInstanceDelete:
@@ -3917,11 +3962,13 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
     case 165: // OnboardingPromptDelete
     case 166: // OnboardingCreate
     case 167: // OnboardingUpdate
-      if (mods.antiServerUpdate === false) return;
-      if (isAuthorized(guild, cachedMember || executor, 'antiServerUpdate', authOpts)) return;
+      if (mods.antiOnboarding === false) return;
+      if (isAuthorized(guild, cachedMember || executor, 'antiOnboarding', authOpts)) return;
       eventType = 'Server Onboarding Tampering';
       forceBan = true;
-      import('./onboardingGuard.js').then(m => m.auditAndNeutralizeOnboarding?.(guild, { quiet: false, reason: 'Unauthorized Onboarding Audit Event' })).catch(() => null);
+      if (!fromWiretap) {
+        import('./onboardingGuard.js').then(m => m.auditAndNeutralizeOnboarding?.(guild, { quiet: false, reason: 'Unauthorized Onboarding Audit Event' })).catch(() => null);
+      }
       break;
 
     case AuditLogEvent.InviteDelete:
@@ -4049,9 +4096,8 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
     case AuditLogEvent.MemberUpdate: {
       const timeoutChange = entry.changes?.find(c => c.key === 'communication_disabled_until');
       if (!timeoutChange || !timeoutChange.new) return;
-      if (mods.antiMemberPurge === false && mods.antiKick === false) return;
-      const timeoutMod = mods.antiMemberPurge !== false ? 'antiMemberPurge' : 'antiKick';
-      if (isAuthorized(guild, cachedMember || executor, timeoutMod, authOpts)) return;
+      if (mods.antiTimeout === false) return;
+      if (isAuthorized(guild, cachedMember || executor, 'antiTimeout', authOpts)) return;
       eventType = 'Unauthorized Member Timeout';
       forceBan = true;
       break;

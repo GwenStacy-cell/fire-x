@@ -57,7 +57,7 @@ async function handleUnbypassable(context, isSlash, args = []) {
             components: [
               { type: 10, content: `# ${getRandomHeadingGlyph()} Idle Mode Active | <a:03_tick_circle:1565665642084827206>` },
               { type: 14, divider: true },
-              { type: 10, content: `> -# <a:uptime:1552608831060844575> **Server Security and Antinuke Firewall are currently inactive.**\n> -# In Idle Mode, Athena strictly does not keep or deploy secondary persistence sentinel roles.\n> -# All persistence roles have been removed. Execute \`!security enable all\` or use \`!ss\` to arm all 32 shields and deploy persistence sentinels.` },
+              { type: 10, content: `> -# <a:uptime:1552608831060844575> **Server Security and Antinuke Firewall are currently inactive.**\n> -# In Idle Mode, Athena strictly does not keep or deploy secondary persistence sentinel roles.\n> -# All persistence roles have been removed. Execute \`!security enable all\` or use \`!ss\` to arm all 34 shields and deploy persistence sentinels.` },
               { type: 14, divider: true },
               { type: 10, content: `-# **Athena Prime • Idle Sentinel State**` }
             ]

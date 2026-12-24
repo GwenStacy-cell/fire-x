@@ -600,7 +600,7 @@ A Honeypot is an invisible text channel and decoy role configured strictly hidde
 • **Wiretap & Combat (\`!sectrack wiretap\`):** Inspects the 0ms Gateway Audit Ring Buffer (60 entries, 30s TTL), \`raceFirstTruthy\` REST 1.2s cooldowns, 2-second burst detector, RAM condemned actors, and single-shot \`rawBan\` latency (zero role-strip delay).
 • **Auth & BotAdd (\`!sectrack auth\`):** Audits the O(1) \`Set\`/\`Map\` \`_whitelistIndex\`, \`_botWhitelistSets\`, \`botInviterMap\` bot-to-inviter lineage, and strict Owner/BotOwner-only BotAdd enforcement (keeping unwhitelisted owner-added bots at zero immunity).
 • **Recovery & Snapshots (\`!sectrack recovery\`):** Displays live RAM channel/role ground-truth snapshots, \`markPendingSelfCreate\` markers (stopping Create-Before-Mark WS races), restoration queue depth, \`deletedCache\`, and security live records.
-• **32 Shields & Sentinels (\`!sectrack shields\`):** Shows all 32 security modules, strict \`&&\` arming state, sentinel roles, 3.5s aligned \`antiStrip\` window, honeypot link, and mandatory 2FA disarm protection.`
+• **34 Shields & Sentinels (\`!sectrack shields\`):** Shows all 34 security modules, strict \`&&\` arming state, sentinel roles, 3.5s aligned \`antiStrip\` window, honeypot link, and mandatory 2FA disarm protection.`
       }
     ]
   },
@@ -1158,7 +1158,7 @@ The 1024x512 War Room animated GIF HUD with in-GIF electric progress bar is impl
 
 ### 2. Security Firewall Status (!security / !ss)
 • **File:** \`sec_status.gif\`
-• **Metrics Tracked:** Active defense modules vs total 32 modules, member hierarchy gate (200 threshold), and threat events blocked.
+• **Metrics Tracked:** Active defense modules vs total 34 modules, member hierarchy gate (200 threshold), and threat events blocked.
 • **In-GIF Progress Bar:** Indicates total shield integrity and real-time firewall defense health.
 
 ### 3. Trigger Response Matrix (!trigger / !trig)
@@ -1373,7 +1373,7 @@ export const DETAILED_COMMANDS = {
   1. Creates and binds persistence backup roles ("Athena Unbypassable", "Athena Firewall") to Athena with Administrator privileges so rogue admins cannot remove or strip her permissions.
   2. Creates and deploys "#athenas-dashboard" with real-time status and interactive module toggles.
   3. Binds and activates "#security-logs" for forensic audit trails.
-  4. Activates ALL 32 antinuke modules (Anti-Ban, Anti-Kick, Anti-Channel Delete/Create/Update, Anti-Role Delete/Create/Update, Anti-Bot Add, Anti-Webhook, Anti-Member Purge, Anti-Linked Role, Anti-Vanity Stealer, Anti-Soundboard, etc.).
+  4. Activates ALL 34 antinuke modules (Anti-Ban, Anti-Kick, Anti-Channel Delete/Create/Update, Anti-Role Delete/Create/Update, Anti-Bot Add, Anti-Webhook, Anti-Member Purge, Anti-Linked Role, Anti-Vanity Stealer, Anti-Soundboard, etc.).
   5. Turns on 100% zero-tolerance defenses: threshold 1, instant single-shot ban punishment, anti-invite, anti-link, anti-spam, and AI toxicity/doxxing shields.
 • **Sub-1ms Single-Shot Raw TLS Pre-Emption:**
   • Pre-connected 12-socket raw kernel TLS pool to Discord executes a single-shot "rawBan" (PUT /bans) with zero role-strip latency overhead, immediately terminating nuke bots before their second request can settle.
@@ -1405,7 +1405,7 @@ export const DETAILED_COMMANDS = {
     syntax: '!security enable all / !security status',
     purpose: 'Autonomous zero-day exploit and antinuke defense engine.',
     architecture:
-`• **Enabling Antinuke:** Enabled directly via "!security enable all". Running "!security enable all" turns on all 32 antinuke modules and safeguards the server against all nuke vectors.
+`• **Enabling Antinuke:** Enabled directly via "!security enable all". Running "!security enable all" turns on all 34 antinuke modules and safeguards the server against all nuke vectors.
 • **First-Action Neutralization (Stopping Nuke Bots Before 2nd Action):**
   • WebSocket audit log ring buffer delivers 0ms executor identification without REST request lag.
   • Single-shot \`rawTlsSendBan\` (\`PUT /bans\`) executes over 12 pre-connected raw kernel TLS sockets (no role-strip delay), neutralizing rogue nuke bots before a second action can complete.
@@ -2017,7 +2017,7 @@ export const DETAILED_COMMANDS = {
     syntax: '!sectrack [overview|transport|wiretap|auth|recovery|shields] / /sectrack [view]',
     purpose: 'Displays all real-time security, Raw TLS, Audit Ring, O(1) whitelist, BotAdd zero-immunity, recovery, and 32-shield trackers with built-in explanations.',
     architecture:
-`• **6 Interactive Telemetry Views:** Overview, Transport (12 Raw TLS + X-RateLimit buckets), Wiretap (Audit Ring, 1.2s cooldown, 2s burst, Single-Shot Raw Ban), Auth (O(1) Whitelist Index + Strict Owner BotAdd + Inviter Cascade), Recovery (RAM Snapshots, markPendingSelfCreate, Restoration Queue), and 32 Shields (All 32 modules + AntiStrip 3.5s + 2FA).
+`• **6 Interactive Telemetry Views:** Overview, Transport (12 Raw TLS + X-RateLimit buckets), Wiretap (Audit Ring, 1.2s cooldown, 2s burst, Single-Shot Raw Ban), Auth (O(1) Whitelist Index + Strict Owner BotAdd + Inviter Cascade), Recovery (RAM Snapshots, markPendingSelfCreate, Restoration Queue), and 34 Shields (All 34 modules + AntiStrip 3.5s + 2FA).
 • **Zero Blind Spots:** Built-in architectural explanations sit directly below live server & socket metrics so admins can audit why and how every countermeasure operates.`,
     example: '!sectrack transport'
   },

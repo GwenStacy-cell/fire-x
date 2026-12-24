@@ -871,7 +871,7 @@ export const commands = [
   {
     name: 'antinuke',
     aliases: ['an', 'anti-nuke'],
-    description: 'Configures and arms the Anti-Nuke protections panel with all 32 modules.',
+    description: 'Configures and arms the Anti-Nuke protections panel with all 34 modules.',
     category: 'security',
     permissions: [],
     options: [
@@ -932,7 +932,7 @@ export const commands = [
         return;
       } else if (sub === 'disable' || sub === 'disable all' || sub === 'disable_all' || sub === 'off' || sub === '0') {
         if (!isBotOwnerSync(message.author.id) && message.author.id !== message.guild.ownerId) {
-          return message.reply(cv2.danger('Access Denied | <a:04_cross_circle:1565665644806934639>', 'Only the **Server Owner** or **Bot Owner** can disarm all 32 Anti-Nuke shields.'));
+          return message.reply(cv2.danger('Access Denied | <a:04_cross_circle:1565665644806934639>', 'Only the **Server Owner** or **Bot Owner** can disarm all 34 Anti-Nuke shields.'));
         }
         const config = db.getGuildConfig(message.guild.id);
         if (!config.securityEnabled && !config.antiNukeEnabled) {
@@ -1008,7 +1008,7 @@ export const commands = [
       } else if (sub === 'disable_all') {
         if (!isBotOwnerSync(interaction.user.id) && interaction.user.id !== interaction.guild.ownerId) {
           return interaction.reply({
-            ...cv2.danger('Access Denied | <a:04_cross_circle:1565665644806934639>', 'Only the **Server Owner** or **Bot Owner** can disarm all 32 Anti-Nuke shields.'),
+            ...cv2.danger('Access Denied | <a:04_cross_circle:1565665644806934639>', 'Only the **Server Owner** or **Bot Owner** can disarm all 34 Anti-Nuke shields.'),
             flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
           });
         }
@@ -1866,7 +1866,7 @@ export const commands = [
           await message.channel.send(panel).catch(() => null);
       } else if (disable) {
         if (!isBotOwnerSync(message.author.id) && message.author.id !== message.guild.ownerId) {
-          return message.reply(cv2.danger('Access Denied | <a:04_cross_circle:1565665644806934639>', 'Only the **Server Owner** or **Bot Owner** can disarm all 32 Anti-Nuke shields.'));
+          return message.reply(cv2.danger('Access Denied | <a:04_cross_circle:1565665644806934639>', 'Only the **Server Owner** or **Bot Owner** can disarm all 34 Anti-Nuke shields.'));
         }
         const config = db.getGuildConfig(message.guild.id);
         if (!config.securityEnabled && !config.antiNukeEnabled) {
@@ -1936,7 +1936,7 @@ export const commands = [
           if (interaction.channel) await interaction.channel.send(panel).catch(() => null);
       } else if (disable) {
         if (!isBotOwnerSync(interaction.user.id) && interaction.user.id !== interaction.guild.ownerId) {
-          return interaction.reply({ ...cv2.danger('Access Denied | <a:04_cross_circle:1565665644806934639>', 'Only the **Server Owner** or **Bot Owner** can disarm all 32 Anti-Nuke shields.'), flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
+          return interaction.reply({ ...cv2.danger('Access Denied | <a:04_cross_circle:1565665644806934639>', 'Only the **Server Owner** or **Bot Owner** can disarm all 34 Anti-Nuke shields.'), flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
         }
         const config = db.getGuildConfig(interaction.guild.id);
         if (!config.securityEnabled && !config.antiNukeEnabled) {
@@ -4157,10 +4157,10 @@ export async function getSecurityHealthPanel(guild) {
               `> -# ${BULLET_EMOJI} **Hierarchy Integrity:** ${hierarchyStatus}\n` +
               `> -# ${BULLET_EMOJI} **Core Permissions:** ${permStatus}\n\n` +
               `-# **2. Defense Matrix & Module Status**\n` +
-              `> -# ${BULLET_EMOJI} **Anti-Nuke Master:** ${isSecured ? `\`Armed (${armedShields}/${modKeys.length || 32} Shields · ${String(config.antiNukePunishment || 'ban').toUpperCase()})\`` : '`Disarmed`'}\n` +
+              `> -# ${BULLET_EMOJI} **Anti-Nuke Master:** ${isSecured ? `\`Armed (${armedShields}/${modKeys.length || 34} Shields · ${String(config.antiNukePunishment || 'ban').toUpperCase()})\`` : '`Disarmed`'}\n` +
               `> -# ${BULLET_EMOJI} **General Security:** ${config.securityEnabled ? '`Active`' : '`Inactive`'} · **Clearance:** \`${extraOwnersCount} Extra Owner(s)\` · \`${wlUsersCount} WL Users\` · \`${botWlCount} WL Bots\`\n` +
               `> -# ${BULLET_EMOJI} **Persistence Shield:** ${persistenceStatus}\n` +
-              `> -# ${BULLET_EMOJI} **Audit Socket Latency:** \`${socketLatencyMs}ms\` *(12-Socket Raw TLS + Undici Pool)*\n\n` +
+              `> -# ${BULLET_EMOJI} **Audit Socket Latency:** \`${socketLatencyMs}ms\` *(16 Raw TLS + 8 HTTP/2 + 128 Undici Pool)*\n\n` +
               `-# **3. Raider Tripwires & Sentries (Dashboard Synced)**\n` +
               `> -# ${BULLET_EMOJI} **Honeypot Canary Trap:** ${hpChText}\n` +
               `> -# ${BULLET_EMOJI} **Honeypot Decoy Role & Hits:** ${hpRoleText} · \`${hp.triggersCount} Intruder(s) Neutralized\`\n` +
@@ -4199,6 +4199,7 @@ export const ANTI_NUKE_SERVER_MODULES = {
   antiWebhooks: 'Anti Webhook',
   antiBotAdd: 'Anti Bot Add',
   antiServerUpdate: 'Anti Server Update',
+  antiOnboarding: 'Anti Onboarding Tamper',
   antiVanitySteal: 'Anti Vanity Stealer',
   antiScheduledEvents: 'Anti Scheduled Events'
 };
@@ -4209,6 +4210,7 @@ export const ANTI_NUKE_MEMBER_MODULES = {
   antiUnban: 'Anti Unban',
   antiMemberPurge: 'Anti Member Prune',
   antiMassBan: 'Anti Mass Ban',
+  antiTimeout: 'Anti Member Timeout',
   antiMemberRoleUpdate: 'Anti Member Update',
   antiEmojiCreate: 'Anti Emoji Create',
   antiEmojiDelete: 'Anti Emoji Delete',
@@ -8008,7 +8010,7 @@ export async function handleTacticalBriefing(guild, member, channel, targetVc = 
 
   const scriptText = 
     `Attention Commander ${member.displayName || member.user?.username || 'Admin'}. Athena Prime tactical situational report. ` +
-    `Server defense status is ${config.antiNukeEnabled ? 'fully armed with single-shot sub-millisecond protection across 32 modules' : 'in standby mode'}. ` +
+    `Server defense status is ${config.antiNukeEnabled ? 'fully armed with single-shot sub-millisecond protection across 34 modules' : 'in standby mode'}. ` +
     `Current DEFCON lockdown status is ${defconState ? `elevated at Tier ${defconState.tier}` : 'nominal at peace level'}. ` +
     `We have ${guild.memberCount} total operatives on the grid, with ${qCount} subjects in quarantine containment. ` +
     `Honeypot sentry and anti-ghostping tripwires are fully operational. All shields holding at one hundred percent.`;
@@ -8225,7 +8227,7 @@ export async function getSecurityMatrixHub(guild, moderator) {
     .setCustomId('sec_matrix_module_select')
     .setPlaceholder('Select a Defense Vector to Configure...')
     .addOptions([
-      { label: 'Anti-Nuke Single-Shot Raw Ban Engine', description: isAntiNukeArmed ? 'Status: ARMED (32 Shields)' : 'Status: DISARMED', value: 'mod_antinuke' },
+      { label: 'Anti-Nuke Single-Shot Raw Ban Engine', description: isAntiNukeArmed ? 'Status: ARMED (34 Shields)' : 'Status: DISARMED', value: 'mod_antinuke' },
       { label: 'Honeypot Raider Trap Sentry', description: isHoneypotArmed ? `Status: ACTIVE (${hp.punishment.toUpperCase()} · ${hp.triggersCount} hits)` : 'Status: DISARMED', value: 'mod_honeypot' },
       { label: 'Anti-GhostPing In-Channel Sentry', description: isGhostPingArmed ? 'Status: ARMED' : 'Status: DISABLED', value: 'mod_ghostping' },
       { label: 'Quarantine Vault & Containment', description: `Subjects in containment: ${qCount}`, value: 'mod_quarantine' },

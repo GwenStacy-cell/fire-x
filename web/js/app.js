@@ -352,7 +352,7 @@
 
   const FEATURE_MATRICES = {
     nuke: [
-      { accent: 'cmd-accent-cyan', icon: 'gpp_good', tag: '32 MODULES', title: 'Complete Anti-Nuke Grid', desc: 'Guards channels, roles, webhooks, emojis, bans, kicks, vanity URL, prunes, bots, permissions, and threads simultaneously.' },
+      { accent: 'cmd-accent-cyan', icon: 'gpp_good', tag: '34 MODULES', title: 'Complete Anti-Nuke Grid', desc: 'Guards channels, roles, webhooks, emojis, bans, kicks, timeouts, onboarding, vanity URL, prunes, bots, permissions, and threads simultaneously.' },
       { accent: 'cmd-accent-amber', icon: 'bolt', tag: 'H2 + TLS POOL', title: '16 TLS + 8 H2 Raw Shooter', desc: 'Bypass standard REST queueing during active nukes with persistent HTTP/2 primary sessions and instant Raw TLS failover.' },
       { accent: 'cmd-accent-emerald', icon: 'restore', tag: 'AUTO-HEAL', title: 'Snapshot Time Machine', desc: 'Automatic backups capture channel hierarchy, permission overwrites, and roles for rapid server restoration.' },
     ],
@@ -1633,7 +1633,7 @@
         $('sidebarBotAvatarFallback')?.style.setProperty('display', 'none');
       }
 
-      setText('pubShieldCount', `${data.shieldCount || 32} Shields`);
+      setText('pubShieldCount', `${data.shieldCount || 34} Shields`);
       setText('pubTlsSockets', `${tls.totalSockets ?? 0}/${tlsCap} TLS • ${tls.h2Sessions ?? 0}/${h2Cap} H2`);
       setText('hdrTlsText', `TLS ${tls.warmIdleSockets ?? 0}/${tlsCap} • H2 ${tls.h2Sessions ?? 0}/${h2Cap}`);
       setText('pubGuildsCount', `${data.guildsCount ?? '—'} Guilds`);
@@ -1847,9 +1847,9 @@
       'sidebarLatency',
       `<span class="w-1.5 h-1.5 rounded-full ${sec.underAttack ? 'bg-error' : 'bg-secondary'}"></span><span>${tel.wsPingMs ?? 0}ms</span>`
     );
-    setText('ovArmedBig', `${sec.armedCount ?? 0} / ${sec.totalModules ?? 32} ACTIVE`);
+    setText('ovArmedBig', `${sec.armedCount ?? 0} / ${sec.totalModules ?? 34} ACTIVE`);
     setText('ovStatusBadge', sec.underAttack ? 'UNDER ATTACK' : sec.isSecured ? 'PERIMETER ARMED' : 'DISARMED');
-    setText('ovStatusSub', sec.isSecured ? 'Sub-12ms H2 + Raw TLS gateway interception active across server.' : 'Click ARM ALL 32 SHIELDS to protect channels, roles, and members.');
+    setText('ovStatusSub', sec.isSecured ? 'Sub-12ms H2 + Raw TLS gateway interception active across server.' : 'Click ARM ALL 34 SHIELDS to protect channels, roles, and members.');
     setText('ovHierarchyStatus', g.hierarchy?.meetsTop3 ? 'TOP-3 OK' : `POS ${g.hierarchy?.botPos ?? 0}/${g.hierarchy?.maxPos ?? 0}`);
     setText('ov2faPill', sec.twoFactorVerified ? `2FA (${sec.twoFactorEmailMasked || 'LOCKED'})` : 'NO 2FA BOUND');
 
@@ -1858,12 +1858,12 @@
     setText('ovIncidentCount', (d.incidents || []).length);
     setText('ovIntegrity', `${sec.integrity ?? 100}%`);
     setText('ovInfraStats', `${d.controls?.backups?.channelsTracked ?? g.channelCount ?? 0}ch / ${d.controls?.backups?.rolesTracked ?? g.roleCount ?? 0}r`);
-    setText('ovGridBadge', `${sec.armedCount ?? 0}/${sec.totalModules ?? 32} ACTIVE`);
+    setText('ovGridBadge', `${sec.armedCount ?? 0}/${sec.totalModules ?? 34} ACTIVE`);
     setText('hdrShieldLabel', sec.isSecured ? `${sec.armedCount}/${sec.totalModules} ARMED` : 'DISARMED');
 
     if ($('ovArmBtn')) {
       $('ovArmBtn').disabled = false;
-      setHTML('ovArmBtn', `<span class="material-symbols-outlined text-[16px]">sync</span><span>${sec.isSecured ? 'RE-SYNC 32 SHIELDS' : 'ARM ALL 32 SHIELDS'}</span>`);
+      setHTML('ovArmBtn', `<span class="material-symbols-outlined text-[16px]">sync</span><span>${sec.isSecured ? 'RE-SYNC 34 SHIELDS' : 'ARM ALL 34 SHIELDS'}</span>`);
     }
 
     renderSectrackView(g, tel);
@@ -2057,7 +2057,7 @@
       cb.addEventListener('change', async () => {
         if (!state.guildData?.security?.isSecured) {
           cb.checked = !cb.checked;
-          showToast('Arm Master Security first using ARM ALL 32 SHIELDS.', 'info');
+          showToast('Arm Master Security first using ARM ALL 34 SHIELDS.', 'info');
           return;
         }
         const moduleKey = cb.dataset.moduleKey;
@@ -3971,18 +3971,18 @@
       const btn = $('ovArmBtn');
       if (btn) {
         btn.disabled = true;
-        setHTML(btn, '<span class="material-symbols-outlined text-[16px] animate-spin">progress_activity</span><span>ARMING 32 SHIELDS...</span>');
+        setHTML(btn, '<span class="material-symbols-outlined text-[16px] animate-spin">progress_activity</span><span>ARMING 34 SHIELDS...</span>');
       }
       try {
         const res = await api(`/api/guilds/${state.currentGuildId}/security/arm`, { method: 'POST' });
-        showToast(res.message || 'All 32 shields armed!', 'success');
+        showToast(res.message || 'All 34 shields armed!', 'success');
         await loadGuildState();
       } catch (e) {
         showToast(e.message, 'error');
       } finally {
         if (btn) btn.disabled = false;
         const armed = Boolean(state.guildData?.security?.isSecured);
-        setHTML(btn, `<span class="material-symbols-outlined text-[16px]">sync</span><span>${armed ? 'RE-SYNC 32 SHIELDS' : 'ARM ALL 32 SHIELDS'}</span>`);
+        setHTML(btn, `<span class="material-symbols-outlined text-[16px]">sync</span><span>${armed ? 'RE-SYNC 34 SHIELDS' : 'ARM ALL 34 SHIELDS'}</span>`);
       }
     });
     [$('ovDisarmBtn'), $('hdrDisarmBtn')].forEach((b) => b?.addEventListener('click', openDisarmChallengeFlow));

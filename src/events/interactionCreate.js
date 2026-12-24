@@ -4717,7 +4717,7 @@ export async function handleSecurityInteractions(interaction, guild) {
           const isCurrentlyActive = Boolean(config.securityEnabled && config.antiNukeEnabled);
           const isEnabling = !isCurrentlyActive;
           if (!isEnabling && !isBotOwner && interaction.user.id !== guild.ownerId) {
-            return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Only the **Server Owner** or **Bot Owner** can disarm all 32 Anti-Nuke shields.', flags: MessageFlags.Ephemeral });
+            return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Only the **Server Owner** or **Bot Owner** can disarm all 34 Anti-Nuke shields.', flags: MessageFlags.Ephemeral });
           }
 
           if (isEnabling) {
