@@ -1884,6 +1884,20 @@ export const DETAILED_COMMANDS = {
     example: '!voiceanalytics'
   },
 
+  csay: {
+    name: 'csay',
+    aliases: ['sayc', 'saycv2', 'cv2say', 'containersay'],
+    category: 'Server Administration',
+    clearance: 'Manage Messages',
+    syntax: '!csay [#channel | id] <message> / /csay message:<text> [channel] [image]',
+    purpose: 'Sends your exact message (multi-line markdown + optional image) inside a clean borderless Components V2 container.',
+    architecture:
+`• **Pure Borderless Container:** Wraps your exact text in a \`type: 17\` CV2 container with no forced heading, divider, or footer. Supports \`\\n\` line breaks, real newlines, and auto-chunking past 3,900 chars.
+• **Safe Attachment Re-Upload:** Re-uploads attached images as buffers so deleting the command trigger message never breaks the rendered image.
+• **Remote Channel Guard:** Cross-server \`channel_id\` dispatch is restricted to the Bot Owner.`,
+    example: '!csay #announcements Server maintenance starts in 10 minutes!'
+  },
+
   announce: {
     name: 'announce',
     aliases: ['announc', 'announcement'],

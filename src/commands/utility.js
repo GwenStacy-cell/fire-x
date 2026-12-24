@@ -3532,6 +3532,7 @@ export const helpModules = [
     "`!createthread / !ct <name>` - Create public/private thread `[Extra Owner]`",
     "`!archivethread / !ta / !deletethread / !td` - Archive or delete thread `[Extra Owner]`",
     "`!say <message>` - Send raw text message via bot `[Extra Owner]`",
+    "`!csay / !sayc / !saycv2 [#channel|id] <message>` - Send exact text (multi-line & optional image) inside a borderless CV2 container `[Manage Messages]`",
     "`!announce` / `/announce` - Interactive announcement builder with **Edit Published** picker `[Manage Messages]`",
     "`!announce edit <messageLink|messageId|#channel id>` / `/announce edit` - Live-edit any published announcement anytime `[Manage Messages]`",
     "`!aiannounce [prompt] [#channel]` - AI Announcement Studio with live preview `[Extra Owner]`",

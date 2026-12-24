@@ -884,6 +884,208 @@ export const commands = [
     }
   },
 
+  // --- CSAY COMMAND (PURE BORDERLESS CV2 CONTAINER) ---
+  {
+    name: 'csay',
+    aliases: ['sayc', 'saycv2', 'cv2say', 'containersay'],
+    description: 'Sends your exact message inside a clean borderless Components V2 container.',
+    category: 'moderation',
+    permissions: [PermissionFlagsBits.ManageMessages],
+    options: [
+      {
+        name: 'message',
+        description: 'The text to send inside the CV2 container (supports multi-line markdown)',
+        type: 3,
+        required: true
+      },
+      {
+        name: 'channel',
+        description: 'Optional target text/announcement/thread/voice channel',
+        type: 7,
+        required: false
+      },
+      {
+        name: 'channel_id',
+        description: 'Optional channel ID (remote server channels require Bot Owner)',
+        type: 3,
+        required: false
+      },
+      {
+        name: 'image',
+        description: 'Optional image/GIF URL to display inside the container',
+        type: 3,
+        required: false
+      }
+    ],
+    async executePrefix(message, args) {
+      const sendableTypes = [ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.PublicThread, ChannelType.PrivateThread, ChannelType.GuildVoice];
+
+      // Preserve exact newlines/indentation by slicing after the command trigger when possible
+      const rawContent = String(message.content || '');
+      const afterCmdMatch = rawContent.match(/^\S+(?:\s+|$)([\s\S]*)$/);
+      const rawAfterCmd = afterCmdMatch ? afterCmdMatch[1] : args.join(' ');
+      const firstTokenMatch = rawAfterCmd.match(/^(\S+)([\s\S]*)$/);
+
+      let channel = message.channel;
+      let text = rawAfterCmd.trim();
+
+      if (firstTokenMatch) {
+        const cleanFirst = firstTokenMatch[1].replace(/[<#>]/g, '');
+        let possibleChannel = null;
+        if (/^\d{15,22}$/.test(cleanFirst)) {
+          possibleChannel = message.client?.channels?.cache?.get(cleanFirst)
+            || await message.client?.channels?.fetch?.(cleanFirst).catch(() => null)
+            || null;
+        } else if (/^<#\d{15,22}>$/.test(firstTokenMatch[1]) && message.guild) {
+          possibleChannel = message.guild.channels.cache.get(cleanFirst) || null;
+        } else if (message.guild && message.guild.channels?.cache) {
+          possibleChannel = message.guild.channels.cache.find(c => c.name.toLowerCase() === cleanFirst.toLowerCase() && sendableTypes.includes(c.type)) || null;
+        }
+
+        if (possibleChannel && sendableTypes.includes(possibleChannel.type)) {
+          channel = possibleChannel;
+          text = firstTokenMatch[2].replace(/^[ \t]*\r?\n?/, '').trim();
+        }
+      }
+
+      const imageAtt = message.attachments?.find(a =>
+        (a.contentType && /^image\//i.test(a.contentType)) || /\.(?:png|jpe?g|gif|webp)(?:$|[?#])/i.test(a.url || '')
+      ) || null;
+
+      if (!text && !imageAtt) {
+        return message.reply(cv2.warn(
+          `Usage | ${WARN_EMOJI}`,
+          `${formatUserLink(message.author, message.guild)}, enter the text you want inside the container.\n\n` +
+          `> ${BULLET_EMOJI} **Syntax:** \`!csay [#channel|id] <message>\`\n` +
+          `> ${BULLET_EMOJI} **Aliases:** \`!sayc\`, \`!saycv2\`, \`!cv2say\`, \`!containersay\``
+        ));
+      }
+
+      const targetGuild = channel?.guild;
+      if (!targetGuild) {
+        return message.reply(cv2.danger(`Invalid Target | ${WRONG_EMOJI}`, 'Target must be a server channel.'));
+      }
+      if (message.guild && targetGuild.id !== message.guild.id && !isBotOwnerSync(message.author.id)) {
+        return message.reply(cv2.danger(`Access Denied | ${WRONG_EMOJI}`, 'Only the **Bot Owner** can dispatch `!csay` containers to another server.'));
+      }
+
+      const botMember = targetGuild.members?.me;
+      if (botMember && channel.permissionsFor && !channel.permissionsFor(botMember).has(PermissionFlagsBits.SendMessages)) {
+        return message.reply(cv2.danger(`Permission Error | ${WRONG_EMOJI}`, `I don't have **Send Messages** permission in ${formatChannelLink(channel, targetGuild)}.`));
+      }
+
+      const containerComps = [];
+      const files = [];
+      let deleteTrigger = true;
+
+      if (text) {
+        // Chunk long messages cleanly across TextDisplay blocks (Discord cap: 4000 chars each)
+        const normalized = text.replace(/\\n/g, '\n');
+        let rest = normalized;
+        while (rest.length > 0) {
+          if (rest.length <= 3900) {
+            containerComps.push({ type: 10, content: rest });
+            break;
+          }
+          let cut = rest.lastIndexOf('\n', 3900);
+          if (cut < 1000) cut = 3900;
+          containerComps.push({ type: 10, content: rest.slice(0, cut).trimEnd() });
+          rest = rest.slice(cut).trimStart();
+        }
+      }
+
+      if (imageAtt?.url) {
+        const safeName = String(imageAtt.name || 'csay_media.png').replace(/[^a-zA-Z0-9._-]/g, '_');
+        let uploadedBuf = null;
+        try {
+          const resp = await fetch(imageAtt.url);
+          if (resp.ok) uploadedBuf = Buffer.from(await resp.arrayBuffer());
+        } catch {}
+        if (uploadedBuf && uploadedBuf.length > 0 && uploadedBuf.length <= 8 * 1024 * 1024) {
+          files.push({ attachment: uploadedBuf, name: safeName });
+          containerComps.push({ type: 12, items: [{ media: { url: `attachment://${safeName}` } }] });
+        } else {
+          // Keep trigger message alive so Discord does not expire the source attachment URL
+          deleteTrigger = false;
+          containerComps.push({ type: 12, items: [{ media: { url: imageAtt.url } }] });
+        }
+      }
+
+      const container = cv2.sanitizeCV2Payload({ type: 17, components: containerComps });
+      try {
+        await channel.send({
+          components: [container],
+          ...(files.length > 0 ? { files } : {}),
+          flags: MessageFlags.IsComponentsV2
+        });
+        if (deleteTrigger) await message.delete().catch(() => null);
+      } catch (err) {
+        await message.reply(cv2.danger(`Dispatch Failed | ${WRONG_EMOJI}`, `Failed to send container in ${formatChannelLink(channel, targetGuild)}.\n\`${err.message}\``)).catch(() => null);
+      }
+    },
+    async executeSlash(interaction) {
+      const text = String(interaction.options.getString('message') || '').replace(/\\n/g, '\n').trim();
+      let channel = interaction.options.getChannel('channel') || interaction.channel;
+      const channelId = interaction.options.getString('channel_id')?.trim();
+      const imageUrl = interaction.options.getString('image')?.trim().replace(/^<|>$/g, '') || null;
+
+      if (channelId) {
+        const remoteChannel = interaction.client.channels.cache.get(channelId) || await interaction.client.channels.fetch(channelId).catch(() => null);
+        if (!remoteChannel) {
+          return interaction.reply(cv2.asEphemeral(cv2.warn(`Not Found | ${WARN_EMOJI}`, 'Could not find a channel with that ID.')));
+        }
+        channel = remoteChannel;
+      }
+
+      const sendableTypes = [ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.PublicThread, ChannelType.PrivateThread, ChannelType.GuildVoice];
+      if (!sendableTypes.includes(channel.type)) {
+        return interaction.reply(cv2.asEphemeral(cv2.warn(`Invalid Target | ${WARN_EMOJI}`, 'Target must be a text, announcement, thread, or voice channel.')));
+      }
+
+      const targetGuild = channel.guild;
+      if (!targetGuild) {
+        return interaction.reply(cv2.asEphemeral(cv2.danger(`Invalid Target | ${WRONG_EMOJI}`, 'Target must be a server channel.')));
+      }
+      if (interaction.guild && targetGuild.id !== interaction.guild.id && !isBotOwnerSync(interaction.user.id)) {
+        return interaction.reply(cv2.asEphemeral(cv2.danger(`Access Denied | ${WRONG_EMOJI}`, 'Only the **Bot Owner** can dispatch `/csay` containers to another server.')));
+      }
+
+      const botMember = targetGuild.members?.me;
+      if (botMember && channel.permissionsFor && !channel.permissionsFor(botMember).has(PermissionFlagsBits.SendMessages)) {
+        return interaction.reply(cv2.asEphemeral(cv2.danger(`Permission Error | ${WRONG_EMOJI}`, `I don't have **Send Messages** permission in ${formatChannelLink(channel, targetGuild)}.`)));
+      }
+
+      const containerComps = [];
+      if (text) {
+        let rest = text;
+        while (rest.length > 0) {
+          if (rest.length <= 3900) {
+            containerComps.push({ type: 10, content: rest });
+            break;
+          }
+          let cut = rest.lastIndexOf('\n', 3900);
+          if (cut < 1000) cut = 3900;
+          containerComps.push({ type: 10, content: rest.slice(0, cut).trimEnd() });
+          rest = rest.slice(cut).trimStart();
+        }
+      }
+      if (imageUrl && /^https?:\/\//i.test(imageUrl)) {
+        containerComps.push({ type: 12, items: [{ media: { url: imageUrl } }] });
+      }
+      if (containerComps.length === 0) {
+        return interaction.reply(cv2.asEphemeral(cv2.warn(`Empty Message | ${WARN_EMOJI}`, 'Provide message text or a valid image URL.')));
+      }
+
+      const container = cv2.sanitizeCV2Payload({ type: 17, components: containerComps });
+      try {
+        await channel.send({ components: [container], flags: MessageFlags.IsComponentsV2 });
+        return interaction.reply(cv2.asEphemeral(cv2.success(`Container Dispatched | ${TICK_EMOJI}`, `Sent CV2 container to ${formatChannelLink(channel, targetGuild)}.`)));
+      } catch (err) {
+        return interaction.reply(cv2.asEphemeral(cv2.danger(`Dispatch Failed | ${WRONG_EMOJI}`, `Failed to send container in ${formatChannelLink(channel, targetGuild)}.\n\`${err.message}\``))).catch(() => null);
+      }
+    }
+  },
+
 
 
 

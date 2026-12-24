@@ -16,6 +16,20 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '25 December 2026',
+    version: 'v4.1.63',
+    author: 'Dev Prince',
+    headline: 'Added !csay / /csay Borderless CV2 Container Say Command',
+    summary: 'Added !csay (aliases: !sayc, !saycv2, !cv2say, !containersay) and /csay to send exact multi-line text (plus optional image attachments or URLs) inside a clean borderless Components V2 container with no forced heading, divider, or footer.',
+    whatsNew: [
+      '**`!csay` / `/csay` Command (`src/commands/moderation.js`)**: Wraps exact text (preserving real newlines and `\\n`, auto-chunking past 3,900 chars) in a pure `type: 17` CV2 container. Re-uploads attached images as buffers before deleting the trigger message so media never expires, restricts cross-server channel IDs to the Bot Owner, and uses `formatChannelLink` / `formatUserLink` with custom emojis.'
+    ],
+    improvements: [
+      '**Help & Explainer Sync (`src/commands/utility.js`, `src/utils/explainerRegistry.js`)**: Added `!csay` to `!help` and `COMMAND_EXPLAINERS.csay` (`!explain csay`).'
+    ],
+    fixes: []
+  },
+  {
+    date: '25 December 2026',
     version: 'v4.1.61',
     author: 'Dev Prince',
     headline: 'Load Announcement by Message ID or Link From Any Channel',
