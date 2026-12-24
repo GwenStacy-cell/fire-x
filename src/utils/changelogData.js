@@ -16,6 +16,19 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '24 December 2026',
+    version: 'v4.1.55',
+    author: 'Dev Prince',
+    headline: 'Real Persisted Athena Security DB ID (ATH-SEC-XXXXXXXXXXXX)',
+    summary: 'Replaced the previously removed synthetic BigInt * 487293n display with a genuine, cryptographically unique Athena Security DB ID persisted permanently per server in db.json and MongoDB, read back and verified during setup, and exposed in the WebLogin API.',
+    whatsNew: [
+      '**Persistent `securityDbId` & `securityRegisteredAt` (`src/database.js`)**: Added `ensureSecurityDbId(guildId, { deferSave })` (generates collision-free `ATH-SEC-<12-HEX>` IDs using `crypto.randomBytes(6)`) and `findGuildBySecurityDbId(id)`. Triggered via `saveCritical()` + MongoDB sync and preserved across disable/re-enable.',
+      '**Live Setup Verification & WebLogin API (`src/commands/security.js`, `src/web/api.js`)**: Step 3 of `runSecurityEnableSequence()` commits and verifies `saved.securityDbId`, displaying `Server ID` alongside the real persisted `Security DB ID`. Also exposed `securityDbId` and `securityRegisteredAt` inside `GET /api/guilds/:guildId/state`.'
+    ],
+    improvements: [],
+    fixes: []
+  },
+  {
+    date: '24 December 2026',
     version: 'v4.1.54',
     author: 'Dev Prince',
     headline: 'Real, Verified Antinuke Setup Sequence & Single-Pass Dashboard Sync',

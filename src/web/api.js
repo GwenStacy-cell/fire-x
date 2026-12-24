@@ -611,6 +611,8 @@ export function registerDashboardRoutes(app, client) {
       security: {
         securityEnabled: Boolean(cfg.securityEnabled),
         antiNukeEnabled: Boolean(cfg.antiNukeEnabled),
+        securityDbId: cfg.securityDbId || null,
+        securityRegisteredAt: cfg.securityRegisteredAt || null,
         isSecured,
         underAttack: isGuildUnderAttack(guild.id),
         armedCount,

@@ -6436,16 +6436,20 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
       });
       if (!step2) return false;
 
-      // STEP 3: Single Atomic DB Commit + Readback Verification (preserves botOwnerBypass!)
+      // STEP 3: Single Atomic DB Commit + Readback Verification (preserves botOwnerBypass & persists real Security DB ID!)
       const step3 = await runStep(`Arm All ${ANTINUKE_ALL_KEYS.length} Shields & Save Database`, async () => {
         const allKeys = ANTINUKE_ALL_KEYS;
         const activeModules = Object.fromEntries(allKeys.map(k => [k, true]));
         const fwId = verifiedRoles?.firewallRole?.id || priorFwId || null;
         const unbId = verifiedRoles?.unbypassableRole?.id || priorUnbId || null;
+        const securityDbId = db.ensureSecurityDbId(guild.id, { deferSave: true });
+        const securityRegisteredAt = preCfg.securityRegisteredAt || Date.now();
 
         db.updateGuildConfig(guild.id, {
           securityEnabled: true,
           antiNukeEnabled: true,
+          securityDbId,
+          securityRegisteredAt,
           botOwnerBypass: isBotOwner ? true : Boolean(preCfg.botOwnerBypass),
           antiNukePunishment: 'ban',
           antiNukeThreshold: 1,
@@ -6474,11 +6478,13 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
 
         const saved = db.getGuildConfig(guild.id);
         const armedCount = allKeys.filter(k => saved?.antinukeModules?.[k] === true).length;
-        if (!saved?.securityEnabled || !saved?.antiNukeEnabled || armedCount !== allKeys.length) {
+        if (!saved?.securityEnabled || !saved?.antiNukeEnabled || armedCount !== allKeys.length || saved?.securityDbId !== securityDbId) {
           throw new Error(`Database verification failed (${armedCount}/${allKeys.length} modules armed).`);
         }
         return {
-          detail: `> -# ${indent} Armed \`${armedCount}/${allKeys.length}\` Anti-Nuke modules & AutoMod shields • Threshold: \`1 (Single-Hit Killshot)\``
+          detail:
+            `> -# ${indent} Server ID: \`${guild.id}\` • Security DB ID: \`${saved.securityDbId}\`\n` +
+            `> -# ${indent} Armed \`${armedCount}/${allKeys.length}\` Anti-Nuke modules & AutoMod shields • Threshold: \`1 (Single-Hit Killshot)\``
         };
       });
       if (!step3) return false;

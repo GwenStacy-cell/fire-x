@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { triggerMongoSave, syncVerificationToMongoNow } from './utils/mongoSync.js';
@@ -894,6 +895,8 @@ class Database {
         pendingTwoFactorCode: null,
         antiNukeEnabled: false,
         securityEnabled: false,
+        securityDbId: null,
+        securityRegisteredAt: null,
         botOwnerBypass: false,
         firewallRoleId: null,
         unbypassableRoleId: null,
@@ -1375,6 +1378,8 @@ class Database {
       restUpdates.firewallRoleId !== undefined ||
       restUpdates.unbypassableRoleId !== undefined ||
       restUpdates.athenaUnbypassableRoleId !== undefined ||
+      restUpdates.securityDbId !== undefined ||
+      restUpdates.securityRegisteredAt !== undefined ||
       restUpdates.suppressedVoiceUsers !== undefined ||
       restUpdates.serverLogs !== undefined ||
       restUpdates.inviteChannelId !== undefined ||
@@ -1393,6 +1398,53 @@ class Database {
       this.save();
     }
     return config;
+  }
+
+  ensureSecurityDbId(guildId, { deferSave = false } = {}) {
+    if (!guildId) return null;
+    const cfg = this.getGuildConfig(guildId);
+    if (cfg?.securityDbId && /^ATH-SEC-[A-F0-9]{12}$/.test(String(cfg.securityDbId))) {
+      return String(cfg.securityDbId);
+    }
+    const existingIds = new Set(
+      Object.values(this.cache.guilds || {})
+        .map(g => (g?.securityDbId ? String(g.securityDbId).toUpperCase() : null))
+        .filter(Boolean)
+    );
+    let candidate = null;
+    for (let i = 0; i < 16; i++) {
+      const next = `ATH-SEC-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+      if (!existingIds.has(next)) {
+        candidate = next;
+        break;
+      }
+    }
+    if (!candidate) {
+      candidate = `ATH-SEC-${crypto.createHash('sha256').update(`${guildId}:${Date.now()}:${Math.random()}`).digest('hex').slice(0, 12).toUpperCase()}`;
+    }
+    const registeredAt = cfg?.securityRegisteredAt || Date.now();
+    if (deferSave) {
+      cfg.securityDbId = candidate;
+      cfg.securityRegisteredAt = registeredAt;
+      return candidate;
+    }
+    this.updateGuildConfig(guildId, {
+      securityDbId: candidate,
+      securityRegisteredAt: registeredAt
+    });
+    return candidate;
+  }
+
+  findGuildBySecurityDbId(securityDbId) {
+    if (!securityDbId) return null;
+    const target = String(securityDbId).trim().toUpperCase();
+    if (!/^ATH-SEC-[A-F0-9]{12}$/.test(target)) return null;
+    for (const [guildId, cfg] of Object.entries(this.cache.guilds || {})) {
+      if (String(cfg?.securityDbId || '').toUpperCase() === target) {
+        return { guildId, config: cfg };
+      }
+    }
+    return null;
   }
 
   getVoiceRole(guildId) {
