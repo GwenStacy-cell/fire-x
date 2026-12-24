@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '24 December 2026',
+    version: 'v4.1.53',
+    author: 'Dev Prince',
+    headline: 'Parthenon Greek Dashboard Upgrade, Archon Council Bot Owner Vault & Enuke Authority Seals',
+    summary: 'Elevated the WebLogin dashboard with classical Hellenic marble/gold Parthenon styling, introduced the Archon Council Bot Owner Vault to add, inspect, and remove Bot Owners, and added per-owner Enuke Authority Seal toggles enforced across every Discord CLI, button, modal, AI, and Web API Enuke entrypoint.',
+    whatsNew: [
+      '**Archon Council Bot Owner Vault (`web/index.html`, `web/js/app.js`, `src/web/api.js`, `src/database.js`)**: Primary Bot Owner can now induct dynamic Bot Owners (ID + title/note + optional Enuke Seal), remove dynamic owners, inspect full dossiers (mutual servers, Enuke status, blacklist, induction metadata), and toggle Enuke Authority ON/OFF for secondary owners (including static `.env`/config owners).',
+      '**Per-Owner Enuke Authority Enforcement (`src/utils/helpers.js`, `src/commands/enuke.js`, `src/utils/aiActionExecutor.js`, `src/web/api.js`)**: Added `canBotOwnerEnuke(userId)` enforcing Primary Owner permanent authority and zero-trust default (`false` until granted) for secondary owners across `!enuke`, Enuke buttons/modals, AI `request_enuke`/confirmation flow, `POST /api/owner/enuke`, and `POST /api/owner/enuke-all`.'
+    ],
+    improvements: [
+      '**Parthenon Greek Styling (`web/css/custom.css`, `web/index.html`)**: Added antique gold meander strips, Doric fluted column textures, Hellenic frame accents (`◆ Ω ◆`), laurel sovereign badges, `Cinzel` serif headings, tactile Greek Enuke toggle switches, Archon cards, and the temple motto footer (`ΣΟΦΙΑ • ΙΣΧΥΣ • ΠΡΟΣΤΑΣΙΑ`).'
+    ],
+    fixes: [
+      '**Fixed `POST /api/owner/enuke-all` Vault Password Check (`src/web/api.js`)**: Switched from raw `db.cache.ownerVault.masterPassword` string comparison to `verifyOwnerVaultPassword(password)` so hashed and environment-configured vault passwords validate reliably.'
+    ]
+  },
+  {
+    date: '24 December 2026',
     version: 'v4.1.52',
     author: 'Dev Prince',
     headline: 'High-Speed Conversational AI Pipeline for AI-Bound Channels',

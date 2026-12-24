@@ -2,6 +2,7 @@ import { ChannelType, Collection, EmbedBuilder, MessageFlags, PermissionFlagsBit
 import db, { ALL_ANTINUKE_MODULE_KEYS } from '../database.js';
 import {
   canModerate,
+  canBotOwnerEnuke,
   checkCommandClearance,
   cleanDisplayName,
   formatUserLink,
@@ -495,6 +496,17 @@ export async function initiateEnukeChallenge({ message, args = {}, deferReplyToA
     await message.reply(payload).catch(() => null);
     return { ok: false, denied: true, alreadyReplied: true, error: 'Bot Owner clearance required for !enuke.' };
   }
+  if (!canBotOwnerEnuke(user.id)) {
+    const denyDesc = lang === 'tanglish'
+      ? `${formatUserLink(user, guild)}, unakku **Bot Owner** access irukku, aana **Enuke Seal** grant aagala. Primary Bot Owner dashboard Vault-la grant panna sollu.`
+      : `${formatUserLink(user, guild)}, your Bot Owner account does not hold the **Enuke Seal**. The **Primary Bot Owner** must grant Enuke Authority in the Sovereign Vault.`;
+    const payload = buildEnukeCv2Card('danger', 'Enuke Seal Not Granted', denyDesc, [
+      { name: 'Required Seal', value: '`Enuke Authority (Vault Toggle)`', inline: true },
+      { name: 'Protocol Status', value: '`Blocked`', inline: true }
+    ]);
+    await message.reply(payload).catch(() => null);
+    return { ok: false, denied: true, alreadyReplied: true, error: 'Enuke Authority has not been granted to this Bot Owner.' };
+  }
 
   let targetGuild = guild;
   if (args.targetGuildId && /^\d{17,20}$/.test(String(args.targetGuildId))) {
@@ -587,7 +599,7 @@ export async function handlePendingEnukeReply(message) {
     return true;
   }
 
-  if (!isBotOwnerSync(user.id)) {
+  if (!isBotOwnerSync(user.id) || !canBotOwnerEnuke(user.id)) {
     pendingEnukeChallenges.delete(key);
     return false;
   }

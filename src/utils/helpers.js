@@ -404,6 +404,16 @@ export function isBotOwnerSync(userId) {
   return isRootBotOwnerId(userId);
 }
 
+/**
+ * Checks whether a Bot Owner holds explicit Enuke authority (Primary Bot Owner is always authorized).
+ */
+export function canBotOwnerEnuke(userId) {
+  if (!userId) return false;
+  if (isPrimaryBotOwnerId(userId)) return true;
+  if (!isRootBotOwnerId(userId)) return false;
+  return typeof db.canBotOwnerEnuke === 'function' ? db.canBotOwnerEnuke(userId) : false;
+}
+
 let _cachedBotOwnerIdsRef = null;
 let _cachedBotOwnerIds = null;
 export function getBotOwnerIds() {

@@ -1654,3 +1654,186 @@ textarea:focus-visible {
   mask-image: linear-gradient(180deg, transparent 0%, #000 10px, #000 calc(100% - 14px), transparent 100%);
   -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 10px, #000 calc(100% - 14px), transparent 100%);
 }
+
+/* ═══════════════════════════════════════════════════════════
+   v4.1.53 • PARTHENON SOVEREIGN GREEK DESIGN & ARCHON VAULT
+   ═══════════════════════════════════════════════════════════ */
+
+:root {
+  --greek-gold: #d9b65c;
+  --greek-gold-soft: rgba(217, 182, 92, 0.24);
+  --greek-marble-edge: rgba(217, 182, 92, 0.16);
+}
+
+/* Classical Greek Key / Meander Ornamental Border Strip */
+.athena-meander-strip {
+  height: 5px;
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(217, 182, 92, 0.58) 0 8px,
+      transparent 8px 11px,
+      rgba(var(--rgb-primary-container) / 0.52) 11px 19px,
+      transparent 19px 22px
+    );
+  opacity: 0.72;
+}
+
+.athena-meander-thin {
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(217, 182, 92, 0.65) 18%,
+    rgba(var(--rgb-primary-container) / 0.75) 50%,
+    rgba(217, 182, 92, 0.65) 82%,
+    transparent
+  );
+}
+
+/* Subtle Fluted Doric Marble Column Texture for Temple Panels */
+.hellenic-fluted {
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0px,
+      transparent 28px,
+      rgba(217, 182, 92, 0.032) 28px,
+      rgba(217, 182, 92, 0.032) 30px,
+      transparent 30px,
+      transparent 34px,
+      rgba(255, 255, 255, 0.016) 34px,
+      rgba(255, 255, 255, 0.016) 35px
+    );
+}
+
+/* Antique Gold & Marble Frame Corners */
+.hellenic-frame {
+  position: relative;
+  border: 1px solid rgba(217, 182, 92, 0.28) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(217, 182, 92, 0.16),
+    inset 0 -1px 0 rgba(var(--rgb-primary-container) / 0.1),
+    0 12px 32px rgba(0, 0, 0, 0.3);
+}
+
+.hellenic-frame::before {
+  content: '◆ Ω ◆';
+  position: absolute;
+  top: -8px;
+  right: 20px;
+  padding: 0 8px;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: var(--greek-gold);
+  background: rgb(var(--rgb-surface-low));
+  border-radius: 9999px;
+  pointer-events: none;
+  opacity: 0.9;
+}
+
+/* Engraved Section Divider with Centered Hellenic Emblem */
+.greek-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--greek-gold);
+  opacity: 0.85;
+}
+.greek-divider::before,
+.greek-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(217, 182, 92, 0.48), transparent);
+}
+
+/* Classical Laurel Sovereign Badge */
+.laurel-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.65rem;
+  border-radius: 9999px;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #f3d98d;
+  background: linear-gradient(135deg, rgba(217, 182, 92, 0.2), rgba(217, 182, 92, 0.06));
+  border: 1px solid rgba(217, 182, 92, 0.42);
+}
+
+/* Archon Council Bot Owner Card */
+.archon-card {
+  position: relative;
+  background: linear-gradient(155deg, rgba(var(--rgb-surface-card) / 0.95), rgba(var(--rgb-surface-lowest) / 0.92));
+  border: 1px solid rgba(217, 182, 92, 0.22);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.archon-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(217, 182, 92, 0.52);
+  box-shadow: 0 10px 26px rgba(217, 182, 92, 0.1);
+}
+.archon-card.is-primary {
+  border-color: rgba(217, 182, 92, 0.55);
+  box-shadow: inset 0 1px 0 rgba(243, 217, 141, 0.22), 0 8px 24px rgba(217, 182, 92, 0.08);
+}
+
+/* Tactile Enuke Authority Toggle Switch */
+.greek-switch {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  border-radius: 9999px;
+  background: rgba(var(--rgb-surface-highest) / 0.95);
+  border: 1px solid rgba(var(--rgb-outline-variant) / 0.65);
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  flex-shrink: 0;
+}
+.greek-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #cbd5e1;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease;
+}
+.greek-switch.is-on {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.85), rgba(217, 182, 92, 0.9));
+  border-color: rgba(243, 217, 141, 0.7);
+  box-shadow: 0 0 14px rgba(244, 63, 94, 0.34);
+}
+.greek-switch.is-on::after {
+  transform: translateX(20px);
+  background: #fffdf5;
+}
+.greek-switch:disabled {
+  opacity: 0.68;
+  cursor: not-allowed;
+}
+
+/* Subtle classical serif styling for major section headings */
+main h2,
+#view-owner h3,
+#ownerInspectModal h3 {
+  font-family: 'Cinzel', Georgia, serif;
+  letter-spacing: 0.025em;
+}
+
+.greek-temple-footer {
+  font-family: 'Cinzel', Georgia, serif;
+  letter-spacing: 0.18em;
+  color: rgba(217, 182, 92, 0.72);
+}

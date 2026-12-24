@@ -2,10 +2,10 @@ import express from 'express';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { ChannelType, PermissionFlagsBits, EmbedBuilder } from 'discord.js';
-import db, { ALL_ANTINUKE_MODULE_KEYS, isRootBotOwnerId } from '../database.js';
+import db, { ALL_ANTINUKE_MODULE_KEYS, isRootBotOwnerId, isPrimaryBotOwnerId } from '../database.js';
 import cv2 from '../cv2.js';
 import { TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI, BULLET_EMOJI } from '../utils/emojis.js';
-import { cleanDisplayName, formatUserLink, logToSecurityChannel, BOT_OWNER_COMMANDS, SERVER_OWNER_COMMANDS } from '../utils/helpers.js';
+import { cleanDisplayName, formatUserLink, logToSecurityChannel, BOT_OWNER_COMMANDS, SERVER_OWNER_COMMANDS, canBotOwnerEnuke } from '../utils/helpers.js';
 import { unsetStickyForChannel } from '../commands/sticky.js';
 import { invalidateChannelSticky, scheduleStickyRepost, sendStickyToChannel } from '../utils/stickyEngine.js';
 import { syncStickyToMongoNow, syncWelcomeLeaveToMongoNow } from '../utils/mongoSync.js';
@@ -3474,7 +3474,7 @@ export function registerDashboardRoutes(app, client) {
     res.json({ ok: true, message: 'Owner Vault locked.' });
   });
 
-  api.get('/owner/overview', requireOwnerVault(), async (_req, res) => {
+  api.get('/owner/overview', requireOwnerVault(), async (req, res) => {
     try {
       prewarmEnukeTransport().catch(() => null);
       const mem = process.memoryUsage();
@@ -3487,6 +3487,34 @@ export function registerDashboardRoutes(app, client) {
       const mongoHealth = getMongoHealth ? getMongoHealth() : null;
       const dbMetrics = getDatabaseMetrics ? getDatabaseMetrics(client) : null;
       const pwState = getOwnerVaultPasswordState();
+
+      const rawOwnerEntries = db.getAllBotOwnerEntries ? db.getAllBotOwnerEntries() : [];
+      const botOwners = await Promise.all(
+        rawOwnerEntries.map(async (entry) => {
+          const [meta, addedByMeta] = await Promise.all([
+            resolveUserMeta(client, null, entry.userId).catch(() => ({ id: entry.userId, displayName: entry.userId, username: entry.userId, avatarUrl: null })),
+            entry.addedBy && entry.addedBy !== entry.userId
+              ? resolveUserMeta(client, null, entry.addedBy).catch(() => ({ displayName: entry.addedBy }))
+              : Promise.resolve(null)
+          ]);
+          const mutualGuildsCount = Array.from(client.guilds.cache.values()).filter(g => g.members?.cache?.has(entry.userId)).length;
+          return {
+            ...entry,
+            id: entry.userId,
+            displayName: meta.displayName || meta.username || entry.userId,
+            username: meta.username || entry.userId,
+            avatarUrl: meta.avatarUrl || null,
+            addedByName: addedByMeta?.displayName || (entry.isPrimary ? 'Self (Primary)' : entry.addedBy),
+            mutualGuildsCount
+          };
+        })
+      );
+      const viewerId = req.dashUser?.id || null;
+      const viewer = {
+        id: viewerId,
+        isPrimaryOwner: isPrimaryBotOwnerId(viewerId),
+        canEnuke: canBotOwnerEnuke(viewerId)
+      };
 
       const guilds = Array.from(client.guilds.cache.values())
         .map(g => {
@@ -3540,6 +3568,8 @@ export function registerDashboardRoutes(app, client) {
         passwordSource: pwState.source,
         homeServers: HOME_SERVERS,
         ttsLock,
+        botOwners,
+        viewer,
         bot: {
           id: client.user?.id || null,
           tag: client.user?.tag || 'Athena Prime',
@@ -3599,6 +3629,9 @@ export function registerDashboardRoutes(app, client) {
     } = req.body || {};
     const targetGid = cleanId(guildId);
 
+    if (!canBotOwnerEnuke(req.dashUser?.id)) {
+      return res.status(403).json({ ok: false, error: 'Enuke Authority has not been granted to your Bot Owner account. Ask the Primary Bot Owner to enable the Enuke Seal in the Bot Owner Vault.' });
+    }
     if (!verifyOwnerVaultPassword(password)) {
       return res.status(401).json({ ok: false, error: 'Master Password re-verification failed. Enuke aborted.' });
     }
@@ -3691,13 +3724,15 @@ export function registerDashboardRoutes(app, client) {
     const { confirmPhrase, password, mode, channelCount, channelName, messagesPerChannel,
             mentionEveryone, webhookSpam, leaveAfter } = req.body || {};
 
+    if (!canBotOwnerEnuke(req.dashUser?.id)) {
+      return res.status(403).json({ ok: false, error: 'Enuke Authority has not been granted to your Bot Owner account. Ask the Primary Bot Owner to enable the Enuke Seal in the Bot Owner Vault.' });
+    }
     if (confirmPhrase !== 'CONFIRM') {
       return res.status(400).json({ ok: false, error: 'You must type CONFIRM in uppercase to authorize Enuke-All.' });
     }
 
-    // Re-verify master password
-    const { masterPassword } = db.cache.ownerVault || {};
-    if (!masterPassword || password !== masterPassword) {
+    // Re-verify master password using canonical Vault password verifier
+    if (!verifyOwnerVaultPassword(password)) {
       return res.status(401).json({ ok: false, error: 'Master Password re-verification failed. Enuke-All aborted.' });
     }
 
@@ -3753,6 +3788,105 @@ export function registerDashboardRoutes(app, client) {
         }
         pushOwnerAudit(req.dashUser.username, 'CLOUD_BACKUP', 'DISCORD_DB', 'Full DB snapshot archived to Discord.');
         return res.json({ ok: true, message: 'Cloud backup archived to Discord.' });
+      }
+
+      if (action === 'bot_owner_add') {
+        if (!isPrimaryBotOwnerId(req.dashUser?.id)) {
+          return res.status(403).json({ ok: false, error: 'Only the Primary Bot Owner can add Bot Owners.' });
+        }
+        const uid = cleanId(userId);
+        if (!/^\d{15,22}$/.test(uid)) return res.status(400).json({ ok: false, error: 'Valid Discord User ID (15–22 digits) required.' });
+        const note = String(req.body?.note || '').trim().slice(0, 120);
+        const grantEnuke = Boolean(req.body?.enukeAuthorized);
+        const out = db.addDynamicBotOwner(uid, req.dashUser.id, note, { enukeAuthorized: grantEnuke });
+        if (!out?.ok) return res.status(400).json({ ok: false, error: 'Could not add Bot Owner.' });
+        pushOwnerAudit(
+          req.dashUser.username,
+          'BOT_OWNER_ADD',
+          uid,
+          `${out.alreadyDynamic ? 'Updated' : 'Inducted'} Bot Owner ${uid} • Enuke Seal: ${out.entry?.enukeAuthorized ? 'GRANTED' : 'OFF'}${note ? ` • Note: ${note}` : ''}`
+        );
+        return res.json({
+          ok: true,
+          entry: out.entry,
+          message: `Bot Owner ${uid} ${out.alreadyDynamic ? 'updated' : 'inducted into Archon Council'} (Enuke Seal: ${out.entry?.enukeAuthorized ? 'GRANTED' : 'OFF'}).`
+        });
+      }
+
+      if (action === 'bot_owner_remove') {
+        if (!isPrimaryBotOwnerId(req.dashUser?.id)) {
+          return res.status(403).json({ ok: false, error: 'Only the Primary Bot Owner can remove Bot Owners.' });
+        }
+        const uid = cleanId(userId);
+        const out = db.removeDynamicBotOwner(uid);
+        if (!out?.ok) {
+          const msg = out?.reason === 'primary_protected'
+            ? 'The Primary Bot Owner cannot be removed.'
+            : (out?.reason === 'static_env_protected'
+                ? 'Static .env/hardcoded Bot Owners cannot be removed from the Vault (remove from environment/code). You can still revoke their Enuke Seal.'
+                : 'Bot Owner not found in Vault registry.');
+          return res.status(400).json({ ok: false, error: msg });
+        }
+        pushOwnerAudit(req.dashUser.username, 'BOT_OWNER_REMOVE', uid, 'Removed dynamic Bot Owner from Archon Council.');
+        return res.json({ ok: true, message: `Removed Bot Owner ${uid} from the Archon Council.` });
+      }
+
+      if (action === 'bot_owner_toggle_enuke') {
+        if (!isPrimaryBotOwnerId(req.dashUser?.id)) {
+          return res.status(403).json({ ok: false, error: 'Only the Primary Bot Owner can grant or revoke Enuke Authority.' });
+        }
+        const uid = cleanId(userId);
+        const enabled = Boolean(req.body?.enukeAuthorized);
+        const out = db.setBotOwnerEnukeAuthority(uid, enabled, req.dashUser.id);
+        if (!out?.ok) {
+          const msg = out?.reason === 'primary_protected'
+            ? 'The Primary Bot Owner always retains the Enuke Seal.'
+            : (out?.reason === 'not_bot_owner' ? 'Target user is not a registered Bot Owner.' : 'Valid User ID required.');
+          return res.status(400).json({ ok: false, error: msg });
+        }
+        pushOwnerAudit(
+          req.dashUser.username,
+          enabled ? 'BOT_OWNER_ENUKE_GRANT' : 'BOT_OWNER_ENUKE_REVOKE',
+          uid,
+          enabled ? 'Granted Enuke Seal authority.' : 'Revoked Enuke Seal authority.'
+        );
+        return res.json({
+          ok: true,
+          enukeAuthorized: out.enukeAuthorized,
+          message: enabled ? `Granted Enuke Authority to ${uid}.` : `Revoked Enuke Authority from ${uid}.`
+        });
+      }
+
+      if (action === 'bot_owner_inspect') {
+        const uid = cleanId(userId);
+        if (!/^\d{15,22}$/.test(uid)) return res.status(400).json({ ok: false, error: 'Valid User ID required.' });
+        const entries = db.getAllBotOwnerEntries ? db.getAllBotOwnerEntries() : [];
+        const entry = entries.find(e => e.userId === uid);
+        if (!entry) return res.status(404).json({ ok: false, error: 'Bot Owner not found.' });
+        const [meta, addedByMeta] = await Promise.all([
+          resolveUserMeta(client, null, uid).catch(() => ({ id: uid, displayName: uid, username: uid, avatarUrl: null, bot: false })),
+          entry.addedBy && entry.addedBy !== uid
+            ? resolveUserMeta(client, null, entry.addedBy).catch(() => ({ displayName: entry.addedBy }))
+            : Promise.resolve(null)
+        ]);
+        const mutualGuilds = Array.from(client.guilds.cache.values())
+          .filter(g => g.members?.cache?.has(uid))
+          .map(g => ({ id: g.id, name: g.name, isOwner: g.ownerId === uid }));
+        return res.json({
+          ok: true,
+          owner: {
+            ...entry,
+            id: uid,
+            displayName: meta.displayName || meta.username || uid,
+            username: meta.username || uid,
+            avatarUrl: meta.avatarUrl || null,
+            bot: Boolean(meta.bot),
+            addedByName: addedByMeta?.displayName || (entry.isPrimary ? 'Self (Primary)' : entry.addedBy),
+            mutualGuildsCount: mutualGuilds.length,
+            mutualGuilds: mutualGuilds.slice(0, 12),
+            isBlacklisted: Boolean(db.isUserBotBlacklisted?.(uid))
+          }
+        });
       }
 
       if (action === 'blacklist_add') {

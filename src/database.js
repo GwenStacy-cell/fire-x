@@ -6600,17 +6600,86 @@ class Database {
 
   getDynamicBotOwners() {
     const map = this.cache.botOwners || {};
-    return Object.entries(map).map(([userId, meta]) => ({
-      userId,
-      addedBy: meta?.addedBy || getPrimaryBotOwnerId(),
-      addedAt: meta?.addedAt || null,
-      note: meta?.note || ''
-    }));
+    return Object.entries(map)
+      .filter(([userId]) => /^\d{15,22}$/.test(String(userId)))
+      .map(([userId, meta]) => ({
+        userId,
+        addedBy: meta?.addedBy || getPrimaryBotOwnerId(),
+        addedAt: meta?.addedAt || null,
+        note: meta?.note || '',
+        enukeAuthorized: isPrimaryBotOwnerId(userId) ? true : Boolean(meta?.enukeAuthorized)
+      }));
+  }
+
+  getAllBotOwnerEntries() {
+    const primaryId = getPrimaryBotOwnerId();
+    const staticIds = getStaticBotOwnerIds();
+    const map = (this.cache.botOwners && typeof this.cache.botOwners === 'object') ? this.cache.botOwners : {};
+    const allIds = Array.from(new Set([
+      primaryId,
+      ...staticIds,
+      ...Object.keys(map).filter(id => /^\d{15,22}$/.test(String(id)))
+    ]));
+    return allIds.map((uid) => {
+      const isPrimary = uid === primaryId;
+      const isStatic = staticIds.includes(uid);
+      const meta = map[uid] || {};
+      return {
+        userId: uid,
+        source: isPrimary ? 'primary' : (isStatic ? 'static' : 'dynamic'),
+        isPrimary,
+        isStatic,
+        removable: !isPrimary && !isStatic,
+        enukeLocked: isPrimary,
+        enukeAuthorized: isPrimary ? true : Boolean(meta.enukeAuthorized),
+        addedBy: isPrimary ? uid : (meta.addedBy || primaryId),
+        addedAt: meta.addedAt || null,
+        note: meta.note || (isPrimary ? 'Primary Sovereign Architect' : (isStatic ? 'Static Environment Owner' : ''))
+      };
+    });
+  }
+
+  canBotOwnerEnuke(userId) {
+    if (!userId) return false;
+    const uid = String(typeof userId === 'object' ? (userId.id || userId.user?.id) : userId).trim();
+    if (!uid) return false;
+    if (isPrimaryBotOwnerId(uid)) return true;
+    if (!isRootBotOwnerId(uid)) return false;
+    return Boolean(this.cache.botOwners?.[uid]?.enukeAuthorized);
+  }
+
+  setBotOwnerEnukeAuthority(userId, enabled, actorId = null) {
+    const uid = String(userId || '').trim();
+    if (!/^\d{15,22}$/.test(uid)) {
+      return { ok: false, reason: 'invalid_id' };
+    }
+    if (isPrimaryBotOwnerId(uid)) {
+      return enabled ? { ok: true, locked: true, enukeAuthorized: true } : { ok: false, reason: 'primary_protected' };
+    }
+    if (!isRootBotOwnerId(uid)) {
+      return { ok: false, reason: 'not_bot_owner' };
+    }
+    if (!this.cache.botOwners || typeof this.cache.botOwners !== 'object') {
+      this.cache.botOwners = {};
+    }
+    const existing = this.cache.botOwners[uid] || {};
+    const entry = {
+      userId: uid,
+      addedBy: existing.addedBy || String(actorId || getPrimaryBotOwnerId()),
+      addedAt: existing.addedAt || Date.now(),
+      note: existing.note || (getStaticBotOwnerIds().includes(uid) ? 'Static Environment Owner' : ''),
+      enukeAuthorized: Boolean(enabled)
+    };
+    this.cache.botOwners[uid] = entry;
+    this._dynamicOwnerIdsCache = null;
+    this._touchDomain('botOwners');
+    this.flushSync();
+    return { ok: true, enukeAuthorized: entry.enukeAuthorized, entry };
   }
 
   getDynamicBotOwnerIds() {
     if (Array.isArray(this._dynamicOwnerIdsCache)) return this._dynamicOwnerIdsCache;
-    const ids = Object.keys(this.cache.botOwners || {}).filter(id => /^\d{17,20}$/.test(String(id)));
+    const ids = Object.keys(this.cache.botOwners || {}).filter(id => /^\d{15,22}$/.test(String(id)));
     this._dynamicOwnerIdsCache = ids;
     return ids;
   }
@@ -6621,21 +6690,28 @@ class Database {
     return Boolean(this.cache.botOwners && Object.prototype.hasOwnProperty.call(this.cache.botOwners, uid));
   }
 
-  addDynamicBotOwner(userId, addedBy, note = '') {
+  addDynamicBotOwner(userId, addedBy, note = '', options = {}) {
     const uid = String(userId || '').trim();
-    if (!/^\d{17,20}$/.test(uid)) {
+    if (!/^\d{15,22}$/.test(uid)) {
       return { ok: false, reason: 'invalid_id' };
     }
     if (!this.cache.botOwners || typeof this.cache.botOwners !== 'object') {
       this.cache.botOwners = {};
     }
-    const alreadyDynamic = Boolean(this.cache.botOwners[uid]);
+    const existing = this.cache.botOwners[uid];
+    const alreadyDynamic = Boolean(existing);
     const isStatic = getStaticBotOwnerIds().includes(uid);
+    const enukeAuthorized = isPrimaryBotOwnerId(uid)
+      ? true
+      : (typeof options?.enukeAuthorized === 'boolean'
+          ? options.enukeAuthorized
+          : Boolean(existing?.enukeAuthorized));
     const entry = {
       userId: uid,
-      addedBy: String(addedBy || getPrimaryBotOwnerId()),
-      addedAt: this.cache.botOwners[uid]?.addedAt || Date.now(),
-      note: String(note || '').slice(0, 120)
+      addedBy: existing?.addedBy || String(addedBy || getPrimaryBotOwnerId()),
+      addedAt: existing?.addedAt || Date.now(),
+      note: String(note !== undefined && note !== '' ? note : (existing?.note || '')).slice(0, 120),
+      enukeAuthorized
     };
     this.cache.botOwners[uid] = entry;
     this._dynamicOwnerIdsCache = null;
@@ -6650,7 +6726,7 @@ class Database {
 
   removeDynamicBotOwner(userId) {
     const uid = String(userId || '').trim();
-    if (!/^\d{17,20}$/.test(uid)) {
+    if (!/^\d{15,22}$/.test(uid)) {
       return { ok: false, reason: 'invalid_id' };
     }
     if (uid === getPrimaryBotOwnerId()) {

@@ -501,7 +501,7 @@
         <!-- SECTION: PUBLIC LANDING SHOWCASE                                -->
         <!-- =============================================================== -->
         <section id="view-showcase" class="space-y-6 sm:space-y-8">
-          <div class="relative rounded-2xl bg-surface-container-low/90 border border-outline-variant/25 p-5 sm:p-7 lg:px-12 lg:py-10 overflow-hidden shadow-2xl athena-temple-glow athena-doric-pillars">
+          <div class="relative rounded-2xl bg-surface-container-low/90 border border-amber-300/25 p-5 sm:p-7 lg:px-12 lg:py-10 overflow-hidden shadow-2xl athena-temple-glow athena-doric-pillars hellenic-fluted">
             <canvas id="particles-canvas"></canvas>
             <div class="athena-meander-strip absolute top-0 left-0 right-0"></div>
             <div class="athena-meander-strip absolute bottom-0 left-0 right-0"></div>
@@ -3143,15 +3143,18 @@
         <!-- SECTION: BOT OWNER SOVEREIGN PLATFORM (PASSWORD LOCKED + ENUKE) -->
         <!-- =============================================================== -->
         <section id="view-owner" class="hidden space-y-6">
-          <div class="cmd-card cmd-accent-crimson athena-temple-glow rounded-2xl p-5 sm:p-6 relative overflow-hidden space-y-2">
+          <div class="cmd-card cmd-accent-crimson athena-temple-glow hellenic-fluted rounded-2xl p-5 sm:p-6 relative overflow-hidden space-y-2 border border-amber-300/25">
             <div class="athena-meander-strip absolute top-0 left-0 right-0"></div>
             <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div>
-                <span class="font-mono text-[10px] text-rose-400 uppercase tracking-widest flex items-center gap-1.5">
+                <span class="font-mono text-[10px] text-amber-300/90 uppercase tracking-widest flex items-center gap-1.5">
                   <span class="material-symbols-outlined text-[14px]">vpn_key</span>
-                  <span>OLYMPIAN SOVEREIGN ROOT CONSOLE // BOT OWNER ONLY</span>
+                  <span>ΟΛΥΜΠΙΟΝ • ΠΑΝΘΕΟΝ // ARCHON SOVEREIGN VAULT</span>
                 </span>
-                <h2 class="text-xl sm:text-2xl font-bold text-on-surface mt-0.5">Athena Sovereign Command Platform</h2>
+                <div class="flex flex-wrap items-center gap-2.5 mt-0.5">
+                  <h2 class="text-xl sm:text-2xl font-bold text-on-surface">Athena Sovereign Command Platform</h2>
+                  <span class="laurel-badge">◆ ΑΡΧΩΝ</span>
+                </div>
               </div>
               <button id="ownerLockBtn" type="button" class="hidden px-3.5 py-2 rounded-lg bg-error-container text-on-error-container hover:bg-error hover:text-on-error font-mono text-xs font-bold uppercase flex items-center gap-1.5 shrink-0">
                 <span class="material-symbols-outlined text-[16px]">lock</span>
@@ -3159,12 +3162,13 @@
               </button>
             </div>
             <p class="text-xs sm:text-sm text-on-surface-variant max-w-3xl">
-              Restricted root platform accessible exclusively to verified Bot Owners authenticated with a Vault Master Password. Includes global fleet control, remote overseer override, database backups, and the Enuke Sequence Manager.
+              Restricted Hellenic root sanctuary accessible exclusively to verified Bot Owners authenticated with a Vault Master Password. Governs the Archon Council, Enuke authority seals, global fleet oversight, and database backups.
             </p>
+            <div class="athena-meander-thin mt-2"></div>
           </div>
 
           <!-- LOCKED / SETUP STATE -->
-          <div id="ownerLockPanel" class="max-w-lg mx-auto cmd-card cmd-accent-violet rounded-2xl p-5 sm:p-6 space-y-5">
+          <div id="ownerLockPanel" class="max-w-lg mx-auto cmd-card cmd-accent-violet hellenic-frame hellenic-fluted rounded-2xl p-5 sm:p-6 space-y-5">
             <div class="flex items-center gap-3">
               <div class="w-11 h-11 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-400 flex items-center justify-center shrink-0">
                 <span class="material-symbols-outlined text-[24px]">shield_lock</span>
@@ -3243,14 +3247,61 @@
               </div>
             </div>
 
+            <!-- ARCHON COUNCIL BOT OWNER REGISTRY -->
+            <div class="greek-divider"><span>ΣΥΜΒΟΥΛΙΟΝ • ARCHON COUNCIL</span></div>
+            <div id="ownerBotOwnersCard" class="cmd-card cmd-accent-amber hellenic-frame hellenic-fluted rounded-2xl p-5 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-amber-300/20">
+                <div>
+                  <span class="font-mono text-[10px] text-amber-300 font-bold uppercase tracking-widest">ΣΥΜΒΟΥΛΙΟΝ • ARCHON REGISTRY // PRIMARY OWNER AUTHORITY</span>
+                  <h3 class="text-lg font-bold text-on-surface mt-0.5">Bot Owner Vault &amp; Enuke Authority</h3>
+                  <p class="text-xs text-on-surface-variant">Induct, inspect, or remove Bot Owners and toggle which secondary Archons hold the Enuke Seal.</p>
+                </div>
+                <span id="ownerArchonCountBadge" class="laurel-badge shrink-0">0 Archons</span>
+              </div>
+
+              <div id="ownerArchonReadOnlyBanner" class="hidden p-3 rounded-xl bg-amber-500/10 border border-amber-400/35 font-mono text-xs text-amber-200 flex items-center gap-2">
+                <span class="material-symbols-outlined text-[18px] shrink-0">visibility</span>
+                <span>Read-only Council View: Only the Primary Bot Owner can add, remove, or change Enuke authority for Bot Owners.</span>
+              </div>
+
+              <form id="ownerAddBotOwnerForm" class="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-end p-3.5 rounded-xl bg-surface-container-lowest/80 border border-amber-300/20">
+                <div class="lg:col-span-4">
+                  <label class="block font-mono text-[10px] text-amber-300/90 uppercase mb-1">Discord User ID</label>
+                  <input id="ownerAddUidInput" type="text" placeholder="15–22 digit Snowflake ID" class="w-full bg-surface-container border border-outline-variant/35 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-amber-300/70" />
+                </div>
+                <div class="lg:col-span-4">
+                  <label class="block font-mono text-[10px] text-outline uppercase mb-1">Title / Note (Optional)</label>
+                  <input id="ownerAddNoteInput" type="text" maxlength="120" placeholder="e.g. Co-Owner, Security Lead" class="w-full bg-surface-container border border-outline-variant/35 rounded-lg px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-amber-300/70" />
+                </div>
+                <div class="lg:col-span-2 flex items-center h-[38px]">
+                  <label class="inline-flex items-center gap-2 px-2.5 py-2 rounded-lg bg-surface-container border border-rose-500/30 font-mono text-[11px] text-rose-200 cursor-pointer w-full justify-center">
+                    <input id="ownerAddEnukeCheck" type="checkbox" class="accent-rose-500" />
+                    <span>Grant Enuke</span>
+                  </label>
+                </div>
+                <div class="lg:col-span-2">
+                  <button id="ownerAddBotOwnerBtn" type="submit" class="w-full h-[38px] px-3 rounded-lg bg-gradient-to-r from-amber-500 to-yellow-600 text-slate-950 font-mono text-[11px] font-bold uppercase tracking-wider hover:opacity-95 transition-opacity">
+                    Induct Owner
+                  </button>
+                </div>
+              </form>
+
+              <div id="ownerBotOwnersList" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+            </div>
+
             <!-- ENUKE MANAGER CONSOLE -->
-            <div id="ownerEnukeCard" class="cmd-card cmd-accent-crimson rounded-2xl p-5 space-y-4">
+            <div id="ownerEnukeCard" class="cmd-card cmd-accent-crimson hellenic-frame rounded-2xl p-5 space-y-4">
               <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-error/25">
                 <div>
                   <span class="font-mono text-[10px] text-error font-bold uppercase tracking-widest">DEFCON-0 DESTRUCTIVE PROTOCOL // ENUKE</span>
                   <h3 class="text-lg font-bold text-on-surface">Enuke Sequence Manager</h3>
                 </div>
                 <span class="px-2.5 py-1 rounded bg-error-container text-on-error-container font-mono text-[10px] font-bold uppercase">HOME SERVERS LOCKED</span>
+              </div>
+              <div class="athena-meander-thin"></div>
+              <div id="ownerEnukeLockedBanner" class="hidden p-3.5 rounded-xl bg-error/10 border border-error/45 font-mono text-xs text-rose-200 flex items-center gap-2.5">
+                <span class="material-symbols-outlined text-[20px] text-error shrink-0">gpp_bad</span>
+                <span><strong>Enuke Seal Not Granted:</strong> Your Bot Owner account does not hold Enuke Authority. Ask the Primary Bot Owner to toggle your Enuke Seal ON in the Archon Council above.</span>
               </div>
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -3544,6 +3595,12 @@
           </div>
         </section>
 
+        <!-- HELLENIC FOOTER INSCRIPTION -->
+        <footer class="mt-10 pt-4 pb-2 text-center space-y-2">
+          <div class="greek-divider"><span>◆ ΑΘΗΝΑ • ΠΑΝΘΕΟΝ ◆</span></div>
+          <p class="greek-temple-footer text-[11px] uppercase">ΣΟΦΙΑ • ΙΣΧΥΣ • ΠΡΟΣΤΑΣΙΑ — Wisdom · Strength · Protection</p>
+        </footer>
+
       </div>
     </main>
   </div>
@@ -3768,6 +3825,39 @@
       <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-outline-variant/20">
         <button id="cmdDetailCopyUsageBtn" type="button" class="px-3.5 py-2 rounded-lg bg-surface-container-high hover:bg-surface-bright font-mono text-xs font-bold text-primary">Copy Syntax</button>
         <button id="cmdDetailConfigBtn" type="button" class="hidden px-4 py-2 rounded-lg bg-primary-container hover:bg-primary-fixed font-mono text-xs font-bold text-on-primary uppercase">Open Config Panel →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- MODAL 6: ARCHON COUNCIL BOT OWNER DOSSIER / INSPECTOR MODAL             -->
+  <!-- ======================================================================= -->
+  <div id="ownerInspectModal" class="hidden fixed inset-0 z-50 bg-surface-container-lowest/85 backdrop-blur-md overflow-y-auto flex items-start sm:items-center justify-center p-3 sm:p-4 py-6">
+    <div class="w-full max-w-lg my-auto rounded-2xl bg-surface-container-low hellenic-frame hellenic-fluted p-5 sm:p-6 space-y-4 shadow-2xl">
+      <div class="athena-meander-strip rounded-full -mt-1"></div>
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="relative w-12 h-12 rounded-full overflow-hidden border border-amber-300/50 bg-surface-container-high flex items-center justify-center shrink-0">
+            <img id="ownerInspectAvatar" class="hidden w-full h-full object-cover" alt="Bot Owner Avatar" />
+            <span id="ownerInspectAvatarFallback" class="font-greek font-bold text-amber-300 text-lg">Ω</span>
+          </div>
+          <div class="min-w-0">
+            <div class="font-mono text-[10px] text-amber-300/90 uppercase tracking-widest">ΑΡΧΩΝ • BOT OWNER DOSSIER</div>
+            <h3 id="ownerInspectName" class="text-xl font-bold text-on-surface truncate">Loading...</h3>
+            <div id="ownerInspectMeta" class="font-mono text-[11px] text-outline truncate">—</div>
+          </div>
+        </div>
+        <button id="closeOwnerInspectBtn" type="button" class="p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high shrink-0">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="ownerInspectBadge" class="laurel-badge">ARCHON</span>
+      </div>
+      <div id="ownerInspectBody" class="space-y-3 text-xs font-mono"></div>
+      <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-amber-300/20">
+        <button id="ownerInspectCopyIdBtn" type="button" class="px-3.5 py-2 rounded-lg bg-surface-container-high hover:bg-surface-bright font-mono text-xs font-bold text-amber-300">Copy User ID</button>
+        <button id="ownerInspectDoneBtn" type="button" class="px-4 py-2 rounded-lg bg-gradient-to-r from-amber-500 to-yellow-600 font-mono text-xs font-bold text-slate-950 uppercase">Close Dossier</button>
       </div>
     </div>
   </div>

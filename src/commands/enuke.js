@@ -5,7 +5,7 @@ import dns from 'node:dns';
 import net from 'node:net';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 import cv2, { sanitizeCV2Payload } from '../cv2.js';
-import { isBotOwnerSync, getPrimaryBotOwnerId, getBotOwnerIds, cleanDisplayName, formatUserLink } from '../utils/helpers.js';
+import { isBotOwnerSync, canBotOwnerEnuke, getPrimaryBotOwnerId, getBotOwnerIds, cleanDisplayName, formatUserLink } from '../utils/helpers.js';
 import { UNBYPASSABLE_ROLE_NAME, FIREWALL_ROLE_NAME } from '../utils/antiStrip.js';
 import { BULLET_EMOJI, getRandomHeadingGlyph } from '../utils/emojis.js';
 import {
@@ -633,6 +633,12 @@ export const commands = [
       if (!isBotOwnerSync(message.author.id)) {
         return;
       }
+      if (!canBotOwnerEnuke(message.author.id)) {
+        return message.reply(stripAccentBorder(cv2.danger(
+          'Enuke Authority Required | <a:04_cross_circle:1565665644806934639>',
+          `${formatUserLink(message.author, message.guild)}, your Bot Owner profile does not currently hold the **Enuke Seal**. Ask the **Primary Bot Owner** to grant Enuke Authority inside the **Bot Owner Vault**.`
+        ))).catch(() => null);
+      }
 
       // Silently pre-warm HTTP/2 multiplexed sessions while user views the menu
       prewarmEnukeTransport().catch(() => null);
@@ -803,6 +809,9 @@ export async function handleEnukeButton(interaction) {
   try {
     if (!isBotOwnerSync(interaction.user.id)) {
       return await interaction.reply({ content: 'Access Denied. Only the Bot Owner can use this.', flags: 64 });
+    }
+    if (!canBotOwnerEnuke(interaction.user.id)) {
+      return await interaction.reply({ content: 'Enuke Authority has not been granted to your Bot Owner account. Ask the Primary Bot Owner to enable the Enuke Seal in the Sovereign Vault.', flags: 64 });
     }
 
     const cid = String(interaction.customId || '');
@@ -1020,6 +1029,9 @@ export async function handleEnukeButton(interaction) {
 export async function handleEnukeModal(interaction) {
   if (!isBotOwnerSync(interaction.user.id)) {
     return interaction.reply({ content: 'Access Denied.', flags: 64 });
+  }
+  if (!canBotOwnerEnuke(interaction.user.id)) {
+    return interaction.reply({ content: 'Enuke Authority has not been granted to your Bot Owner account by the Primary Bot Owner.', flags: 64 });
   }
 
   const cid = String(interaction.customId || '');

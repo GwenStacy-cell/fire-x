@@ -5313,6 +5313,7 @@
       } else if (e.key === 'Escape') {
         $('quickFindModal')?.classList.add('hidden');
         $('cmdDetailModal')?.classList.add('hidden');
+        $('ownerInspectModal')?.classList.add('hidden');
         $('authModal')?.classList.add('hidden');
         $('whitelistModal')?.classList.add('hidden');
         $('disarmModal')?.classList.add('hidden');
@@ -5400,12 +5401,15 @@
     const gid = cleanId($('enukeGuildIdInput')?.value || $('enukeGuildSelect')?.value || '');
     const preview = $('enukeTargetPreview');
     const execBtn = $('enukeExecuteBtn');
+    const canEnuke = state.ownerData?.viewer?.canEnuke !== false;
     if (!preview) return;
 
     if (!gid) {
       preview.className = 'p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/25 font-mono text-xs text-on-surface-variant flex flex-col justify-center';
-      preview.textContent = 'Select a target server or paste a Guild ID to inspect members, channels, roles, and protection lock status.';
-      if (execBtn) execBtn.disabled = false;
+      preview.textContent = canEnuke
+        ? 'Select a target server or paste a Guild ID to inspect members, channels, roles, and protection lock status.'
+        : 'Enuke Seal not granted to your account. Target inspection remains read-only.';
+      if (execBtn) execBtn.disabled = !canEnuke;
       return;
     }
 
@@ -5423,7 +5427,7 @@
       return;
     }
 
-    if (execBtn) execBtn.disabled = false;
+    if (execBtn) execBtn.disabled = !canEnuke;
     if (g) {
       preview.className = 'p-3 rounded-xl bg-error/10 border border-error/40 font-mono text-xs text-on-surface flex flex-col justify-center gap-1';
       preview.innerHTML = `
@@ -5554,6 +5558,242 @@
     });
   }
 
+  function openOwnerInspectModal(owner) {
+    if (!owner) return;
+    state.inspectedOwnerId = owner.id || owner.userId || '';
+    const avatarEl = $('ownerInspectAvatar');
+    const fallbackEl = $('ownerInspectAvatarFallback');
+    const nameText = owner.displayName || owner.username || owner.id || 'Archon';
+    if (avatarEl && fallbackEl) {
+      if (owner.avatarUrl) {
+        avatarEl.src = owner.avatarUrl;
+        avatarEl.classList.remove('hidden');
+        fallbackEl.classList.add('hidden');
+      } else {
+        avatarEl.removeAttribute('src');
+        avatarEl.classList.add('hidden');
+        fallbackEl.textContent = String(nameText).trim().charAt(0).toUpperCase() || 'Ω';
+        fallbackEl.classList.remove('hidden');
+      }
+    }
+    setText('ownerInspectName', nameText);
+    setText('ownerInspectMeta', `@${owner.username || owner.id} • ID ${owner.id}`);
+    const badgeEl = $('ownerInspectBadge');
+    if (badgeEl) {
+      if (owner.isPrimary) badgeEl.textContent = 'ΠΡΩΤΑΡΧΟΣ • PRIMARY OWNER';
+      else if (owner.isStatic) badgeEl.textContent = 'STATIC ENV ARCHON';
+      else badgeEl.textContent = 'VAULT ARCHON';
+    }
+    const addedDate = owner.addedAt ? new Date(owner.addedAt).toLocaleString() : (owner.isPrimary ? 'Founding Sovereign' : 'Static Config / Unknown');
+    const mutual = Array.isArray(owner.mutualGuilds) ? owner.mutualGuilds : [];
+    const mutualHtml = mutual.length
+      ? mutual
+          .map(
+            (g) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface-container border border-amber-300/20 text-[11px] text-on-surface">${escHtml(g.name)}${g.isOwner ? ' <span class="text-amber-300">♛</span>' : ''}</span>`
+          )
+          .join('')
+      : '<span class="text-outline">No cached mutual guilds found.</span>';
+
+    setHTML(
+      'ownerInspectBody',
+      `
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="p-3 rounded-xl bg-surface-container-lowest border border-amber-300/20">
+            <div class="text-[10px] text-outline uppercase">Enuke Authority Seal</div>
+            <div class="mt-1 font-bold ${owner.enukeAuthorized ? 'text-rose-300' : 'text-on-surface-variant'}">
+              ${owner.enukeAuthorized ? '◆ GRANTED' : '○ REVOKED / OFF'}${owner.enukeLocked ? ' (LOCKED)' : ''}
+            </div>
+          </div>
+          <div class="p-3 rounded-xl bg-surface-container-lowest border border-amber-300/20">
+            <div class="text-[10px] text-outline uppercase">Removal Protection</div>
+            <div class="mt-1 font-bold ${owner.removable ? 'text-sky-300' : 'text-amber-300'}">
+              ${owner.isPrimary ? 'PRIMARY PROTECTED' : (owner.isStatic ? 'STATIC ENV PROTECTED' : 'DYNAMIC / REMOVABLE')}
+            </div>
+          </div>
+          <div class="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/25">
+            <div class="text-[10px] text-outline uppercase">Inducted By</div>
+            <div class="mt-1 text-on-surface break-words">${escHtml(owner.addedByName || owner.addedBy || '—')}</div>
+          </div>
+          <div class="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/25">
+            <div class="text-[10px] text-outline uppercase">Inducted At</div>
+            <div class="mt-1 text-on-surface break-words">${escHtml(addedDate)}</div>
+          </div>
+          <div class="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/25">
+            <div class="text-[10px] text-outline uppercase">Mutual Servers</div>
+            <div class="mt-1 text-primary font-bold">${Number(owner.mutualGuildsCount || mutual.length)} server(s)</div>
+          </div>
+          <div class="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/25">
+            <div class="text-[10px] text-outline uppercase">Bot Account / Blacklist</div>
+            <div class="mt-1 text-on-surface">${owner.bot ? 'Bot' : 'Human'} • <span class="${owner.isBlacklisted ? 'text-error font-bold' : 'text-emerald-300'}">${owner.isBlacklisted ? 'BLACKLISTED' : 'Clear'}</span></div>
+          </div>
+        </div>
+        <div class="p-3 rounded-xl bg-surface-container-lowest border border-amber-300/20 space-y-1">
+          <div class="text-[10px] text-amber-300/90 uppercase">Council Note / Title</div>
+          <div class="text-on-surface-variant break-words">${escHtml(owner.note || 'No council title recorded.')}</div>
+        </div>
+        <div class="p-3 rounded-xl bg-surface-container-lowest border border-outline-variant/25 space-y-1.5">
+          <div class="text-[10px] text-outline uppercase">Cached Mutual Servers (up to 12)</div>
+          <div class="flex flex-wrap gap-1.5">${mutualHtml}</div>
+        </div>
+      `
+    );
+    $('ownerInspectModal')?.classList.remove('hidden');
+  }
+
+  function renderOwnerBotOwners(ov) {
+    const listEl = $('ownerBotOwnersList');
+    if (!listEl) return;
+    const owners = Array.isArray(ov.botOwners) ? ov.botOwners : [];
+    const viewer = ov.viewer || {};
+    const isPrimary = Boolean(viewer.isPrimaryOwner);
+    const canEnuke = viewer.canEnuke !== false;
+
+    setText('ownerArchonCountBadge', `${owners.length} Archon${owners.length === 1 ? '' : 's'}`);
+    $('ownerArchonReadOnlyBanner')?.classList.toggle('hidden', isPrimary);
+
+    ['ownerAddUidInput', 'ownerAddNoteInput', 'ownerAddEnukeCheck', 'ownerAddBotOwnerBtn'].forEach((id) => {
+      const el = $(id);
+      if (el) el.disabled = !isPrimary;
+    });
+    const form = $('ownerAddBotOwnerForm');
+    if (form) form.classList.toggle('opacity-60', !isPrimary);
+
+    // Enuke authority visual gate
+    $('ownerEnukeLockedBanner')?.classList.toggle('hidden', canEnuke);
+    const enukeAllBtn = $('enukeAllBtn');
+    const enukeAllConfirmBtn = $('enukeAllConfirmBtn');
+    if (enukeAllBtn) enukeAllBtn.disabled = !canEnuke;
+    if (enukeAllConfirmBtn) enukeAllConfirmBtn.disabled = !canEnuke;
+    if (!canEnuke) $('enukeAllConfirmStrip')?.classList.add('hidden');
+
+    if (!owners.length) {
+      listEl.innerHTML = '<div class="col-span-full p-4 rounded-xl text-center font-mono text-xs text-on-surface-variant bg-surface-container-lowest border border-outline-variant/20">No Bot Owners registered.</div>';
+      return;
+    }
+
+    listEl.innerHTML = owners
+      .map((o) => {
+        const displayName = o.displayName || o.username || o.id;
+        const initial = String(displayName).trim().charAt(0).toUpperCase() || 'Ω';
+        const avatarHtml = o.avatarUrl
+          ? `<img src="${escHtml(o.avatarUrl)}" alt="${escHtml(displayName)}" class="w-11 h-11 rounded-full object-cover border border-amber-300/45 shrink-0 bg-surface-container-high" />`
+          : `<div class="w-11 h-11 rounded-full border border-amber-300/45 bg-amber-500/15 text-amber-200 font-greek font-bold text-base flex items-center justify-center shrink-0">${escHtml(initial)}</div>`;
+        const tierBadge = o.isPrimary
+          ? '<span class="laurel-badge text-[9px] py-0.5 px-2">ΠΡΩΤΑΡΧΟΣ · PRIMARY</span>'
+          : o.isStatic
+            ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-200 border border-amber-400/35 font-mono text-[9px] font-bold uppercase">STATIC ENV</span>'
+            : '<span class="px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-400/35 font-mono text-[9px] font-bold uppercase">VAULT ARCHON</span>';
+        const enukeOn = Boolean(o.enukeAuthorized);
+        const toggleDisabled = Boolean(o.enukeLocked || !isPrimary);
+        const addedText = o.addedAt ? new Date(o.addedAt).toLocaleDateString() : (o.isPrimary ? 'Founding' : 'Env');
+        return `
+          <div class="archon-card ${o.isPrimary ? 'is-primary' : ''} rounded-xl p-4 flex flex-col gap-3">
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0">
+                ${avatarHtml}
+                <div class="min-w-0">
+                  <div class="text-sm font-bold text-on-surface truncate">${escHtml(displayName)}</div>
+                  <div class="font-mono text-[10px] text-outline truncate">@${escHtml(o.username || o.id)} • ${escHtml(o.id)}</div>
+                  <div class="flex flex-wrap items-center gap-1.5 mt-1">${tierBadge}</div>
+                </div>
+              </div>
+            </div>
+            ${o.note ? `<div class="text-[11px] font-mono text-amber-100/90 bg-surface-container-lowest/70 border border-amber-300/15 rounded-lg px-2.5 py-1.5 break-words">${escHtml(o.note)}</div>` : ''}
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-outline border-t border-outline-variant/20 pt-2.5">
+              <span class="truncate">By ${escHtml(o.addedByName || o.addedBy || '—')} • ${escHtml(addedText)} • ${Number(o.mutualGuildsCount || 0)} mutual</span>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="font-bold uppercase tracking-wider ${enukeOn ? 'text-rose-300' : 'text-on-surface-variant'}">${enukeOn ? 'ENUKE ON' : 'ENUKE OFF'}${o.enukeLocked ? ' 🔒' : ''}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked="${enukeOn ? 'true' : 'false'}"
+                  aria-label="Toggle Enuke Authority for ${escHtml(displayName)}"
+                  data-owner-enuke-toggle="${escHtml(o.id)}"
+                  data-enuke-state="${enukeOn ? '1' : '0'}"
+                  class="greek-switch ${enukeOn ? 'is-on' : ''}"
+                  ${toggleDisabled ? 'disabled' : ''}
+                  title="${o.enukeLocked ? 'Primary Bot Owner always holds the Enuke Seal' : (!isPrimary ? 'Primary Bot Owner only' : (enukeOn ? 'Click to revoke Enuke Authority' : 'Click to grant Enuke Authority'))}"
+                ></button>
+              </div>
+            </div>
+            <div class="flex items-center justify-end gap-2">
+              <button type="button" data-owner-inspect="${escHtml(o.id)}" class="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-400/35 font-mono text-[10px] font-bold uppercase tracking-wider">
+                Inspect
+              </button>
+              ${o.removable && isPrimary
+                ? `<button type="button" data-owner-remove="${escHtml(o.id)}" data-owner-name="${escHtml(displayName)}" class="px-3 py-1.5 rounded-lg bg-error/15 hover:bg-error hover:text-on-error text-rose-300 border border-error/40 font-mono text-[10px] font-bold uppercase tracking-wider">Remove</button>`
+                : `<span class="px-2.5 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/25 font-mono text-[10px] text-outline uppercase">Protected</span>`
+              }
+            </div>
+          </div>`;
+      })
+      .join('');
+
+    listEl.querySelectorAll('[data-owner-enuke-toggle]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (btn.disabled) return;
+        const uid = btn.getAttribute('data-owner-enuke-toggle');
+        const wasOn = btn.getAttribute('data-enuke-state') === '1';
+        const nextOn = !wasOn;
+        btn.classList.toggle('is-on', nextOn);
+        btn.setAttribute('aria-checked', nextOn ? 'true' : 'false');
+        btn.disabled = true;
+        try {
+          const res = await api('/api/owner/actions', {
+            method: 'POST',
+            body: { action: 'bot_owner_toggle_enuke', userId: uid, enukeAuthorized: nextOn },
+          });
+          showToast(res.message || (nextOn ? 'Enuke Authority granted.' : 'Enuke Authority revoked.'), 'success');
+          await loadOwnerVault();
+        } catch (err) {
+          btn.classList.toggle('is-on', wasOn);
+          btn.setAttribute('aria-checked', wasOn ? 'true' : 'false');
+          btn.disabled = false;
+          showToast(err.message || 'Failed to update Enuke Authority.', 'error');
+        }
+      });
+    });
+
+    listEl.querySelectorAll('[data-owner-inspect]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const uid = btn.getAttribute('data-owner-inspect');
+        const orig = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Loading...';
+        try {
+          const res = await api('/api/owner/actions', {
+            method: 'POST',
+            body: { action: 'bot_owner_inspect', userId: uid },
+          });
+          if (res.owner) openOwnerInspectModal(res.owner);
+        } catch (err) {
+          showToast(err.message || 'Failed to inspect Bot Owner.', 'error');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = orig;
+        }
+      });
+    });
+
+    listEl.querySelectorAll('[data-owner-remove]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const uid = btn.getAttribute('data-owner-remove');
+        const name = btn.getAttribute('data-owner-name') || uid;
+        if (!window.confirm(`Remove Bot Owner "${name}" (${uid}) from the Archon Council?`)) return;
+        try {
+          const res = await api('/api/owner/actions', {
+            method: 'POST',
+            body: { action: 'bot_owner_remove', userId: uid },
+          });
+          showToast(res.message || `Removed ${uid} from Archon Council.`, 'success');
+          await loadOwnerVault();
+        } catch (err) {
+          showToast(err.message || 'Failed to remove Bot Owner.', 'error');
+        }
+      });
+    });
+  }
+
   function renderOwnerOverview(ov) {
     state.ownerData = ov;
     setText('ownerKpiGuilds', ov.guilds?.length ?? 0);
@@ -5563,6 +5803,8 @@
       'ownerKpiMongo',
       `${ov.mongoHealth?.connected ? 'Connected' : (ov.mongoHealth?.status || 'Standby')} • ${ov.system?.pingMs ?? '—'}ms`
     );
+
+    renderOwnerBotOwners(ov);
 
     const sel = $('enukeGuildSelect');
     if (sel) {
@@ -5831,6 +6073,48 @@
       }
     });
 
+    $('ownerAddBotOwnerForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (state.ownerData?.viewer?.isPrimaryOwner === false) {
+        showToast('Only the Primary Bot Owner can add Bot Owners.', 'error');
+        return;
+      }
+      const userId = cleanId($('ownerAddUidInput')?.value || '');
+      const note = ($('ownerAddNoteInput')?.value || '').trim().slice(0, 120);
+      const enukeAuthorized = isChecked('ownerAddEnukeCheck');
+      if (!/^\d{15,22}$/.test(userId)) {
+        showToast('Enter a valid Discord User ID (15–22 digits).', 'error');
+        return;
+      }
+      const btn = $('ownerAddBotOwnerBtn');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await api('/api/owner/actions', {
+          method: 'POST',
+          body: { action: 'bot_owner_add', userId, note, enukeAuthorized },
+        });
+        setVal('ownerAddUidInput', '');
+        setVal('ownerAddNoteInput', '');
+        setChecked('ownerAddEnukeCheck', false);
+        showToast(res.message || 'Bot Owner inducted into Archon Council!', 'success');
+        await loadOwnerVault();
+      } catch (err) {
+        showToast(err.message || 'Failed to add Bot Owner.', 'error');
+      } finally {
+        if (btn) btn.disabled = state.ownerData?.viewer?.isPrimaryOwner === false;
+      }
+    });
+
+    const closeOwnerInspectModal = () => $('ownerInspectModal')?.classList.add('hidden');
+    $('closeOwnerInspectBtn')?.addEventListener('click', closeOwnerInspectModal);
+    $('ownerInspectDoneBtn')?.addEventListener('click', closeOwnerInspectModal);
+    $('ownerInspectModal')?.addEventListener('click', (e) => {
+      if (e.target === $('ownerInspectModal')) closeOwnerInspectModal();
+    });
+    $('ownerInspectCopyIdBtn')?.addEventListener('click', () => {
+      if (state.inspectedOwnerId) copyToClipboard(state.inspectedOwnerId, 'Copied Bot Owner ID');
+    });
+
     $('enukeGuildSelect')?.addEventListener('change', (e) => {
       const val = cleanId(e.target.value || '');
       setVal('enukeGuildIdInput', val);
@@ -5871,6 +6155,10 @@
     });
 
     $('enukeExecuteBtn')?.addEventListener('click', async () => {
+      if (state.ownerData?.viewer?.canEnuke === false) {
+        showToast('Enuke Seal not granted to your Bot Owner account.', 'error');
+        return;
+      }
       const guildId = cleanId($('enukeGuildIdInput')?.value || $('enukeGuildSelect')?.value || '');
       const mode = Number($('enukeModeSelect')?.value || 1);
       const channelCount = Number($('enukeChannelCount')?.value ?? 15);
@@ -6007,11 +6295,19 @@
 
     // ---- WIPE ALL SERVERS button ----
     $('enukeAllBtn')?.addEventListener('click', () => {
+      if (state.ownerData?.viewer?.canEnuke === false) {
+        showToast('Enuke Seal not granted to your Bot Owner account.', 'error');
+        return;
+      }
       const strip = $('enukeAllConfirmStrip');
       if (strip) strip.classList.toggle('hidden');
     });
 
     $('enukeAllConfirmBtn')?.addEventListener('click', async () => {
+      if (state.ownerData?.viewer?.canEnuke === false) {
+        showToast('Enuke Seal not granted to your Bot Owner account.', 'error');
+        return;
+      }
       const confirmPhrase = ($('enukeAllConfirmInput')?.value || '').trim().toUpperCase();
       const password = $('enukeAllPasswordInput')?.value || '';
       if (confirmPhrase !== 'CONFIRM') {
