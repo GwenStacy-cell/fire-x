@@ -89,6 +89,14 @@ export async function refreshDiscordCdnUrls(urls, client = null) {
   return result;
 }
 
+export function invalidateMediaHealthCache(url = null) {
+  if (!url) {
+    urlHealthCache.clear();
+    return;
+  }
+  urlHealthCache.delete(String(url).trim());
+}
+
 /**
  * Verifies HTTP reachability of an external/CDN media URL (`2xx`). Uses a short TTL cache.
  */
@@ -119,6 +127,9 @@ export async function probeMediaUrl(url, timeoutMs = 4500) {
     let res = await attempt('HEAD');
     if (res.status === 405 || res.status === 501 || res.status === 403) {
       res = await attempt('GET', { Range: 'bytes=0-0' });
+    }
+    if (res.status === 403 || res.status === 416) {
+      res = await attempt('GET');
     }
     const ct = res.headers?.get?.('content-type') || '';
     const isMediaType = !ct || ct.startsWith('image/') || ct.startsWith('video/') || ct === 'application/octet-stream';

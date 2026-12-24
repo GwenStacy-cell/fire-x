@@ -1627,18 +1627,24 @@ export function registerDashboardRoutes(app, client) {
       description: body.description !== undefined ? String(body.description || '') : (existing.description || ''),
       image: body.image !== undefined ? String(body.image || '').trim() : (body.embedImage !== undefined ? String(body.embedImage || '').trim() : (existing.image || '')),
       thumbnailUrl: body.thumbnailUrl !== undefined ? String(body.thumbnailUrl || '').trim() : (existing.thumbnailUrl || ''),
+      fromIcon: body.fromIcon !== undefined ? String(body.fromIcon || '').trim() : (existing.fromIcon || ''),
       footer: body.footer !== undefined ? String(body.footer || '') : (body.embedFooter !== undefined ? String(body.embedFooter || '') : (existing.footer || '')),
+      footerIcon: body.footerIcon !== undefined ? String(body.footerIcon || '').trim() : (existing.footerIcon || ''),
       avatarPos: ['thumbnail', 'author', 'image', 'footer', 'off'].includes(body.avatarPos) ? body.avatarPos : (existing.avatarPos || 'thumbnail'),
-      nameFormat: ['mention', 'user_link', 'nick_link'].includes(body.nameFormat) ? body.nameFormat : (existing.nameFormat || 'mention'),
+      nameFormat: ['tag', 'mention', 'user_link', 'nick_link'].includes(body.nameFormat) ? body.nameFormat : (existing.nameFormat || 'tag'),
       timestamp: body.timestamp !== undefined ? Boolean(body.timestamp) : (existing.timestamp !== false)
     };
-    if (!patch.image || patch.image.toLowerCase() === 'none') {
-      delete patch.image;
-      clearCachedWelcomeMediaFile(guild.id, type, 'image');
-    }
-    if (!patch.thumbnailUrl || patch.thumbnailUrl.toLowerCase() === 'none') {
-      delete patch.thumbnailUrl;
-      clearCachedWelcomeMediaFile(guild.id, type, 'thumbnailUrl');
+    for (const f of ['image', 'thumbnailUrl', 'fromIcon', 'footerIcon']) {
+      const cleaned = patch[f] ? String(patch[f]).replace(/^<|>$/g, '').trim() : '';
+      if (!cleaned || ['none', 'off', 'clear', 'remove'].includes(cleaned.toLowerCase())) {
+        delete patch[f];
+        clearCachedWelcomeMediaFile(guild.id, type, f);
+      } else {
+        patch[f] = cleaned;
+        if (existing[f] && existing[f] !== cleaned) {
+          clearCachedWelcomeMediaFile(guild.id, type, f);
+        }
+      }
     }
 
     const { resolvedCfg, brokenFields } = await resolveWelcomeConfigMedia(guild.id, patch, { client, type });

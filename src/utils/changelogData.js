@@ -15,6 +15,24 @@ import { sanitizeCV2Payload } from '../cv2.js';
  */
 export const CHANGELOG_ENTRIES = [
   {
+    date: '25 December 2026',
+    version: 'v4.1.58',
+    author: 'Dev Prince',
+    headline: 'Welcome/Leave Author & Footer Icon Fixes + Editable Published Announcements',
+    summary: 'Fixed Welcome & Leave author/footer icon rendering, modal Pinterest/MP4 deferring, stale local cache replacement, markdown stripping in embed headers/footers, and dashboard icon persistence; upgraded !announce so any published announcement can be edited live at any time via button, picker menu, or message link/ID.',
+    whatsNew: [
+      '**Editable Published Announcements (`src/commands/announce.js`, `src/database.js`)**: Every published announcement is now persisted in `db.cache.announcements` (latest 50/guild). Post-publish cards keep an active **Edit Published** button + **Jump to Message** link, `!announce` includes a recent-announcements dropdown picker, and `!announce edit <messageLink | messageId | #channel messageId>` (plus `/announce edit`) can even parse and live-edit older bot-authored CV2 announcements published prior to `v4.1.58`.'
+    ],
+    improvements: [
+      '**Welcome/Leave Panel Visibility & Link Parity (`src/commands/welcome.js`, `src/web/api.js`)**: Manager card now displays `Author Icon`, `Thumbnail`, and `Footer Icon` status (plus clean truncation and `guild`-aware `formatChannelLink`). Web API `POST /guilds/:gid/settings/welcome` now accepts and persists `fromIcon`, `footerIcon`, and `tag` name format.'
+    ],
+    fixes: [
+      '**Fixed Welcome/Leave Author & Footer Images (`src/commands/welcome.js`, `src/utils/mediaRefresh.js`)**: Explicit `fromIcon`/`footerIcon` now always render (even when author/footer text is blank or `avatarPos` is `author`/`footer`), modals `deferUpdate()` before Pinterest/MP4 resolution (preventing 3s interaction timeouts), strip `<...>` brackets, clear `none`/`off`/`clear`, support signed `.mp4?ex=...` links, wipe stale `data/welcome_media` files when URLs change, invalidate cached probe failures, warn on unreachable `fromIcon`/`footerIcon`, and retry plain `GET` on HTTP `403`/`416` ranged probes.',
+      '**Fixed Markdown Leaks in Plain Embed Fields (`src/commands/welcome.js`)**: Stripped `[label](url)` markdown links and `<@id>` mentions inside `author.name` and `footer.text` so `user_link` / `nick_link` formats render cleanly.',
+      '**Announcement Interaction Permissions (`src/commands/announce.js`)**: Enforced `Manage Messages` (or Extra Owner+) authorization on all `ann_` buttons, modals, and select menus; raised modal title cap from `45` to `250` chars and updated snowflake regexes to `15–22` digits.'
+    ]
+  },
+  {
     date: '24 December 2026',
     version: 'v4.1.57',
     author: 'Dev Prince',

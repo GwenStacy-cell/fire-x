@@ -5,7 +5,7 @@ import cv2 from '../cv2.js';
 import { convertMp4ToGif, uploadGifToDiscord } from '../utils/mediaConverter.js';
 import { isBotOwnerSync, isExtraOwnerOrHigher, cleanDisplayName, getSafeUserAvatar, getSafeGuildIcon, isValidImageUrl, formatChannelLink } from '../utils/helpers.js';
 import { resolveMediaUrl, isPinterestUrl } from '../utils/pinterest.js';
-import { resolveWelcomeConfigMedia, clearCachedWelcomeMediaFile } from '../utils/mediaRefresh.js';
+import { resolveWelcomeConfigMedia, clearCachedWelcomeMediaFile, invalidateMediaHealthCache } from '../utils/mediaRefresh.js';
 import { syncWelcomeLeaveToMongoNow, syncGuildWelcomeFromMongoIfNewer } from '../utils/mongoSync.js';
 
 // ============================================================
@@ -178,19 +178,25 @@ export function buildWelcomeEmbed(member, cfg, extraData = {}) {
   const userAvatar = getSafeUserAvatar(member, 256);
   const avatarPos = cfg.avatarPos || 'thumbnail';
 
-  if (cfg.from || avatarPos === 'author') {
+  const toPlainEmbedText = (rawText) => String(rawText || '')
+    .replace(/\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/g, '$1')
+    .replace(/<@!?\d+>/g, user?.username || 'User')
+    .trim();
+
+  if (cfg.from || cfg.fromIcon || avatarPos === 'author') {
     try {
-      const authorText = (cfg.from ? resolve(cfg.from, member, cfg, extraData) : resolve('{user}', member, cfg, extraData))
-        .replace(/<@!?\d+>/g, user?.username || 'User')
-        .trim();
+      const authorText = toPlainEmbedText(
+        cfg.from ? resolve(cfg.from, member, cfg, extraData) : resolve('{username}', member, cfg, extraData)
+      );
 
       let authorIcon = undefined;
-      if (avatarPos === 'author') {
-        authorIcon = userAvatar;
-      } else if (cfg.fromIcon) {
+      if (cfg.fromIcon) {
         const rawIcon = resolve(cfg.fromIcon, member, cfg, extraData);
         if (isValidImageUrl(rawIcon, { allowAttachment: true })) authorIcon = rawIcon.trim();
-      } else {
+      }
+      if (!authorIcon && avatarPos === 'author') {
+        authorIcon = userAvatar;
+      } else if (!authorIcon) {
         const gIcon = getSafeGuildIcon(member?.guild);
         if (gIcon) authorIcon = gIcon;
       }
@@ -246,15 +252,18 @@ export function buildWelcomeEmbed(member, cfg, extraData = {}) {
     try { e.setImage(imageUrl); } catch {}
   }
 
-  if (cfg.footer || avatarPos === 'footer') {
+  if (cfg.footer || cfg.footerIcon || avatarPos === 'footer') {
     try {
-      const footerText = cfg.footer ? resolve(cfg.footer, member, cfg, extraData).trim() : (isLeave ? 'Goodbye!' : 'Welcome!');
+      const footerText = toPlainEmbedText(
+        cfg.footer ? resolve(cfg.footer, member, cfg, extraData) : (isLeave ? 'Goodbye!' : 'Welcome!')
+      );
       let footerIcon = undefined;
-      if (avatarPos === 'footer') {
-        footerIcon = userAvatar;
-      } else if (cfg.footerIcon) {
+      if (cfg.footerIcon) {
         const rawFooterIcon = resolve(cfg.footerIcon, member, cfg, extraData);
         if (isValidImageUrl(rawFooterIcon, { allowAttachment: true })) footerIcon = rawFooterIcon.trim();
+      }
+      if (!footerIcon && avatarPos === 'footer') {
+        footerIcon = userAvatar;
       }
 
       e.setFooter({
@@ -436,18 +445,30 @@ export function getManagerPanel(guildId, type, guild = null) {
   const prefix = isWelcome ? 'welcmgr_' : 'leavmgr_';
   const resolvedGuild = guild || global?.client?.guilds?.cache?.get?.(guildId) || guildId;
 
+  const formatPreview = (text, maxLen = 30) => {
+    if (!text) return '`Not Set`';
+    const str = String(text);
+    return `\`${str.length > maxLen ? `${str.slice(0, maxLen)}...` : str}\``;
+  };
+  const formatMediaBadge = (val) => {
+    if (!val) return '`Not Set`';
+    const s = String(val).trim();
+    if (s.includes('{')) return `\`${s.slice(0, 28)}\``;
+    return '`[Custom Link]`';
+  };
+
   const replyData = cv2.info(
     `${label} Manager`,
     `-# **• Manage settings for your server's ${label.toLowerCase()} messages.**\n\n` +
     `-# **__Current Configuration:__**\n` +
     `-# ${BULLET_EMOJI} **Channel:** ${cfg.channelId ? formatChannelLink(cfg.channelId, resolvedGuild) : '`Not Set`'}\n` +
     `-# ${BULLET_EMOJI} **Status:** ${cfg.enabled ? '`Enabled`' : '`Disabled`'}\n` +
-    `-# ${BULLET_EMOJI} **Top Text:** ${cfg.message ? `\`${cfg.message.slice(0, 40)}...\`` : '`Not Set`'}\n` +
-    `-# ${BULLET_EMOJI} **Author:** ${cfg.from ? `\`${cfg.from.slice(0, 30)}...\`` : '`Not Set`'}\n` +
-    `-# ${BULLET_EMOJI} **Title:** ${cfg.title ? `\`${cfg.title.slice(0, 30)}...\`` : '`Not Set`'}\n` +
-    `-# ${BULLET_EMOJI} **Description:** ${cfg.description ? `\`${cfg.description.slice(0, 40)}...\`` : '`Not Set`'}\n` +
-    `-# ${BULLET_EMOJI} **Image:** ${cfg.image ? '`[Custom Link]`' : '`Not Set`'}\n` +
-    `-# ${BULLET_EMOJI} **Footer:** ${cfg.footer ? `\`${cfg.footer.slice(0, 30)}...\`` : '`Not Set`'}\n` +
+    `-# ${BULLET_EMOJI} **Top Text:** ${formatPreview(cfg.message, 40)}\n` +
+    `-# ${BULLET_EMOJI} **Author:** ${formatPreview(cfg.from, 30)} | Icon: ${formatMediaBadge(cfg.fromIcon)}\n` +
+    `-# ${BULLET_EMOJI} **Title:** ${formatPreview(cfg.title, 30)}\n` +
+    `-# ${BULLET_EMOJI} **Description:** ${formatPreview(cfg.description, 40)}\n` +
+    `-# ${BULLET_EMOJI} **Image:** ${formatMediaBadge(cfg.image)} | Thumb: ${formatMediaBadge(cfg.thumbnailUrl)}\n` +
+    `-# ${BULLET_EMOJI} **Footer:** ${formatPreview(cfg.footer, 30)} | Icon: ${formatMediaBadge(cfg.footerIcon)}\n` +
     `-# ${BULLET_EMOJI} **Name Format:** ${cfg.nameFormat === 'user_link' ? '`Username Link`' : cfg.nameFormat === 'nick_link' ? '`Nickname Link`' : '`Tag (@user)`'}\n` +
     `-# ${BULLET_EMOJI} **Avatar Location:** ${cfg.avatarPos === 'author' ? '`Author Icon`' : cfg.avatarPos === 'footer' ? '`Footer Icon`' : cfg.avatarPos === 'image' ? '`Large Image`' : cfg.avatarPos === 'off' ? '`Hidden`' : '`Thumbnail`'}\n` +
     `-# ${BULLET_EMOJI} **Timestamp:** ${cfg.timestamp !== false ? '`Enabled`' : '`Disabled`'}\n` +
@@ -569,7 +590,7 @@ export async function handleWelcomeManagerMenu(interaction) {
   setConfig(guildId, nextCfg);
   syncWelcomeLeaveToMongoNow(db, guildId).catch(() => false);
 
-  await interaction.update(getManagerPanel(guildId, typeStr));
+  await interaction.update(getManagerPanel(guildId, typeStr, interaction.guild));
 }
 
 export async function handleWelcomeManagerButton(interaction) {
@@ -590,7 +611,7 @@ export async function handleWelcomeManagerButton(interaction) {
   if (action === 'status') {
     setConfig(guildId, { ...cfg, enabled: !cfg.enabled });
     syncWelcomeLeaveToMongoNow(db, guildId).catch(() => false);
-    return interaction.update(getManagerPanel(guildId, typeStr));
+    return interaction.update(getManagerPanel(guildId, typeStr, interaction.guild));
   }
   
   if (action === 'channel') {
@@ -599,7 +620,7 @@ export async function handleWelcomeManagerButton(interaction) {
     if (nextCfg.enabled === undefined) nextCfg.enabled = true;
     setConfig(guildId, nextCfg);
     syncWelcomeLeaveToMongoNow(db, guildId).catch(() => false);
-    return interaction.update(getManagerPanel(guildId, typeStr));
+    return interaction.update(getManagerPanel(guildId, typeStr, interaction.guild));
   }
   
   if (action === 'cycle_avatar') {
@@ -608,7 +629,7 @@ export async function handleWelcomeManagerButton(interaction) {
     const next = sequence[(sequence.indexOf(current) + 1) % sequence.length];
     setConfig(guildId, { ...cfg, avatarPos: next });
     syncWelcomeLeaveToMongoNow(db, guildId).catch(() => false);
-    return interaction.update(getManagerPanel(guildId, typeStr));
+    return interaction.update(getManagerPanel(guildId, typeStr, interaction.guild));
   }
   
   if (action === 'cycle_name') {
@@ -617,19 +638,19 @@ export async function handleWelcomeManagerButton(interaction) {
     const next = sequence[(sequence.indexOf(current) + 1) % sequence.length];
     setConfig(guildId, { ...cfg, nameFormat: next });
     syncWelcomeLeaveToMongoNow(db, guildId).catch(() => false);
-    return interaction.update(getManagerPanel(guildId, typeStr));
+    return interaction.update(getManagerPanel(guildId, typeStr, interaction.guild));
   }
 
   if (action === 'toggle_time') {
     setConfig(guildId, { ...cfg, timestamp: !(cfg.timestamp !== false) });
     syncWelcomeLeaveToMongoNow(db, guildId).catch(() => false);
-    return interaction.update(getManagerPanel(guildId, typeStr));
+    return interaction.update(getManagerPanel(guildId, typeStr, interaction.guild));
   }
 
   if (action === 'toggle_details') {
     setConfig(guildId, { ...cfg, showDetails: !cfg.showDetails });
     syncWelcomeLeaveToMongoNow(db, guildId).catch(() => false);
-    return interaction.update(getManagerPanel(guildId, typeStr));
+    return interaction.update(getManagerPanel(guildId, typeStr, interaction.guild));
   }
 
   if (action === 'reset') {
@@ -638,7 +659,7 @@ export async function handleWelcomeManagerButton(interaction) {
     }
     setConfig(guildId, {});
     syncWelcomeLeaveToMongoNow(db, guildId).catch(() => false);
-    return interaction.update(getManagerPanel(guildId, typeStr));
+    return interaction.update(getManagerPanel(guildId, typeStr, interaction.guild));
   }
 
   if (action === 'vars') {
@@ -711,8 +732,8 @@ export async function handleWelcomeManagerButton(interaction) {
   if (action === 'author') {
     const modal = new ModalBuilder().setCustomId(`${prefix}modal_author`).setTitle('Set Author (From)');
     modal.addComponents(
-      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('val').setLabel('Author Text (e.g. "From {server}")').setPlaceholder('e.g. Welcome to {server}').setStyle(TextInputStyle.Short).setRequired(false).setValue(cfg.from || '')),
-      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('icon').setLabel('Author Icon (Supports Pinterest / Image URL)').setPlaceholder('Image URL or Pinterest link (pin.it / pinterest.com)').setStyle(TextInputStyle.Short).setRequired(false).setValue(cfg.fromIcon || ''))
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('val').setLabel('Author Text (e.g. "From {server}")').setPlaceholder('e.g. Welcome to {server}').setStyle(TextInputStyle.Short).setRequired(false).setValue(String(cfg.from || '').slice(0, 256))),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('icon').setLabel('Author Icon (URL / Pinterest / {avatar})').setPlaceholder('Image URL, pin.it link, {avatar}, {server.icon}, or none').setStyle(TextInputStyle.Short).setRequired(false).setValue(String(cfg.fromIcon || '').slice(0, 1000)))
     );
     return interaction.showModal(modal);
   }
@@ -720,7 +741,7 @@ export async function handleWelcomeManagerButton(interaction) {
   if (action === 'title') {
     const modal = new ModalBuilder().setCustomId(`${prefix}modal_title`).setTitle('Set Embed Title');
     modal.addComponents(new ActionRowBuilder().addComponents(
-      new TextInputBuilder().setCustomId('val').setLabel('Embed Title').setPlaceholder('e.g. Welcome {username}!').setStyle(TextInputStyle.Short).setRequired(false).setValue(cfg.title || '')
+      new TextInputBuilder().setCustomId('val').setLabel('Embed Title').setPlaceholder('e.g. Welcome {username}!').setStyle(TextInputStyle.Short).setRequired(false).setValue(String(cfg.title || '').slice(0, 256))
     ));
     return interaction.showModal(modal);
   }
@@ -728,7 +749,7 @@ export async function handleWelcomeManagerButton(interaction) {
   if (action === 'desc') {
     const modal = new ModalBuilder().setCustomId(`${prefix}modal_desc`).setTitle('Set Embed Description');
     modal.addComponents(new ActionRowBuilder().addComponents(
-      new TextInputBuilder().setCustomId('val').setLabel('Embed Body').setPlaceholder('e.g. Thank you for joining!\n( ♡ ) {membercount} [peace]').setStyle(TextInputStyle.Paragraph).setRequired(false).setValue(cfg.description || '')
+      new TextInputBuilder().setCustomId('val').setLabel('Embed Body').setPlaceholder('e.g. Thank you for joining!\n( ♡ ) {membercount} [peace]').setStyle(TextInputStyle.Paragraph).setRequired(false).setValue(String(cfg.description || '').slice(0, 4000))
     ));
     return interaction.showModal(modal);
   }
@@ -740,8 +761,8 @@ export async function handleWelcomeManagerButton(interaction) {
   if (action === 'image') {
     const modal = new ModalBuilder().setCustomId(`${prefix}modal_image`).setTitle('Edit Media');
     modal.addComponents(
-      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('val').setLabel('Large Image (Supports Pinterest, GIF, MP4)').setPlaceholder('Image URL or Pinterest link (pin.it / pinterest.com)').setStyle(TextInputStyle.Short).setRequired(false).setValue(cfg.image || '')),
-      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('thumb').setLabel('Thumbnail (Supports Pinterest, GIF, MP4)').setPlaceholder('Image URL or Pinterest link (pin.it / pinterest.com)').setStyle(TextInputStyle.Short).setRequired(false).setValue(cfg.thumbnailUrl || ''))
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('val').setLabel('Large Image (Supports Pinterest, GIF, MP4)').setPlaceholder('Image URL or Pinterest link (pin.it / pinterest.com)').setStyle(TextInputStyle.Short).setRequired(false).setValue(String(cfg.image || '').slice(0, 1000))),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('thumb').setLabel('Thumbnail (Supports Pinterest, GIF, MP4)').setPlaceholder('Image URL or Pinterest link (pin.it / pinterest.com)').setStyle(TextInputStyle.Short).setRequired(false).setValue(String(cfg.thumbnailUrl || '').slice(0, 1000)))
     );
     return interaction.showModal(modal);
   }
@@ -749,8 +770,8 @@ export async function handleWelcomeManagerButton(interaction) {
   if (action === 'footer') {
     const modal = new ModalBuilder().setCustomId(`${prefix}modal_footer`).setTitle('Set Embed Footer');
     modal.addComponents(
-      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('val').setLabel('Footer Text').setPlaceholder('e.g. Member #{membercount} • {server}').setStyle(TextInputStyle.Short).setRequired(false).setValue(cfg.footer || '')),
-      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('icon').setLabel('Footer Icon (Supports Pinterest / Image URL)').setPlaceholder('Image URL or Pinterest link (pin.it / pinterest.com)').setStyle(TextInputStyle.Short).setRequired(false).setValue(cfg.footerIcon || ''))
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('val').setLabel('Footer Text').setPlaceholder('e.g. Member #{membercount} • {server}').setStyle(TextInputStyle.Short).setRequired(false).setValue(String(cfg.footer || '').slice(0, 2048))),
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('icon').setLabel('Footer Icon (URL / Pinterest / {avatar})').setPlaceholder('Image URL, pin.it link, {avatar}, {server.icon}, or none').setStyle(TextInputStyle.Short).setRequired(false).setValue(String(cfg.footerIcon || '').slice(0, 1000)))
     );
     return interaction.showModal(modal);
   }
@@ -770,28 +791,69 @@ export async function handleWelcomeManagerModal(interaction) {
   const typeStr = isWelcome ? 'welcome' : 'leave';
 
   const cfg = getConfig(guildId) || {};
+  const prevMedia = {
+    image: cfg.image || null,
+    thumbnailUrl: cfg.thumbnailUrl || null,
+    fromIcon: cfg.fromIcon || null,
+    footerIcon: cfg.footerIcon || null
+  };
   let val = interaction.fields.getTextInputValue('val')?.trim() || null;
 
+  const normalizeMediaInput = (raw) => {
+    if (!raw || typeof raw !== 'string') return null;
+    const cleaned = raw.trim().replace(/^<|>$/g, '').trim();
+    if (!cleaned || ['none', 'off', 'clear', 'remove'].includes(cleaned.toLowerCase())) return null;
+    return cleaned;
+  };
+  const isMp4MediaUrl = (u) => Boolean(u && /\.mp4(?:$|[?#])/i.test(String(u).trim()));
+  const resolveIncomingMedia = async (raw, fieldName, gifName) => {
+    const cleaned = normalizeMediaInput(raw);
+    if (!cleaned) return { value: null, invalid: false };
+    // Dynamic placeholders like {avatar} or {server.icon} are resolved at send time
+    if (cleaned.includes('{')) return { value: cleaned, invalid: false };
+
+    let next = cleaned;
+    if (isPinterestUrl(next)) {
+      if (!interaction.deferred) await interaction.deferUpdate().catch(() => null);
+      next = await resolveMediaUrl(next, { convertToGif: true, interaction });
+    }
+    if (isMp4MediaUrl(next)) {
+      if (!interaction.deferred) await interaction.deferUpdate().catch(() => null);
+      try {
+        const gifBuffer = await convertMp4ToGif(next);
+        next = await uploadGifToDiscord(interaction, gifBuffer, gifName);
+      } catch (err) {
+        console.error(`Failed to convert ${fieldName} MP4 to GIF:`, err);
+      }
+    }
+    if (!isValidImageUrl(next)) {
+      return { value: null, invalid: true, raw: cleaned };
+    }
+    invalidateMediaHealthCache(next);
+    return { value: next, invalid: false };
+  };
+
+  const invalidFields = [];
   if (action === 'text') cfg.message = val;
   if (action === 'title') cfg.title = val;
   if (action === 'desc') cfg.description = val;
-  
+
   if (action === 'author') {
     cfg.from = val;
-    let iconVal = interaction.fields.getTextInputValue('icon')?.trim() || null;
-    if (iconVal && isPinterestUrl(iconVal)) {
-      iconVal = await resolveMediaUrl(iconVal);
-    }
-    cfg.fromIcon = iconVal;
+    if (!interaction.deferred) await interaction.deferUpdate().catch(() => null);
+    const out = await resolveIncomingMedia(interaction.fields.getTextInputValue('icon'), 'fromIcon', 'author_icon.gif');
+    if (out.invalid) invalidFields.push('fromIcon');
+    else if (out.value) cfg.fromIcon = out.value;
+    else delete cfg.fromIcon;
   }
-  
+
   if (action === 'footer') {
     cfg.footer = val;
-    let iconVal = interaction.fields.getTextInputValue('icon')?.trim() || null;
-    if (iconVal && isPinterestUrl(iconVal)) {
-      iconVal = await resolveMediaUrl(iconVal);
-    }
-    cfg.footerIcon = iconVal;
+    if (!interaction.deferred) await interaction.deferUpdate().catch(() => null);
+    const out = await resolveIncomingMedia(interaction.fields.getTextInputValue('icon'), 'footerIcon', 'footer_icon.gif');
+    if (out.invalid) invalidFields.push('footerIcon');
+    else if (out.value) cfg.footerIcon = out.value;
+    else delete cfg.footerIcon;
   }
 
   if (action === 'color') {
@@ -805,50 +867,25 @@ export async function handleWelcomeManagerModal(interaction) {
   }
 
   if (action === 'image') {
-    if (!val || val.toLowerCase() === 'none') {
-      delete cfg.image;
-      clearCachedWelcomeMediaFile(guildId, typeStr, 'image');
-    } else {
-      if (isPinterestUrl(val)) {
-        if (!interaction.deferred) await interaction.deferUpdate();
-        val = await resolveMediaUrl(val, { convertToGif: true, interaction });
-      }
-      if (val && val.toLowerCase().endsWith('.mp4')) {
-        if (!interaction.deferred) await interaction.deferUpdate();
-        try {
-          const gifBuffer = await convertMp4ToGif(val);
-          val = await uploadGifToDiscord(interaction, gifBuffer, 'large_image.gif');
-        } catch (err) {
-          console.error('Failed to convert large image MP4 to GIF:', err);
-        }
-      }
-      cfg.image = val;
-    }
-    
-    let thumbVal = interaction.fields.getTextInputValue('thumb')?.trim() || null;
-    if (!thumbVal || thumbVal.toLowerCase() === 'none') {
-      delete cfg.thumbnailUrl;
-      clearCachedWelcomeMediaFile(guildId, typeStr, 'thumbnailUrl');
-    } else {
-      if (isPinterestUrl(thumbVal)) {
-        if (!interaction.deferred) await interaction.deferUpdate();
-        thumbVal = await resolveMediaUrl(thumbVal, { convertToGif: true, interaction });
-      }
-      if (thumbVal && thumbVal.toLowerCase().endsWith('.mp4')) {
-        if (!interaction.deferred) await interaction.deferUpdate();
-        try {
-          const gifBuffer = await convertMp4ToGif(thumbVal);
-          thumbVal = await uploadGifToDiscord(interaction, gifBuffer, 'thumbnail.gif');
-        } catch (err) {
-          console.error('Failed to convert thumbnail MP4 to GIF:', err);
-        }
-      }
-      cfg.thumbnailUrl = thumbVal;
-    }
+    if (!interaction.deferred) await interaction.deferUpdate().catch(() => null);
+    const imgOut = await resolveIncomingMedia(val, 'image', 'large_image.gif');
+    if (imgOut.invalid) invalidFields.push('image');
+    else if (imgOut.value) cfg.image = imgOut.value;
+    else delete cfg.image;
+
+    const thumbOut = await resolveIncomingMedia(interaction.fields.getTextInputValue('thumb'), 'thumbnailUrl', 'thumbnail.gif');
+    if (thumbOut.invalid) invalidFields.push('thumbnailUrl');
+    else if (thumbOut.value) cfg.thumbnailUrl = thumbOut.value;
+    else delete cfg.thumbnailUrl;
   }
 
   if (['image', 'author', 'footer'].includes(action)) {
-    if (!interaction.deferred) await interaction.deferUpdate().catch(() => null);
+    // Always wipe stale local cache whenever a media URL changes or is removed
+    for (const f of ['image', 'thumbnailUrl', 'fromIcon', 'footerIcon']) {
+      if ((cfg[f] || null) !== prevMedia[f]) {
+        clearCachedWelcomeMediaFile(guildId, typeStr, f);
+      }
+    }
     const { resolvedCfg, brokenFields } = await resolveWelcomeConfigMedia(guildId, cfg, {
       client: interaction.client,
       type: typeStr
@@ -861,24 +898,37 @@ export async function handleWelcomeManagerModal(interaction) {
     setConfig(guildId, cfg);
     await syncWelcomeLeaveToMongoNow(db, guildId).catch(() => false);
 
-    if (brokenFields.length > 0 && action === 'image') {
-      await interaction.editReply(getManagerPanel(guildId, typeStr));
+    if (interaction.deferred) {
+      await interaction.editReply(getManagerPanel(guildId, typeStr, interaction.guild));
+    } else {
+      await interaction.update(getManagerPanel(guildId, typeStr, interaction.guild));
+    }
+
+    const warnings = [];
+    if (invalidFields.length > 0) {
+      warnings.push(`Invalid URL format for ${invalidFields.map(f => `\`${f}\``).join(', ')} (use an \`https://\` image link, Pinterest link, \`{avatar}\`, \`{server.icon}\`, or \`none\`).`);
+    }
+    if (brokenFields.length > 0) {
       const badSummary = brokenFields.map(b => `\`${b.field}\` (HTTP \`${b.status}\`)`).join(', ');
+      warnings.push(`${badSummary} returned an unreachable HTTP error even after Discord CDN refresh.`);
+    }
+    if (warnings.length > 0) {
       return interaction.followUp(cv2.asEphemeral(cv2.warn(
-        `Media Link Unreachable | ${WARN_EMOJI}`,
-        `> ${BULLET_EMOJI} ${badSummary} returned an unreachable HTTP error even after Discord CDN refresh (the source upload/message may have been deleted).\n` +
-        `> ${BULLET_EMOJI} Upload the image in a kept channel or paste a valid active image/Pinterest URL so it renders cleanly.`
+        `Media Link Warning | ${WARN_EMOJI}`,
+        warnings.map(w => `> ${BULLET_EMOJI} ${w}`).join('\n') +
+        `\n> ${BULLET_EMOJI} Upload the image in a kept channel or paste a valid active image/Pinterest URL so it renders cleanly.`
       ))).catch(() => null);
     }
-  } else {
-    setConfig(guildId, cfg);
-    await syncWelcomeLeaveToMongoNow(db, guildId).catch(() => false);
+    return;
   }
 
+  setConfig(guildId, cfg);
+  await syncWelcomeLeaveToMongoNow(db, guildId).catch(() => false);
+
   if (interaction.deferred) {
-    await interaction.editReply(getManagerPanel(guildId, typeStr));
+    await interaction.editReply(getManagerPanel(guildId, typeStr, interaction.guild));
   } else {
-    await interaction.update(getManagerPanel(guildId, typeStr));
+    await interaction.update(getManagerPanel(guildId, typeStr, interaction.guild));
   }
 }
 
@@ -897,13 +947,13 @@ export const commands = [
       if (!isExtraOwnerOrHigher(message.author.id, message.guild)) {
         return message.reply(cv2.danger('Access Denied', 'Only the **Server Owner**, **Extra Owners**, and **Bot Owner** can access the Welcome Manager.'));
       }
-      return message.reply(getManagerPanel(message.guild.id, 'welcome'));
+      return message.reply(getManagerPanel(message.guild.id, 'welcome', message.guild));
     },
     async executeSlash(interaction) {
       if (!isExtraOwnerOrHigher(interaction.user.id, interaction.guild)) {
         return interaction.reply(cv2.asEphemeral(cv2.danger('Access Denied', 'Only the **Server Owner**, **Extra Owners**, and **Bot Owner** can access the Welcome Manager.')));
       }
-      return interaction.reply(getManagerPanel(interaction.guild.id, 'welcome'));
+      return interaction.reply(getManagerPanel(interaction.guild.id, 'welcome', interaction.guild));
     }
   },
   {
@@ -917,13 +967,13 @@ export const commands = [
       if (!isExtraOwnerOrHigher(message.author.id, message.guild)) {
         return message.reply(cv2.danger('Access Denied', 'Only the **Server Owner**, **Extra Owners**, and **Bot Owner** can access the Leave Manager.'));
       }
-      return message.reply(getManagerPanel(message.guild.id, 'leave'));
+      return message.reply(getManagerPanel(message.guild.id, 'leave', message.guild));
     },
     async executeSlash(interaction) {
       if (!isExtraOwnerOrHigher(interaction.user.id, interaction.guild)) {
         return interaction.reply(cv2.asEphemeral(cv2.danger('Access Denied', 'Only the **Server Owner**, **Extra Owners**, and **Bot Owner** can access the Leave Manager.')));
       }
-      return interaction.reply(getManagerPanel(interaction.guild.id, 'leave'));
+      return interaction.reply(getManagerPanel(interaction.guild.id, 'leave', interaction.guild));
     }
   }
 ];

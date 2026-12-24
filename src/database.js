@@ -6892,6 +6892,59 @@ class Database {
     this.flushSync();
     return { ...this.cache.dashboardConfig };
   }
+
+  savePublishedAnnouncement(guildId, record) {
+    if (!guildId || !record?.messageId || !record?.channelId) return null;
+    const gid = String(guildId);
+    const mid = String(record.messageId);
+    if (!this.cache.announcements || typeof this.cache.announcements !== 'object') {
+      this.cache.announcements = {};
+    }
+    if (!this.cache.announcements[gid] || typeof this.cache.announcements[gid] !== 'object') {
+      this.cache.announcements[gid] = {};
+    }
+    const existing = this.cache.announcements[gid][mid] || {};
+    const entry = {
+      messageId: mid,
+      channelId: String(record.channelId),
+      builderMessageId: record.builderMessageId ? String(record.builderMessageId) : (existing.builderMessageId || null),
+      authorId: record.authorId ? String(record.authorId) : (existing.authorId || null),
+      title: record.title !== undefined ? (record.title || null) : (existing.title || null),
+      description: record.description !== undefined ? (record.description || null) : (existing.description || null),
+      imageUrl: record.imageUrl !== undefined ? (record.imageUrl || null) : (existing.imageUrl || null),
+      thumbnailUrl: record.thumbnailUrl !== undefined ? (record.thumbnailUrl || null) : (existing.thumbnailUrl || null),
+      color: record.color || existing.color || '#5865F2',
+      publishedAt: existing.publishedAt || record.publishedAt || Date.now(),
+      updatedAt: Date.now(),
+      updatedBy: record.updatedBy ? String(record.updatedBy) : (existing.updatedBy || null)
+    };
+    this.cache.announcements[gid][mid] = entry;
+
+    // Keep latest 50 announcements per guild to bound DB size
+    const entries = Object.entries(this.cache.announcements[gid])
+      .sort((a, b) => (b[1]?.updatedAt || b[1]?.publishedAt || 0) - (a[1]?.updatedAt || a[1]?.publishedAt || 0));
+    if (entries.length > 50) {
+      this.cache.announcements[gid] = Object.fromEntries(entries.slice(0, 50));
+    }
+    if (typeof this._touchDomain === 'function') this._touchDomain('announcements');
+    this.save();
+    return entry;
+  }
+
+  getPublishedAnnouncement(guildId, messageId) {
+    if (!guildId || !messageId) return null;
+    return this.cache.announcements?.[String(guildId)]?.[String(messageId)] || null;
+  }
+
+  getPublishedAnnouncements(guildId, limit = 25) {
+    if (!guildId) return [];
+    const map = this.cache.announcements?.[String(guildId)];
+    if (!map || typeof map !== 'object') return [];
+    return Object.values(map)
+      .filter(e => e && e.messageId && e.channelId)
+      .sort((a, b) => (b.updatedAt || b.publishedAt || 0) - (a.updatedAt || a.publishedAt || 0))
+      .slice(0, Math.max(1, limit));
+  }
 }
 const dbInstance = new Database();
 export default dbInstance;
