@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '24 December 2026',
+    version: 'v4.1.52',
+    author: 'Dev Prince',
+    headline: 'High-Speed Conversational AI Pipeline for AI-Bound Channels',
+    summary: 'Cut end-to-end latency in AI-bound channels by eliminating per-message dynamic imports, adding smart tool-schema gating (skipping ~1.5k+ unused tokens on casual chat), disabling thinking-token stalls on casual Gemini turns, parallelizing pre-LLM lookups, fixing false "temp" weather HTTP stalls, and caching guild self-state snapshots.',
+    whatsNew: [],
+    improvements: [
+      '**Zero-Delay Static AI Channel Handlers (`src/events/messageCreate.js`)**: Hoisted `aiActionExecutor.js`, `rr.js`, and `ask.js` imports to module startup, removing 3 sequential `await import(...)` calls per message in bound AI channels.',
+      '**Smart Tool-Schema Gating & Zero Thinking Overhead (`src/utils/ai.js`)**: Added `needsDiscordActionTools()` (English + Tanglish action detection) so pure casual chat skips sending all 8 tool schemas, sets Gemini `thinkingBudget: 0` on non-reasoning casual turns, trims casual history/output caps (`10` msgs / `650` tokens), and tightens casual timeouts (`7s` OpenAI / `5.5s` Gemini primary / `4.5s` fallback) with `finally` timer cleanup.',
+      '**Parallel Pre-LLM Lookups & Compact Self-State Cache (`src/utils/ai.js`, `src/utils/athenaSelfState.js`)**: Runs weather, image search, self-state brief, PDF/text docs, and inline image fetches in parallel via `Promise.all()`, caches static guild hierarchy/security/automod briefs for `15s`, and uses a compact brief on casual chat.',
+      '**Guarded Typing Refresh (`src/commands/ask.js`)**: Refreshes Discord typing indicator every `7s` during longer image/PDF/medical turns (cleared strictly in `finally`).'
+    ],
+    fixes: [
+      '**Fixed False `temp` Weather HTTP Stalls (`src/utils/ai.js`)**: Prevented terms like `temp vc`, `temp channel`, or `temp ban` from triggering a blocking `wttr.in` weather lookup (tightened regex + `1.8s` timeout).'
+    ]
+  },
+  {
+    date: '24 December 2026',
     version: 'v4.1.51',
     author: 'Dev Prince',
     headline: 'Single-Hit Killshot UI Branding & 16 Raw TLS + 8 HTTP/2 Transport Sync',

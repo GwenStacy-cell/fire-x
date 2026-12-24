@@ -487,9 +487,13 @@ async function collectCommandLookupLines(promptText = '', prefix = '!') {
   }
 }
 
-export async function buildAthenaSelfAwarenessBrief({ guild = null, member = null, user = null, channel = null, client = null, prompt = '', history = [], replyText = '' } = {}) {
+const guildBriefStaticCache = new Map(); // guildId -> { ts, prefix, lines }
+const GUILD_BRIEF_TTL_MS = 15_000;
+const FULL_BRIEF_CUE_RE = /\b(?:athena|bot|server|guild|channel|channels|role|roles|vc|voice|homevc|drag|vcdrag|move|pull|security|antinuke|anti-nuke|shield|shields|arm|disarm|ss|automod|antilink|antiinvite|antispam|honeypot|raid|lockdown|defcon|modmode|emergency|backup|prefix|command|commands|cmd|cmds|help|setup|bind|unbind|log|logs|serverlogs|welcome|leave|counting|sticky|autonick|jtc|ticket|verify|xp|level|rank|quarantine|unquarantine|ban|unban|kick|mute|timeout|warn|purge|owner|extra\s*owner|whitelist|wl|perm|perms|permission|permissions|position|hierarchy|rank|id|userid|emoji|sticker|ping|uptime|version|changelog|enuke|nuke|tts|music|play|skip|stat|stats|member|members|count)\b/i;
+
+export async function buildAthenaSelfAwarenessBrief({ guild = null, member = null, user = null, channel = null, client = null, prompt = '', history = [], replyText = '', compact = false } = {}) {
   const targetUser = user || member?.user || null;
-  const version = CHANGELOG_ENTRIES[0]?.version || 'v4.0.75';
+  const version = CHANGELOG_ENTRIES[0]?.version || 'v4.1.52';
   const uptime = formatDurationCompact(process.uptime());
   const pingMs = client?.ws?.ping > 0 ? `${Math.round(client.ws.ping)}ms` : 'N/A';
   const guildCount = client?.guilds?.cache?.size || 1;
@@ -497,7 +501,7 @@ export async function buildAthenaSelfAwarenessBrief({ guild = null, member = nul
 
   const lines = [
     `[ATHENA LIVE SELF-STATE & REAL-TIME AWARENESS]`,
-    `- Identity: You are ${botName} (Athena Prime, ${version}), running live on Discord (WS ping: ${pingMs}, uptime: ${uptime}, active servers: ${guildCount}, 392+ commands / 1,440+ triggers).`
+    `- Identity: You are ${botName} (Athena Prime, ${version}), live on Discord (ping: ${pingMs}, uptime: ${uptime}, servers: ${guildCount}).`
   ];
 
   if (!guild) {
@@ -518,96 +522,121 @@ export async function buildAthenaSelfAwarenessBrief({ guild = null, member = nul
     else if (member?.permissions?.has?.('Administrator')) speakerTier = 'Discord Administrator (Note: in Athena, security & config commands are restricted to Extra Owners / Server Owner / Bot Owner)';
   }
 
-  lines.push(`- Current Server: "${cleanDisplayName(guild.name)}" (ID: ${guild.id}, Members: ${guild.memberCount || 0}, Owner ID: ${guild.ownerId})`);
-  lines.push(`- Current Channel: #${channel?.name || 'unknown'} (${channel?.id || '0'}) | Dedicated AI Chat Mode: ${cfg.aiModeEnabled ? 'ON' : 'OFF'} | AI @Mention Replies: ${cfg.aiMentionEnabled !== false ? 'ON' : 'OFF'}`);
+  lines.push(`- Server: "${cleanDisplayName(guild.name)}" (ID: ${guild.id}, Members: ${guild.memberCount || 0}, Owner: ${guild.ownerId}, Prefix: "${prefix}")`);
+  lines.push(`- Channel: #${channel?.name || 'unknown'} (${channel?.id || '0'}) | AI Mode: ${cfg.aiModeEnabled ? 'ON' : 'OFF'}`);
   if (speakerId) {
-    const isVcShielded = db.isVcProtected?.(guild.id, speakerId) || false;
-    const isMoveShielded = db.isMoveProtected?.(guild.id, speakerId) || false;
-    lines.push(`- Speaking With: ${speakerName} (@${targetUser?.username || 'user'}, ID: ${speakerId}) | Athena Clearance: ${speakerTier} | Speaker VC Protect: ${isVcShielded ? 'YES' : 'NO'} | Speaker Move Protect: ${isMoveShielded ? 'YES' : 'NO'}`);
+    lines.push(`- Speaking With: ${speakerName} (@${targetUser?.username || 'user'}, ID: ${speakerId}) | Clearance: ${speakerTier}`);
   }
-
-  // Bot Role Hierarchy & Exact Discord Permissions
-  const botMe = guild.members?.me || null;
-  const botHighest = botMe?.roles?.highest || null;
-  const botPos = botHighest?.position ?? 0;
-  const allRoles = Array.from(guild.roles?.cache?.values?.() || []);
-  const maxPos = allRoles.length ? Math.max(...allRoles.map(r => r.position)) : 0;
-  const rolesAbove = allRoles
-    .filter(r => r.id !== guild.roles?.everyone?.id && r.position > botPos)
-    .sort((a, b) => b.position - a.position);
-  const rankFromTop = rolesAbove.length + 1;
-
-  lines.push(
-    `- My Role Position & Hierarchy: Highest Role "@${botHighest?.name || 'Unknown'}" at position ${botPos}/${maxPos} (Rank #${rankFromTop} from top; ${rolesAbove.length === 0 ? 'I sit above all assignable roles!' : `${rolesAbove.length} role(s) sit above me: ${rolesAbove.slice(0, 5).map(r => '@' + r.name + ' [pos ' + r.position + ']').join(', ')} — Discord forbids me from modifying/muting/banning members with roles above mine`}).`
-  );
-
-  if (botMe?.permissions) {
-    const keyPerms = [
-      'Administrator', 'ManageGuild', 'ManageRoles', 'ManageChannels',
-      'BanMembers', 'KickMembers', 'ModerateMembers', 'MuteMembers',
-      'MoveMembers', 'ManageMessages', 'ManageWebhooks', 'Connect', 'Speak'
-    ];
-    const granted = keyPerms.filter(p => botMe.permissions.has(p));
-    const missing = keyPerms.filter(p => !botMe.permissions.has(p));
-    lines.push(`- My Permissions: Granted=[${granted.join(', ') || 'None'}] | Missing=[${missing.join(', ') || 'None'}]`);
-  }
-
-  // Security Enablement Check (exact same rules as !security enable all)
-  const isSecured = Boolean(cfg.securityEnabled && cfg.antiNukeEnabled);
-  const modsMap = cfg.antinukeModules || {};
-  const armedModules = isSecured ? ALL_ANTINUKE_MODULE_KEYS.filter(k => modsMap[k] !== false) : [];
-  const disabledModules = isSecured ? ALL_ANTINUKE_MODULE_KEYS.filter(k => modsMap[k] === false) : [];
-
-  let secReqLine = '';
-  if (!isSecured) {
-    try {
-      const { checkSecurityRequirements } = await import('../commands/security.js');
-      const req = checkSecurityRequirements(guild, targetUser || { id: speakerId || '0' });
-      secReqLine = req.canEnable
-        ? 'Security CAN be armed right now by Extra Owner / Server Owner via !security enable all.'
-        : `Security CANNOT be armed right now by non-BotOwner due to: ${req.reasons.map(r => r.replace(/[*•`]/g, '').trim()).join(' ; ')}`;
-    } catch {
-      secReqLine = 'Master Security is currently DISARMED.';
-    }
-  } else {
-    secReqLine = `Master Security & Anti-Nuke ARMED (${armedModules.length}/${ALL_ANTINUKE_MODULE_KEYS.length} shields active${disabledModules.length ? `; disabled shields: ${disabledModules.join(', ')}` : '; all 34 shields active'}). Punishment=${cfg.antiNukePunishment || 'ban'}, Threshold=${cfg.antiNukeThreshold || 1}.`;
-  }
-  lines.push(`- Security State: ${secReqLine}`);
-
-  // Defense & AutoMod Snapshot
-  const lockdown = db.getLockdownSnapshot?.(guild.id);
-  const emergency = db.getEmergencyState?.(guild.id);
-  const modMode = db.isModModeActive?.(guild.id) ? db.getModMode?.(guild.id) : null;
-  const modMins = modMode?.expiresAt ? Math.max(1, Math.ceil((modMode.expiresAt - Date.now()) / 60000)) : 0;
-
-  lines.push(
-    `- Active Protections: DEFCON=${emergency || lockdown || cfg.raidMode ? 'DEFCON 1 (ALERT)' : 'DEFCON 5 (NOMINAL)'} | Emergency=${emergency ? 'ACTIVE' : 'OFF'} | Lockdown=${lockdown ? (lockdown.tierLabel || 'Tier ' + lockdown.tier) : 'OFF'} | RaidMode=${cfg.raidMode ? 'ACTIVE' : 'OFF'} | RaidAutoShield=${cfg.raidAutoShield ? `ON (${cfg.raidJoinThreshold || 8}/${Math.round((cfg.raidJoinWindowMs || 5000) / 1000)}s)` : 'OFF'} | ModMode=${modMode ? `ACTIVE (${modMins}m remaining — auto-restore paused for maintenance)` : 'OFF'} | AnomalyGuard=${cfg.anomalyDetection?.enabled !== false ? 'ON' : 'OFF'} | DualKey=${cfg.dualKey?.enabled ? 'ON' : 'OFF'}`
-  );
-
-  lines.push(
-    `- AutoMod & Chat Shields: AntiLink=${cfg.antiLinkEnabled ? 'ON' : 'OFF'} (${(cfg.allowedLinks || []).length} allowed domains) | AntiInvite=${cfg.antiInviteEnabled ? 'ON' : 'OFF'} | AntiSpam=${cfg.antiSpamEnabled ? 'ON' : 'OFF'} | AntiFlood=${cfg.antiFloodEnabled ? 'ON' : 'OFF'} | WordFilter=${cfg.wordFilterEnabled ? 'ON' : 'OFF'} (${(cfg.blacklistWords || []).length} words) | AIToxicity=${cfg.aiToxicityEnabled ? 'ON' : 'OFF'} | AntiGhostPing=${cfg.antiGhostPing ? 'ON' : 'OFF'} | Honeypot=${cfg.honeypotChannelId ? chanLabel(guild, cfg.honeypotChannelId) : 'OFF'} | Gatekeeper=${cfg.gatekeeper?.enabled ? 'ON' : 'OFF'}`
-  );
-
-  const vcProtectCnt = db.getVcProtectedUsers?.(guild.id)?.length || 0;
-  const moveProtectCnt = db.getMoveProtectedUsers?.(guild.id)?.length || 0;
-  const camVcsCnt = db.getCamModeVcs?.(guild.id)?.length || 0;
-  const stickiesCnt = db.getGuildStickyMessages?.(guild.id)?.length || 0;
-  const aiChannels = db.getAiChannels?.(guild.id) || [];
-  const homeVcConnected = botMe?.voice?.channel ? `#${botMe.voice.channel.name}` : 'Disconnected';
-  const jtcCfg = db.getJtcConfig?.(guild.id);
-  const welcomeCfg = db.getWelcomeConfig?.(guild.id);
-  const countingCfg = db.getCounting?.(guild.id);
-
-  lines.push(
-    `- Server Features & Configs: Prefix="${prefix}" | VC Protect=${vcProtectCnt} users | Move Protect=${moveProtectCnt} users | Camera-Only VCs=${camVcsCnt} | JTC=${jtcCfg?.lobbyChannelId ? 'Configured' : 'Unset'} | 24/7 HomeVC=${cfg.homeVcId ? `${chanLabel(guild, cfg.homeVcId)} (currently: ${homeVcConnected})` : 'Unset'} | Stickies=${stickiesCnt} active | AutoNick=${cfg.autonick?.enabled ? `ON ("${cfg.autonick.layout || '{name}'}")` : 'OFF'} | ServerLogs=${cfg.serverLogs?.enabled ? 'ON' : 'OFF'} | Welcome=${welcomeCfg?.enabled ? 'ON' : 'OFF'} | Counting=${countingCfg?.channelId ? 'ON' : 'OFF'} | AI Channels=[${aiChannels.map(id => chanLabel(guild, id)).join(', ') || 'None'}]`
-  );
 
   const recentHistoryText = Array.isArray(history) ? history.slice(-4).map(h => h.content || '').join(' ') : '';
   const combinedLookupText = [prompt, replyText, recentHistoryText].filter(Boolean).join(' ');
+  const needsFullBrief = !compact || Boolean(replyText) || FULL_BRIEF_CUE_RE.test(prompt || '');
+
+  // Fast compact path for pure casual chat: skips heavy role-sort, DB scans & dynamic command lookups!
+  if (!needsFullBrief) {
+    lines.push('- Reply naturally, briefly (1-3 short lines max), matching the user tone and language.');
+    return lines.join('\n');
+  }
+
+  const now = Date.now();
+  let cachedStatic = guildBriefStaticCache.get(guild.id);
+  if (!cachedStatic || now - cachedStatic.ts > GUILD_BRIEF_TTL_MS) {
+    const staticLines = [];
+    // Bot Role Hierarchy & Exact Discord Permissions
+    const botMe = guild.members?.me || null;
+    const botHighest = botMe?.roles?.highest || null;
+    const botPos = botHighest?.position ?? 0;
+    const allRoles = Array.from(guild.roles?.cache?.values?.() || []);
+    const maxPos = allRoles.length ? Math.max(...allRoles.map(r => r.position)) : 0;
+    const rolesAbove = allRoles
+      .filter(r => r.id !== guild.roles?.everyone?.id && r.position > botPos)
+      .sort((a, b) => b.position - a.position);
+    const rankFromTop = rolesAbove.length + 1;
+
+    staticLines.push(
+      `- My Role Position & Hierarchy: Highest Role "@${botHighest?.name || 'Unknown'}" at position ${botPos}/${maxPos} (Rank #${rankFromTop} from top; ${rolesAbove.length === 0 ? 'I sit above all assignable roles!' : `${rolesAbove.length} role(s) sit above me: ${rolesAbove.slice(0, 5).map(r => '@' + r.name + ' [pos ' + r.position + ']').join(', ')} — Discord forbids me from modifying/muting/banning members with roles above mine`}).`
+    );
+
+    if (botMe?.permissions) {
+      const keyPerms = [
+        'Administrator', 'ManageGuild', 'ManageRoles', 'ManageChannels',
+        'BanMembers', 'KickMembers', 'ModerateMembers', 'MuteMembers',
+        'MoveMembers', 'ManageMessages', 'ManageWebhooks', 'Connect', 'Speak'
+      ];
+      const granted = keyPerms.filter(p => botMe.permissions.has(p));
+      const missing = keyPerms.filter(p => !botMe.permissions.has(p));
+      staticLines.push(`- My Permissions: Granted=[${granted.join(', ') || 'None'}] | Missing=[${missing.join(', ') || 'None'}]`);
+    }
+
+    const isSecured = Boolean(cfg.securityEnabled && cfg.antiNukeEnabled);
+    const modsMap = cfg.antinukeModules || {};
+    const armedModules = isSecured ? ALL_ANTINUKE_MODULE_KEYS.filter(k => modsMap[k] !== false) : [];
+    const disabledModules = isSecured ? ALL_ANTINUKE_MODULE_KEYS.filter(k => modsMap[k] === false) : [];
+
+    let secReqLine = '';
+    if (!isSecured) {
+      try {
+        const { checkSecurityRequirements } = await import('../commands/security.js');
+        const req = checkSecurityRequirements(guild, targetUser || { id: speakerId || '0' });
+        secReqLine = req.canEnable
+          ? 'Security CAN be armed right now by Extra Owner / Server Owner via !security enable all.'
+          : `Security CANNOT be armed right now by non-BotOwner due to: ${req.reasons.map(r => r.replace(/[*•`]/g, '').trim()).join(' ; ')}`;
+      } catch {
+        secReqLine = 'Master Security is currently DISARMED.';
+      }
+    } else {
+      secReqLine = `Master Security & Anti-Nuke ARMED (${armedModules.length}/${ALL_ANTINUKE_MODULE_KEYS.length} shields active${disabledModules.length ? `; disabled shields: ${disabledModules.join(', ')}` : '; all 34 shields active'}). Punishment=${cfg.antiNukePunishment || 'ban'}, Threshold=${cfg.antiNukeThreshold || 1}.`;
+    }
+    staticLines.push(`- Security State: ${secReqLine}`);
+
+    const lockdown = db.getLockdownSnapshot?.(guild.id);
+    const emergency = db.getEmergencyState?.(guild.id);
+    const modMode = db.isModModeActive?.(guild.id) ? db.getModMode?.(guild.id) : null;
+    const modMins = modMode?.expiresAt ? Math.max(1, Math.ceil((modMode.expiresAt - now) / 60000)) : 0;
+
+    staticLines.push(
+      `- Active Protections: DEFCON=${emergency || lockdown || cfg.raidMode ? 'DEFCON 1 (ALERT)' : 'DEFCON 5 (NOMINAL)'} | Emergency=${emergency ? 'ACTIVE' : 'OFF'} | Lockdown=${lockdown ? (lockdown.tierLabel || 'Tier ' + lockdown.tier) : 'OFF'} | RaidMode=${cfg.raidMode ? 'ACTIVE' : 'OFF'} | RaidAutoShield=${cfg.raidAutoShield ? `ON (${cfg.raidJoinThreshold || 8}/${Math.round((cfg.raidJoinWindowMs || 5000) / 1000)}s)` : 'OFF'} | ModMode=${modMode ? `ACTIVE (${modMins}m remaining — auto-restore paused for maintenance)` : 'OFF'} | AnomalyGuard=${cfg.anomalyDetection?.enabled !== false ? 'ON' : 'OFF'} | DualKey=${cfg.dualKey?.enabled ? 'ON' : 'OFF'}`
+    );
+
+    staticLines.push(
+      `- AutoMod & Chat Shields: AntiLink=${cfg.antiLinkEnabled ? 'ON' : 'OFF'} (${(cfg.allowedLinks || []).length} allowed domains) | AntiInvite=${cfg.antiInviteEnabled ? 'ON' : 'OFF'} | AntiSpam=${cfg.antiSpamEnabled ? 'ON' : 'OFF'} | AntiFlood=${cfg.antiFloodEnabled ? 'ON' : 'OFF'} | WordFilter=${cfg.wordFilterEnabled ? 'ON' : 'OFF'} (${(cfg.blacklistWords || []).length} words) | AIToxicity=${cfg.aiToxicityEnabled ? 'ON' : 'OFF'} | AntiGhostPing=${cfg.antiGhostPing ? 'ON' : 'OFF'} | Honeypot=${cfg.honeypotChannelId ? chanLabel(guild, cfg.honeypotChannelId) : 'OFF'} | Gatekeeper=${cfg.gatekeeper?.enabled ? 'ON' : 'OFF'}`
+    );
+
+    const vcProtectCnt = db.getVcProtectedUsers?.(guild.id)?.length || 0;
+    const moveProtectCnt = db.getMoveProtectedUsers?.(guild.id)?.length || 0;
+    const camVcsCnt = db.getCamModeVcs?.(guild.id)?.length || 0;
+    const stickiesCnt = db.getGuildStickyMessages?.(guild.id)?.length || 0;
+    const aiChannels = db.getAiChannels?.(guild.id) || [];
+    const homeVcConnected = botMe?.voice?.channel ? `#${botMe.voice.channel.name}` : 'Disconnected';
+    const jtcCfg = db.getJtcConfig?.(guild.id);
+    const welcomeCfg = db.getWelcomeConfig?.(guild.id);
+    const countingCfg = db.getCounting?.(guild.id);
+
+    staticLines.push(
+      `- Server Features & Configs: Prefix="${prefix}" | VC Protect=${vcProtectCnt} users | Move Protect=${moveProtectCnt} users | Camera-Only VCs=${camVcsCnt} | JTC=${jtcCfg?.lobbyChannelId ? 'Configured' : 'Unset'} | 24/7 HomeVC=${cfg.homeVcId ? `${chanLabel(guild, cfg.homeVcId)} (currently: ${homeVcConnected})` : 'Unset'} | Stickies=${stickiesCnt} active | AutoNick=${cfg.autonick?.enabled ? `ON ("${cfg.autonick.layout || '{name}'}")` : 'OFF'} | ServerLogs=${cfg.serverLogs?.enabled ? 'ON' : 'OFF'} | Welcome=${welcomeCfg?.enabled ? 'ON' : 'OFF'} | Counting=${countingCfg?.channelId ? 'ON' : 'OFF'} | AI Channels=[${aiChannels.map(id => chanLabel(guild, id)).join(', ') || 'None'}]`
+    );
+
+    if (guildBriefStaticCache.size > 300) {
+      const oldestKey = guildBriefStaticCache.keys().next().value;
+      if (oldestKey) guildBriefStaticCache.delete(oldestKey);
+    }
+    cachedStatic = { ts: now, prefix, lines: staticLines };
+    guildBriefStaticCache.set(guild.id, cachedStatic);
+  }
+
+  lines.push(...cachedStatic.lines);
+  if (speakerId) {
+    const isVcShielded = db.isVcProtected?.(guild.id, speakerId) || false;
+    const isMoveShielded = db.isMoveProtected?.(guild.id, speakerId) || false;
+    lines.push(`- Speaker Shields: VC Protect=${isVcShielded ? 'YES' : 'NO'} | Move Protect=${isMoveShielded ? 'YES' : 'NO'}`);
+  }
+
+  const isSecured = Boolean(cfg.securityEnabled && cfg.antiNukeEnabled);
+  const modsMap = cfg.antinukeModules || {};
   if (replyText) {
     lines.push(`- Replied-To Message Context: "${String(replyText).slice(0, 500)}"`);
   }
-  if (/\b(security|antinuke|shield|shields|ss|arm|disarm|antiban|anti-ban|anti\s+ban|antikick|antibot|webhook|vanity|module|modules|32)\b/i.test(combinedLookupText)) {
+  if (/\b(security|antinuke|shield|shields|ss|arm|disarm|antiban|anti-ban|anti\s+ban|antikick|antibot|webhook|vanity|module|modules|32|34|onboarding|timeout)\b/i.test(combinedLookupText)) {
     const shieldStates = ALL_ANTINUKE_MODULE_KEYS.map(k => `${k}=${isSecured && modsMap[k] !== false ? 'ON' : 'OFF'}`);
     lines.push(`- Exact 34 Anti-Nuke Shields (Use server_config_action enable_shield/disable_shield with shieldName): ${shieldStates.join(', ')}`);
   }

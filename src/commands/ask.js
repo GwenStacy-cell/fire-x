@@ -77,46 +77,56 @@ export async function respondConversationalMessage(message, rawPromptText) {
   const speakerName = cleanDisplayName(member?.displayName || user?.globalName || user?.username || 'User');
 
   channel.sendTyping?.().catch(() => null);
-  const [history, refMsg] = await Promise.all([
-    getChannelConversationHistory(channel, message.id, message.client?.user?.id),
-    message.reference?.messageId && typeof channel.messages?.fetch === 'function'
-      ? Promise.resolve(channel.messages.cache?.get(message.reference.messageId) || channel.messages.fetch(message.reference.messageId).catch(() => null))
-      : Promise.resolve(null)
-  ]);
+  const typingTimer = setInterval(() => {
+    channel.sendTyping?.().catch(() => null);
+  }, 7000);
+  typingTimer.unref?.();
 
-  const replyText = refMsg ? extractDiscordMessageSummary(refMsg) : '';
-  const refMedia = refMsg ? extractAiAttachments(refMsg) : { images: [], documents: [] };
-  const allImages = attachedMedia.images.length > 0 ? attachedMedia.images : refMedia.images;
-  const allDocuments = attachedMedia.documents.length > 0 ? attachedMedia.documents : refMedia.documents;
+  let aiResult;
+  try {
+    const [history, refMsg] = await Promise.all([
+      getChannelConversationHistory(channel, message.id, message.client?.user?.id),
+      message.reference?.messageId && typeof channel.messages?.fetch === 'function'
+        ? Promise.resolve(channel.messages.cache?.get(message.reference.messageId) || channel.messages.fetch(message.reference.messageId).catch(() => null))
+        : Promise.resolve(null)
+    ]);
 
-  const aiResult = await generateAIResponse(promptText, {
-    guildId: guild?.id || null,
-    guild,
-    member,
-    user,
-    channel,
-    client: message.client,
-    speakerName,
-    userTag: user?.tag,
-    serverName: guild?.name,
-    conversational: true,
-    history,
-    replyText,
-    images: allImages,
-    documents: allDocuments,
-    tools: guild ? AI_ACTION_DECLARATIONS : undefined,
-    onToolCall: guild
-      ? (toolName, toolArgs) => executeAiToolCall(toolName, toolArgs, {
-          message,
-          guild,
-          channel,
-          member,
-          user,
-          client: message.client
-        })
-      : undefined,
-    forceFresh: true
-  });
+    const replyText = refMsg ? extractDiscordMessageSummary(refMsg) : '';
+    const refMedia = refMsg ? extractAiAttachments(refMsg) : { images: [], documents: [] };
+    const allImages = attachedMedia.images.length > 0 ? attachedMedia.images : refMedia.images;
+    const allDocuments = attachedMedia.documents.length > 0 ? attachedMedia.documents : refMedia.documents;
+
+    aiResult = await generateAIResponse(promptText, {
+      guildId: guild?.id || null,
+      guild,
+      member,
+      user,
+      channel,
+      client: message.client,
+      speakerName,
+      userTag: user?.tag,
+      serverName: guild?.name,
+      conversational: true,
+      history,
+      replyText,
+      images: allImages,
+      documents: allDocuments,
+      tools: guild ? AI_ACTION_DECLARATIONS : undefined,
+      onToolCall: guild
+        ? (toolName, toolArgs) => executeAiToolCall(toolName, toolArgs, {
+            message,
+            guild,
+            channel,
+            member,
+            user,
+            client: message.client
+          })
+        : undefined,
+      forceFresh: true
+    });
+  } finally {
+    clearInterval(typingTimer);
+  }
 
   if (aiResult?.alreadyReplied) {
     recordChannelConversationTurn(channel.id, 'user', speakerName, promptText);

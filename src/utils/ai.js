@@ -383,7 +383,7 @@ export async function getChannelConversationHistory(channel, currentMessageId = 
   // If memory is cold (e.g. after bot restart), bootstrap seamlessly from recent Discord messages
   if (mem.length === 0 && typeof channel.messages?.fetch === 'function') {
     try {
-      const fetched = await channel.messages.fetch({ limit: 10 });
+      const fetched = await channel.messages.fetch({ limit: 8 });
       const ordered = Array.from(fetched.values())
         .filter(m => m.id !== currentMessageId)
         .map(m => ({ m, text: extractDiscordMessageSummary(m) }))
@@ -666,27 +666,49 @@ function matchGroundTruth(prompt) {
   return null;
 }
 
+const DISCORD_ACTION_TOOL_RE = /(?:^|\s)[!/][a-z]|\b(?:move|pull|drag|vcdrag|disconnect|join|leave|vc|voice|homevc|channel|channels|category|role|roles|ban|unban|kick|mute|unmute|deafen|undeafen|timeout|untimeout|warn|purge|clear|lock|unlock|slowmode|nick|nickname|rename|create|delete|remove|add|set|bind|unbind|enable|disable|arm|disarm|turn\s+(?:on|off)|switch|toggle|change|update|configure|setup|reset|restore|backup|shield|shields|antinuke|anti-?nuke|security|automod|antilink|antiinvite|antispam|honeypot|raid|lockdown|defcon|modmode|quarantine|unquarantine|serverlogs|logs|welcome|sticky|autonick|jtc|ticket|verify|reaction|rr|prefix|enuke|nuke|play|skip|stop|tts|run|execute|command|cmd|whitelist|wl|extraowner|pannu|panni|maathu|maathunga|vaiko|veiko|podu|edu|kudu|thooku|kondu\s+po|ezhu)\b/i;
+const COMPLEX_REASONING_RE = /\b(?:code|script|debug|bug|error|exception|stack|sql|regex|algorithm|complexity|math|solve|calculate|derive|proof|equation|integral|compare|difference|architecture|design|plan|strategy|pros\s+and\s+cons|step[- ]by[- ]step|analyze|analyse|audit|benchmark|optimize|optimise|write\s+a\s+(?:function|program|class|script|essay|report))\b|```/i;
+const NON_WEATHER_CITY_RE = /^(?:discord|server|bot|here|this|that|my|your|our|it|now|today|vc|channel|room|ban|mute|role|voice|kick|timeout)$/i;
+
+export function needsDiscordActionTools(prompt = '', replyText = '', history = []) {
+  const combined = [prompt, replyText].filter(Boolean).join(' ').trim();
+  if (!combined) return false;
+  if (DISCORD_ACTION_TOOL_RE.test(combined)) return true;
+  // Keep tools attached for brief follow-ups immediately after an explicit action/tool turn
+  const wordCount = String(prompt || '').trim().split(/\s+/).filter(Boolean).length;
+  if (wordCount <= 5 && Array.isArray(history) && history.length > 0) {
+    const lastTwo = history.slice(-2).map(h => h.content || '').join(' ');
+    if (DISCORD_ACTION_TOOL_RE.test(lastTwo) && /\b(?:yes|yep|yeah|ok|okay|do it|go ahead|sure|confirm|no|cancel|that one|same|again|seri|aama|pannu|podu)\b/i.test(combined)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Resolves live real-time meteorological sensor feeds for any city globally
  */
 export async function fetchLiveWeatherTelemetry(query) {
   try {
-    const isWeather = /(?:weather|wheather|temp|temperature|climate|forecast|rain|humidity)\b/i.test(query);
+    const isWeather = /(?:weather|wheather|temperature|climate|forecast|humidity)\b|\btemp\b(?!\s+(?:vc|channel|room|ban|mute|role|voice|kick|timeout|msg|message))/i.test(query);
     if (!isWeather) return null;
 
-    const match = query.match(/(?:weather|wheather|temp|temperature|climate|forecast|rain)\s+(?:now\s+|current\s+|today\s+)?(?:in|at|for|of)?\s*([a-zA-Z\s]+)/i) ||
-                  query.match(/(?:in|at|for)\s+([a-zA-Z\s]+)/i);
+    const match = query.match(/(?:weather|wheather|temp|temperature|climate|forecast|rain)\s+(?:now\s+|current\s+|today\s+)?(?:in|at|for|of)\s+([a-zA-Z\s]+)/i) ||
+                  query.match(/(?:weather|wheather|temperature|climate|forecast)\s+([a-zA-Z\s]+)/i);
     const city = match ? match[1].trim().replace(/[?.!]+$/, '') : null;
-    if (!city || city.length < 2) return null;
+    if (!city || city.length < 2 || NON_WEATHER_CITY_RE.test(city)) return null;
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 2500);
-
-    const res = await fetch(`https://wttr.in/${encodeURIComponent(city)}?format=j1`, {
-      headers: { 'User-Agent': 'curl/7.68.0' },
-      signal: controller.signal
-    });
-    clearTimeout(timeoutId);
+    const timeoutId = setTimeout(() => controller.abort(), 1800);
+    let res;
+    try {
+      res = await fetch(`https://wttr.in/${encodeURIComponent(city)}?format=j1`, {
+        headers: { 'User-Agent': 'curl/7.68.0' },
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     if (!res.ok) return null;
     const data = await res.json();
@@ -768,50 +790,54 @@ export async function generateAIResponse(prompt, context = {}) {
     }
   }
 
-  // Live Meteorological Ground-Truth Resolver
+  // Normalize multi-turn history (tighter window for casual chat cuts input tokens & speeds up TTFT)
+  const historyList = Array.isArray(context.history)
+    ? context.history.slice(isConversational && !isMedicalMode ? -10 : -14)
+    : [];
+
+  // Run independent pre-LLM lookups in parallel (weather, image search, self-state brief, docs, inline images)
+  const imageMatch = cleanPrompt.match(/(?:show|give|send|find|get|fetch|display|provide)?\s*(?:me\s+)?(?:a\s+|an\s+)?(?:picture|photo|image|pic|img)\s+(?:of\s+)?(.+)/i);
+  const imgQuery = (imageMatch && !cleanPrompt.toLowerCase().includes('generate') && !cleanPrompt.toLowerCase().includes('draw'))
+    ? imageMatch[1].trim().replace(/[?.!]+$/, '')
+    : '';
+  const shouldCompactBrief = Boolean(isConversational && !isMedicalMode);
+
+  const [liveWeather, imgResults, resolvedSelfContext, docPayload, inlineImages] = await Promise.all([
+    fetchLiveWeatherTelemetry(cleanPrompt).catch(() => null),
+    imgQuery.length >= 2
+      ? import('./imageSearch.js').then(m => m.searchWebImages(imgQuery, 5)).catch(() => null)
+      : Promise.resolve(null),
+    context.selfContext
+      ? Promise.resolve(context.selfContext)
+      : ((context.guild || context.guildId || context.client)
+          ? buildAthenaSelfAwarenessBrief({
+              guild: context.guild || null,
+              member: context.member || null,
+              user: context.user || null,
+              channel: context.channel || null,
+              client: context.client || context.guild?.client || null,
+              prompt: cleanPrompt,
+              history: historyList,
+              replyText: context.replyText || '',
+              compact: shouldCompactBrief
+            }).catch(() => '')
+          : Promise.resolve('')),
+    rawDocuments.length > 0 ? fetchInlineDocuments(rawDocuments) : Promise.resolve({ pdfs: [], texts: [] }),
+    rawImages.length > 0 ? fetchInlineImages(rawImages) : Promise.resolve([])
+  ]);
+
   let activePrompt = cleanPrompt;
-  const liveWeather = await fetchLiveWeatherTelemetry(cleanPrompt);
   if (liveWeather) {
     activePrompt += `\n\n[Live Meteorological Sensor Telemetry (Current Verified Ground Truth)]: Location: ${liveWeather.location} | Temperature: ${liveWeather.tempC}°C (${liveWeather.tempF}°F) | Feels Like: ${liveWeather.feelsLikeC}°C | Condition: ${liveWeather.condition} | Humidity: ${liveWeather.humidity}% | Wind: ${liveWeather.windSpeedKmph} km/h ${liveWeather.windDir} | Visibility: ${liveWeather.visibilityKm} km. Answer naturally using this live telemetry.`;
   }
 
-  // Live Picture / Image Request Resolver
-  const imageMatch = cleanPrompt.match(/(?:show|give|send|find|get|fetch|display|provide)?\s*(?:me\s+)?(?:a\s+|an\s+)?(?:picture|photo|image|pic|img)\s+(?:of\s+)?(.+)/i);
   let liveImageUrl = null;
-  if (imageMatch && !cleanPrompt.toLowerCase().includes('generate') && !cleanPrompt.toLowerCase().includes('draw')) {
-    const imgQuery = imageMatch[1].trim().replace(/[?.!]+$/, '');
-    if (imgQuery.length >= 2) {
-      try {
-        const { searchWebImages } = await import('./imageSearch.js');
-        const imgResults = await searchWebImages(imgQuery, 5);
-        if (imgResults && imgResults.length > 0) {
-          liveImageUrl = imgResults[0].image;
-          activePrompt += `\n\n[Live Web Picture Retrieved]: Query: "${imgQuery}" | Title: "${imgResults[0].title}" | URL: ${liveImageUrl}. Confirm you found the image and describe it briefly.`;
-        }
-      } catch (err) {}
-    }
+  if (imgResults && imgResults.length > 0) {
+    liveImageUrl = imgResults[0].image;
+    activePrompt += `\n\n[Live Web Picture Retrieved]: Query: "${imgQuery}" | Title: "${imgResults[0].title}" | URL: ${liveImageUrl}. Confirm you found the image and describe it briefly.`;
   }
 
-  // Normalize multi-turn history
-  const historyList = Array.isArray(context.history) ? context.history.slice(-14) : [];
-
-  // Build live self-awareness snapshot + server entity/command lookups whenever guild/member/client are passed
-  let selfContext = context.selfContext || '';
-  if (!selfContext && (context.guild || context.guildId || context.client)) {
-    try {
-      selfContext = await buildAthenaSelfAwarenessBrief({
-        guild: context.guild || null,
-        member: context.member || null,
-        user: context.user || null,
-        channel: context.channel || null,
-        client: context.client || context.guild?.client || null,
-        prompt: cleanPrompt,
-        history: historyList,
-        replyText: context.replyText || ''
-      });
-    } catch { /* fallback safely */ }
-  }
-
+  const selfContext = resolvedSelfContext || '';
   const languageHint = context.languageHint || detectConversationLanguageHint(cleanPrompt, historyList);
   const medicalDirective = isMedicalMode
     ? buildMedicalClinicalDirective({
@@ -846,8 +872,6 @@ export async function generateAIResponse(prompt, context = {}) {
   const speakerLabel = context.speakerName || context.userTag || 'User';
   const replyPrefix = context.replyText ? `[Replying to: "${String(context.replyText).slice(0, 400)}"] ` : '';
 
-  // Fetch attached / replied documents (PDF inlineData for Gemini; text/csv/json decoded for all engines)
-  const docPayload = rawDocuments.length > 0 ? await fetchInlineDocuments(rawDocuments) : { pdfs: [], texts: [] };
   const docTextNotes = docPayload.texts.map(d => `\n\n[Attached File: ${d.name}]\n${d.content}`).join('');
   const currentUserTurnText = isConversational && speakerLabel
     ? `[${speakerLabel}]: ${replyPrefix}${activePrompt}${docTextNotes}`
@@ -862,8 +886,6 @@ export async function generateAIResponse(prompt, context = {}) {
     { role: 'user', content: currentUserTurnText }
   ];
 
-  // Fetch attached / replied images only when images are present (0ms overhead for text-only chat)
-  const inlineImages = rawImages.length > 0 ? await fetchInlineImages(rawImages) : [];
   const openAiVisionMessages = inlineImages.length > 0
     ? [
         ...openAiMessages.slice(0, -1),
@@ -911,12 +933,14 @@ export async function generateAIResponse(prompt, context = {}) {
   }
 
   const hasPdfAttachments = docPayload.pdfs.length > 0;
-  const hasExplicitDiscordToolCue = /\b(?:vcdrag|channel|role|vc|homevc|shield|antinuke|ban|kick|mute|timeout|purge|serverlogs|automod|prefix)\b/i.test(cleanPrompt);
-  const activeTools = (Array.isArray(context.tools) && context.tools.length > 0 && (!isMedicalMode || hasExplicitDiscordToolCue))
+  const wantsActionTools = needsDiscordActionTools(cleanPrompt, context.replyText || '', historyList);
+  const isComplexReasoning = COMPLEX_REASONING_RE.test(cleanPrompt);
+  const activeTools = (Array.isArray(context.tools) && context.tools.length > 0 && (isConversational ? wantsActionTools : (!isMedicalMode || wantsActionTools)))
     ? context.tools
     : undefined;
+  const isFastCasualTurn = Boolean(isConversational && !isMedicalMode && !hasPdfAttachments && !activeTools?.length && !isComplexReasoning && inlineImages.length === 0);
   const effectiveTemperature = isMedicalMode ? 0.3 : (isConversational ? 0.55 : 0.65);
-  const effectiveMaxTokens = isMedicalMode ? (isConversational ? 1800 : 2800) : (isConversational ? 1000 : 2500);
+  const effectiveMaxTokens = isMedicalMode ? (isConversational ? 1800 : 2800) : (isFastCasualTurn ? 650 : (isConversational ? 1000 : 2500));
 
   // Tier 1: ChatGPT / OpenAI Primary Engine (active whenever OPENAI_API_KEY is configured and no raw PDF requires Gemini inlineData)
   const openaiKey = process.env.OPENAI_API_KEY?.trim();
@@ -968,7 +992,7 @@ export async function generateAIResponse(prompt, context = {}) {
             onToolCall: context.onToolCall,
             temperature: effectiveTemperature,
             maxTokens: effectiveMaxTokens,
-            timeoutMs: (hasPdfAttachments || isMedicalMode || Boolean(activeTools?.length)) ? 18000 : 14000
+            timeoutMs: (hasPdfAttachments || isMedicalMode || Boolean(activeTools?.length)) ? 16000 : (isFastCasualTurn ? 7000 : 11000)
           });
           if (res.ok && (res.text || res.alreadyReplied)) {
             openaiModelCooldowns.delete(oModel);
@@ -1110,8 +1134,8 @@ export async function generateAIResponse(prompt, context = {}) {
             generationConfig: {
               temperature: isMedicalMode ? 0.3 : (isConversational ? 0.38 : 0.65),
               topP: 0.9,
-              maxOutputTokens: isMedicalMode ? (isConversational ? 1800 : 3072) : (isConversational ? 1000 : 3072),
-              ...(supportsThinkingBudget ? { thinkingConfig: { thinkingBudget: isMedicalMode ? 256 : (isConversational ? 128 : 512) } } : {})
+              maxOutputTokens: isMedicalMode ? (isConversational ? 1800 : 3072) : (isFastCasualTurn ? 650 : (isConversational ? 1000 : 3072)),
+              ...(supportsThinkingBudget ? { thinkingConfig: { thinkingBudget: isMedicalMode ? 256 : (isFastCasualTurn ? 0 : (isConversational ? 128 : 512)) } } : {})
             },
             safetySettings: [
               { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
@@ -1122,28 +1146,37 @@ export async function generateAIResponse(prompt, context = {}) {
           };
 
           const controller = new AbortController();
-          const reqTimeout = mIdx === 0 ? ((hasPdfAttachments || isMedicalMode || hasTools) ? 15000 : 8000) : 7000;
+          const reqTimeout = mIdx === 0
+            ? ((hasPdfAttachments || isMedicalMode || hasTools) ? 14000 : (isFastCasualTurn ? 5500 : 8000))
+            : (isFastCasualTurn ? 4500 : 6500);
           const timeoutId = setTimeout(() => controller.abort(), reqTimeout);
 
-          let res = await fetch(geminiUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-            signal: controller.signal
-          });
-          clearTimeout(timeoutId);
+          let res;
+          try {
+            res = await fetch(geminiUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+              signal: controller.signal
+            });
+          } finally {
+            clearTimeout(timeoutId);
+          }
 
           if (res.status === 400 && payload.generationConfig.thinkingConfig) {
             delete payload.generationConfig.thinkingConfig;
             const retryController = new AbortController();
             const retryTimeoutId = setTimeout(() => retryController.abort(), reqTimeout);
-            res = await fetch(geminiUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload),
-              signal: retryController.signal
-            });
-            clearTimeout(retryTimeoutId);
+            try {
+              res = await fetch(geminiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+                signal: retryController.signal
+              });
+            } finally {
+              clearTimeout(retryTimeoutId);
+            }
           }
 
           if (!res.ok) {

@@ -23,6 +23,14 @@ import { buildAutoReplyPreview } from '../commands/trigger.js';
 import { handleCountingMessage } from '../utils/countingEngine.js';
 import { scanForPhishing } from '../utils/phishingShield.js';
 import { scanToxicityAndSentiment } from '../utils/ai.js';
+import {
+  hasPendingEnukeChallenge,
+  handlePendingEnukeReply,
+  isEnukeInvocation,
+  initiateEnukeChallenge
+} from '../utils/aiActionExecutor.js';
+import { hasActiveRrSetup } from '../commands/rr.js';
+import { respondConversationalMessage } from '../commands/ask.js';
 import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI, UPTIME_EMOJI, NAV_EMOJI_IDS } from '../utils/emojis.js';
 import { recordCommandExecution } from '../utils/liveOpsMonitor.js';
 import { scheduleStickyRepost } from '../utils/stickyEngine.js';
@@ -2033,12 +2041,6 @@ export default {
     const isBoundAiChannel = Boolean(dbConfig.aiModeEnabled && db.isAiChannel?.(message.guild.id, message.channel.id));
     if (isBoundAiChannel && !message.author.bot && !message.webhookId) {
       const rawMsgTrimmed = message.content.trim();
-      const {
-        hasPendingEnukeChallenge,
-        handlePendingEnukeReply,
-        isEnukeInvocation,
-        initiateEnukeChallenge
-      } = await import('../utils/aiActionExecutor.js');
 
       if (hasPendingEnukeChallenge(message.channel.id, message.author.id)) {
         const handled = await handlePendingEnukeReply(message);
@@ -2057,7 +2059,6 @@ export default {
 
       const hasExplicitServerPrefix = rawMsgTrimmed.startsWith(prefix);
       const botOwnerEzalActive = isBotOwnerSync(message.author.id) && activeEzalSessions.has(message.author.id);
-      const { hasActiveRrSetup } = await import('../commands/rr.js');
       const isRrWizardActive = hasActiveRrSetup(message.channel.id, message.author.id);
 
       const hasAttachedMediaOrDoc = Boolean(
@@ -2078,8 +2079,7 @@ export default {
         const mentionStripRe = new RegExp(`^<@!?${message.client.user.id}>\\s*`);
         const strippedPrompt = rawMsgTrimmed.replace(mentionStripRe, '').trim() ||
           (hasAttachedMediaOrDoc ? 'Analyze this attached file or image clearly and help me with it.' : 'Hey Athena!');
-        import('../commands/ask.js')
-          .then(({ respondConversationalMessage }) => respondConversationalMessage(message, strippedPrompt))
+        Promise.resolve(respondConversationalMessage(message, strippedPrompt))
           .catch((err) => console.error('[AI Bound Channel Error]', err?.message || err));
         return;
       }
