@@ -1111,13 +1111,23 @@ export const commands = [
                     `> -# **__Usage Syntax:__**\n` +
                     `> ${BULLET_EMOJI} \`${prefix}ticketpanel\` - Open the interactive panel manager.`;
               } else if (targetCmd.name === "announce" || targetCmd.name === "aiannounce") {
-                  descContent = `Interactive announcement studio to craft, format, preview, and dispatch server broadcasts.\n\n` +
-                    `> -# **__Features & Media Support:__**\n` +
-                    `> ${BULLET_EMOJI} **Universal Pinterest Support:** Announcement banners and images support direct Pinterest links (\`pin.it\` & \`pinterest.com\`) with automatic master extraction.\n` +
-                    `> ${BULLET_EMOJI} **AI Polish & Formatting:** Converts rough notes into beautifully formatted broadcasts with custom emojis.\n` +
-                    `> ${BULLET_EMOJI} **Live Ephemeral Preview:** Preview your broadcast before sending it to the target channel.\n\n` +
-                    `> -# **__Usage Syntax:__**\n` +
-                    `> ${BULLET_EMOJI} \`${prefix}${targetCmd.name} [prompt] [#channel]\` - Launch announcement builder.`;
+                  descContent = targetCmd.name === "announce"
+                    ? `Interactive announcement builder to craft, preview, publish, and **live-edit published announcements anytime**.\n\n` +
+                      `> -# **__Features & Live Editing:__**\n` +
+                      `> ${BULLET_EMOJI} **Edit Published Anytime:** Click **Edit Published** on the published card (persists across restarts), pick from recent announcements inside \`${prefix}announce\`, or run \`${prefix}announce edit <messageLink | messageId | #channel messageId>\` (works on older Athena announcements too!).\n` +
+                      `> ${BULLET_EMOJI} **Universal Pinterest Support:** Banners and thumbnails support direct Pinterest links (\`pin.it\` & \`pinterest.com\`) with automatic master extraction.\n` +
+                      `> ${BULLET_EMOJI} **Live Ephemeral Preview:** Test-render before publishing or saving edits in place.\n\n` +
+                      `> -# **__Usage Syntax:__**\n` +
+                      `> ${BULLET_EMOJI} \`${prefix}announce\` / \`/announce\` - Launch interactive builder & published picker.\n` +
+                      `> ${BULLET_EMOJI} \`${prefix}announce edit <messageLink | messageId | #channel messageId>\` / \`/announce edit:<target>\` - Live-edit any published announcement.\n` +
+                      `> ${BULLET_EMOJI} **Permissions:** \`Manage Messages\` or Extra Owner+.`
+                    : `Interactive AI announcement studio to craft, format, preview, and dispatch server broadcasts.\n\n` +
+                      `> -# **__Features & Media Support:__**\n` +
+                      `> ${BULLET_EMOJI} **Universal Pinterest Support:** Announcement banners and images support direct Pinterest links (\`pin.it\` & \`pinterest.com\`) with automatic master extraction.\n` +
+                      `> ${BULLET_EMOJI} **AI Polish & Formatting:** Converts rough notes into beautifully formatted broadcasts with custom emojis.\n` +
+                      `> ${BULLET_EMOJI} **Live Ephemeral Preview:** Preview your broadcast before sending it to the target channel.\n\n` +
+                      `> -# **__Usage Syntax:__**\n` +
+                      `> ${BULLET_EMOJI} \`${prefix}aiannounce [prompt] [#channel]\` - Launch AI announcement studio.`;
               } else if (targetCmd.name === "learn" || targetCmd.name === "lambda") {
                   descContent = `Autonomous Self-Learning, Lambda AI Threat Autopsy & Defense Flaw Diagnostics engine.\n\n` +
                     `> -# <a:uptime:1552608831060844575> **__Zero Security Disruption Guarantee:__**\n` +
@@ -2084,13 +2094,23 @@ export const commands = [
             `> -# **__Usage Syntax:__**\n` +
             `> ${BULLET_EMOJI} \`${prefix}ticketpanel\` - Open the interactive panel manager.`;
         } else if (targetCmd.name === "announce" || targetCmd.name === "aiannounce") {
-          descContent = `Interactive announcement studio to craft, format, preview, and dispatch server broadcasts.\n\n` +
-            `> -# **__Features & Media Support:__**\n` +
-            `> ${BULLET_EMOJI} **Universal Pinterest Support:** Announcement banners and images support direct Pinterest links (\`pin.it\` & \`pinterest.com\`) with automatic master extraction.\n` +
-            `> ${BULLET_EMOJI} **AI Polish & Formatting:** Converts rough notes into beautifully formatted broadcasts with custom emojis.\n` +
-            `> ${BULLET_EMOJI} **Live Ephemeral Preview:** Preview your broadcast before sending it to the target channel.\n\n` +
-            `> -# **__Usage Syntax:__**\n` +
-            `> ${BULLET_EMOJI} \`${prefix}${targetCmd.name} [prompt] [#channel]\` - Launch announcement builder.`;
+          descContent = targetCmd.name === "announce"
+            ? `Interactive announcement builder to craft, preview, publish, and **live-edit published announcements anytime**.\n\n` +
+              `> -# **__Features & Live Editing:__**\n` +
+              `> ${BULLET_EMOJI} **Edit Published Anytime:** Click **Edit Published** on the published card (persists across restarts), pick from recent announcements inside \`${prefix}announce\`, or run \`${prefix}announce edit <messageLink | messageId | #channel messageId>\` (works on older Athena announcements too!).\n` +
+              `> ${BULLET_EMOJI} **Universal Pinterest Support:** Banners and thumbnails support direct Pinterest links (\`pin.it\` & \`pinterest.com\`) with automatic master extraction.\n` +
+              `> ${BULLET_EMOJI} **Live Ephemeral Preview:** Test-render before publishing or saving edits in place.\n\n` +
+              `> -# **__Usage Syntax:__**\n` +
+              `> ${BULLET_EMOJI} \`${prefix}announce\` / \`/announce\` - Launch interactive builder & published picker.\n` +
+              `> ${BULLET_EMOJI} \`${prefix}announce edit <messageLink | messageId | #channel messageId>\` / \`/announce edit:<target>\` - Live-edit any published announcement.\n` +
+              `> ${BULLET_EMOJI} **Permissions:** \`Manage Messages\` or Extra Owner+.`
+            : `Interactive AI announcement studio to craft, format, preview, and dispatch server broadcasts.\n\n` +
+              `> -# **__Features & Media Support:__**\n` +
+              `> ${BULLET_EMOJI} **Universal Pinterest Support:** Announcement banners and images support direct Pinterest links (\`pin.it\` & \`pinterest.com\`) with automatic master extraction.\n` +
+              `> ${BULLET_EMOJI} **AI Polish & Formatting:** Converts rough notes into beautifully formatted broadcasts with custom emojis.\n` +
+              `> ${BULLET_EMOJI} **Live Ephemeral Preview:** Preview your broadcast before sending it to the target channel.\n\n` +
+              `> -# **__Usage Syntax:__**\n` +
+              `> ${BULLET_EMOJI} \`${prefix}aiannounce [prompt] [#channel]\` - Launch AI announcement studio.`;
         } else if (targetCmd.name === "learn" || targetCmd.name === "lambda") {
           descContent = `Autonomous Self-Learning, Lambda AI Threat Autopsy & Defense Flaw Diagnostics engine.\n\n` +
             `> -# <a:uptime:1552608831060844575> **__Zero Security Disruption Guarantee:__**\n` +
@@ -3512,7 +3532,8 @@ export const helpModules = [
     "`!createthread / !ct <name>` - Create public/private thread `[Extra Owner]`",
     "`!archivethread / !ta / !deletethread / !td` - Archive or delete thread `[Extra Owner]`",
     "`!say <message>` - Send raw text message via bot `[Extra Owner]`",
-    "`!announce` - Interactive announcement builder `[Extra Owner]`",
+    "`!announce` / `/announce` - Interactive announcement builder with **Edit Published** picker `[Manage Messages]`",
+    "`!announce edit <messageLink|messageId|#channel id>` / `/announce edit` - Live-edit any published announcement anytime `[Manage Messages]`",
     "`!aiannounce [prompt] [#channel]` - AI Announcement Studio with live preview `[Extra Owner]`",
     "`!fck @user <reason>` - Direct official warning DM `[Server Owner]`"
   ] },
@@ -3670,8 +3691,8 @@ export const helpModules = [
   ] },
 
   { id: 'welcome', category: 'COMMUNITY & ENGAGEMENT', shortLabel: 'Welcome', label: 'Welcome & Leave', emoji: 'welcome', commands: [
-    "`!welcome` - Open interactive Welcome Message Builder (supports direct Pinterest links & MP4s) `[Extra Owner]`",
-    "`!leave` - Open interactive Leave Message Builder (supports direct Pinterest links & MP4s) `[Extra Owner]`",
+    "`!welcome` - Open interactive Welcome Manager (Image, Thumb, Author/Footer Icons, Pinterest & MP4→GIF) `[Extra Owner]`",
+    "`!leave` - Open interactive Leave Manager (Image, Thumb, Author/Footer Icons, Pinterest & MP4→GIF) `[Extra Owner]`",
     "`!autorole / !autorole-config` - Open **AutoRole & Vanity Engine** (Human/Bot join roles & vanity status rewards) `[Extra Owner]`",
     "`!autoreact` - Open **Auto-React Engine** (Add up to 5 automatic reaction emojis per channel) `[Extra Owner]`",
     "`!verify setup <@role> [button|captcha|math]` - Deploy verification gate with Graphic CAPTCHA or Math challenges `[Extra Owner]`",

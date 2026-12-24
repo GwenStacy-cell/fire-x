@@ -16,6 +16,19 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '25 December 2026',
+    version: 'v4.1.59',
+    author: 'Dev Prince',
+    headline: 'Updated Help, Explainer & AI Guide for Editable Announcements & Welcome/Leave Icons',
+    summary: 'Synced !help, /help, !explain announce/welcome, and Athena AI guide knowledge with the v4.1.58 editable published announcements workflow and upgraded Welcome/Leave Author/Footer Icon controls.',
+    whatsNew: [],
+    improvements: [
+      '**Help Menu & Detail Cards (`src/commands/utility.js`)**: Split `!announce` and `!aiannounce` help detail cards, added `!announce edit <messageLink|messageId|#channel id>` / `/announce edit` (`Manage Messages`) and **Edit Published** picker info, and updated `!welcome` / `!leave` entries to highlight Image, Thumb, Author/Footer Icons, and MP4→GIF conversion.',
+      '**Explainer & AI Guide Sync (`src/utils/explainerRegistry.js`, `src/utils/botGuideKnowledge.js`)**: Added `!explain announce`, updated `!explain welcome` with icon rendering/placeholder/clearing behavior, and added live-editing guidance for Athena AI.'
+    ],
+    fixes: []
+  },
+  {
+    date: '25 December 2026',
     version: 'v4.1.58',
     author: 'Dev Prince',
     headline: 'Welcome/Leave Author & Footer Icon Fixes + Editable Published Announcements',

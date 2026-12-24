@@ -1884,6 +1884,21 @@ export const DETAILED_COMMANDS = {
     example: '!voiceanalytics'
   },
 
+  announce: {
+    name: 'announce',
+    aliases: ['announc', 'announcement'],
+    category: 'Server Administration',
+    clearance: 'Manage Messages / Extra Owner+',
+    syntax: '!announce [edit <messageLink | messageId | #channel messageId>] / /announce [edit]',
+    purpose: 'Interactive Components V2 announcement builder with persistent published history and anytime live editing.',
+    architecture:
+`• **Persistent Published Registry:** Saves the latest 50 published announcements per guild in \`db.cache.announcements\`, keeping an active **Edit Published** button + **Jump to Message** link on post-publish cards across restarts.
+• **3 Live Edit Entrypoints:** Click **Edit Published** on the original card, select from the recent-announcements dropdown inside \`!announce\`, or run \`!announce edit <messageLink | messageId | #channel messageId>\` (also parses older bot-authored CV2 announcements published before tracking).
+• **Permission Guard:** Requires \`Manage Messages\`, \`Administrator\`, or Extra Owner+ on all \`ann_\` buttons, modals, and select menus.
+• **Media Pipeline:** Supports direct URLs, Pinterest links (\`pin.it\` / \`pinterest.com\`), and clearing via blank/\`none\`.`,
+    example: '!announce edit https://discord.com/channels/123456789012345678/234567890123456789/345678901234567890'
+  },
+
   studio: {
     name: 'studio',
     aliases: ['embedstudio', 'containerstudio'],
@@ -2645,7 +2660,8 @@ export const DETAILED_COMMANDS = {
   - Timestamps: \`{created}\`, \`{joined}\`
   - Server metadata: \`{server}\`, \`{serverid}\`, \`{server.icon}\`, \`{owner}\`, \`{boosts}\`, \`{tier}\`, \`{roles}\`, \`{channels}\`
 • **Resilient Delivery:** Automatically falls back to Discord REST fetch(channelId) if channel is not cached.
-• **Universal Media & Direct Pinterest Support:** Accepts direct image URLs, animated GIFs, and direct Pinterest links (\`pin.it\` or \`pinterest.com/pin/...\`) for Large Image, Thumbnail, Author Icon, and Footer Icon. Automatically upgrades Pinterest links to uncompressed master quality and converts MP4 video links into animated looping Discord GIFs.`,
+• **Universal Media & Direct Pinterest Support:** Accepts direct image URLs, animated GIFs, dynamic placeholders (\`{avatar}\`, \`{server.icon}\`), and direct Pinterest links (\`pin.it\` or \`pinterest.com/pin/...\`) for Large Image, Thumbnail, Author Icon, and Footer Icon. Explicit Author/Footer Icons always render (even with blank text or \`avatarPos\` set), panel displays icon status, modals defer before media resolution, auto-replace stale cached files, warn on invalid/unreachable URLs, and accept \`none\`/\`off\`/\`clear\` to remove.
+• **Clean Embed Text:** Automatically strips markdown links and raw \`<@id>\` mentions inside Author and Footer text so \`user_link\`/\`nick_link\` formats stay clean.`,
     example: '!welcome'
   },
 
