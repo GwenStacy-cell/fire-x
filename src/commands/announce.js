@@ -183,7 +183,11 @@ export function buildAnnouncementRows(draft = null, guildId = null) {
         new ButtonBuilder()
           .setCustomId('ann_list_published')
           .setLabel('Edit Published')
-          .setStyle(ButtonStyle.Secondary)
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('ann_load_target')
+          .setLabel('Load by ID / Link')
+          .setStyle(ButtonStyle.Primary)
       )
     );
   }
@@ -231,7 +235,7 @@ export function buildPreviewEmbed(draft, guild = null) {
   } else {
     embed.setDescription(
       'Click the buttons below to edit this announcement. You can seamlessly add links, images, Pinterest URLs, and multiple lines of text!\n\n' +
-      '-# **Edit Anytime:** After publishing, click **Edit Published** on the card, open the recent picker below, or run `!announce edit <messageLink | messageId>` (works on older Athena announcements too!).'
+      '-# **Edit Anytime:** Click **Load by ID / Link** to enter any message ID or link from **any channel**, pick from **Edit Published**, or run `!announce edit <messageLink | messageId>` (works on older Athena announcements too!).'
     );
   }
 
@@ -366,19 +370,75 @@ async function resolveLiveAnnouncementDraft(guild, target, authorId, fallbackCha
   }
 
   const saved = db.getPublishedAnnouncement?.(guild.id, target.messageId) || null;
-  const resolvedChannelId = target.channelId || saved?.channelId || fallbackChannel?.id || null;
-  if (!resolvedChannelId) {
-    return { ok: false, error: 'Could not determine which channel holds that announcement. Paste the full Discord message link or use `!announce edit #channel <messageId>`.' };
+  const explicitChannelId = target.channelId && target.channelId !== fallbackChannel?.id ? target.channelId : null;
+  const primaryChannelId = explicitChannelId || saved?.channelId || target.channelId || fallbackChannel?.id || null;
+  let targetChannel = null;
+  let targetMsg = null;
+
+  // 1. Direct lookup (explicit link/#channel, DB saved channel, or current channel)
+  if (primaryChannelId) {
+    const ch = guild.channels.cache.get(primaryChannelId) || await guild.channels.fetch(primaryChannelId).catch(() => null);
+    if (ch?.isTextBased?.()) {
+      const msg = await ch.messages?.fetch?.(target.messageId).catch(() => null);
+      if (msg) {
+        targetChannel = ch;
+        targetMsg = msg;
+      } else if (explicitChannelId) {
+        return { ok: false, error: `Message \`${target.messageId}\` was not found in ${formatChannelLink(ch, guild)}.` };
+      }
+    } else if (explicitChannelId) {
+      return { ok: false, error: 'Target announcement channel was not found or is not a text channel.' };
+    }
   }
 
-  const targetChannel = guild.channels.cache.get(resolvedChannelId) || await guild.channels.fetch(resolvedChannelId).catch(() => null);
-  if (!targetChannel?.isTextBased?.()) {
-    return { ok: false, error: 'Target announcement channel was not found or is not a text channel.' };
+  // 2. Cross-channel scan when a bare message ID wasn't in DB or current channel (bounded, announcement-like channels first)
+  if (!targetMsg && !explicitChannelId) {
+    const me = guild.members?.me || null;
+    const candidates = Array.from(guild.channels.cache.values())
+      .filter(ch => {
+        if (!ch || ch.id === primaryChannelId) return false;
+        if (typeof ch.isTextBased !== 'function' || !ch.isTextBased()) return false;
+        if (!ch.messages?.fetch) return false;
+        if (me?.permissionsIn) {
+          const perms = me.permissionsIn(ch);
+          if (perms && (!perms.has(PermissionFlagsBits.ViewChannel) || !perms.has(PermissionFlagsBits.ReadMessageHistory))) {
+            return false;
+          }
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const score = (c) => {
+          const n = String(c.name || '').toLowerCase();
+          if (c.type === 5) return 0; // GuildAnnouncement
+          if (/announc|news|update|notice|event|info/.test(n)) return 1;
+          return 2;
+        };
+        return score(a) - score(b);
+      })
+      .slice(0, 40);
+
+    for (let i = 0; i < candidates.length && !targetMsg; i += 6) {
+      const batch = candidates.slice(i, i + 6);
+      const hits = await Promise.all(
+        batch.map(async (ch) => {
+          const m = await ch.messages.fetch(target.messageId).catch(() => null);
+          return m ? { ch, m } : null;
+        })
+      );
+      const found = hits.find(Boolean);
+      if (found) {
+        targetChannel = found.ch;
+        targetMsg = found.m;
+      }
+    }
   }
 
-  const targetMsg = await targetChannel.messages.fetch(target.messageId).catch(() => null);
-  if (!targetMsg) {
-    return { ok: false, error: `Message \`${target.messageId}\` was not found in ${formatChannelLink(targetChannel, guild)}.` };
+  if (!targetMsg || !targetChannel) {
+    return {
+      ok: false,
+      error: `Message \`${target.messageId}\` could not be found in this server. Paste the full Discord **message link** or \`#channel ${target.messageId}\` instead.`
+    };
   }
   if (guild.client?.user?.id && targetMsg.author?.id !== guild.client.user.id) {
     return { ok: false, error: 'Athena can only edit announcements published by Athena itself.' };
@@ -543,13 +603,49 @@ export async function handleAnnouncementInteractions(interaction) {
   if (interaction.isButton()) {
     const customId = interaction.customId;
 
+    if (customId === 'ann_load_target') {
+      const modal = new ModalBuilder()
+        .setCustomId('ann_modal_load_target')
+        .setTitle('Edit Announcement by ID / Link');
+
+      const targetInput = new TextInputBuilder()
+        .setCustomId('ann_target')
+        .setLabel('Message Link, #channel ID, or Message ID')
+        .setPlaceholder('https://discord.com/channels/... or bare message ID')
+        .setStyle(TextInputStyle.Short)
+        .setRequired(true);
+
+      modal.addComponents(new ActionRowBuilder().addComponents(targetInput));
+      try {
+        return await interaction.showModal(modal);
+      } catch (err) {
+        console.error('[Announce] showModal ann_modal_load_target error:', err);
+        if (!interaction.replied && !interaction.deferred) {
+          return await interaction.reply({
+            ...cv2.asEphemeral(cv2.danger(`Error | ${WRONG_EMOJI}`, `Failed to open loader modal: ${err.message}`)),
+            flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
+          }).catch(() => null);
+        }
+        return;
+      }
+    }
+
     if (customId === 'ann_list_published') {
       const records = db.getPublishedAnnouncements?.(interaction.guild.id, 25) || [];
+      const loadBtnRow = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('ann_load_target')
+          .setLabel('Load by ID / Link')
+          .setStyle(ButtonStyle.Primary)
+      );
       if (records.length === 0) {
-        return await interaction.reply({
-          ...cv2.asEphemeral(cv2.warn(`No Saved Announcements | ${WARN_EMOJI}`, `No published announcements tracked yet. You can still edit any older Athena announcement with \`!announce edit <messageLink>\`.`)),
-          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
-        });
+        const emptyCard = cv2.warn(
+          `No Saved Announcements | ${WARN_EMOJI}`,
+          `No published announcements tracked yet.\n> ${BULLET_EMOJI} Click **Load by ID / Link** below to paste a message link or ID from any channel (works on older Athena announcements too!).`
+        );
+        if (emptyCard.components?.[0]?.type === 17) emptyCard.components[0].components.push(loadBtnRow.toJSON());
+        else emptyCard.components.push(loadBtnRow);
+        return await interaction.reply({ ...cv2.asEphemeral(emptyCard), flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
       }
       const options = records.map(r => {
         const chName = interaction.guild.channels.cache.get(r.channelId)?.name || r.channelId;
@@ -569,12 +665,12 @@ export async function handleAnnouncementInteractions(interaction) {
       );
       const infoCard = cv2.info(
         'Select Published Announcement',
-        `> ${BULLET_EMOJI} Pick any saved announcement below to open it in the live editor.\n> ${BULLET_EMOJI} Tip: You can also run \`!announce edit <messageLink>\` at any time.`
+        `> ${BULLET_EMOJI} Pick any saved announcement below, or click **Load by ID / Link** to enter any message ID/link from any channel.`
       );
       if (infoCard.components?.[0]?.type === 17) {
-        infoCard.components[0].components.push(menuRow.toJSON());
+        infoCard.components[0].components.push(menuRow.toJSON(), loadBtnRow.toJSON());
       } else {
-        infoCard.components.push(menuRow);
+        infoCard.components.push(menuRow, loadBtnRow);
       }
       return await interaction.reply({ ...cv2.asEphemeral(infoCard), flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
     }
@@ -899,6 +995,46 @@ export async function handleAnnouncementInteractions(interaction) {
 
   if (interaction.isModalSubmit()) {
     const customId = interaction.customId;
+
+    if (customId === 'ann_modal_load_target') {
+      await interaction.deferUpdate().catch(() => null);
+      const rawTarget = interaction.fields.getTextInputValue('ann_target')?.trim() || '';
+      const target = parseAnnouncementTarget(rawTarget, interaction.channel?.id);
+      if (!target) {
+        return await interaction.followUp({
+          ...cv2.asEphemeral(cv2.warn(`Invalid Target | ${WARN_EMOJI}`, `Enter a valid Discord **message link**, \`#channel <messageId>\`, or bare **message ID** (15–22 digits).`)),
+          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
+        }).catch(() => null);
+      }
+      const resolved = await resolveLiveAnnouncementDraft(interaction.guild, target, interaction.user.id, interaction.channel);
+      if (!resolved.ok) {
+        return await interaction.followUp({
+          ...cv2.asEphemeral(cv2.danger(`Cannot Load Announcement | ${WRONG_EMOJI}`, resolved.error)),
+          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral
+        }).catch(() => null);
+      }
+
+      // If opened from the main builder embed, switch it directly into Live Edit Mode;
+      // if opened from the ephemeral picker card, send a fresh Live Edit card into the channel.
+      const isBuilderEmbed = Boolean(interaction.message?.embeds?.length > 0);
+      if (isBuilderEmbed) {
+        if (interaction.message?.id) announcementDrafts.set(interaction.message.id, resolved.draft);
+        return await interaction.editReply({
+          embeds: [buildPreviewEmbed(resolved.draft, interaction.guild)],
+          components: buildAnnouncementRows(resolved.draft, interaction.guild.id)
+        });
+      }
+      const sent = await interaction.channel.send({
+        embeds: [buildPreviewEmbed(resolved.draft, interaction.guild)],
+        components: buildAnnouncementRows(resolved.draft, interaction.guild.id)
+      });
+      announcementDrafts.set(sent.id, resolved.draft);
+      return await interaction.editReply(cv2.success(
+        `Editor Opened | ${TICK_EMOJI}`,
+        `> ${BULLET_EMOJI} Loaded announcement from ${formatChannelLink(resolved.targetChannel, interaction.guild)} for live editing.`
+      )).catch(() => null);
+    }
+
     const draft = await getOrFetchDraft(interaction);
     const rows = buildAnnouncementRows(draft, interaction.guild?.id);
 

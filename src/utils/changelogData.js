@@ -16,6 +16,19 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '25 December 2026',
+    version: 'v4.1.61',
+    author: 'Dev Prince',
+    headline: 'Load Announcement by Message ID or Link From Any Channel',
+    summary: 'Added a Load by ID / Link button and modal directly inside !announce (and inside the Edit Published picker), plus bounded cross-channel message ID lookup so bare message IDs or links from any channel load cleanly into Live Edit Mode.',
+    whatsNew: [
+      '**`Load by ID / Link` Modal (`src/commands/announce.js`)**: Added `ann_load_target` button and `ann_modal_load_target` modal directly in `!announce` (and inside the `Edit Published` picker/empty card). Paste a Discord message link, `#channel <messageId>`, or bare message ID from any channel to jump straight into Live Edit Mode.',
+      '**Cross-Channel Bare Message ID Search (`src/commands/announce.js`)**: Upgraded `resolveLiveAnnouncementDraft()` to check explicit channel -> DB registry -> current channel -> readable guild text/announcement channels (announcement/news channels first, bounded to 40 channels in batches of 6).'
+    ],
+    improvements: [],
+    fixes: []
+  },
+  {
+    date: '25 December 2026',
     version: 'v4.1.60',
     author: 'Dev Prince',
     headline: 'Surface Live-Edit Feature Directly Inside !announce Builder',
