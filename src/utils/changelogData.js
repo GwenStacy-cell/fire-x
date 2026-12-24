@@ -16,6 +16,18 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '25 December 2026',
+    version: 'v4.1.62',
+    author: 'Dev Prince',
+    headline: 'Fix Welcome/Leave Author & Footer Icons Stripped by Global CV2 Converter',
+    summary: 'Root-caused why configured Welcome/Leave Author & Footer Icons never appeared: the global embed-to-CV2 interceptor in index.js discarded author.icon_url and footer.icon_url because Components V2 TextDisplay has no inline icon slot. Welcome/Leave messages with icons now dispatch natively via _skipCV2 with clean plain-text titles and preserved attachments.',
+    whatsNew: [],
+    improvements: [],
+    fixes: [
+      '**Preserve Native Embed Author & Footer Icons (`src/commands/welcome.js`)**: Added `sendWelcomeOrLeavePayload()` using `MessagePayload` + `Routes.channelMessages` with `_skipCV2: true` (matching `index.js` bypass hook) exclusively when a welcome/leave embed carries `author.icon_url` or `footer.icon_url`. Sanitizes `<@id>` mentions and `[label](url)` links in native embed titles so they display cleanly (e.g. `Welcome to the Family, Rick Harrison`), while leaving every other command 100% Components V2 borderless.'
+    ]
+  },
+  {
+    date: '25 December 2026',
     version: 'v4.1.61',
     author: 'Dev Prince',
     headline: 'Load Announcement by Message ID or Link From Any Channel',
