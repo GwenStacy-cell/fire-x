@@ -16,6 +16,20 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '24 December 2026',
+    version: 'v4.1.56',
+    author: 'Dev Prince',
+    headline: 'Classic-Real Antinuke Setup Layout & Global CV2 Code-Span Bullet Fix',
+    summary: 'Blended the clean vertical rhythm of the classic Antinuke setup checklist with all real verified checks, persisted ATH-SEC-* Security DB IDs, and honest advisories, and fixed cv2.js globally so unicode bullets are never replaced with animated emojis inside backticked code spans.',
+    whatsNew: [],
+    improvements: [
+      '**Classic-Meets-Real Setup Checklist (`src/commands/security.js`)**: Restored the crisp stacked step headings, single-line `╰›` details (no wrapping role-ID code boxes or `•` circles), `Connected` inline indicator, and `Setup Success` / `<server> is Secured by Athena Prime` closing lines while keeping all 6 real checks, persisted `ATH-SEC-*` Security DB ID, `formatChannelLink` channels, dynamic header, and 7-edit speed.'
+    ],
+    fixes: [
+      '**Global CV2 Code-Span Bullet Fix (`src/cv2.js`)**: Added `replaceBulletsOutsideCode()` across `styleLine()`, embed field conversion, and `sanitizeCV2Payload()` so `•` inside inline `` `...` `` or fenced ```` ```...``` ```` blocks is never turned into `<a:target_blink:...>`.'
+    ]
+  },
+  {
+    date: '24 December 2026',
     version: 'v4.1.55',
     author: 'Dev Prince',
     headline: 'Real Persisted Athena Security DB ID (ATH-SEC-XXXXXXXXXXXX)',

@@ -6283,7 +6283,7 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
           if (warnings.length > 0) {
             return `# ${getRandomHeadingGlyph()} Athena Prime Antinuke Online | ${warnIcon}\n> -# **${guild.name} is secured with ${warnings.length} advisory note(s).**\n`;
           }
-          return `# ${getRandomHeadingGlyph()} Athena Prime Antinuke Online | ${tickIcon}\n> -# **${guild.name} is secured by Single-Hit Killshot (${ANTINUKE_ALL_KEYS.length} modules).**\n`;
+          return `# ${getRandomHeadingGlyph()} Athena Prime Antinuke Online | ${tickIcon}\n> -# **${guild.name} is secured by Athena Prime (Single-Hit Killshot).**\n`;
         }
         if (state === 'failed') {
           return `# ${getRandomHeadingGlyph()} Athena Prime Antinuke Setup Failed | ${crossIcon}\n> -# **Setup aborted — security was not activated.**\n`;
@@ -6292,7 +6292,10 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
       };
 
       const sendPayload = async (state = 'running', footerExtra = null) => {
-        const components = [new TextDisplayBuilder().setContent(`${buildHeader(state)}\n${stepResults.join('\n')}`)];
+        const finaleLines = state === 'done'
+          ? `\n> -# **${warnings.length > 0 ? warnIcon : doneIcon} Setup ${warnings.length > 0 ? 'Complete (With Advisories)' : 'Success'}**\n> -# **${doneIcon} ${guild.name} is Secured by Athena Prime**`
+          : '';
+        const components = [new TextDisplayBuilder().setContent(`${buildHeader(state)}\n${stepResults.join('\n')}${finaleLines}`)];
 
         if (state === 'done') {
           const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(2);
@@ -6302,7 +6305,7 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
             : '';
           components.push({ type: 14, divider: true });
           components.push(new TextDisplayBuilder().setContent(
-            `-# **Athena Firewall & Unbypassable Sentinel** • Completed in \`${elapsedSec}s\`\n` +
+            `-# **Athena Firewall | Athena Unbypassable** | Completed in \`${elapsedSec}s\`\n` +
             `-# ${botLink} keeps backup sentinel roles linked beneath its highest role. If anyone revokes permissions, strips a role, or deletes a sentinel role, Athena intercepts and neutralizes the attacker via **Single-Hit Killshot**, restores the role, and re-arms automatically.` +
             advisoryBlock +
             (footerExtra ? `\n${footerExtra}` : '')
@@ -6327,9 +6330,10 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
         const stepIndex = stepResults.length;
         try {
           const res = await operation();
+          const inline = (typeof res === 'object' && res?.inline) ? ` ${res.inline}` : '';
           const detail = typeof res === 'string' ? res : (res?.detail || '');
           const icon = (typeof res === 'object' && res?.warn) ? warnIcon : doneIcon;
-          stepResults[stepIndex] = `> -# **${icon} ${stepName}**${detail ? `\n${detail}` : ''}`;
+          stepResults[stepIndex] = `> -# **${icon} ${stepName}**${inline}${detail ? `\n${detail}` : ''}`;
           if (emitAfter) await sendPayload('running');
           return res ?? true;
         } catch (err) {
@@ -6348,8 +6352,8 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
       const priorUnbId = preCfg.unbypassableRoleId || preCfg.athenaUnbypassableRoleId || null;
       let laneSnapshot = null;
 
-      // STEP 1: Real Pre-Activation Requirements & Killshot Transport Check
-      const step1 = await runStep('Pre-Activation & Killshot Transport', async () => {
+      // STEP 1: Classic Core Connection + Real Pre-Activation & Killshot Transport Check
+      const step1 = await runStep("Checking Minimum Requirements for Antinuke...", async () => {
         const me = guild.members?.me || (guild.members?.fetchMe ? await guild.members.fetchMe().catch(() => null) : null);
         if (!me) {
           throw new Error('Could not resolve Athena bot member in this server.');
@@ -6363,26 +6367,27 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
         const reqCheck = checkSecurityRequirements(guild, executor);
         laneSnapshot = getRawTlsLaneStatus ? getRawTlsLaneStatus() : null;
         const transportLine = laneSnapshot
-          ? `${laneSnapshot.totalSockets}/${laneSnapshot.poolCapacity} Raw TLS • ${laneSnapshot.h2Sessions}/${laneSnapshot.h2Capacity} HTTP/2 (${laneSnapshot.initialized ? 'Warm' : 'Standby'})`
-          : '16 Raw TLS + 8 HTTP/2 (Standby)';
+          ? `${laneSnapshot.totalSockets}/${laneSnapshot.poolCapacity} Raw TLS | ${laneSnapshot.h2Sessions}/${laneSnapshot.h2Capacity} HTTP/2 (${laneSnapshot.initialized ? 'Warm' : 'Standby'})`
+          : '16 Raw TLS | 8 HTTP/2 (Standby)';
 
         const lines = [];
         if (isBotOwner) {
-          lines.push(`> -# ${indent} Clearance: Bot Owner (member/hierarchy gates bypassed)`);
+          lines.push(`> -# ${indent} Bot Owner Clearance: All Requirements Bypassed`);
         } else {
           if (!reqCheck.canEnable) {
             throw new Error(reqCheck.reasons?.[0]?.replace(/[*•`]/g, '').trim() || 'Pre-activation requirements not met.');
           }
-          lines.push(`> -# ${indent} Server Verified: \`${guild.memberCount || 0}\` members • Bot Pos \`${reqCheck.botPos}/${reqCheck.maxPos}\` • Admin: \`${hasAdmin ? 'Yes' : 'No'}\``);
+          lines.push(`> -# ${indent} Member Count: \`${guild.memberCount || 0}\` / 200 (Verified)`);
+          lines.push(`> -# ${indent} Role Hierarchy: Pos \`${reqCheck.botPos}/${reqCheck.maxPos}\` | Admin: \`${hasAdmin ? 'Yes' : 'No'}\``);
         }
         lines.push(`> -# ${indent} Strike Lanes: \`${transportLine}\``);
-        return { detail: lines.join('\n') };
+        return { inline: 'Connected', detail: lines.join('\n') };
       });
       if (!step1) return false;
 
-      // STEP 2: Real Persistence Sentinel Roles (DB-ID first + verified bot assignment)
+      // STEP 2: Classic Sentinel Role Check + Real Verified Bot Assignment (DB-ID first)
       let verifiedRoles = null;
-      const step2 = await runStep('Sentinel Persistence Roles', async () => {
+      const step2 = await runStep("Checking Athena Firewall & Unbypassable Roles...", async () => {
         const preFw = priorFwId
           ? (guild.roles.cache.get(priorFwId) || await guild.roles.fetch(priorFwId).catch(() => null))
           : null;
@@ -6419,25 +6424,23 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
           missingBind.push('Bot member unavailable');
         }
 
-        const roleStatusParts = [
-          fwRole ? `Firewall \`${fwRole.id}\`` : 'Firewall `missing`',
-          unbRole ? `Unbypassable \`${unbRole.id}\`` : 'Unbypassable `missing`'
-        ];
         if (missingBind.length > 0) {
           warnings.push(`Sentinel role(s) not worn by bot: ${missingBind.join(', ')}`);
           return {
             warn: true,
-            detail: `> -# ${indent} ${roleStatusParts.join(' • ')}\n> -# ${indent} Warning: Could not assign ${missingBind.join(', ')} (check role position)`
+            detail: `> -# ${indent} Warning: Could not assign ${missingBind.join(', ')} (check role position)`
           };
         }
         return {
-          detail: `> -# ${indent} ${hadBothById ? 'Verified existing roles by DB ID' : 'Created & bound sentinel roles'}: ${roleStatusParts.join(' • ')}`
+          detail: hadBothById
+            ? `> -# ${indent} Verified existing roles by DB ID & linked to bot`
+            : `> -# ${indent} Created & bound sentinel roles`
         };
       });
       if (!step2) return false;
 
-      // STEP 3: Single Atomic DB Commit + Readback Verification (preserves botOwnerBypass & persists real Security DB ID!)
-      const step3 = await runStep(`Arm All ${ANTINUKE_ALL_KEYS.length} Shields & Save Database`, async () => {
+      // STEP 3: Classic Registration Look + Single Atomic DB Commit & Real Security DB ID Readback
+      const step3 = await runStep("Preparing Athena Security Registration...", async () => {
         const allKeys = ANTINUKE_ALL_KEYS;
         const activeModules = Object.fromEntries(allKeys.map(k => [k, true]));
         const fwId = verifiedRoles?.firewallRole?.id || priorFwId || null;
@@ -6483,36 +6486,37 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
         }
         return {
           detail:
-            `> -# ${indent} Server ID: \`${guild.id}\` • Security DB ID: \`${saved.securityDbId}\`\n` +
-            `> -# ${indent} Armed \`${armedCount}/${allKeys.length}\` Anti-Nuke modules & AutoMod shields • Threshold: \`1 (Single-Hit Killshot)\``
+            `> -# ${indent} Server ID: \`${guild.id}\`\n` +
+            `> -# ${indent} Athena Security DB ID: \`${saved.securityDbId}\`\n` +
+            `> -# ${indent} Armed \`${armedCount}/${allKeys.length}\` Anti-Nuke modules & AutoMod shields`
         };
       });
       if (!step3) return false;
 
       // STEP 4: Real Quarantine Role & Ground-Truth Infrastructure Snapshot
-      await runStep('Quarantine Role & Infrastructure Snapshot', async () => {
+      await runStep("Quarantine & Infrastructure Snapshot...", async () => {
         const qRole = await getOrCreateQuarantineRole(guild).catch(() => null);
         const { snapshotGuildInfrastructure } = await import('../utils/antinuke.js');
         snapshotGuildInfrastructure(guild, { force: true });
         if (guild.members?.cache?.size < (guild.memberCount || 0) && guild.members?.fetch) {
           guild.members.fetch().then(() => snapshotGuildInfrastructure(guild)).catch(() => null);
         }
-        const snapSummary = `Snapshot captured: \`${guild.channels.cache.size}\` channels • \`${guild.roles.cache.size}\` roles`;
+        const snapSummary = `${guild.channels.cache.size} channels | ${guild.roles.cache.size} roles captured`;
         if (!qRole) {
           warnings.push('Quarantine role could not be created/verified');
           return {
             warn: true,
-            detail: `> -# ${indent} ${snapSummary}\n> -# ${indent} Warning: Quarantine role unavailable (check Manage Roles)`
+            detail: `> -# ${indent} Snapshot: \`${snapSummary}\`\n> -# ${indent} Warning: Quarantine role unavailable (check Manage Roles)`
           };
         }
         return {
-          detail: `> -# ${indent} Quarantine role verified (\`${qRole.id}\`) • ${snapSummary}`
+          detail: `> -# ${indent} Quarantine role verified | Snapshot: \`${snapSummary}\``
         };
       });
 
       // STEP 5: Live Security Dashboard (runs once AFTER DB commit -> renders PROTECTED immediately)
       let dashboardChannel = null;
-      await runStep('Live Security Dashboard Channel', async () => {
+      await runStep("Setting Up Athena's Dashboard...", async () => {
         const dashRes = await setupDashboardChannel(guild, guild.client).catch(err => ({
           ok: false,
           channel: null,
@@ -6530,12 +6534,12 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
         dashboardChannel = dashRes.channel || null;
         const chLink = dashboardChannel ? formatChannelLink(dashboardChannel, guild) : '`athenas-dashboard`';
         return {
-          detail: `> -# ${indent} ${dashRes.created ? 'Created' : 'Synced'} live dashboard in ${chLink}`
+          detail: `> -# ${indent} ${dashRes.created ? "Athena's Dashboard created" : 'Existing dashboard synced'} in ${chLink}`
         };
       });
 
-      // STEP 6: Security Log Audit Dispatch (final step -> renders completion state directly)
-      await runStep('Security Log Audit Dispatch', async () => {
+      // STEP 6: Security Log Audit Dispatch (final step -> renders completion + classic finale directly)
+      await runStep("Dispatching Security Log Audit...", async () => {
         const transportText = laneSnapshot
           ? `${laneSnapshot.totalSockets}/${laneSnapshot.poolCapacity} Raw TLS + ${laneSnapshot.h2Sessions}/${laneSnapshot.h2Capacity} HTTP/2`
           : '16 Raw TLS + 8 HTTP/2';

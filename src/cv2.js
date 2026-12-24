@@ -25,6 +25,14 @@ function hasEmojiStart(line) {
   return /^<a?:[a-zA-Z0-9_]+:\d+>/.test(line) || /^[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}]/u.test(line);
 }
 
+function replaceBulletsOutsideCode(str) {
+  if (!str || typeof str !== 'string') return str;
+  const parts = str.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
+  return parts
+    .map((part, i) => (i % 2 === 1 ? part : part.replace(/(^|[\s>\-#])[\u2022•](\s)/g, `$1${BULLET_EMOJI}$2`)))
+    .join('');
+}
+
 function convertBoldToBoldUnderline(str) {
   if (!str || typeof str !== 'string') return str;
   return str
@@ -36,13 +44,14 @@ function convertBoldToBoldUnderline(str) {
 function styleLine(line, addBullet) {
   if (!line.trim()) return line;
 
-  // Replace literal interpolation leak and unicode bullets with animated target blink bullet
-  let workingLine = line
-    .replaceAll('${BULLET_EMOJI}', BULLET_EMOJI)
-    .replaceAll('${TICK_EMOJI}', TICK_EMOJI)
-    .replaceAll('${WRONG_EMOJI}', WRONG_EMOJI)
-    .replaceAll('${WARN_EMOJI}', WARN_EMOJI)
-    .replace(/(^|[\s>\-#])[\u2022•](\s)/g, `$1${BULLET_EMOJI}$2`);
+  // Replace literal interpolation leak and unicode bullets outside code spans with animated target blink bullet
+  let workingLine = replaceBulletsOutsideCode(
+    line
+      .replaceAll('${BULLET_EMOJI}', BULLET_EMOJI)
+      .replaceAll('${TICK_EMOJI}', TICK_EMOJI)
+      .replaceAll('${WRONG_EMOJI}', WRONG_EMOJI)
+      .replaceAll('${WARN_EMOJI}', WARN_EMOJI)
+  );
 
   if (isPreformatted(workingLine)) {
     const trimmed = workingLine.trim();
@@ -158,8 +167,8 @@ function buildContainer(title, description, fields, customFooter, accentColor = 
     if (!f || !f.name) continue;
     var name = String(f.name).replace(/^\*\*|\*\*$/g, '').trim();
     var val = String(f.value || '').replaceAll(LEGACY_TICK, TICK_EMOJI).trim();
-    // Replace unicode bullets in values
-    val = val.replace(/(^|[\s>\-#])[\u2022•](\s)/g, `$1${BULLET_EMOJI}$2`);
+    // Replace unicode bullets in values (outside code spans)
+    val = replaceBulletsOutsideCode(val);
 
     if (f.inline) {
       inlineBuf.push(`${BULLET_EMOJI} **__${name}:__** ${val}`);
@@ -329,7 +338,7 @@ export function sanitizeCV2Payload(payload, maxLimit = 3800) {
         .replaceAll('${WRONG_EMOJI}', WRONG_EMOJI)
         .replaceAll('${WARN_EMOJI}', WARN_EMOJI)
         .replaceAll(LEGACY_TICK, TICK_EMOJI);
-      c.content = c.content.replace(/(^|[\s>\-#])[\u2022•](\s)/g, `$1${BULLET_EMOJI}$2`);
+      c.content = replaceBulletsOutsideCode(c.content);
 
       if (c.content.startsWith('## ') || c.content.startsWith('> ## ') || c.content.startsWith('> # ')) {
         let clean = c.content.replace(/^[>#\s]+/, '').trim();
