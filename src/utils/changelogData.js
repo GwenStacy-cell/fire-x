@@ -16,6 +16,18 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '24 December 2026',
+    version: 'v4.1.57',
+    author: 'Dev Prince',
+    headline: 'Restore Classic 4-Space Sub-Line Indent in Antinuke Setup',
+    summary: 'Restored the original 4 braille-blank indent (⠀⠀╰›) on sub-lines inside runSecurityEnableSequence() so the arrow aligns cleanly beneath each step title just like the classic layout.',
+    whatsNew: [],
+    improvements: [
+      '**Classic `╰›` Alignment (`src/commands/security.js`)**: Changed `indent` from 2 braille spaces (`\\u2800\\u2800\\u2570\\u203A`) back to the original 4 braille spaces (`\\u2800\\u2800\\u2800\\u2800\\u2570\\u203A`).'
+    ],
+    fixes: []
+  },
+  {
+    date: '24 December 2026',
     version: 'v4.1.56',
     author: 'Dev Prince',
     headline: 'Classic-Real Antinuke Setup Layout & Global CV2 Code-Span Bullet Fix',

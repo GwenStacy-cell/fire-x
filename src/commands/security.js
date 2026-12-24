@@ -6274,7 +6274,7 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
       const tickIcon = '<a:03_tick_circle:1565665642084827206>';
       const crossIcon = '<a:04_cross_circle:1565665644806934639>';
       const warnIcon = '<a:exclamation_outline1:1565666739356827759>';
-      const indent = '\u2800\u2800\u2570\u203A';
+      const indent = '\u2800\u2800\u2800\u2800\u2570\u203A';
       const stepResults = [];
       const warnings = [];
 
