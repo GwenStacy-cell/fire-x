@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '24 December 2026',
+    version: 'v4.1.54',
+    author: 'Dev Prince',
+    headline: 'Real, Verified Antinuke Setup Sequence & Single-Pass Dashboard Sync',
+    summary: 'Rebuilt runSecurityEnableSequence and setupDashboardChannel so every step executes, verifies, and reports real state—removing fake placeholder steps, fixing silent failures and botOwnerBypass clobbering, eliminating duplicate DB writes and double dashboard renders, and slashing Discord message edits from ~24 down to 7.',
+    whatsNew: [
+      '**6 Real Verified Setup Steps (`src/commands/security.js`)**: Replaced fake/redundant steps (`Establishing Gmail Connectors`, `Ready for connection`, synthetic `BigInt * 487293n` DB ID) with live checks: Pre-Activation & Killshot Transport status (`Raw TLS` / `HTTP/2`), DB-ID-first Sentinel Roles with verified bot assignment, single atomic DB commit with readback verification, Quarantine Role & real Infrastructure Snapshot counts, Live Security Dashboard setup, and Security Log audit dispatch with `formatChannelLink`.'
+    ],
+    improvements: [
+      '**Faster, Cleaner UI & Rate-Limit Protection (`src/commands/security.js`)**: Header now transitions dynamically from spinner to `Athena Prime Antinuke Online | <a:03_tick_circle:...>` (or advisory/failure icons per `.agents/AGENTS.md`). Emits 7 edits instead of ~24, commits DB flags before `setupDashboardChannel()` so the dashboard renders `PROTECTED` on the first pass (no double 3-PNG render), and fixes footer grammar and spacing.'
+    ],
+    fixes: [
+      '**Fixed `botOwnerBypass` Clobber Bug (`src/commands/security.js`)**: Single atomic DB write now preserves `botOwnerBypass` when a Server Owner re-runs setup instead of overwriting `true` to `false`.',
+      '**Honest Sentinel Role & Dashboard Results (`src/utils/dashboardManager.js`, `src/commands/security.js`)**: `setupDashboardChannel()` and `updateDashboardMessage()` now return `{ ok, channel, created, updated, error }` so setup warns truthfully on `50013` / `30013` failures instead of claiming success, and only falls back to recovering an untracked dashboard channel when no DB ID exists.'
+    ]
+  },
+  {
+    date: '24 December 2026',
     version: 'v4.1.53',
     author: 'Dev Prince',
     headline: 'Parthenon Greek Dashboard Upgrade, Archon Council Bot Owner Vault & Enuke Authority Seals',

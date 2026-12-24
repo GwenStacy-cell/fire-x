@@ -917,7 +917,7 @@ export const commands = [
           return message.reply(buildSecurityRequirementsWarning(message.guild, req));
         }
 
-        const initDisplay = new TextDisplayBuilder().setContent('> -# <a:loading:1542155051286396938> **Athena Prime Antinuke Setup**\n> -# **Antinuke Setup Working...**');
+        const initDisplay = new TextDisplayBuilder().setContent('> -# <a:loading:1542155051286396938> **Athena Prime Antinuke Setup**\n> -# **Configuring live defenses...**');
         const initContainer = new ContainerBuilder().addTextDisplayComponents(initDisplay);
         const msg = await message.reply({ components: [initContainer.toJSON ? initContainer.toJSON() : initContainer], flags: MessageFlags.IsComponentsV2 });
         
@@ -1852,7 +1852,7 @@ export const commands = [
             return message.reply(buildSecurityRequirementsWarning(message.guild, req));
           }
 
-          const initDisplay = new TextDisplayBuilder().setContent('> -# <a:loading:1542155051286396938> **Athena Prime Antinuke Setup**\n> -# **Antinuke Setup Working...**');
+          const initDisplay = new TextDisplayBuilder().setContent('> -# <a:loading:1542155051286396938> **Athena Prime Antinuke Setup**\n> -# **Configuring live defenses...**');
           const initContainer = new ContainerBuilder().addTextDisplayComponents(initDisplay);
           const msg = await message.reply({ components: [initContainer.toJSON ? initContainer.toJSON() : initContainer], flags: MessageFlags.IsComponentsV2 });
           
@@ -1922,7 +1922,7 @@ export const commands = [
             return interaction.reply(buildSecurityRequirementsWarning(interaction.guild, req));
           }
 
-          const initDisplay2 = new TextDisplayBuilder().setContent('> -# <a:loading:1542155051286396938> **Athena Prime Antinuke Setup**\n> -# **Antinuke Setup Working...**');
+          const initDisplay2 = new TextDisplayBuilder().setContent('> -# <a:loading:1542155051286396938> **Athena Prime Antinuke Setup**\n> -# **Configuring live defenses...**');
           const initContainer2 = new ContainerBuilder().addTextDisplayComponents(initDisplay2);
           await interaction.reply({ components: [initContainer2.toJSON ? initContainer2.toJSON() : initContainer2], flags: MessageFlags.IsComponentsV2 });
           
@@ -6268,254 +6268,305 @@ async function handleMassUnquarantine(guild, moderator, client, context = null) 
 
 export async function runSecurityEnableSequence(guild, updateMessageFn, executor) {
       const isBotOwner = isBotOwnerSync(executor?.id || executor);
-      const { TextDisplayBuilder } = await import("discord.js");
-      const successEmoji = "<a:uptime:1552608831060844575>";
-      const loadingEmoji = "<a:loading:1542155051286396938>";
-      const warningEmoji = "<a:warning:1540656124313993247>";
-      
-      const header = `> -# ${loadingEmoji} **Athena Prime Antinuke Setup**\n> -# **Antinuke Setup Working...**\n> \n`;
+      const startedAt = Date.now();
+      const doneIcon = UPTIME_EMOJI || '<a:uptime:1552608831060844575>';
+      const loadingIcon = '<a:loading:1542155051286396938>';
+      const tickIcon = '<a:03_tick_circle:1565665642084827206>';
+      const crossIcon = '<a:04_cross_circle:1565665644806934639>';
+      const warnIcon = '<a:exclamation_outline1:1565666739356827759>';
+      const indent = '\u2800\u2800\u2570\u203A';
       const stepResults = [];
-      
-      const sendPayload = async (isDone = false, isFailed = false) => {
-        const checklistText = header + stepResults.join("\n");
-        const display1 = new TextDisplayBuilder().setContent(checklistText);
-        const components = [display1];
-        
-        if (isDone && !isFailed) {
-           components.push({ type: 14, divider: true });
-           const botLink = formatUserLink(guild.client.user, guild);
-           const footerText = `-# **| athena prime | athena firewall | athena unbypassable .**\n-# **${botLink} is creating its backup role when anyone trying turn off admin , remove role , delete role the ${botLink} will automatically enable admin , recovery its own role , adding itself making ${botLink} unbypassable security system**`;
-           components.push(new TextDisplayBuilder().setContent(footerText));
-        } else if (isFailed) {
-           components.push({ type: 14, divider: true });
-           components.push(new TextDisplayBuilder().setContent(`-# **<a:warning:1540656124313993247> SECURITY ACTIVATION FAILED**\n-# **Setup was aborted. Security remains disabled.**`));
+      const warnings = [];
+
+      const buildHeader = (state) => {
+        if (state === 'done') {
+          if (warnings.length > 0) {
+            return `# ${getRandomHeadingGlyph()} Athena Prime Antinuke Online | ${warnIcon}\n> -# **${guild.name} is secured with ${warnings.length} advisory note(s).**\n`;
+          }
+          return `# ${getRandomHeadingGlyph()} Athena Prime Antinuke Online | ${tickIcon}\n> -# **${guild.name} is secured by Single-Hit Killshot (${ANTINUKE_ALL_KEYS.length} modules).**\n`;
         }
-        
+        if (state === 'failed') {
+          return `# ${getRandomHeadingGlyph()} Athena Prime Antinuke Setup Failed | ${crossIcon}\n> -# **Setup aborted — security was not activated.**\n`;
+        }
+        return `> -# ${loadingIcon} **Athena Prime Antinuke Setup**\n> -# **Configuring live defenses...**\n`;
+      };
+
+      const sendPayload = async (state = 'running', footerExtra = null) => {
+        const components = [new TextDisplayBuilder().setContent(`${buildHeader(state)}\n${stepResults.join('\n')}`)];
+
+        if (state === 'done') {
+          const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(2);
+          const botLink = formatUserLink(guild.client.user, guild);
+          const advisoryBlock = warnings.length > 0
+            ? `\n> -# ${warnIcon} **Advisories:** ${warnings.join(' | ')}`
+            : '';
+          components.push({ type: 14, divider: true });
+          components.push(new TextDisplayBuilder().setContent(
+            `-# **Athena Firewall & Unbypassable Sentinel** • Completed in \`${elapsedSec}s\`\n` +
+            `-# ${botLink} keeps backup sentinel roles linked beneath its highest role. If anyone revokes permissions, strips a role, or deletes a sentinel role, Athena intercepts and neutralizes the attacker via **Single-Hit Killshot**, restores the role, and re-arms automatically.` +
+            advisoryBlock +
+            (footerExtra ? `\n${footerExtra}` : '')
+          ));
+        } else if (state === 'failed') {
+          components.push({ type: 14, divider: true });
+          components.push(new TextDisplayBuilder().setContent(
+            `-# ${crossIcon} **SECURITY ACTIVATION FAILED**\n` +
+            `-# Fix the issue above and run \`!security enable all\` again.`
+          ));
+        }
+
         const containerJson = {
           type: 17,
           components: components.map(c => typeof c.toJSON === 'function' ? c.toJSON() : c)
         };
         await updateMessageFn({ components: [containerJson], embeds: [] });
       };
-  
-      // Helper to run a step
-      async function runStep(stepName, operation) {
+
+      // Runs a step and emits ONE message update on completion/failure (minimizes 429 edit stalls)
+      async function runStep(stepName, operation, { emitAfter = true } = {}) {
         const stepIndex = stepResults.length;
-        stepResults.push(`> -# **${loadingEmoji} ${stepName}...**`);
-        await sendPayload();
-  
         try {
-          const result = await operation();
-          let finalStr = `> -# **${successEmoji} ${stepName}...** `;
-          if (result && typeof result === 'string') {
-               finalStr += result;
-          }
-          stepResults[stepIndex] = finalStr;
-          await sendPayload();
-          return true;
+          const res = await operation();
+          const detail = typeof res === 'string' ? res : (res?.detail || '');
+          const icon = (typeof res === 'object' && res?.warn) ? warnIcon : doneIcon;
+          stepResults[stepIndex] = `> -# **${icon} ${stepName}**${detail ? `\n${detail}` : ''}`;
+          if (emitAfter) await sendPayload('running');
+          return res ?? true;
         } catch (err) {
-          stepResults[stepIndex] = `> -# **${warningEmoji} ${stepName}... Failed (${err.message})**`;
-          await sendPayload(false, true);
+          stepResults[stepIndex] = `> -# **${crossIcon} ${stepName}**\n> -# ${indent} Failed: ${err?.message || 'Unknown error'}`;
+          await sendPayload('failed');
           return false;
         }
       }
 
-      if (!(await runStep("Establishing Connection with Athena's server", async () => "Connected"))) return false;
+      // Initial running frame (single edit to replace caller placeholder)
+      await sendPayload('running');
 
-      if (!(await runStep("Checking Minimum Requirements for Antinuke", async () => {
-        if (isBotOwner) {
-          return `\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Bot Owner Clearance: All Requirements Bypassed`;
+      // Snapshot existing config once so botOwnerBypass and DB IDs are preserved truthfully
+      const preCfg = db.getGuildConfig(guild.id) || {};
+      const priorFwId = preCfg.firewallRoleId || preCfg.athenFirewallRoleId || null;
+      const priorUnbId = preCfg.unbypassableRoleId || preCfg.athenaUnbypassableRoleId || null;
+      let laneSnapshot = null;
+
+      // STEP 1: Real Pre-Activation Requirements & Killshot Transport Check
+      const step1 = await runStep('Pre-Activation & Killshot Transport', async () => {
+        const me = guild.members?.me || (guild.members?.fetchMe ? await guild.members.fetchMe().catch(() => null) : null);
+        if (!me) {
+          throw new Error('Could not resolve Athena bot member in this server.');
         }
-        const maxPos = guild.roles.cache.size > 0 ? Math.max(...guild.roles.cache.map(r => r.position)) : 0;
-        const botMember = guild.members.me;
-        const botPos = botMember?.roles?.highest?.position ?? 0;
-        return `\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Member Count: ${guild.memberCount} / 200 (Verified)\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Role Hierarchy: Pos ${botPos} (Top 3 Gate Passed)`;
-      }))) return false;
+        const hasAdmin = Boolean(me.permissions?.has?.(PermissionFlagsBits.Administrator));
+        const hasManageRoles = Boolean(me.permissions?.has?.(PermissionFlagsBits.ManageRoles));
+        if (!hasAdmin && !hasManageRoles) {
+          throw new Error('Athena requires Manage Roles or Administrator permission.');
+        }
 
-      if (!(await runStep("Preparing Athena Security Registration", async () => {
-          let dbId = '753448078069504911735522';
-          try {
-            dbId = (BigInt(guild.id) * 487293n).toString();
-          } catch {
-            dbId = String(Date.now()) + '911735522';
+        const reqCheck = checkSecurityRequirements(guild, executor);
+        laneSnapshot = getRawTlsLaneStatus ? getRawTlsLaneStatus() : null;
+        const transportLine = laneSnapshot
+          ? `${laneSnapshot.totalSockets}/${laneSnapshot.poolCapacity} Raw TLS • ${laneSnapshot.h2Sessions}/${laneSnapshot.h2Capacity} HTTP/2 (${laneSnapshot.initialized ? 'Warm' : 'Standby'})`
+          : '16 Raw TLS + 8 HTTP/2 (Standby)';
+
+        const lines = [];
+        if (isBotOwner) {
+          lines.push(`> -# ${indent} Clearance: Bot Owner (member/hierarchy gates bypassed)`);
+        } else {
+          if (!reqCheck.canEnable) {
+            throw new Error(reqCheck.reasons?.[0]?.replace(/[*•`]/g, '').trim() || 'Pre-activation requirements not met.');
           }
-          return `\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Server Id : ${guild.id}\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Athena Security DB ID : ${dbId}`;
-      }))) return false;
+          lines.push(`> -# ${indent} Server Verified: \`${guild.memberCount || 0}\` members • Bot Pos \`${reqCheck.botPos}/${reqCheck.maxPos}\` • Admin: \`${hasAdmin ? 'Yes' : 'No'}\``);
+        }
+        lines.push(`> -# ${indent} Strike Lanes: \`${transportLine}\``);
+        return { detail: lines.join('\n') };
+      });
+      if (!step1) return false;
 
-      if (!(await runStep("Starting Role Integrity Check", async () => ""))) return false;
-      
-      let roleDiscoveryMsg = "";
-      let verifiedRoleRes = null;
-      if (!(await runStep("Checking Athena Unbypassable , Athena Firewall Roles Created ", async () => { 
-          const dbMod = (await import("../database.js")).default;
-          const preCfg = dbMod.getGuildConfig(guild.id);
-          const preFw = (preCfg.firewallRoleId ? (guild.roles.cache.get(preCfg.firewallRoleId) || await guild.roles.fetch(preCfg.firewallRoleId).catch(() => null)) : null) || guild.roles.cache.find(r => r.name === "Athena Firewall");
-          const preUnb = (preCfg.unbypassableRoleId ? (guild.roles.cache.get(preCfg.unbypassableRoleId) || await guild.roles.fetch(preCfg.unbypassableRoleId).catch(() => null)) : null) || guild.roles.cache.find(r => r.name === "Athena Unbypassable");
-          const hadBothBefore = Boolean(preFw && preUnb);
+      // STEP 2: Real Persistence Sentinel Roles (DB-ID first + verified bot assignment)
+      let verifiedRoles = null;
+      const step2 = await runStep('Sentinel Persistence Roles', async () => {
+        const preFw = priorFwId
+          ? (guild.roles.cache.get(priorFwId) || await guild.roles.fetch(priorFwId).catch(() => null))
+          : null;
+        const preUnb = priorUnbId
+          ? (guild.roles.cache.get(priorUnbId) || await guild.roles.fetch(priorUnbId).catch(() => null))
+          : null;
+        const hadBothById = Boolean(preFw && preUnb);
 
-          const { ensureUnbypassableRole } = await import("../utils/antiStrip.js");
-          const created = await ensureUnbypassableRole(guild, { force: true }).catch(err => {
-            console.error('[runSecurityEnableSequence] ensureUnbypassableRole error:', err);
-            return null;
-          });
-          if (!created || (!created.firewallRole && !created.unbypassableRole)) {
-            throw new Error('Could not create or bind Athena persistence sentinel roles (check Manage Roles permission and role limit).');
+        const { ensureUnbypassableRole } = await import('../utils/antiStrip.js');
+        const created = await ensureUnbypassableRole(guild, { force: true }).catch(err => {
+          console.error('[runSecurityEnableSequence] ensureUnbypassableRole error:', err);
+          return null;
+        });
+        if (!created || (!created.firewallRole && !created.unbypassableRole)) {
+          throw new Error('Failed to create or bind sentinel roles (check Manage Roles and 250-role limit).');
+        }
+        verifiedRoles = created;
+
+        const me = guild.members?.me || (guild.members?.fetchMe ? await guild.members.fetchMe().catch(() => null) : null);
+        const fwRole = created.firewallRole || null;
+        const unbRole = created.unbypassableRole || null;
+        const missingBind = [];
+
+        if (me) {
+          if (fwRole && !me.roles.cache.has(fwRole.id) && fwRole.editable) {
+            await me.roles.add(fwRole.id, 'Athena Security Enable Sequence').catch(() => null);
           }
-          verifiedRoleRes = created;
-
-          await guild.roles.fetch().catch(() => null);
-          dbMod.updateGuildConfig(guild.id, {
-            firewallRoleId: created.firewallRole?.id || null,
-            unbypassableRoleId: created.unbypassableRole?.id || null,
-            athenFirewallRoleId: created.firewallRole?.id || null,
-            athenaUnbypassableRoleId: created.unbypassableRole?.id || null
-          });
-          if (hadBothBefore) {
-            roleDiscoveryMsg = `\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Previous athena's security roles found & verified !!!`;
-          } else {
-            roleDiscoveryMsg = `\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Athena Firewall & Unbypassable roles created !!!`;
+          if (unbRole && !me.roles.cache.has(unbRole.id) && unbRole.editable) {
+            await me.roles.add(unbRole.id, 'Athena Security Enable Sequence').catch(() => null);
           }
-          return roleDiscoveryMsg;
-      }))) return false;
+          if (fwRole && !me.roles.cache.has(fwRole.id)) missingBind.push('Athena Firewall');
+          if (unbRole && !me.roles.cache.has(unbRole.id)) missingBind.push('Athena Unbypassable');
+        } else {
+          missingBind.push('Bot member unavailable');
+        }
 
-      if (!(await runStep("Backup Admin Roles Created And Assigned To Bot.", async () => { 
-          const me = guild.members.me || await guild.members.fetch(guild.client.user.id).catch(() => null);
-          if (me) {
-            const dbMod = (await import("../database.js")).default;
-            const cfg = dbMod.getGuildConfig(guild.id);
-            const fwRole = (cfg.firewallRoleId ? (guild.roles.cache.get(cfg.firewallRoleId) || await guild.roles.fetch(cfg.firewallRoleId).catch(() => null)) : null) || guild.roles.cache.find(r => r.name === "Athena Firewall" && r.editable);
-            const unbRole = (cfg.unbypassableRoleId ? (guild.roles.cache.get(cfg.unbypassableRoleId) || await guild.roles.fetch(cfg.unbypassableRoleId).catch(() => null)) : null) || guild.roles.cache.find(r => r.name === "Athena Unbypassable" && r.editable);
+        const roleStatusParts = [
+          fwRole ? `Firewall \`${fwRole.id}\`` : 'Firewall `missing`',
+          unbRole ? `Unbypassable \`${unbRole.id}\`` : 'Unbypassable `missing`'
+        ];
+        if (missingBind.length > 0) {
+          warnings.push(`Sentinel role(s) not worn by bot: ${missingBind.join(', ')}`);
+          return {
+            warn: true,
+            detail: `> -# ${indent} ${roleStatusParts.join(' • ')}\n> -# ${indent} Warning: Could not assign ${missingBind.join(', ')} (check role position)`
+          };
+        }
+        return {
+          detail: `> -# ${indent} ${hadBothById ? 'Verified existing roles by DB ID' : 'Created & bound sentinel roles'}: ${roleStatusParts.join(' • ')}`
+        };
+      });
+      if (!step2) return false;
 
-            if (fwRole && fwRole.editable && !me.roles.cache.has(fwRole.id)) {
-              await me.roles.add(fwRole.id, 'Athena Security Enable Sequence').catch(() => null);
-            }
-            if (unbRole && unbRole.editable && !me.roles.cache.has(unbRole.id)) {
-              await me.roles.add(unbRole.id, 'Athena Security Enable Sequence').catch(() => null);
-            }
-            await me.fetch(true).catch(() => null);
+      // STEP 3: Single Atomic DB Commit + Readback Verification (preserves botOwnerBypass!)
+      const step3 = await runStep(`Arm All ${ANTINUKE_ALL_KEYS.length} Shields & Save Database`, async () => {
+        const allKeys = ANTINUKE_ALL_KEYS;
+        const activeModules = Object.fromEntries(allKeys.map(k => [k, true]));
+        const fwId = verifiedRoles?.firewallRole?.id || priorFwId || null;
+        const unbId = verifiedRoles?.unbypassableRole?.id || priorUnbId || null;
 
-            if (fwRole || unbRole) {
-              dbMod.updateGuildConfig(guild.id, {
-                firewallRoleId: fwRole?.id || cfg.firewallRoleId || null,
-                unbypassableRoleId: unbRole?.id || cfg.unbypassableRoleId || null,
-                athenFirewallRoleId: fwRole?.id || cfg.athenFirewallRoleId || null,
-                athenaUnbypassableRoleId: unbRole?.id || cfg.athenaUnbypassableRoleId || null
-              });
-            }
-          }
-          return `\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Persistence roles linked to bot entity`;
-      }))) return false;
+        db.updateGuildConfig(guild.id, {
+          securityEnabled: true,
+          antiNukeEnabled: true,
+          botOwnerBypass: isBotOwner ? true : Boolean(preCfg.botOwnerBypass),
+          antiNukePunishment: 'ban',
+          antiNukeThreshold: 1,
+          antiSpamEnabled: true,
+          antiInviteEnabled: true,
+          antiSpamMentionEnabled: true,
+          antiLinkEnabled: true,
+          antiFloodEnabled: true,
+          wordFilterEnabled: true,
+          allowAllLinks: false,
+          allowInvitesGlobally: false,
+          automodAIEnabled: true,
+          automodDoxxingEnabled: true,
+          automodToxicityEnabled: true,
+          aiToxicityEnabled: true,
+          antinukeModules: activeModules,
+          firewallRoleId: fwId,
+          unbypassableRoleId: unbId,
+          athenFirewallRoleId: fwId,
+          athenaUnbypassableRoleId: unbId,
+          pendingTwoFactorCode: null,
+          pendingTwoFactorExpiresAt: null,
+          pendingTwoFactorAttempts: 0,
+          pendingAction: null
+        });
 
-      if (!(await runStep("Registering Server In Athena's Database", async () => {
-          const dbMod = (await import("../database.js")).default;
-          const allKeys = ANTINUKE_ALL_KEYS;
-          const activeModules = Object.fromEntries(allKeys.map(k => [k, true]));
-          dbMod.updateGuildConfig(guild.id, {
-            securityEnabled: true,
-            antiNukeEnabled: true,
-            botOwnerBypass: isBotOwner,
-            antiNukePunishment: 'ban',
-            antiNukeThreshold: 1,
-            antiSpamEnabled: true,
-            antiInviteEnabled: true,
-            antiSpamMentionEnabled: true,
-            antiLinkEnabled: true,
-            antiFloodEnabled: true,
-            wordFilterEnabled: true,
-            allowAllLinks: false,
-            allowInvitesGlobally: false,
-            automodAIEnabled: true,
-            automodDoxxingEnabled: true,
-            automodToxicityEnabled: true,
-            aiToxicityEnabled: true,
-            antinukeModules: activeModules,
-            firewallRoleId: verifiedRoleRes?.firewallRole?.id || dbMod.getGuildConfig(guild.id).firewallRoleId || null,
-            unbypassableRoleId: verifiedRoleRes?.unbypassableRole?.id || dbMod.getGuildConfig(guild.id).unbypassableRoleId || null,
-            athenFirewallRoleId: verifiedRoleRes?.firewallRole?.id || dbMod.getGuildConfig(guild.id).athenFirewallRoleId || null,
-            athenaUnbypassableRoleId: verifiedRoleRes?.unbypassableRole?.id || dbMod.getGuildConfig(guild.id).athenaUnbypassableRoleId || null,
-            pendingTwoFactorCode: null,
-            pendingTwoFactorExpiresAt: null,
-            pendingTwoFactorAttempts: 0,
-            pendingAction: null
-          });
-          return `\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Armed all ${allKeys.length} Anti-Nuke modules & AutoMod shields`;
-      }))) return false;
+        const saved = db.getGuildConfig(guild.id);
+        const armedCount = allKeys.filter(k => saved?.antinukeModules?.[k] === true).length;
+        if (!saved?.securityEnabled || !saved?.antiNukeEnabled || armedCount !== allKeys.length) {
+          throw new Error(`Database verification failed (${armedCount}/${allKeys.length} modules armed).`);
+        }
+        return {
+          detail: `> -# ${indent} Armed \`${armedCount}/${allKeys.length}\` Anti-Nuke modules & AutoMod shields • Threshold: \`1 (Single-Hit Killshot)\``
+        };
+      });
+      if (!step3) return false;
 
-      if (!(await runStep("Setting Up Athena's Dashboard", async () => { 
-          const dbMod = (await import("../database.js")).default;
-          const sCfg = dbMod.getGuildConfig(guild.id);
-          const existing = sCfg?.dashboardChannelId
-            ? (guild.channels.cache.get(sCfg.dashboardChannelId) || await guild.channels.fetch(sCfg.dashboardChannelId).catch(() => null))
-            : guild.channels.cache.find(c => c.name === 'athenas-dashboard');
-          const { setupDashboardChannel } = await import("../utils/dashboardManager.js");
-          await setupDashboardChannel(guild, guild.client);
-          if (existing) {
-             return `\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Previous athena's dashboard found !!!`;
-          } else {
-             return `\n> -# \u2800\u2800\u2800\u2800\u2570\u203A Athena's Dashboard created !!!`;
-          }
-      }))) return false;
-
-      if (!(await runStep("Establishing Gmail Connectors", async () => ""))) return false;
-      if (!(await runStep("Ready for connection", async () => ""))) return false;
-      if (!(await runStep("Setup Success", async () => ""))) return false;
-      if (!(await runStep(`${guild.name} is Secured by Athena Prime`, async () => ""))) return false;
-
-      const dbMod = (await import("../database.js")).default;
-      const config = dbMod.getGuildConfig(guild.id);
-      const allKeys = ANTINUKE_ALL_KEYS;
-      const modules = Object.fromEntries(allKeys.map(k => [k, true]));
-      dbMod.updateGuildConfig(guild.id, {
-        securityEnabled: true,
-        antiNukeEnabled: true,
-        botOwnerBypass: isBotOwner ? true : Boolean(config.botOwnerBypass),
-        antiNukePunishment: 'ban',
-        antiNukeThreshold: 1,
-        antiSpamEnabled: true,
-        antiInviteEnabled: true,
-        antiSpamMentionEnabled: true,
-        antiLinkEnabled: true,
-        antiFloodEnabled: true,
-        wordFilterEnabled: true,
-        allowAllLinks: false,
-        allowInvitesGlobally: false,
-        automodAIEnabled: true,
-        automodDoxxingEnabled: true,
-        automodToxicityEnabled: true,
-        aiToxicityEnabled: true,
-        antinukeModules: modules
+      // STEP 4: Real Quarantine Role & Ground-Truth Infrastructure Snapshot
+      await runStep('Quarantine Role & Infrastructure Snapshot', async () => {
+        const qRole = await getOrCreateQuarantineRole(guild).catch(() => null);
+        const { snapshotGuildInfrastructure } = await import('../utils/antinuke.js');
+        snapshotGuildInfrastructure(guild, { force: true });
+        if (guild.members?.cache?.size < (guild.memberCount || 0) && guild.members?.fetch) {
+          guild.members.fetch().then(() => snapshotGuildInfrastructure(guild)).catch(() => null);
+        }
+        const snapSummary = `Snapshot captured: \`${guild.channels.cache.size}\` channels • \`${guild.roles.cache.size}\` roles`;
+        if (!qRole) {
+          warnings.push('Quarantine role could not be created/verified');
+          return {
+            warn: true,
+            detail: `> -# ${indent} ${snapSummary}\n> -# ${indent} Warning: Quarantine role unavailable (check Manage Roles)`
+          };
+        }
+        return {
+          detail: `> -# ${indent} Quarantine role verified (\`${qRole.id}\`) • ${snapSummary}`
+        };
       });
 
-      // Ensure quarantine role & security logs channel are initialized and bound in DB
-      const { getOrCreateQuarantineRole, logToSecurityChannel } = await import("../utils/helpers.js");
-      await getOrCreateQuarantineRole(guild).catch(() => null);
+      // STEP 5: Live Security Dashboard (runs once AFTER DB commit -> renders PROTECTED immediately)
+      let dashboardChannel = null;
+      await runStep('Live Security Dashboard Channel', async () => {
+        const dashRes = await setupDashboardChannel(guild, guild.client).catch(err => ({
+          ok: false,
+          channel: null,
+          created: false,
+          error: err?.message || 'Dashboard setup threw an error'
+        }));
+        if (!dashRes || !dashRes.ok) {
+          const reason = dashRes?.error || 'Could not create or sync dashboard channel';
+          warnings.push(`Dashboard skipped (${reason})`);
+          return {
+            warn: true,
+            detail: `> -# ${indent} Skipped: ${reason}`
+          };
+        }
+        dashboardChannel = dashRes.channel || null;
+        const chLink = dashboardChannel ? formatChannelLink(dashboardChannel, guild) : '`athenas-dashboard`';
+        return {
+          detail: `> -# ${indent} ${dashRes.created ? 'Created' : 'Synced'} live dashboard in ${chLink}`
+        };
+      });
 
-      // Ground-truth infrastructure snapshot for instant zero-loss rollbacks
-      const { snapshotGuildInfrastructure } = await import("../utils/antinuke.js");
-      snapshotGuildInfrastructure(guild);
-      if (guild.members?.cache?.size < (guild.memberCount || 0) && guild.members?.fetch) {
-        guild.members.fetch().then(() => snapshotGuildInfrastructure(guild)).catch(() => null);
-      }
-      await logToSecurityChannel(guild, {
-        components: [
-          {
-            type: 17,
-            components: [
-              {
-                type: 10,
-                content: `# ${getRandomHeadingGlyph()} Athena Prime Defense Matrix Online | <a:03_tick_circle:1565665642084827206>\n-# **Server Security & Antinuke:** \`100% Bulletproof Active\`\n-# **Enforcement Mode:** \`Instant Single-Hit Killshot (Threshold 1)\`\n-# **Monitored Vectors:** \`All ${ANTINUKE_ALL_KEYS.length} Antinuke Modules + AI Toxicity/Doxxing Shield\``
-              }
-            ]
-          }
-        ],
-        flags: MessageFlags.IsComponentsV2
-      }).catch(() => null);
+      // STEP 6: Security Log Audit Dispatch (final step -> renders completion state directly)
+      await runStep('Security Log Audit Dispatch', async () => {
+        const transportText = laneSnapshot
+          ? `${laneSnapshot.totalSockets}/${laneSnapshot.poolCapacity} Raw TLS + ${laneSnapshot.h2Sessions}/${laneSnapshot.h2Capacity} HTTP/2`
+          : '16 Raw TLS + 8 HTTP/2';
+        await logToSecurityChannel(guild, {
+          components: [
+            {
+              type: 17,
+              components: [
+                {
+                  type: 10,
+                  content: `# ${getRandomHeadingGlyph()} Athena Prime Defense Matrix Online | ${tickIcon}\n` +
+                    `-# **Server Security & Antinuke:** \`Armed (${ANTINUKE_ALL_KEYS.length}/${ANTINUKE_ALL_KEYS.length} Modules)\`\n` +
+                    `-# **Enforcement Mode:** \`Instant Single-Hit Killshot (Threshold 1)\`\n` +
+                    `-# **Transport Pool:** \`${transportText}\``
+                }
+              ]
+            }
+          ],
+          flags: MessageFlags.IsComponentsV2
+        }).catch(() => null);
 
-      // Real-time synchronization of security dashboard
-      const { updateDashboardMessage } = await import("../utils/dashboardManager.js");
-      await updateDashboardMessage(guild, guild.client).catch(() => null);
-    
-      await sendPayload(true, false);
+        const postCfg = db.getGuildConfig(guild.id);
+        const rawLogId = postCfg.securityLogChannelId || postCfg.logChannel;
+        const validLogId = rawLogId && /^\d{15,22}$/.test(String(rawLogId).trim()) ? String(rawLogId).trim() : null;
+        if (!validLogId) {
+          warnings.push('Security log channel not configured/created');
+          return {
+            warn: true,
+            detail: `> -# ${indent} Log channel unavailable (check Manage Channels permission)`
+          };
+        }
+        return {
+          detail: `> -# ${indent} Startup audit logged to ${formatChannelLink(validLogId, guild)}`
+        };
+      }, { emitAfter: false });
+
+      await sendPayload('done');
       return true;
 }
 

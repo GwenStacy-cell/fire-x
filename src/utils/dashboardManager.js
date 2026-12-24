@@ -128,14 +128,14 @@ export const _dashboardLocks = new Set();
 
 export async function updateDashboardMessage(guild, client) {
   const cfg = db.getGuildConfig(guild.id);
-  if (!cfg.dashboardChannelId) return;
+  if (!cfg.dashboardChannelId) return { ok: false, error: 'Dashboard channel not configured in database' };
 
-  if (_dashboardLocks.has(guild.id)) return; // Prevent concurrent syncs
+  if (_dashboardLocks.has(guild.id)) return { ok: true, skipped: true }; // Prevent concurrent syncs
   _dashboardLocks.add(guild.id);
 
   try {
-    const channel = guild.channels.cache.get(cfg.dashboardChannelId);
-    if (!channel) return;
+    const channel = guild.channels.cache.get(cfg.dashboardChannelId) || await guild.channels.fetch(cfg.dashboardChannelId).catch(() => null);
+    if (!channel) return { ok: false, error: 'Dashboard channel not accessible' };
 
     const stats = await fetchDashboardStats(guild);
     const accentColor = cfg.accentColor || '#00FFFF'; // Fallback to cyan
@@ -247,7 +247,7 @@ export async function updateDashboardMessage(guild, client) {
           }
         }
 
-        return; // Success
+        return { ok: true, channel }; // Success
       } catch (err) {
         if (err.message.includes('10008')) {
           console.log(`[Dashboard Sync] Old messages not found in ${guild.id}. (msgIds: ${msgIds.join(', ')}). Error: ${err.message}. Reposting dashboard...`);
@@ -276,7 +276,7 @@ export async function updateDashboardMessage(guild, client) {
             await msgs[1].edit({ components: [cardTo], files: [fileTo], attachments: [], flags: MessageFlags.IsComponentsV2 });
             await msgs[2].edit({ components: [cardAm], files: [fileAm], attachments: [], flags: MessageFlags.IsComponentsV2 });
             db.setDashboardInfo(guild.id, channel.id, [msgs[0].id, msgs[1].id, msgs[2].id]);
-            return; // Adopted successfully
+            return { ok: true, channel, adopted: true }; // Adopted successfully
           } catch (e) {
             // If edit fails, we fall through to delete and repost
           }
@@ -294,14 +294,18 @@ export async function updateDashboardMessage(guild, client) {
     const m3 = await channel.send({ components: [cardAm], files: [fileAm], flags: MessageFlags.IsComponentsV2 });
 
     db.setDashboardInfo(guild.id, channel.id, [m1.id, m2.id, m3.id]);
+    return { ok: true, channel, posted: true };
 
   } catch (err) {
     if (err?.code === 10003 || err?.message?.includes('Unknown Channel')) {
       db.setDashboardInfo(guild.id, null, []);
+      return { ok: false, error: 'Dashboard channel was deleted' };
     } else if (err?.code === 50013 || err?.code === 50001) {
       console.warn(`[Dashboard Sync] Skipped dashboard update in ${guild.name} (${guild.id}): Missing channel permissions.`);
+      return { ok: false, error: 'Missing channel permissions' };
     } else {
       console.error(`Failed to update dashboard for ${guild.id}:`, err?.message || err);
+      return { ok: false, error: err?.message || 'Dashboard sync failed' };
     }
   } finally {
     _dashboardLocks.delete(guild.id);
@@ -320,20 +324,23 @@ export async function setupDashboardChannel(guild, client) {
     db.setDashboardInfo(guild.id, null, []);
   }
 
-  const allDashChannels = guild.channels.cache.filter(c => c.name === 'athenas-dashboard');
-  if (allDashChannels.size > 1) {
-    const sorted = [...allDashChannels.values()].sort((a, b) => a.createdTimestamp - b.createdTimestamp);
-    targetChannel = targetChannel || sorted[0]; // Prefer DB channel, otherwise keep oldest
-    for (const c of sorted) {
-      if (c.id !== targetChannel.id) {
-        await c.delete().catch(() => {});
+  // Only recover an untracked existing dashboard channel when DB has no valid ID
+  if (!targetChannel) {
+    const allDashChannels = guild.channels.cache.filter(c => c.name === 'athenas-dashboard');
+    if (allDashChannels.size > 1) {
+      const sorted = [...allDashChannels.values()].sort((a, b) => a.createdTimestamp - b.createdTimestamp);
+      targetChannel = sorted[0];
+      for (const c of sorted) {
+        if (c.id !== targetChannel.id) {
+          await c.delete().catch(() => {});
+        }
       }
+    } else if (allDashChannels.size === 1) {
+      targetChannel = allDashChannels.first();
     }
-  } else if (allDashChannels.size === 1) {
-    targetChannel = targetChannel || allDashChannels.first();
   }
 
-  // 2. If we found a valid channel, update it and return
+  // 2. If we found a valid channel, update it and return real status
   if (targetChannel) {
     if (cfg.dashboardChannelId !== targetChannel.id) {
       db.setDashboardInfo(guild.id, targetChannel.id, []);
@@ -360,7 +367,14 @@ export async function setupDashboardChannel(guild, client) {
       }
     }
 
-    return updateDashboardMessage(guild, client);
+    const syncRes = await updateDashboardMessage(guild, client);
+    return {
+      ok: Boolean(syncRes?.ok),
+      channel: targetChannel,
+      created: false,
+      updated: Boolean(syncRes?.ok),
+      error: syncRes?.ok ? null : (syncRes?.error || 'Dashboard sync failed')
+    };
   }
 
   // Create channel
@@ -382,12 +396,23 @@ export async function setupDashboardChannel(guild, client) {
     });
 
     db.setDashboardInfo(guild.id, channel.id, []);
-    await updateDashboardMessage(guild, client);
+    const syncRes = await updateDashboardMessage(guild, client);
+    return {
+      ok: Boolean(syncRes?.ok),
+      channel,
+      created: true,
+      updated: Boolean(syncRes?.ok),
+      error: syncRes?.ok ? null : (syncRes?.error || 'Initial dashboard render failed')
+    };
   } catch (err) {
+    const reason = err?.code === 30013
+      ? '500 channel limit reached'
+      : (err?.code === 50013 || err?.code === 50001 ? 'Missing Manage Channels permission' : (err?.message || 'Channel creation failed'));
     if (err.code === 30013 || err.code === 50013) {
-      console.log(`[Dashboard] Skipped creating dashboard in ${guild.name} (${err.code === 30013 ? '500 Channel Limit Reached' : 'Missing Permissions'})`);
+      console.log(`[Dashboard] Skipped creating dashboard in ${guild.name} (${reason})`);
     } else {
       console.error('Failed to create dashboard channel:', err);
     }
+    return { ok: false, channel: null, created: false, updated: false, error: reason };
   }
 }
