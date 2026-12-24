@@ -1,5 +1,5 @@
 import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI } from '../utils/emojis.js';
-import { PermissionFlagsBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, ChannelSelectMenuBuilder, ChannelType, AuditLogEvent, MessagePayload, Routes } from 'discord.js';
+import { PermissionFlagsBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, ChannelSelectMenuBuilder, ChannelType, AuditLogEvent } from 'discord.js';
 import db from '../database.js';
 import cv2 from '../cv2.js';
 import { convertMp4ToGif, uploadGifToDiscord } from '../utils/mediaConverter.js';
@@ -401,41 +401,6 @@ async function buildLiveWelcomePayload(guild, member, cfg, extraData = {}, { typ
   return { payload, brokenFields };
 }
 
-function embedHasIcons(embedObj) {
-  const data = embedObj && typeof embedObj.toJSON === 'function' ? embedObj.toJSON() : (embedObj?.data || embedObj || {});
-  const ok = (u) => typeof u === 'string' && /^(https?:\/\/|attachment:\/\/)/i.test(u.trim());
-  return Boolean(ok(data?.author?.icon_url) || ok(data?.footer?.icon_url));
-}
-
-async function sendWelcomeOrLeavePayload(channel, payload, member = null) {
-  const primaryEmbed = payload?.embeds?.[0];
-  // Components V2 (type 17) has no inline author/footer icon slot; bypass global CV2 conversion
-  // ONLY for welcome/leave embeds that actually carry author.icon_url or footer.icon_url.
-  if (primaryEmbed && embedHasIcons(primaryEmbed) && channel?.client?.rest?.post) {
-    const jsonEmbed = typeof primaryEmbed.toJSON === 'function'
-      ? primaryEmbed.toJSON()
-      : JSON.parse(JSON.stringify(primaryEmbed));
-    // Native Discord embed titles do not render <@id> mentions or markdown links cleanly
-    if (jsonEmbed.title) {
-      const displayFallback = cleanDisplayName(member?.displayName || member?.user?.username || 'Member');
-      jsonEmbed.title = String(jsonEmbed.title)
-        .replace(/\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/g, '$1')
-        .replace(/<@!?\d+>/g, displayFallback)
-        .slice(0, 256);
-    }
-    const body = { embeds: [jsonEmbed], _skipCV2: true };
-    if (payload.content) body.content = String(payload.content).slice(0, 2000);
-    const resolvedFiles = Array.isArray(payload.files) && payload.files.length > 0
-      ? await Promise.all(payload.files.map(f => (f?.data && f?.name ? f : MessagePayload.resolveFile(f))))
-      : undefined;
-    return await channel.client.rest.post(Routes.channelMessages(channel.id), {
-      body,
-      ...(resolvedFiles ? { files: resolvedFiles } : {})
-    });
-  }
-  return await channel.send(payload);
-}
-
 export async function sendWelcomeMessage(member) {
   const guild = member.guild;
   if (!guild) return;
@@ -446,7 +411,7 @@ export async function sendWelcomeMessage(member) {
   if (!channel) return;
   const { payload } = await buildLiveWelcomePayload(guild, member, cfg, {}, { type: 'welcome' });
   if (!payload.content && !payload.embeds) return;
-  await sendWelcomeOrLeavePayload(channel, payload, member).catch(err => {
+  await channel.send(payload).catch(err => {
     console.error(`[ATHENA WELCOME] Delivery failed in guild ${guild.id}:`, err?.message || err);
   });
 }
@@ -465,7 +430,7 @@ export async function sendLeaveMessage(member) {
 
   const { payload } = await buildLiveWelcomePayload(guild, member, cfg, extraData, { type: 'leave' });
   if (!payload.content && !payload.embeds) return;
-  await sendWelcomeOrLeavePayload(channel, payload, member).catch(err => {
+  await channel.send(payload).catch(err => {
     console.error(`[ATHENA LEAVE] Delivery failed in guild ${guild.id}:`, err?.message || err);
   });
 }
@@ -597,7 +562,7 @@ export async function executeWelcomeTest(guild, member, type = 'welcome') {
   }
 
   try {
-    await sendWelcomeOrLeavePayload(targetChannel, sendPayload, member);
+    await targetChannel.send(sendPayload);
     return { success: true, channelId: targetChannel.id, targetChannel, brokenFields };
   } catch (err) {
     return { success: false, error: err.message };
