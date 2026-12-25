@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '25 December 2026',
+    version: 'v4.1.68',
+    author: 'Dev Prince',
+    headline: 'High-Throughput Enuke Engine Optimization & Duplicate Webhook / 429 Storm Fixes',
+    summary: 'Optimized !enuke across HTTP/2 pooling, BucketScheduler rate-limit handling, Raw TLS 429 propagation, per-channel webhook deduplication, uncached role-hierarchy pre-filtering, and tuned pipeline concurrency while keeping every Enuke Authority Seal and Home Server safeguard intact.',
+    whatsNew: [],
+    improvements: [
+      '**HTTP/2 Pool & Scheduler Optimization (`src/commands/enuke.js`)**: Expanded `H2_POOL_SIZE` to `12`, added `stream.once("close")` failover in `h2Burst()`, guarded `drop()` against triple session spawns, fixed round-robin index wrap on stale session removal, protected active exhausted/429 buckets against out-of-order concurrent overwrites, tightened reset padding (`10ms` → `3ms`), and tuned pipeline concurrency (`CHANNEL_DELETE: 48`, `CHANNEL_CREATE: 40`, `MEMBER_BAN: 64`, `MESSAGE_SEND: 80`).',
+      '**Zero-Waste Member Ban & Prebuilt Payloads (`src/commands/enuke.js`)**: Precomputed `highRoleIds` so uncached members above Athena are skipped before firing doomed `403` bans, removed redundant per-member `isBotOwnerSync()` inside `isMemberProtected()`, pre-serialized `prebuiltWhCreateBuf`, and aligned `!enuke <guildId>` regex to `15–22` digits.'
+    ],
+    fixes: [
+      '**Fixed Duplicate Webhook Spawns & Raw TLS 429 Storms (`src/commands/enuke.js`)**: Tracked `webhookSpawnedChannels` so Webhook Turbo spawns strictly 1 webhook per channel instead of 1 per message copy, propagated Raw TLS `429` backoffs directly into `BucketScheduler` so all 64 ban workers back off cleanly, and skipped noisy errors on benign `404` races.'
+    ]
+  },
+  {
+    date: '25 December 2026',
     version: 'v4.1.67',
     author: 'Dev Prince',
     headline: 'Minimal Subtle Greek WebLogin UI & Unbypassable Anti-Nuke Security/Speed Hardening',
