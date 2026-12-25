@@ -436,7 +436,13 @@ export default {
 
       const { getEhelpPagePayload, handleTakeSnapshot, handleSnapshotsList, handleEzalRuntimeInteraction } = await import('../commands/ezal.js');
 
-      if (/^ezal_p[1-5]$/.test(interaction.customId) || interaction.customId.startsWith('ezal_rt_')) {
+      if (
+        interaction.customId === 'ezal_home' ||
+        interaction.customId === 'ezal_jump_4' ||
+        /^ezal_(?:prev|next)_[1-5]$/.test(interaction.customId) ||
+        /^ezal_p[1-5]$/.test(interaction.customId) ||
+        interaction.customId.startsWith('ezal_rt_')
+      ) {
         return handleEzalRuntimeInteraction(interaction);
       }
 

@@ -1210,23 +1210,23 @@ function buildEhelpNavRow(activePage) {
   const nextPage = activePage >= EHELP_TOTAL_PAGES ? 1 : activePage + 1;
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId('ezal_p1')
+      .setCustomId('ezal_home')
       .setEmoji('1567037361810833428')
       .setLabel('Home')
       .setStyle(activePage === 1 ? ButtonStyle.Primary : ButtonStyle.Secondary)
       .setDisabled(activePage === 1),
     new ButtonBuilder()
-      .setCustomId(`ezal_p${prevPage}`)
+      .setCustomId(`ezal_prev_${prevPage}`)
       .setEmoji('1567037369058598962')
       .setLabel('Prev')
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
-      .setCustomId(`ezal_p${nextPage}`)
+      .setCustomId(`ezal_next_${nextPage}`)
       .setEmoji('1567037372133019710')
       .setLabel(`Next (${activePage > 0 ? activePage : '-'}/${EHELP_TOTAL_PAGES})`)
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
-      .setCustomId('ezal_p4')
+      .setCustomId('ezal_jump_4')
       .setLabel('Host')
       .setStyle(activePage === 4 ? ButtonStyle.Primary : ButtonStyle.Secondary)
       .setDisabled(activePage === 4),
@@ -1484,11 +1484,10 @@ async function handleEhelp(message, args = []) {
   collector.on('collect', async i => {
     try {
       if (
-        i.customId === 'ezal_p1' ||
-        i.customId === 'ezal_p2' ||
-        i.customId === 'ezal_p3' ||
-        i.customId === 'ezal_p4' ||
-        i.customId === 'ezal_p5' ||
+        i.customId === 'ezal_home' ||
+        i.customId === 'ezal_jump_4' ||
+        /^ezal_(?:prev|next)_[1-5]$/.test(i.customId) ||
+        /^ezal_p[1-5]$/.test(i.customId) ||
         i.customId.startsWith('ezal_rt_')
       ) {
         // Handled cleanly by persistent interactionCreate.js router to prevent double acknowledgment
@@ -2946,8 +2945,8 @@ function buildEzalRuntimeRow(activeTab = 'sys', extraBtn = null) {
   }
 
   const row3Buttons = [
-    new ButtonBuilder().setCustomId('ezal_p3').setLabel('Host Help').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('ezal_p4').setLabel('Ops Help').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('ezal_p4').setLabel('Host Help').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('ezal_p5').setLabel('Ops Help').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('ezal_close').setEmoji('1567037365547962449').setStyle(ButtonStyle.Danger)
   ];
 
@@ -3312,10 +3311,17 @@ async function handleEzalRestart(message, args = []) {
 
 export async function handleEzalRuntimeInteraction(interaction) {
   const cid = interaction.customId;
-  if (/^ezal_p[1-5]$/.test(cid)) {
-    const pageNum = parseInt(cid.slice(-1), 10);
+  let targetPage = null;
+  if (cid === 'ezal_home') targetPage = 1;
+  else if (cid === 'ezal_jump_4') targetPage = 4;
+  else if (/^ezal_(?:prev|next)_[1-5]$/.test(cid)) targetPage = parseInt(cid.slice(-1), 10);
+  else if (/^ezal_p[1-5]$/.test(cid)) targetPage = parseInt(cid.slice(-1), 10);
+  if (targetPage !== null) {
     await interaction.deferUpdate().catch(() => null);
-    return interaction.editReply(getEhelpPagePayload(pageNum)).catch(() => null);
+    return interaction.editReply(getEhelpPagePayload(targetPage)).catch((err) => {
+      console.error('[Ezal Nav]', err?.message || err);
+      return null;
+    });
   }
   if (!cid.startsWith('ezal_rt_')) return false;
 

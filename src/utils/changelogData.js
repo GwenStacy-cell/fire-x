@@ -16,6 +16,18 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '25 December 2026',
+    version: 'v4.1.70',
+    author: 'Dev Prince',
+    headline: 'Fix Stuck !ehelp Pagination Buttons (Duplicate Component custom_id)',
+    summary: 'Fixed !ehelp pages 2, 3, and 5 failing silently with Discord HTTP 400 COMPONENT_CUSTOM_ID_DUPLICATED by assigning unique IDs (ezal_home, ezal_prev_X, ezal_next_X, ezal_jump_4, ezal_close) across every page.',
+    whatsNew: [],
+    improvements: [],
+    fixes: [
+      '**Fixed `!ehelp` Pagination (`src/commands/ezal.js`, `src/events/interactionCreate.js`)**: Replaced overlapping `ezal_p*` custom IDs on `Home`, `Prev`, `Next`, and `Host` buttons with guaranteed-unique IDs (`ezal_home`, `ezal_prev_<n>`, `ezal_next_<n>`, `ezal_jump_4`, `ezal_close`), kept legacy `ezal_p1`–`ezal_p5` routed, updated `Host Help` / `Ops Help` buttons on runtime panels to pages `4` / `5`, and logged any `editReply` error instead of swallowing it silently.'
+    ]
+  },
+  {
+    date: '25 December 2026',
     version: 'v4.1.69',
     author: 'Dev Prince',
     headline: 'Vibrant Parthenon WebLogin Colors, Upgraded !unbypassable Sentinel & Spacious 5-Page !ehelp',
