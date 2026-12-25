@@ -6,43 +6,43 @@
 ═══════════════════════════════════════════════════════════ */
 :root,
 :root[data-theme="dark"] {
-  --rgb-surface: 18 20 24;
-  --rgb-surface-dim: 16 18 22;
-  --rgb-surface-lowest: 13 15 18;
-  --rgb-surface-low: 23 26 31;
-  --rgb-surface-card: 28 31 37;
-  --rgb-surface-high: 36 40 47;
-  --rgb-surface-highest: 45 50 58;
-  --rgb-surface-bright: 53 59 68;
-  --rgb-on-surface: 232 229 222;
-  --rgb-on-surface-variant: 173 170 163;
-  --rgb-outline: 132 130 124;
-  --rgb-outline-variant: 54 58 66;
-  --rgb-primary: 229 224 214;
-  --rgb-primary-container: 136 168 176;
-  --rgb-primary-fixed: 172 197 203;
-  --rgb-on-primary: 18 24 26;
-  --rgb-secondary: 146 171 148;
-  --rgb-secondary-container: 99 128 102;
-  --rgb-on-secondary: 15 24 16;
-  --rgb-on-secondary-container: 228 238 228;
-  --rgb-tertiary: 214 206 192;
-  --rgb-tertiary-container: 148 136 168;
-  --rgb-error: 204 134 128;
-  --rgb-error-container: 92 42 40;
-  --rgb-on-error: 255 248 247;
-  --rgb-on-error-container: 244 216 213;
+  --rgb-surface: 16 19 24;
+  --rgb-surface-dim: 14 17 22;
+  --rgb-surface-lowest: 11 14 18;
+  --rgb-surface-low: 21 25 32;
+  --rgb-surface-card: 26 31 39;
+  --rgb-surface-high: 35 41 51;
+  --rgb-surface-highest: 45 52 64;
+  --rgb-surface-bright: 54 62 76;
+  --rgb-on-surface: 238 239 242;
+  --rgb-on-surface-variant: 190 198 208;
+  --rgb-outline: 138 148 162;
+  --rgb-outline-variant: 58 67 80;
+  --rgb-primary: 240 248 255;
+  --rgb-primary-container: 56 189 248;
+  --rgb-primary-fixed: 125 211 252;
+  --rgb-on-primary: 8 24 38;
+  --rgb-secondary: 74 222 128;
+  --rgb-secondary-container: 22 163 74;
+  --rgb-on-secondary: 6 32 16;
+  --rgb-on-secondary-container: 236 253 245;
+  --rgb-tertiary: 224 231 255;
+  --rgb-tertiary-container: 129 140 248;
+  --rgb-error: 248 113 113;
+  --rgb-error-container: 153 27 27;
+  --rgb-on-error: 255 248 248;
+  --rgb-on-error-container: 254 226 226;
 
-  --surface: rgb(18, 20, 24);
-  --surface-lowest: rgb(13, 15, 18);
-  --surface-low: rgb(23, 26, 31);
-  --surface-card: rgb(28, 31, 37);
-  --surface-high: rgb(36, 40, 47);
-  --cyan: #88a8b0;
-  --emerald: #92ab94;
-  --crimson: #cc8680;
-  --glow-cyan: 0 4px 18px rgba(0, 0, 0, 0.24);
-  --glow-emerald: 0 4px 14px rgba(0, 0, 0, 0.2);
+  --surface: rgb(16, 19, 24);
+  --surface-lowest: rgb(11, 14, 18);
+  --surface-low: rgb(21, 25, 32);
+  --surface-card: rgb(26, 31, 39);
+  --surface-high: rgb(35, 41, 51);
+  --cyan: #38bdf8;
+  --emerald: #4ade80;
+  --crimson: #f87171;
+  --glow-cyan: 0 4px 18px rgba(0, 0, 0, 0.28);
+  --glow-emerald: 0 4px 14px rgba(0, 0, 0, 0.22);
   --transition-fast: 0.14s ease;
   --transition-med: 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: dark;
@@ -213,85 +213,85 @@
 }
 
 :root[data-theme="light"] {
-  --rgb-surface: 245 242 235;
-  --rgb-surface-dim: 237 232 222;
-  --rgb-surface-lowest: 252 250 246;
-  --rgb-surface-low: 250 248 242;
+  --rgb-surface: 246 243 236;
+  --rgb-surface-dim: 238 233 222;
+  --rgb-surface-lowest: 253 251 247;
+  --rgb-surface-low: 251 249 243;
   --rgb-surface-card: 255 253 249;
-  --rgb-surface-high: 235 230 219;
-  --rgb-surface-highest: 222 215 202;
-  --rgb-surface-bright: 210 202 187;
-  --rgb-on-surface: 38 35 31;
-  --rgb-on-surface-variant: 100 94 84;
-  --rgb-outline: 132 124 111;
-  --rgb-outline-variant: 205 198 184;
-  --rgb-primary: 64 56 44;
-  --rgb-primary-container: 138 115 80;
-  --rgb-primary-fixed: 168 145 108;
-  --rgb-on-primary: 252 250 245;
-  --rgb-secondary: 82 107 84;
-  --rgb-secondary-container: 106 132 108;
-  --rgb-on-secondary: 252 250 245;
-  --rgb-on-secondary-container: 252 250 245;
-  --rgb-tertiary: 96 112 128;
-  --rgb-tertiary-container: 120 136 152;
-  --rgb-error: 166 85 78;
-  --rgb-error-container: 240 218 215;
-  --rgb-on-error: 255 252 250;
-  --rgb-on-error-container: 102 42 38;
+  --rgb-surface-high: 235 229 217;
+  --rgb-surface-highest: 221 213 198;
+  --rgb-surface-bright: 208 199 182;
+  --rgb-on-surface: 28 26 23;
+  --rgb-on-surface-variant: 88 82 72;
+  --rgb-outline: 120 112 98;
+  --rgb-outline-variant: 202 193 177;
+  --rgb-primary: 120 79 10;
+  --rgb-primary-container: 180 124 24;
+  --rgb-primary-fixed: 217 167 62;
+  --rgb-on-primary: 255 253 247;
+  --rgb-secondary: 21 128 61;
+  --rgb-secondary-container: 22 163 74;
+  --rgb-on-secondary: 255 255 255;
+  --rgb-on-secondary-container: 240 253 244;
+  --rgb-tertiary: 37 99 235;
+  --rgb-tertiary-container: 59 130 246;
+  --rgb-error: 220 38 38;
+  --rgb-error-container: 254 226 226;
+  --rgb-on-error: 255 255 255;
+  --rgb-on-error-container: 153 27 27;
 
-  --surface: rgb(245, 242, 235);
-  --surface-lowest: rgb(252, 250, 246);
-  --surface-low: rgb(250, 248, 242);
+  --surface: rgb(246, 243, 236);
+  --surface-lowest: rgb(253, 251, 247);
+  --surface-low: rgb(251, 249, 243);
   --surface-card: rgb(255, 253, 249);
-  --surface-high: rgb(235, 230, 219);
-  --cyan: #8a7350;
-  --emerald: #526b54;
-  --crimson: #a6554e;
+  --surface-high: rgb(235, 229, 217);
+  --cyan: #b47c18;
+  --emerald: #15803d;
+  --crimson: #dc2626;
   --glow-cyan: 0 4px 18px rgba(2, 132, 199, 0.22);
   --glow-emerald: 0 4px 18px rgba(5, 150, 105, 0.22);
   color-scheme: light;
 }
 
-/* Classical Greek Parthenon (Warm Charcoal Slate, Muted Antique Bronze & Attic Olive) */
+/* Classical Greek Parthenon (Obsidian Marble, Luminous Gold, Crisp Emerald & Spartan Crimson) */
 :root[data-theme="olympus"] {
-  --rgb-surface: 20 22 25;
-  --rgb-surface-dim: 17 19 22;
-  --rgb-surface-lowest: 14 16 18;
-  --rgb-surface-low: 24 26 30;
-  --rgb-surface-card: 30 33 38;
-  --rgb-surface-high: 38 42 49;
-  --rgb-surface-highest: 47 52 60;
-  --rgb-surface-bright: 56 62 71;
-  --rgb-on-surface: 234 229 220;
-  --rgb-on-surface-variant: 172 165 153;
-  --rgb-outline: 133 125 113;
-  --rgb-outline-variant: 54 57 63;
-  --rgb-primary: 237 231 220;
-  --rgb-primary-container: 196 173 134;
-  --rgb-primary-fixed: 220 203 173;
-  --rgb-on-primary: 26 23 18;
-  --rgb-secondary: 148 171 149;
-  --rgb-secondary-container: 102 126 103;
-  --rgb-on-secondary: 18 24 18;
-  --rgb-on-secondary-container: 229 238 229;
-  --rgb-tertiary: 214 220 228;
-  --rgb-tertiary-container: 143 160 181;
-  --rgb-error: 201 130 123;
-  --rgb-error-container: 92 43 40;
-  --rgb-on-error: 252 246 244;
-  --rgb-on-error-container: 243 216 213;
+  --rgb-surface: 18 20 24;
+  --rgb-surface-dim: 15 17 21;
+  --rgb-surface-lowest: 12 14 17;
+  --rgb-surface-low: 22 25 30;
+  --rgb-surface-card: 28 31 38;
+  --rgb-surface-high: 36 40 49;
+  --rgb-surface-highest: 46 51 62;
+  --rgb-surface-bright: 56 62 74;
+  --rgb-on-surface: 243 239 230;
+  --rgb-on-surface-variant: 196 190 178;
+  --rgb-outline: 148 139 124;
+  --rgb-outline-variant: 62 66 74;
+  --rgb-primary: 248 242 224;
+  --rgb-primary-container: 234 185 73;
+  --rgb-primary-fixed: 245 207 110;
+  --rgb-on-primary: 28 21 6;
+  --rgb-secondary: 74 222 128;
+  --rgb-secondary-container: 22 163 74;
+  --rgb-on-secondary: 6 32 16;
+  --rgb-on-secondary-container: 236 253 245;
+  --rgb-tertiary: 219 234 254;
+  --rgb-tertiary-container: 96 165 250;
+  --rgb-error: 248 113 113;
+  --rgb-error-container: 153 27 27;
+  --rgb-on-error: 255 248 248;
+  --rgb-on-error-container: 254 226 226;
 
-  --surface: rgb(20, 22, 25);
-  --surface-lowest: rgb(14, 16, 18);
-  --surface-low: rgb(24, 26, 30);
-  --surface-card: rgb(30, 33, 38);
-  --surface-high: rgb(38, 42, 49);
-  --cyan: #c4ad86;
-  --emerald: #94ab95;
-  --crimson: #c9827b;
-  --glow-cyan: 0 6px 22px rgba(0, 0, 0, 0.28);
-  --glow-emerald: 0 4px 16px rgba(0, 0, 0, 0.22);
+  --surface: rgb(18, 20, 24);
+  --surface-lowest: rgb(12, 14, 17);
+  --surface-low: rgb(22, 25, 30);
+  --surface-card: rgb(28, 31, 38);
+  --surface-high: rgb(36, 40, 49);
+  --cyan: #eab949;
+  --emerald: #4ade80;
+  --crimson: #f87171;
+  --glow-cyan: 0 6px 22px rgba(0, 0, 0, 0.3);
+  --glow-emerald: 0 4px 16px rgba(0, 0, 0, 0.24);
   color-scheme: dark;
 }
 
@@ -1665,22 +1665,22 @@ textarea:focus-visible {
   --greek-marble-edge: rgba(196, 173, 134, 0.14);
 }
 
-/* Restore Crisp Carved Greek Key / Meander Ornamental Border (Subtle Bronze) */
+/* Restore Crisp Carved Greek Key / Meander Ornamental Border (Luminous Parthenon Gold) */
 .athena-meander-strip {
-  height: 7px;
+  height: 8px;
   width: 100%;
-  background-color: rgba(196, 173, 134, 0.28);
-  border-top: 1px solid rgba(196, 173, 134, 0.16);
-  border-bottom: 1px solid rgba(196, 173, 134, 0.16);
+  background-color: rgba(234, 185, 73, 0.52);
+  border-top: 1px solid rgba(234, 185, 73, 0.24);
+  border-bottom: 1px solid rgba(234, 185, 73, 0.24);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 7h7V1h10v4h-6V3h4V2H9v5h15v1H0z' fill='black'/%3E%3C/svg%3E") repeat-x left center;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 7h7V1h10v4h-6V3h4V2H9v5h15v1H0z' fill='black'/%3E%3C/svg%3E") repeat-x left center;
-  opacity: 0.9;
+  opacity: 0.95;
 }
 
 .athena-meander-thin {
-  height: 3px;
+  height: 4px;
   width: 100%;
-  background-color: rgba(196, 173, 134, 0.24);
+  background-color: rgba(234, 185, 73, 0.42);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='4' viewBox='0 0 16 4'%3E%3Cpath d='M0 3.5h4.5V.5h7v2.2h-4V1.5h2.5V1h-4v2.5H16V4H0z' fill='black'/%3E%3C/svg%3E") repeat-x left center;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='4' viewBox='0 0 16 4'%3E%3Cpath d='M0 3.5h4.5V.5h7v2.2h-4V1.5h2.5V1h-4v2.5H16V4H0z' fill='black'/%3E%3C/svg%3E") repeat-x left center;
 }
@@ -1936,11 +1936,71 @@ main label {
   background: linear-gradient(90deg, transparent, rgba(196, 173, 134, 0.28), transparent);
 }
 
-/* Muted classical switch styling */
+/* Muted classical switch styling with crisp green/crimson states */
 .greek-switch.is-on {
-  background: linear-gradient(135deg, #9f6760, #c4ad86);
-  border-color: rgba(232, 224, 208, 0.45);
-  box-shadow: none;
+  background: linear-gradient(135deg, #dc2626, #eab949);
+  border-color: rgba(254, 226, 226, 0.65);
+  box-shadow: 0 0 10px rgba(220, 38, 38, 0.28);
+}
+
+/* Crisp semantic status readability & stronger Parthenon Greek identity (v4.1.69) */
+:root[data-theme="olympus"] .greek-divider,
+:root[data-theme="dark"] .greek-divider {
+  color: rgba(234, 185, 73, 0.9);
+  letter-spacing: 0.24em;
+}
+:root[data-theme="olympus"] .greek-divider::before,
+:root[data-theme="olympus"] .greek-divider::after {
+  background: linear-gradient(90deg, transparent, rgba(234, 185, 73, 0.45), transparent);
+}
+main section > div.bg-surface-container-low,
+main section .grid > div.bg-surface-container-low {
+  border-top: 2px solid rgba(var(--rgb-primary-container) / 0.26);
+  position: relative;
+}
+:root[data-theme="olympus"] .athena-temple-card {
+  background-image:
+    linear-gradient(180deg, rgba(234, 185, 73, 0.05), transparent 48px),
+    repeating-linear-gradient(90deg, transparent 0 42px, rgba(234, 185, 73, 0.018) 42px 44px);
+}
+#appSidebar .nav-link {
+  font-size: 13.5px;
+  padding-top: 0.56rem;
+  padding-bottom: 0.56rem;
+}
+#appSidebar .nav-link.nav-active {
+  background: linear-gradient(90deg, rgba(var(--rgb-primary-container) / 0.16), rgba(var(--rgb-primary-container) / 0.03) 90%, transparent) !important;
+  border-left: 3px solid rgb(var(--rgb-primary-container));
+  font-weight: 600;
+}
+:root[data-theme="olympus"] #sidebarDefconBadge {
+  background: rgba(34, 197, 94, 0.16) !important;
+  color: #4ade80 !important;
+  border: 1px solid rgba(74, 222, 128, 0.35);
+}
+:root[data-theme="olympus"] #sidebarDefconBadge .bg-secondary {
+  background-color: #22c55e !important;
+}
+:root[data-theme="olympus"] .bg-error-container {
+  background-color: rgba(185, 28, 28, 0.28) !important;
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  color: #fecaca !important;
+}
+:root[data-theme="olympus"] .bg-error-container:hover {
+  background-color: #dc2626 !important;
+  color: #ffffff !important;
+}
+:root[data-theme="olympus"] button.bg-primary-container {
+  color: #1c1506 !important;
+  font-weight: 700;
+  box-shadow: 0 2px 10px rgba(234, 185, 73, 0.2);
+}
+:root[data-theme="olympus"] button.bg-primary-container:hover {
+  background-color: #f5cf6e !important;
+}
+.hellenic-pediment-rule {
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(234, 185, 73, 0.6) 25%, rgba(245, 207, 110, 0.85) 50%, rgba(234, 185, 73, 0.6) 75%, transparent);
 }
 
 /* Gentle non-distracting status dot */

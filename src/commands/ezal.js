@@ -935,32 +935,300 @@ export async function handleRollsnap(message, args) {
 }
 
 // ==========================================
-// EZAL OWNER SUITE HELP (4-PAGE INTERACTIVE MENU)
+// EZAL OWNER SUITE HELP (SPACIOUS 5-PAGE MENU + DETAILED !ehelp <cmd>)
 // ==========================================
 
+const EHELP_TOTAL_PAGES = 5;
+
+const EHELP_DETAIL_CATALOG = {
+  banserver: {
+    name: 'ezal banserver',
+    aliases: ['ezal serverban', 'ezal blserver', 'ezal bansrv'],
+    clearance: 'Bot Owner',
+    syntax: '`ezal banserver <serverId>`',
+    desc: 'Permanently bans a Discord server ID from using Athena, stores it in the banned-server database list, and immediately leaves the server if currently inside.',
+    examples: ['`ezal banserver 123456789012345678`']
+  },
+  unbanserver: {
+    name: 'ezal unbanserver',
+    aliases: ['ezal serverunban', 'ezal unblserver', 'ezal unbansrv'],
+    clearance: 'Bot Owner',
+    syntax: '`ezal unbanserver <serverId>`',
+    desc: 'Removes a server ID from the banned-server database list so Athena can be invited back.',
+    examples: ['`ezal unbanserver 123456789012345678`']
+  },
+  bl: {
+    name: '!bl',
+    aliases: ['!blacklist', '!gban', '!globalban', '!botban', '!globalblock', '!gblock', '!userblacklist', '!botblacklist'],
+    clearance: 'Bot Owner',
+    syntax: '`!bl <@user|userId> [reason]`',
+    desc: 'Globally blacklists a user from executing any Athena command across every server.',
+    examples: ['`!bl 123456789012345678 Abuse`']
+  },
+  unbl: {
+    name: '!unbl',
+    aliases: ['!unblacklist', '!bunban', '!gunban', '!globalunban', '!botunban', '!globalunblock', '!gunblock'],
+    clearance: 'Bot Owner',
+    syntax: '`!unbl <@user|userId>`',
+    desc: 'Removes a user from the global Athena command blacklist.',
+    examples: ['`!unbl 123456789012345678`']
+  },
+  bllist: {
+    name: '!bllist',
+    aliases: ['!bbanlist', '!blacklistlist', '!gbanlist', '!globalbanlist', '!botbanlist', '!gblacklist'],
+    clearance: 'Bot Owner',
+    syntax: '`!bllist`',
+    desc: 'Lists every globally blacklisted user currently blocked from Athena.',
+    examples: ['`!bllist`']
+  },
+  enuke: {
+    name: '!enuke',
+    aliases: ['!emergencynuke'],
+    clearance: 'Bot Owner + Enuke Authority Seal',
+    syntax: '`!enuke [serverId]`',
+    desc: 'Opens the Enuke Manager (Modes 1–4, Branding, Webhook Turbo, Wipe-All). Strictly protected by per-owner Enuke Authority Seal and Home Server immunity.',
+    examples: ['`!enuke`', '`!enuke 123456789012345678`']
+  },
+  fck: {
+    name: '!fck',
+    aliases: ['(none)'],
+    clearance: 'Bot Owner',
+    syntax: '`!fck`',
+    desc: 'Bot-Owner-only destructive override utility. Never usable by Server Owners or Extra Owners.',
+    examples: ['`!fck`']
+  },
+  owner: {
+    name: 'ezal owner',
+    aliases: ['Bot Owner Vault (WebLogin /owner)'],
+    clearance: 'Primary Bot Owner Only',
+    syntax: '`ezal owner <add|remove|clear|list> [@user|ID] [note]`',
+    desc: 'Manages dynamic global Bot Owners. Also manageable visually inside the WebLogin Parthenon Owner Vault with per-owner Enuke Authority toggles.',
+    examples: ['`ezal owner list`', '`ezal owner add 123456789012345678 Trusted dev`']
+  },
+  ttslock: {
+    name: '!ttslock',
+    aliases: ['!ttsoff', '!stoptts', 'ezal tts stop'],
+    clearance: 'Primary Bot Owner Only',
+    syntax: '`!ttslock [server [guildId] [reason] | @user | reason]`',
+    desc: 'Locks TTS globally, per server (halting active sessions), or for a specific user.',
+    examples: ['`!ttslock server 123456789012345678 Maintenance`', '`!ttslock`']
+  },
+  ttsunlock: {
+    name: '!ttsunlock',
+    aliases: ['!ttson', '!granttts', 'ezal tts grant'],
+    clearance: 'Primary Bot Owner Only',
+    syntax: '`!ttsunlock [server [guildId] | @user]`',
+    desc: 'Restores TTS access globally, for a locked server, or for an individual user.',
+    examples: ['`!ttsunlock server 123456789012345678`', '`ezal tts status`']
+  },
+  np: {
+    name: '!np',
+    aliases: ['!noprefix'],
+    clearance: 'Bot Owner',
+    syntax: '`!np <add|remove|list> [@user|ID] [duration]`',
+    desc: 'Grants or revokes global prefix-less command access.',
+    examples: ['`!np add @user 7d`', '`!np list`']
+  },
+  rpgrant: {
+    name: '!rpgrant',
+    aliases: ['!rpnp', '!rpnoprefix', '!grantrp'],
+    clearance: 'Primary Bot Owner Only',
+    syntax: '`!rpgrant <@user|server|global|revoke|clear|list> [duration]`',
+    desc: 'Grants or revokes prefix-less Roleplay command triggers.',
+    examples: ['`!rpgrant server 30d`', '`!rpgrant list`']
+  },
+  fadmin: {
+    name: '!forceadmin',
+    aliases: ['!fadmin', 'ezal fadmin'],
+    clearance: 'Bot Owner',
+    syntax: '`!fadmin <serverId>`',
+    desc: 'Creates/assigns the Athena Overseer Administrator role to yourself in a target server.',
+    examples: ['`!fadmin 123456789012345678`']
+  },
+  unfadmin: {
+    name: '!unforceadmin',
+    aliases: ['!unfadmin', 'ezal unfadmin'],
+    clearance: 'Bot Owner',
+    syntax: '`!unfadmin <serverId>`',
+    desc: 'Removes your Athena Overseer remote Administrator role from a server.',
+    examples: ['`!unfadmin 123456789012345678`']
+  },
+  remotevc: {
+    name: '!remotevc',
+    aliases: ['ezal rvc'],
+    clearance: 'Bot Owner',
+    syntax: '`!remotevc <voiceChannelId>`',
+    desc: 'Remotely sets and joins HomeVC in any server by voice channel ID.',
+    examples: ['`!remotevc 123456789012345678`']
+  },
+  botvoice: {
+    name: '!botvoice',
+    aliases: ['(none)'],
+    clearance: 'Bot Owner',
+    syntax: '`!botvoice <save|restore|mute|unmute|deafen|undeafen|active|idle|music> [all]`',
+    desc: 'Controls Athena voice states globally or per server (`!botvoice <serverId> <action>`).',
+    examples: ['`!botvoice save all`', '`!botvoice restore`']
+  },
+  setgloballog: {
+    name: '!setgloballog',
+    aliases: ['!globallog', '!glog'],
+    clearance: 'Bot Owner',
+    syntax: '`!setgloballog <channelId>`',
+    desc: 'Binds a cross-server action log channel receiving ban/kick/quarantine cards.',
+    examples: ['`!setgloballog 123456789012345678`', '`!testgloballog`', '`!removegloballog <id>`']
+  },
+  setstatus: {
+    name: '!setstatus',
+    aliases: ['!livestatus'],
+    clearance: 'Bot Owner',
+    syntax: '`!setstatus <channelId> [gifUrl]`',
+    desc: 'Deploys an auto-updating 60s live bot status panel.',
+    examples: ['`!setstatus 123456789012345678`', '`!removestatus <id>`']
+  },
+  spam: {
+    name: '!spam',
+    aliases: ['!spampermit', '!spamrevoke', '!spamlist'],
+    clearance: 'Bot Owner (or permitted users)',
+    syntax: '`!spam <target> <msg> <count>`',
+    desc: 'Owner spam dispatch tool with per-user permit/revoke/list controls.',
+    examples: ['`!spampermit 123456789012345678`', '`!spamlist`']
+  },
+  givecoins: {
+    name: '!givecoins',
+    aliases: ['!addcoins', '!ecoadd', '!spawncoins'],
+    clearance: 'Bot Owner',
+    syntax: '`!givecoins <amount> [@user]`',
+    desc: 'Spawns economy coins for a target user (or yourself).',
+    examples: ['`!givecoins 50000 @user`']
+  },
+  bjoins: {
+    name: '!bjoins',
+    aliases: ['!bcmds', '!bservers'],
+    clearance: 'Bot Owner',
+    syntax: '`!bjoins` / `!bcmds` / `!bservers`',
+    desc: 'Inspects bot guild join history, command usage counts, and full server/member list.',
+    examples: ['`!bjoins`', '`!bservers`']
+  },
+  backup: {
+    name: 'ezal backup',
+    aliases: ['ezal backupall', 'ezal bcklist', 'ezal restore'],
+    clearance: 'Bot Owner',
+    syntax: '`ezal backup [serverId]` / `ezal restore <id> [serverId]`',
+    desc: 'Creates full channel/role/config backups and restores snapshots across servers.',
+    examples: ['`ezal backup`', '`ezal bcklist`', '`ezal restore BK_12345`']
+  },
+  snapshot: {
+    name: 'ezal snapshot',
+    aliases: ['ezal snap', 'ezal snapshots', 'ezal snaps', 'ezal rollsnap', 'ezal rollback'],
+    clearance: 'Bot Owner',
+    syntax: '`ezal rollsnap <serverId> <1-100|snapId> [config|infra|full]`',
+    desc: 'Manages the 100-snapshot rolling 20-minute recovery buffer (Welcome/Leave/roles/channels never purged on kick).',
+    examples: ['`ezal snapshots 123456789012345678`', '`ezal rollsnap 123456789012345678 1 config`']
+  },
+  mongo: {
+    name: 'ezal mongo',
+    aliases: ['!db', 'ezal export', 'ezal mongofree', 'ezal mongosync'],
+    clearance: 'Bot Owner',
+    syntax: '`ezal mongo [sync|pull]` / `!db <status|backup|restore|export|setchannel>`',
+    desc: 'Controls MongoDB cloud persistence, quota reclamation, and raw db.json exports.',
+    examples: ['`ezal mongo sync`', '`ezal mongofree`', '`!db backup`']
+  },
+  emergency: {
+    name: 'ezal emergency',
+    aliases: ['ezal security', 'ezal dragsentinels', 'ezal restoresetup'],
+    clearance: 'Bot Owner',
+    syntax: '`ezal emergency <serverId> [mode|end]`',
+    desc: 'Remotely triggers/ends emergency lockdown, bulk-enables/disables security, realigns sentinel roles, or re-links setups.',
+    examples: ['`ezal emergency 123456789012345678 mode`', '`ezal dragsentinels`']
+  },
+  leave: {
+    name: 'ezal leave',
+    aliases: ['ezal guild', 'ezal finduser', 'ezal servers', 'ezal invite'],
+    clearance: 'Bot Owner',
+    syntax: '`ezal leave <guildId> confirm`',
+    desc: 'Server forensics & remote departure controls (`guild`, `finduser`, `servers`, `invite`, `leave`).',
+    examples: ['`ezal guild 123456789012345678`', '`ezal leave 123456789012345678 confirm`']
+  },
+  sh: {
+    name: 'ezal sh',
+    aliases: ['ezal git', 'ezal reload', 'ezal syncslash'],
+    clearance: 'Bot Owner',
+    syntax: '`ezal sh <shellCmd>`',
+    desc: 'Runs redacted container shell commands (20s timeout), git status/diff/log/pull, ESM hot-reloads, and slash syncing.',
+    examples: ['`ezal git status`', '`ezal reload welcome`']
+  },
+  sys: {
+    name: 'ezal sys',
+    aliases: ['ezal host', 'ezal ptero', 'ezal disk', 'ezal diskclean', 'ezal mem', 'ezal gateway', 'ezal sockets', 'ezal logs', 'ezal restart'],
+    clearance: 'Bot Owner',
+    syntax: '`ezal sys` / `ezal ptero <start|restart|stop|kill|backups|backup>`',
+    desc: 'Live container RAM/CPU/disk telemetry, Pterodactyl power/backups, gateway 429 buckets, socket pools, log buffer & safe flush-reboot.',
+    examples: ['`ezal sys`', '`ezal gateway`', '`ezal restart pull`']
+  },
+  unbypassable: {
+    name: '!unbypassable',
+    aliases: ['!unb', '!sentinels', '!persistenceroles'],
+    clearance: 'Public (view) / Admin & Extra Owner+ (deploy/align)',
+    syntax: '`!unbypassable [deploy|repair|fix|setup]`',
+    desc: 'Inspects and repairs Athena Unbypassable & Athena Firewall sentinel roles, hierarchy positions, 34/34 Killshot count, and warm TLS/H2 lanes.',
+    examples: ['`!unbypassable`', '`!unb deploy`']
+  }
+};
+
+function resolveEhelpDetail(rawQuery) {
+  const q = String(rawQuery || '').toLowerCase().trim().replace(/^[!/]/, '').replace(/^ezal\s+/, '');
+  if (!q) return null;
+  if (EHELP_DETAIL_CATALOG[q]) return EHELP_DETAIL_CATALOG[q];
+  for (const [key, entry] of Object.entries(EHELP_DETAIL_CATALOG)) {
+    const cleanAliases = (entry.aliases || []).map(a => a.toLowerCase().replace(/^[!/]/, '').replace(/^ezal\s+/, ''));
+    if (cleanAliases.some(a => a === q || a.includes(q)) || key.includes(q)) return entry;
+  }
+  return null;
+}
+
+function buildEhelpDetailPayload(entry) {
+  const fields = [
+    { name: 'Syntax', value: entry.syntax, inline: false },
+    { name: 'Aliases', value: entry.aliases.map(a => `\`${a}\``).join('  •  '), inline: false },
+    { name: 'Clearance', value: `\`${entry.clearance}\``, inline: true },
+    { name: 'Examples', value: entry.examples.join('\n'), inline: false }
+  ];
+  const row = buildEhelpNavRow(0);
+  const payload = cv2.info(
+    `${entry.name} • Detailed Owner Manual | ${TICK_EMOJI}`,
+    `${BULLET_EMOJI} ${entry.desc}\n\n-# Use the buttons below to return to the full **5-page** Ezal index.`,
+    fields
+  );
+  return {
+    ...payload,
+    components: [...payload.components, row.toJSON ? row.toJSON() : row]
+  };
+}
+
 function buildEhelpNavRow(activePage) {
+  const prevPage = activePage <= 1 ? EHELP_TOTAL_PAGES : activePage - 1;
+  const nextPage = activePage >= EHELP_TOTAL_PAGES ? 1 : activePage + 1;
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('ezal_p1')
-      .setLabel('Core Suite')
       .setEmoji('1567037361810833428')
-      .setStyle(activePage === 1 ? ButtonStyle.Success : ButtonStyle.Secondary)
+      .setLabel('Home')
+      .setStyle(activePage === 1 ? ButtonStyle.Primary : ButtonStyle.Secondary)
       .setDisabled(activePage === 1),
     new ButtonBuilder()
-      .setCustomId('ezal_p2')
-      .setLabel('Snapshots Grid')
-      .setEmoji('1567037372133019710')
-      .setStyle(activePage === 2 ? ButtonStyle.Success : ButtonStyle.Secondary)
-      .setDisabled(activePage === 2),
+      .setCustomId(`ezal_p${prevPage}`)
+      .setEmoji('1567037369058598962')
+      .setLabel('Prev')
+      .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
-      .setCustomId('ezal_p3')
-      .setLabel('Host & Telemetry')
-      .setStyle(activePage === 3 ? ButtonStyle.Success : ButtonStyle.Secondary)
-      .setDisabled(activePage === 3),
+      .setCustomId(`ezal_p${nextPage}`)
+      .setEmoji('1567037372133019710')
+      .setLabel(`Next (${activePage > 0 ? activePage : '-'}/${EHELP_TOTAL_PAGES})`)
+      .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId('ezal_p4')
-      .setLabel('Ops & Control')
-      .setStyle(activePage === 4 ? ButtonStyle.Success : ButtonStyle.Secondary)
+      .setLabel('Host')
+      .setStyle(activePage === 4 ? ButtonStyle.Primary : ButtonStyle.Secondary)
       .setDisabled(activePage === 4),
     new ButtonBuilder()
       .setCustomId('ezal_close')
@@ -970,220 +1238,213 @@ function buildEhelpNavRow(activePage) {
 }
 
 export function getEhelpPagePayload(page = 1) {
-  if (page === 4) {
+  const p = Math.max(1, Math.min(EHELP_TOTAL_PAGES, Number(page) || 1));
+
+  if (p === 5) {
     const fields = [
-      {
-        name: 'Primary Bot Owner, TTS Lock & RP Control [Primary Only]',
-        value:
-          '`ezal owner add <@user|ID> [note]` / `remove` / `clear` / `list` - Global Bot Owner registry *(you only)*\n' +
-          '`!ttslock server [guildId] [reason]` / `!ttslock <guildId> [reason]` - Lock TTS in a server & halt active sessions\n' +
-          '`!ttsunlock server [guildId]` / `!ttson server` / `!granttts server` - Restore TTS access for a server\n' +
-          '`!ttslock [reason|@user]` / `!ttsunlock [@user]` / `ezal tts status` / `ezal tts clear` - Global lock, user overrides, list locked servers & reset\n' +
-          '> **TTS Aliases:** `!ttsoff server`, `!stoptts server`, `ezal tts stop server`, `ezal tts grant server`, `ezal ttsctl`\n' +
-          '`rpgrant <@user|server|global> [dur]` / `revoke` / `clear` / `list` (`rpnp`, `rpnoprefix`, `grantrp`) - Prefix-less RP\n' +
-          '> **Pure Clearance:** Grants `ezal`, `enuke`, global NP, `!fadmin`, Join DMs & Web Root'
-      },
-      {
-        name: 'Server Manager & Extra Bot Owner Tools',
-        value:
-          '`!servermanager` / `!smgr` / `ezal servermanager` - 4-tab editor (`Identity/Media`, `Profile/Games/Private`, `Safety`, `Channels`) *[Bot/Server/Extra Owner]*\n' +
-          '> **Subcommands:** `name`, `desc`, `avatar`, `banner`, `splash`, `discovery`, `private <on|off|recruit>`, `games [search|add|clear]`, `traits`, `tag`, `color`, `verify`, `invites`, `boostbar`, `vanity`\n' +
-          '> **Aliases:** `!servermgr`, `!guildmanager`, `!editserver`, `!serversettings`, `!serverprofile`, `!sprofile`, `!manageserver`\n' +
-          '`!noprefix` / `!bcmds` / `!bservers` - Global no-prefix access, bot commands & global server/member stats\n' +
-          '`!enuke` / `!emergencynuke`, `!fck`, `!weblogin`, `ezal mongofree`, `ezal dragsentinels` - Owner tools'
-      },
       {
         name: 'Shell, Git & Hot-Reload',
         value:
-          '`ezal sh <cmd>` - Execute shell in container (redacted, 20s timeout, file if long)\n' +
-          '`ezal git [status|diff|log|pull]` - Inspect branch/diff/commits or fast-forward pull\n' +
-          '`ezal reload <cmd|file|all>` / `ezal syncslash [force|list|guildId]` - ESM hot-reload & slash sync'
+          `${BULLET_EMOJI} \`ezal sh <cmd>\`\n` +
+          `-# Run container shell command (redacted, 20s timeout, attaches file if long).\n\n` +
+          `${BULLET_EMOJI} \`ezal git [status|diff|log|pull]\`\n` +
+          `-# Inspect repo branch/diff/commits or fast-forward pull.\n\n` +
+          `${BULLET_EMOJI} \`ezal reload <cmd|file|all>\`  •  \`ezal syncslash [force|list|guildId]\`\n` +
+          `-# Live ESM hot-reload and targeted/global slash sync.`
       },
       {
-        name: 'Maintenance, AI & Active Sessions',
+        name: 'Runtime Locks, AI & Sessions',
         value:
-          '`ezal maintenance <on|off|status> [reason]` - Global command lock (owners bypass)\n' +
-          '`ezal disablecmd <cmd|list|clear>` / `enablecmd` / `disablecat` / `cooldowns [clear]` - Runtime switches\n' +
-          '`ezal sessions [kill <type> <id>]` - Inspect or stop VCDrag/Cam/Music/SFX/RR/Ezal sessions\n' +
-          '`ezal ai [provider|model|gemini-model|clearbackoff|clearmem]` - AI routing & quota control'
+          `${BULLET_EMOJI} \`ezal maintenance <on|off|status> [reason]\`\n` +
+          `-# Global command lock (Bot Owners bypass).\n\n` +
+          `${BULLET_EMOJI} \`ezal disablecmd <cmd|list|clear>\`  •  \`enablecmd\`  •  \`disablecat\`  •  \`cooldowns [clear]\`\n` +
+          `-# Instant runtime kill-switches and cooldown inspection.\n\n` +
+          `${BULLET_EMOJI} \`ezal sessions [kill <type> <id>]\`  •  \`ezal ai [provider|model|clearbackoff|clearmem]\`\n` +
+          `-# Manage active VCDrag/Cam/Music/SFX/RR/Ezal sessions & AI routing.`
       },
       {
-        name: 'SQLite, JSON DB, Forensics & Presence',
+        name: 'SQLite, Forensics & Presence',
         value:
-          '`ezal sql [tables|schema <table>|<query> [--write]]` / `ezal dbpath` / `dbprune [apply]` - DB ops\n' +
-          '`ezal presence [status|text|reset]` (`botstatus`) / `ezal audit [limit]` - Status override & audit\n' +
-          '`ezal finduser <userId>` / `ezal guild <guildId>` / `ezal leave <guildId> confirm` - Forensics'
+          `${BULLET_EMOJI} \`ezal sql [tables|schema <table>|<query> [--write]]\`  •  \`dbpath\`  •  \`dbprune [apply]\`\n` +
+          `-# Direct database queries and storage pruning.\n\n` +
+          `${BULLET_EMOJI} \`ezal presence [status|text|reset]\` *(alias: \`botstatus\`)*  •  \`ezal audit [limit]\`\n` +
+          `-# Presence override and recent owner audit history.\n\n` +
+          `${BULLET_EMOJI} \`ezal finduser <userId>\`  •  \`ezal guild <guildId>\`  •  \`ezal leave <guildId> confirm\`\n` +
+          `-# Cross-server forensics and forced bot departure.`
+      }
+    ];
+    const row = buildEhelpNavRow(5);
+    const payload = cv2.info(
+      `Ezal Owner Manual • Page 5/5 — Ops, Shell & DB | ${TICK_EMOJI}`,
+      `-# Tip: Run \`!ehelp <command>\` (e.g. \`!ehelp sh\`, \`!ehelp banserver\`) for full syntax, aliases & examples.\n-# Pages: \`1\` Core & Access • \`2\` Remote & Voice • \`3\` Backups & Security • \`4\` Host & Telemetry • **\`5\` Ops & DB**`,
+      fields
+    );
+    return { ...payload, components: [...payload.components, row.toJSON ? row.toJSON() : row] };
+  }
+
+  if (p === 4) {
+    const fields = [
+      {
+        name: 'Container & Pterodactyl Panel',
+        value:
+          `${BULLET_EMOJI} \`ezal sys\`  /  \`ezal host\`  /  \`ezal ptero\`\n` +
+          `-# Live RAM, disk, CPU, network & V8 heap telemetry.\n\n` +
+          `${BULLET_EMOJI} \`ezal ptero <start|restart|stop|kill|backups|backup|startup>\`\n` +
+          `-# Pterodactyl Client API power control & panel backups.\n\n` +
+          `${BULLET_EMOJI} \`ezal disk\`  •  \`ezal diskclean [apply] [git]\`  •  \`ezal env\`\n` +
+          `-# Storage usage, temp pruning, and redacted integration status.`
+      },
+      {
+        name: 'Memory, Gateway, Profiler & Warm Lanes',
+        value:
+          `${BULLET_EMOJI} \`ezal mem\`  •  \`ezal trim\`  •  \`ezal gc\`  •  \`ezal jobs\`  •  \`ezal daemons\`\n` +
+          `-# Cache profiler, manual GC sweep, event-loop lag & monitor loops.\n\n` +
+          `${BULLET_EMOJI} \`ezal gateway\`  •  \`ezal ratelimits\`  •  \`ezal topcmds\`  •  \`ezal profiler\`\n` +
+          `-# Shard states, 429 buckets, command frequencies & handler latencies.\n\n` +
+          `${BULLET_EMOJI} \`ezal sockets [rewarm]\`  •  \`ezal rest\`\n` +
+          `-# Undici 128-pool + Raw TLS/HTTP/2 strike lane status & rewarm.`
+      },
+      {
+        name: 'Logs & Safe Reboot',
+        value:
+          `${BULLET_EMOJI} \`ezal logs [limit] [filter]\`  •  \`ezal logs export [errors]\`  •  \`ezal errors [limit]\`\n` +
+          `-# Redacted console ring buffer & caught error viewer.\n\n` +
+          `${BULLET_EMOJI} \`ezal restart [pull|backup]\`\n` +
+          `-# Flushes DB + MongoDB cleanly before restarting container.`
       }
     ];
     const row = buildEhelpNavRow(4);
-    const payload = cv2.info(
-      `Ezal Suite • Live Runtime Ops & Control | ${TICK_EMOJI}`,
-      `> -# Bot-Owner runtime execution, TTS server locks, Server Manager reference, hot-reloads, DB queries & kill-switches.`,
-      fields
-    );
-    return {
-      ...payload,
-      components: [...payload.components, row.toJSON ? row.toJSON() : row]
-    };
-  }
-
-  if (page === 3) {
-    const fields = [
-      {
-        name: 'Container & Pterodactyl Telemetry',
-        value:
-          '`ezal sys` / `ezal host` / `ezal ptero` - Live Container RAM, Disk, CPU, Network & V8 heap telemetry\n' +
-          '`ezal ptero <start|restart|stop|kill|backups|backup|startup>` - Full Pterodactyl Client API power & panel backups\n' +
-          '`ezal disk` / `ezal diskclean [apply] [git]` - Workspace disk usage, SQLite WAL & temp pruning\n' +
-          '`ezal env` - Redacted `.env` integration status (AI keys, Pterodactyl, Mongo, Tokens masked)'
-      },
-      {
-        name: 'Memory, Gateway, Profiler & Sockets',
-        value:
-          '`ezal mem` / `ezal trim` / `ezal gc` - Discord.js & `db.cache` profiler + manual GC sweep\n' +
-          '`ezal jobs` / `ezal daemons` - Event-loop lag/utilization + active loops & voice monitors\n' +
-          '`ezal gateway` / `ezal ratelimits` - Shard states, resumes, REST 429 buckets & process fault counters\n' +
-          '`ezal topcmds` / `ezal profiler` - Command call frequencies, error counts & peak handler latencies\n' +
-          '`ezal sockets [rewarm]` / `ezal rest` - Undici 128-socket pool + Raw TLS latency & pre-warm'
-      },
-      {
-        name: 'Console Inspector & Safe Lifecycle Control',
-        value:
-          '`ezal logs [limit] [filter]` / `ezal logs export [errors]` - Tail or attach redacted console ring buffer\n' +
-          '`ezal errors [limit]` - View recent caught runtime/API error lines (tokens masked)\n' +
-          '`ezal restart [pull|backup]` - Flush SQLite + MongoDB (optional backup/git pull) & exit cleanly for reboot'
-      }
-    ];
-    const row = buildEhelpNavRow(3);
     const rtOpenBtn = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('ezal_rt_sys').setLabel('Open Host Dashboard').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('ezal_rt_sys').setLabel('Host Dashboard').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId('ezal_rt_gw').setLabel('Gateway & 429s').setStyle(ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId('ezal_rt_topcmds').setLabel('Cmd Profiler').setStyle(ButtonStyle.Secondary)
     );
     const payload = cv2.info(
-      `Ezal Suite • Runtime & Container Matrix | ${TICK_EMOJI}`,
-      `> -# Bot-Owner-only host telemetry, storage hygiene, cache trim, gateway diagnostics, and panel controls.`,
+      `Ezal Owner Manual • Page 4/5 — Host & Telemetry | ${TICK_EMOJI}`,
+      `-# Tip: Run \`!ehelp sys\` for full host & Pterodactyl details.\n-# Pages: \`1\` Core & Access • \`2\` Remote & Voice • \`3\` Backups & Security • **\`4\` Host & Telemetry** • \`5\` Ops & DB`,
       fields
     );
-    return {
-      ...payload,
-      components: [...payload.components, row.toJSON ? row.toJSON() : row, rtOpenBtn.toJSON()]
-    };
+    return { ...payload, components: [...payload.components, row.toJSON ? row.toJSON() : row, rtOpenBtn.toJSON()] };
   }
 
-  if (page === 2) {
+  if (p === 3) {
     const fields = [
       {
-        name: '20-Minute Periodic Rolling Engine',
+        name: 'Server Backups & 100-Snapshot Rolling Buffer',
         value:
-          `<a:target_blink:1565667466984554588> **20-Min Periodic Cadence:** Bot continuously records comprehensive snapshots for every connected server every 20 minutes.\n` +
-          `<a:target_blink:1565667466984554588> **100-Snapshot History Buffer:** Maintains the past **100 snapshots** per server (over ~33 hours of continuous recovery history).\n` +
-          `<a:target_blink:1565667466984554588> **Zero-Loss Guarantee:** Snapshots are **NEVER deleted or purged** if the bot leaves or is kicked from a server.`
+          `${BULLET_EMOJI} \`ezal backup [serverId]\`  •  \`ezal backupall\`  •  \`ezal bcklist\`  •  \`ezal restore <id> [serverId]\`\n` +
+          `-# Save/list/deep-restore full channel, role & config snapshots.\n\n` +
+          `${BULLET_EMOJI} \`ezal snapshot [serverId]\` *(alias: \`snap\`)*  •  \`ezal snapshots [serverId] [page]\` *(\`snaps\`)*\n` +
+          `-# 20-minute rolling 100-state buffer — never purged on kick.\n\n` +
+          `${BULLET_EMOJI} \`ezal rollsnap <serverId> <1-100|snapId> [config|infra|full]\` *(alias: \`rollback\`)*\n` +
+          `-# Instant Welcome/Leave/AutoMod recovery without wiping channels.`
       },
       {
-        name: 'Accidental Reset Recovery (Welcome, Leave, Automod)',
+        name: 'Database & MongoDB Cloud',
         value:
-          `<a:target_blink:1565667466984554588> **Full State Capture:** Every snapshot preserves Discord channels, categories, permissions, roles, **AND complete bot configurations** (Welcome setup, Leave setup, Autoroles, Automod, Logs, etc.).\n` +
-          `<a:target_blink:1565667466984554588> **Instant Config Rollback:** If someone accidentally resets welcome or server settings, rollback to ANY of the past 100 snapshots from the latest snapshot in 1 click without touching Discord channels or roles!\n` +
-          `<a:target_blink:1565667466984554588> **Full Infrastructure Reconstruction:** Rollback channels and roles to exact historical structures.`
+          `${BULLET_EMOJI} \`ezal mongo [sync|pull]\`  •  \`ezal mongofree\`  •  \`ezal export\`\n` +
+          `-# Inventory, forced cloud sync/pull, legacy quota cleanup & db.json export.\n\n` +
+          `${BULLET_EMOJI} \`!db <status|backup|restore|export|setchannel #ch>\`\n` +
+          `-# Cloud Discord backup channel health & restoration.`
       },
       {
-        name: 'Snapshot Commands & Rollback Operations',
+        name: 'Security Overrides & Sentinel Roles',
         value:
-          '`ezal snapshot [serverId]` - Capture an instant snapshot right now\n' +
-          '`ezal snapshots [serverId] [page]` - Browse past 100 snapshots with exact date, time, and IDs\n' +
-          '`ezal rollsnap <serverId> <1-100|snapshotId> [config|infra|full]` - Rollback server state (e.g. `ezal rollsnap <id> 1 config` to recover welcome)\n' +
-          '`ezal restore <snapshotId|backupId> [targetServerId]` - Deep restore server from any backup or snapshot\n' +
-          '`ezal restoresetup <serverId> [1-100]` - Re-link JTC, Welcome/Leave, News, Quotes, Auto-React, and Server Logs'
-      },
-      {
-        name: 'Database Persistence & MongoDB Cloud',
-        value:
-          '`ezal mongo` / `!db mongo` - Live inventory, document counts & exact backup time\n' +
-          '`ezal mongo sync` - Force-sync 73 guilds, counting, tickets, rates & triggers\n' +
-          '`ezal mongo pull` - Pull & hydrate all data directly from MongoDB Cloud\n' +
-          '`ezal export` / `!db export` - Download raw db.json & stats.db directly in chat\n' +
-          '`!db backup` - Force immediate cloud backup snapshot to Discord\n' +
-          '`!db status` - View database health, backup channel & cloud sync status\n' +
-          '`!db restore` - Restore database from cloud or uploaded db.json\n' +
-          '`!db setchannel #channel` - Bind or change dedicated Discord cloud backup channel'
+          `${BULLET_EMOJI} \`ezal emergency <serverId> [mode|end]\`  •  \`ezal security <enable|disable> all\`\n` +
+          `-# Remote emergency lockdown & fleet-wide arm/disarm.\n\n` +
+          `${BULLET_EMOJI} \`!unbypassable [deploy]\` *(\`!unb\`, \`!sentinels\`)*  •  \`ezal dragsentinels\`  •  \`!health\`\n` +
+          `-# Inspect, repair, and align Athena Unbypassable & Firewall roles.\n\n` +
+          `${BULLET_EMOJI} \`ezal restoresetup <serverId|all>\`  •  \`ezal fixjtc\`  •  \`!givemerole\` / \`!takemyrole\` / \`!cleanbadroles\`\n` +
+          `-# Re-link setups, sync JTC panels, and manage roles remotely.`
       }
     ];
-
-    const row = buildEhelpNavRow(2);
+    const row = buildEhelpNavRow(3);
     const snapRow = new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId('ezal_takesnap')
-        .setLabel('Take Snapshot')
-        .setStyle(ButtonStyle.Primary),
-      new ButtonBuilder()
-        .setCustomId('ezal_viewsnaps')
-        .setLabel('View Snapshots')
-        .setStyle(ButtonStyle.Secondary)
+      new ButtonBuilder().setCustomId('ezal_takesnap').setLabel('Take Snapshot').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('ezal_viewsnaps').setLabel('View Snapshots').setStyle(ButtonStyle.Secondary)
     );
-
     const payload = cv2.info(
-      `Ezal Suite • 100-Rolling Snapshots Matrix | <a:03_tick_circle:1565665642084827206>`,
-      `> -# Automated 20-minute snapshots buffer maintaining past 100 historical recovery states per server.\n> -# Enables instant rollback of accidentally reset welcome systems, leave configs, roles, and channels.`,
+      `Ezal Owner Manual • Page 3/5 — Backups & Security | ${TICK_EMOJI}`,
+      `-# Tip: Run \`!ehelp snapshot\`, \`!ehelp mongo\`, or \`!ehelp unbypassable\` for full details.\n-# Pages: \`1\` Core & Access • \`2\` Remote & Voice • **\`3\` Backups & Security** • \`4\` Host & Telemetry • \`5\` Ops & DB`,
       fields
     );
-    return {
-      ...payload,
-      components: [...payload.components, row.toJSON ? row.toJSON() : row, snapRow.toJSON ? snapRow.toJSON() : snapRow]
-    };
+    return { ...payload, components: [...payload.components, row.toJSON ? row.toJSON() : row, snapRow.toJSON()] };
   }
 
-  // PAGE 1: Core Operations - Concise index so all sections fit cleanly under 3800 chars without truncation
+  if (p === 2) {
+    const fields = [
+      {
+        name: 'Remote Server Administration',
+        value:
+          `${BULLET_EMOJI} \`!servermanager\` *(aliases: \`!smgr\`, \`!servermgr\`, \`!guildmanager\`, \`!editserver\`, \`!sprofile\`)*\n` +
+          `-# 4-tab editor: Identity/Media, Profile/Games/Private, Safety & Channels.\n\n` +
+          `${BULLET_EMOJI} \`!forceadmin <serverId>\` *(\`!fadmin\`)*  •  \`!unforceadmin <serverId>\` *(\`!unfadmin\`)*\n` +
+          `-# Grant or remove your Athena Overseer Admin role remotely.\n\n` +
+          `${BULLET_EMOJI} \`ezal servers\`  •  \`ezal invite <serverId>\`  •  \`!bjoins\`  •  \`!bcmds\`  •  \`!bservers\`\n` +
+          `-# Global guild directory, invite pull, join log & command telemetry.`
+      },
+      {
+        name: 'Global Logs, Status Panel & Voice Control',
+        value:
+          `${BULLET_EMOJI} \`!setgloballog <chId>\` *(\`!globallog\`, \`!glog\`)*  •  \`!testgloballog\`  •  \`!removegloballog\`\n` +
+          `-# Cross-server ban/kick/quarantine broadcast cards.\n\n` +
+          `${BULLET_EMOJI} \`!setstatus <chId> [gif]\` *(\`!livestatus\`)*  •  \`!removestatus <id>\` *(\`!rmstatus\`)*\n` +
+          `-# Auto-updating 60s live status dashboard panel.\n\n` +
+          `${BULLET_EMOJI} \`!remotevc <vcId>\` *(\`ezal rvc\`)*  •  \`!botvoice <save|restore|mute|unmute|deafen|active|idle|music> [all]\`\n` +
+          `-# Remote HomeVC binding & fleet voice-state control.`
+      },
+      {
+        name: 'Economy Spawn & Spam Controls',
+        value:
+          `${BULLET_EMOJI} \`!givecoins <amount> [@user]\` *(aliases: \`!addcoins\`, \`!ecoadd\`, \`!spawncoins\`)*\n` +
+          `-# Mint economy coins directly to any user.\n\n` +
+          `${BULLET_EMOJI} \`!spam <target> <msg> <count>\`  •  \`!spampermit <id>\`  •  \`!spamrevoke <id>\`  •  \`!spamlist\`\n` +
+          `-# Owner spam utility and delegated access list.`
+      }
+    ];
+    const row = buildEhelpNavRow(2);
+    const payload = cv2.info(
+      `Ezal Owner Manual • Page 2/5 — Remote & Voice | ${TICK_EMOJI}`,
+      `-# Tip: Run \`!ehelp fadmin\`, \`!ehelp botvoice\`, or \`!ehelp setgloballog\` for full details.\n-# Pages: \`1\` Core & Access • **\`2\` Remote & Voice** • \`3\` Backups & Security • \`4\` Host & Telemetry • \`5\` Ops & DB`,
+      fields
+    );
+    return { ...payload, components: [...payload.components, row.toJSON ? row.toJSON() : row] };
+  }
+
+  // PAGE 1: Core & Access (Spacious layout with Ban Server, User Blacklist, Owner Vault, Enuke & TTS)
   const fields = [
     {
-      name: 'Owner, Per-Server TTS Lock & RP [Primary Owner]',
+      name: 'Server Ban & Global User Blacklist',
       value:
-        '`ezal owner add/remove/clear/list` - Manage dynamic global Bot Owners *(you only)*\n' +
-        '`!ttslock server [guildId] [reason]` / `!ttslock <guildId> [reason]` (`!ttsoff server`, `!stoptts server`, `ezal tts stop server`) - Lock TTS per server\n' +
-        '`!ttsunlock server [guildId]` (`!ttson server`, `!granttts server`, `ezal tts grant server`) - Restore server TTS\n' +
-        '`!ttslock [reason|@user]` / `!ttsunlock [@user]` / `ezal tts status` / `ezal tts clear` - Global/user TTS & reset\n' +
-        '`rpgrant <@user|server|global> [dur]` / `revoke` / `list` (`rpnp`, `rpnoprefix`, `grantrp`)'
+        `${BULLET_EMOJI} \`ezal banserver <serverId>\` *(aliases: \`serverban\`, \`blserver\`, \`bansrv\`)*\n` +
+        `-# Permanently bans a server ID from Athena and leaves immediately.\n\n` +
+        `${BULLET_EMOJI} \`ezal unbanserver <serverId>\` *(aliases: \`serverunban\`, \`unblserver\`, \`unbansrv\`)*\n` +
+        `-# Removes a server ban so Athena can be re-invited.\n\n` +
+        `${BULLET_EMOJI} \`!bl <@user|ID> [reason]\`  •  \`!unbl <@user|ID>\`  •  \`!bllist\`\n` +
+        `-# Aliases: \`!blacklist\`, \`!gban\`, \`!globalban\`, \`!botban\`, \`!bunban\`, \`!gunban\`.`
     },
     {
-      name: 'Server Manager & Owner Utilities',
+      name: 'Root Destructive & Sovereign Access',
       value:
-        '`!servermanager` / `!smgr` - 4-tab editor (`name`, `desc`, `avatar`, `banner`, `splash`, `discovery`, `private`, `games`, `traits`, `tag`, `color`, `verify`, `invites`, `channels`) *[Bot/Server/Extra Owner]*\n' +
-        '> **Aliases:** `!servermgr`, `!guildmanager`, `!editserver`, `!serversettings`, `!serverprofile`, `!sprofile`, `!manageserver`\n' +
-        '`!noprefix` / `!bcmds` / `!bservers` / `!enuke` / `!fck` / `!weblogin` - Root owner tools'
+        `${BULLET_EMOJI} \`!enuke [serverId]\` *(alias: \`!emergencynuke\`)*  •  \`!fck\`  •  \`!weblogin\`\n` +
+        `-# \`!enuke\` requires the **Enuke Authority Seal**; Home Servers are permanently immune.\n\n` +
+        `${BULLET_EMOJI} \`ezal owner <add|remove|clear|list> [@user|ID] [note]\` *[Primary Only]*\n` +
+        `-# Manage global Bot Owners (also inside WebLogin \`/owner\` Vault).`
     },
     {
-      name: 'Backup, Remote Admin & Cloud DB',
+      name: 'No-Prefix & Per-Server TTS Lock',
       value:
-        '`ezal backup [id]` / `backupall` / `bcklist` / `restore <id> [srv]` - Server backups\n' +
-        '`ezal rvc <chId>` / `fadmin <srvId>` / `unfadmin <srvId>` / `ezal servers` / `invite <srvId>`\n' +
-        '`ezal mongo [sync|pull]` / `mongofree` / `export` / `!db <status|backup|restore>` *(See Snapshots Grid)*'
-    },
-    {
-      name: 'Blacklist (!bl), Coins & Spam Access',
-      value:
-        '`!bl <@user|ID> [reason]` / `!unbl` / `!bllist` (`!botban`, `!gban`) - Command blacklist\n' +
-        '`ezal givecoins <amt> [@user]` (`addcoins`/`ecoadd`) · `ezal spampermit`/`spamrevoke`/`spamlist`'
-    },
-    {
-      name: 'Security, Health & Overrides',
-      value:
-        '`!health` / `ezal health [id]` · `!security status/records` · `!raidmode` · `ezal dragsentinels`\n' +
-        '`ezal emergency <id>` / `banserver` / `unbanserver` / `restoresetup` / `security enable|disable all`\n' +
-        '`ezal fixjtc` / `givemerole <id>` / `takemyrole <id>` / `cleanbadroles`'
-    },
-    {
-      name: 'Global Controls & Voice Control',
-      value:
-        '`!setgloballog <chId>` / `!removegloballog` · `!setstatus <chId> [gif]` / `!removestatus`\n' +
-        '`!botvoice <save|restore|mute|unmute|deafen|undeafen|active|idle|music> [all]` *(or `botvoice <srvId> <act>`)*'
+        `${BULLET_EMOJI} \`!np <add|remove|list> [@user|ID] [dur]\` *(alias: \`!noprefix\`)*\n` +
+        `-# Global prefix-less commands. Roleplay only: \`!rpgrant\` *(\`!rpnp\`, \`!rpnoprefix\`, \`!grantrp\`)*.\n\n` +
+        `${BULLET_EMOJI} \`!ttslock [server <id>|@user|reason]\`  •  \`!ttsunlock [server <id>|@user]\` *[Primary Only]*\n` +
+        `-# Aliases: \`!ttsoff\`, \`!stoptts\`, \`!ttson\`, \`!granttts\`, \`ezal tts status|clear\`.`
     }
   ];
 
   const row = buildEhelpNavRow(1);
-
   const payload = cv2.info(
-    'Ezal Owner Suite • Core Operations | <a:03_tick_circle:1565665642084827206>',
-    '> -# **Access Notice:** Prefix-only • Pure Bot Owner & Server Owner (`ezal owner` Primary Owner only).\n> -# Browse **Snapshots Grid**, **Host & Telemetry**, & **Ops & Control** below.',
+    `Ezal Owner Manual • Page 1/5 — Core & Access | ${TICK_EMOJI}`,
+    `-# **Bot Owner Only** • Prefix-only • Run \`!ehelp <command>\` for detailed syntax, aliases & examples (e.g. \`!ehelp banserver\`, \`!ehelp enuke\`).\n-# Pages: **\`1\` Core & Access** • \`2\` Remote & Voice • \`3\` Backups & Security • \`4\` Host & Telemetry • \`5\` Ops & DB`,
     fields
   );
   return {
@@ -1192,7 +1453,26 @@ export function getEhelpPagePayload(page = 1) {
   };
 }
 
-async function handleEhelp(message) {
+async function handleEhelp(message, args = []) {
+  const query = Array.isArray(args) ? args.join(' ').trim() : String(args || '').trim();
+  if (query) {
+    const numMatch = query.match(/^[1-5]$/);
+    if (numMatch) {
+      const payload = getEhelpPagePayload(parseInt(numMatch[0], 10));
+      return message.reply(payload);
+    }
+    const detail = resolveEhelpDetail(query);
+    if (!detail) {
+      return message.reply(cv2.warn(
+        `Command Not Found | ${WARN_EMOJI}`,
+        `No owner manual entry matched \`${query}\`.\n\n` +
+        `${BULLET_EMOJI} Try \`!ehelp\` (or \`!ehelp 1\`–\`5\`) to browse all **5 pages**, or search names like \`banserver\`, \`unbanserver\`, \`bl\`, \`enuke\`, \`owner\`, \`ttslock\`, \`fadmin\`, \`snapshot\`, \`sys\`, \`sh\`, or \`unbypassable\`.`
+      ));
+    }
+    const payload = buildEhelpDetailPayload(detail);
+    return message.reply(payload);
+  }
+
   const payload = getEhelpPagePayload(1);
   const sent = await message.reply(payload);
 
@@ -1208,6 +1488,7 @@ async function handleEhelp(message) {
         i.customId === 'ezal_p2' ||
         i.customId === 'ezal_p3' ||
         i.customId === 'ezal_p4' ||
+        i.customId === 'ezal_p5' ||
         i.customId.startsWith('ezal_rt_')
       ) {
         // Handled cleanly by persistent interactionCreate.js router to prevent double acknowledgment
@@ -1448,9 +1729,9 @@ export async function handleEzal(message) {
   const sub   = (parts[1] || '').toLowerCase();
   const args  = parts.slice(2);
 
-  // 1. Direct ehelp invocation
-  if (rawFirst === 'ehelp') {
-    return handleEhelp(message);
+  // 1. Direct ehelp invocation (supports !ehelp <cmd|page>)
+  if (rawFirst === 'ehelp' || rawFirst === 'eh') {
+    return handleEhelp(message, parts.slice(1));
   }
 
   // 2. Direct eexit invocation
@@ -1506,7 +1787,8 @@ export async function handleEzal(message) {
   switch (targetAction) {
     case 'help':
     case 'ehelp':
-      return handleEhelp(message);
+    case 'eh':
+      return handleEhelp(message, targetArgs);
 
     case 'exit':
     case 'eexit':
@@ -1575,8 +1857,16 @@ export async function handleEzal(message) {
     case 'rollback':
       return handleRollsnap(message, targetArgs);
     case 'emergency': return handleRemoteEmergency(message, targetArgs);
-    case 'banserver': return handleBanServer(message, targetArgs);
-    case 'unbanserver': return handleUnbanServer(message, targetArgs);
+    case 'banserver':
+    case 'serverban':
+    case 'blserver':
+    case 'bansrv':
+      return handleBanServer(message, targetArgs);
+    case 'unbanserver':
+    case 'serverunban':
+    case 'unblserver':
+    case 'unbansrv':
+      return handleUnbanServer(message, targetArgs);
     case 'restoresetup': return handleRestoreSetup(message, targetArgs);
     case 'security': return handleSecurityGlobal(message, targetArgs);
     case 'fixjtc':  return handleFixJtc(message);
@@ -2041,25 +2331,32 @@ async function handleFixJtc(message) {
 // SERVER BANNING & SETUP RESTORATION
 // ==========================================
 async function handleBanServer(message, args) {
-  const guildId = args[0];
-  if (!guildId) return message.reply('Provide a server ID to ban.');
-  if (db.isServerBanned(guildId)) return message.reply('Server is already banned.');
-  
+  const guildId = String(args[0] || '').trim();
+  if (!/^\d{15,22}$/.test(guildId)) {
+    return message.reply(cv2.warn(`Usage | ${WARN_EMOJI}`, `${BULLET_EMOJI} \`ezal banserver <serverId>\` *(aliases: \`serverban\`, \`blserver\`, \`bansrv\`)*`));
+  }
+  if (db.isServerBanned(guildId)) {
+    return message.reply(cv2.warn(`Already Banned | ${WARN_EMOJI}`, `Server \`${guildId}\` is already permanently banned from Athena.`));
+  }
   db.addBannedServer(guildId);
   const targetGuild = message.client.guilds.cache.get(guildId);
+  const guildName = targetGuild?.name || guildId;
   if (targetGuild) {
-    try { await targetGuild.leave(); } catch(e) {}
+    try { await targetGuild.leave(); } catch {}
   }
-  return message.reply(`<a:uptime:1552608831060844575> **Server Banned:** \`${guildId}\`. The bot has left and cannot be added back.`);
+  return message.reply(cv2.success(`Server Banned | ${TICK_EMOJI}`, `${BULLET_EMOJI} **Server:** \`${guildName}\` (\`${guildId}\`)\n${BULLET_EMOJI} Athena has left the server and cannot be re-invited until \`ezal unbanserver ${guildId}\` is run.`));
 }
 
 async function handleUnbanServer(message, args) {
-  const guildId = args[0];
-  if (!guildId) return message.reply('Provide a server ID to unban.');
-  if (!db.isServerBanned(guildId)) return message.reply('Server is not banned.');
-  
+  const guildId = String(args[0] || '').trim();
+  if (!/^\d{15,22}$/.test(guildId)) {
+    return message.reply(cv2.warn(`Usage | ${WARN_EMOJI}`, `${BULLET_EMOJI} \`ezal unbanserver <serverId>\` *(aliases: \`serverunban\`, \`unblserver\`, \`unbansrv\`)*`));
+  }
+  if (!db.isServerBanned(guildId)) {
+    return message.reply(cv2.warn(`Not Banned | ${WARN_EMOJI}`, `Server \`${guildId}\` is not currently banned.`));
+  }
   db.removeBannedServer(guildId);
-  return message.reply(`<a:uptime:1552608831060844575> **Server Unbanned:** \`${guildId}\`. The bot can now be invited again.`);
+  return message.reply(cv2.success(`Server Unbanned | ${TICK_EMOJI}`, `${BULLET_EMOJI} Server \`${guildId}\` has been removed from the ban list and can invite Athena again.`));
 }
 
 async function restoreSingleGuildSetup(guild) {
@@ -3015,9 +3312,10 @@ async function handleEzalRestart(message, args = []) {
 
 export async function handleEzalRuntimeInteraction(interaction) {
   const cid = interaction.customId;
-  if (cid === 'ezal_p3' || cid === 'ezal_p4') {
+  if (/^ezal_p[1-5]$/.test(cid)) {
+    const pageNum = parseInt(cid.slice(-1), 10);
     await interaction.deferUpdate().catch(() => null);
-    return interaction.editReply(getEhelpPagePayload(cid === 'ezal_p4' ? 4 : 3)).catch(() => null);
+    return interaction.editReply(getEhelpPagePayload(pageNum)).catch(() => null);
   }
   if (!cid.startsWith('ezal_rt_')) return false;
 

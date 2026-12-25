@@ -415,6 +415,14 @@ export default {
     }
 
     // ==========================================
+    // UNBYPASSABLE SENTINEL INTERACTIVE CONTROLS
+    // ==========================================
+    if (interaction.isButton() && interaction.customId.startsWith('unb_')) {
+      const { handleUnbypassableButton } = await import('../commands/firewall.js');
+      return handleUnbypassableButton(interaction);
+    }
+
+    // ==========================================
     // EZAL OWNER SUITE & 100-ROLLING SNAPSHOT INTERACTION BUTTONS
     // ==========================================
     if (interaction.isButton() && interaction.customId.startsWith('ezal_')) {
@@ -428,23 +436,8 @@ export default {
 
       const { getEhelpPagePayload, handleTakeSnapshot, handleSnapshotsList, handleEzalRuntimeInteraction } = await import('../commands/ezal.js');
 
-      if (interaction.customId === 'ezal_p3' || interaction.customId.startsWith('ezal_rt_')) {
+      if (/^ezal_p[1-5]$/.test(interaction.customId) || interaction.customId.startsWith('ezal_rt_')) {
         return handleEzalRuntimeInteraction(interaction);
-      }
-
-      if (interaction.customId === 'ezal_p1') {
-        await interaction.deferUpdate().catch(() => null);
-        return interaction.editReply(getEhelpPagePayload(1)).catch(() => null);
-      }
-
-      if (interaction.customId === 'ezal_p2') {
-        await interaction.deferUpdate().catch(() => null);
-        return interaction.editReply(getEhelpPagePayload(2)).catch(() => null);
-      }
-
-      if (interaction.customId === 'ezal_p4') {
-        await interaction.deferUpdate().catch(() => null);
-        return interaction.editReply(getEhelpPagePayload(4)).catch(() => null);
       }
 
       if (interaction.customId === 'ezal_takesnap') {

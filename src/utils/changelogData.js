@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '25 December 2026',
+    version: 'v4.1.69',
+    author: 'Dev Prince',
+    headline: 'Vibrant Parthenon WebLogin Colors, Upgraded !unbypassable Sentinel & Spacious 5-Page !ehelp',
+    summary: 'Boosted WebLogin semantic colors (vivid emerald green, Spartan crimson red, luminous Parthenon gold, clear sapphire) with stronger Greek accents and readability; upgraded !unbypassable and !firewall with live 34/34 Killshot stats, warm TLS/H2 lanes, role positions, and interactive buttons; and rebuilt !ehelp into a spacious 5-page manual with full !ehelp <command> detail cards and server-ban aliases.',
+    whatsNew: [
+      '**Upgraded `!unbypassable` & Interactive Buttons (`src/commands/firewall.js`, `src/events/interactionCreate.js`)**: Shows real role positions vs bot hierarchy, Quarantine role, `34/34` Single-Hit Killshot shields, warm Raw TLS/HTTP/2 strike lanes, Extra Owner & Bot Whitelist counts, Security DB ID, and live **Deploy / Repair**, **Align Hierarchy**, and **Refresh Live** buttons.',
+      '**Spacious 5-Page `!ehelp` & Detailed `!ehelp <cmd>` (`src/commands/ezal.js`)**: Reorganized into 5 airy pages (`Core & Access`, `Remote & Voice`, `Backups & Security`, `Host & Telemetry`, `Ops & DB`) with blank-line spacing, beat navigation arrows, and `!ehelp <command>` detail cards (syntax, aliases, clearance, examples) covering `banserver`/`unbanserver`, `bl`/`unbl`/`bllist`, `enuke`, `fck`, `owner`, `ttslock`/`ttsunlock`, `np`, `rpgrant`, `fadmin`/`unfadmin`, `remotevc`, `botvoice`, `setgloballog`, `setstatus`, `spam`, `givecoins`, `bjoins`, `backup`, `snapshot`, `mongo`, `emergency`, `sh`, `sys`, `leave`, and `unbypassable`.'
+    ],
+    improvements: [
+      '**Vibrant Greek WebLogin Colors & Easier UX (`web/css/custom.css`)**: Replaced dull muted tones with crisp Parthenon gold (`#eab949`), emerald green (`#4ade80`/`#16a34a`), Spartan crimson (`#f87171`/`#dc2626`), and clear Aegean azure (`#38bdf8`), boosted Greek meander key frieze contrast, added subtle gold top rules & fluted temple card texture, enlarged nav text, and sharpened active sidebar indicators.'
+    ],
+    fixes: [
+      '**Fixed `!firewall` Telemetry & `banserver`/`unbanserver` Cards (`src/commands/firewall.js`, `src/commands/ezal.js`)**: Fixed `!firewall` reading `data/db.json` (was root `db.json`), displaying real `34/34` modules (was hardcoded `32`) and real `16` TLS / `8` H2 lanes; upgraded `ezal banserver` / `unbanserver` to CV2 cards with aliases (`serverban`, `blserver`, `bansrv`, `serverunban`, `unblserver`, `unbansrv`).'
+    ]
+  },
+  {
+    date: '25 December 2026',
     version: 'v4.1.68',
     author: 'Dev Prince',
     headline: 'High-Throughput Enuke Engine Optimization & Duplicate Webhook / 429 Storm Fixes',

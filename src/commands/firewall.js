@@ -1,9 +1,11 @@
-import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI } from '../utils/emojis.js';
-import { PermissionFlagsBits, MessageFlags } from 'discord.js';
-import db from '../database.js';
+import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI, WRONG_EMOJI, WARN_EMOJI, UPTIME_EMOJI } from '../utils/emojis.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits, MessageFlags } from 'discord.js';
+import db, { ALL_ANTINUKE_MODULE_KEYS } from '../database.js';
 import cv2 from '../cv2.js';
-import { isBotOwnerSync } from '../utils/helpers.js';
+import { isBotOwnerSync, isExtraOwnerOrHigher, formatUserLink } from '../utils/helpers.js';
+import { getRawTlsLaneStatus } from '../utils/rawTlsBanLane.js';
 import fs from 'fs';
+import path from 'path';
 
 /**
  * Athena Unbypassable Sentinel Handler
@@ -138,41 +140,52 @@ async function handleUnbypassable(context, isSlash, args = []) {
   const botHasFw = Boolean(firewallRole && botMember?.roles.cache.has(firewallRole.id));
   const hasBoth = botHasUnb && botHasFw;
 
-  const ON = '<a:uptime:1552608831060844575>';
+  const ON = UPTIME_EMOJI;
   const RED_OFF = '<:off:1533844858983157851>';
-  const TICK = '<a:03_tick_circle:1565665642084827206>';
+  const TICK = TICK_EMOJI;
+  const totalModules = ALL_ANTINUKE_MODULE_KEYS.length;
+  const modsMap = cfg.antinukeModules || {};
+  const armedCount = isSecurityEnabled ? ALL_ANTINUKE_MODULE_KEYS.filter(k => modsMap[k] !== false).length : 0;
+  const lanes = getRawTlsLaneStatus?.() || {};
+  const warmTls = Number(lanes.warmSockets ?? lanes.idleSockets ?? 0);
+  const warmH2 = Number(lanes.h2Sessions ?? lanes.warmH2 ?? 0);
+  const eoCount = (db.getExtraOwners?.(guild.id) || []).length;
+  const bwCount = (db.getBotWhitelist?.(guild.id) || []).length;
+  const qRoleId = cfg.quarantineRoleId || null;
+  const qRole = qRoleId ? (guild.roles.cache.get(qRoleId) || null) : null;
+  const botTopPos = botMember?.roles?.highest?.position ?? 0;
 
   // Real-time calculation of Section 1: Persistence Sentinel Roles Status
   let unbStatus;
   if (!isSecurityEnabled) {
-    unbStatus = `\`Idle Mode (Disarmed)\` — ${RED_OFF} **Deleted**`;
+    unbStatus = `\`Idle Mode (Disarmed)\` — ${RED_OFF} **Removed**`;
   } else if (!unbExists) {
     unbStatus = `\`Not Found (Run !unb deploy)\` — ${RED_OFF} **Inactive**`;
   } else if (!unbHasAdmin) {
-    unbStatus = `<@&${unbypassableRole.id}> (\`${unbypassableRole.id}\`) — ${RED_OFF} **Vulnerable (Admin Missing)**`;
+    unbStatus = `**${unbypassableRole.name}** (\`${unbypassableRole.id}\`) — ${RED_OFF} **Vulnerable (Admin Missing)**`;
   } else if (!botHasUnb) {
-    unbStatus = `<@&${unbypassableRole.id}> (\`${unbypassableRole.id}\`) — ${RED_OFF} **Unbound (Not on Bot)**`;
+    unbStatus = `**${unbypassableRole.name}** (\`${unbypassableRole.id}\`) — ${RED_OFF} **Unbound (Not on Bot)**`;
   } else if (!unbEditable) {
-    unbStatus = `<@&${unbypassableRole.id}> (\`${unbypassableRole.id}\`) — ${RED_OFF} **Hierarchy Blocked (Above Bot)**`;
+    unbStatus = `**${unbypassableRole.name}** (\`${unbypassableRole.id}\`) — ${RED_OFF} **Hierarchy Blocked (Pos ${unbypassableRole.position} >= Bot ${botTopPos})**`;
   } else {
-    unbStatus = `<@&${unbypassableRole.id}> (\`${unbypassableRole.id}\`) — ${ON} **Active & Bound**`;
+    unbStatus = `**${unbypassableRole.name}** (\`${unbypassableRole.id}\` · Pos \`${unbypassableRole.position}/${botTopPos}\`) — ${ON} **Active & Bound**`;
   }
 
   let fwStatus;
   if (!isSecurityEnabled) {
-    fwStatus = `\`Idle Mode (Disarmed)\` — ${RED_OFF} **Deleted**`;
+    fwStatus = `\`Idle Mode (Disarmed)\` — ${RED_OFF} **Removed**`;
   } else if (!fwExists) {
     fwStatus = `\`Not Found (Run !unb deploy)\` — ${RED_OFF} **Inactive**`;
   } else if (!fwHasAdmin) {
-    fwStatus = `<@&${firewallRole.id}> (\`${firewallRole.id}\`) — ${RED_OFF} **Vulnerable (Admin Missing)**`;
+    fwStatus = `**${firewallRole.name}** (\`${firewallRole.id}\`) — ${RED_OFF} **Vulnerable (Admin Missing)**`;
   } else if (!botHasFw) {
-    fwStatus = `<@&${firewallRole.id}> (\`${firewallRole.id}\`) — ${RED_OFF} **Unbound (Not on Bot)**`;
+    fwStatus = `**${firewallRole.name}** (\`${firewallRole.id}\`) — ${RED_OFF} **Unbound (Not on Bot)**`;
   } else if (!firewallRole.hoist) {
-    fwStatus = `<@&${firewallRole.id}> (\`${firewallRole.id}\`) — ${ON} **Active (Not Hoisted)**`;
+    fwStatus = `**${firewallRole.name}** (\`${firewallRole.id}\` · Pos \`${firewallRole.position}/${botTopPos}\`) — ${ON} **Active (Not Hoisted)**`;
   } else if (!fwEditable) {
-    fwStatus = `<@&${firewallRole.id}> (\`${firewallRole.id}\`) — ${RED_OFF} **Hierarchy Blocked (Above Bot)**`;
+    fwStatus = `**${firewallRole.name}** (\`${firewallRole.id}\`) — ${RED_OFF} **Hierarchy Blocked (Pos ${firewallRole.position} >= Bot ${botTopPos})**`;
   } else {
-    fwStatus = `<@&${firewallRole.id}> (\`${firewallRole.id}\`) — ${ON} **Active & Hoisted**`;
+    fwStatus = `**${firewallRole.name}** (\`${firewallRole.id}\` · Pos \`${firewallRole.position}/${botTopPos}\`) — ${ON} **Active & Hoisted**`;
   }
 
   // Real-time calculation of Section 2: Sentinel Integrity & Protection
@@ -230,31 +243,59 @@ async function handleUnbypassable(context, isSlash, args = []) {
     botAssignmentText = `${RED_OFF} \`Unassigned\` (Sentinel roles not deployed — run \`!unb deploy\`)`;
   }
 
+  const isFullyHealthy = isSecurityEnabled && botHasManageRoles && hasBoth && unbHasAdmin && fwHasAdmin && unbEditable && fwEditable;
+  const statusTag = !isSecurityEnabled
+    ? `Idle Mode | ${WARN_EMOJI}`
+    : (isFullyHealthy ? `Healthy & Locked | ${TICK}` : `Needs Attention | ${WARN_EMOJI}`);
+
+  const actionRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`unb_deploy_${guild.id}`)
+      .setLabel(isSecurityEnabled ? 'Deploy / Repair' : 'Arm Hint')
+      .setStyle(isSecurityEnabled ? (isFullyHealthy ? ButtonStyle.Secondary : ButtonStyle.Success) : ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(`unb_align_${guild.id}`)
+      .setLabel('Align Hierarchy')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(!isSecurityEnabled || !hasBoth),
+    new ButtonBuilder()
+      .setCustomId(`unb_refresh_${guild.id}`)
+      .setLabel('Refresh Live')
+      .setStyle(ButtonStyle.Secondary)
+  );
+
   const card = {
     type: 17,
     components: [
       {
         type: 10,
-        content: `# ${getRandomHeadingGlyph()} Athena Unbypassable Sentinel | ${TICK}`
+        content: `# ${getRandomHeadingGlyph()} Athena Unbypassable Sentinel | ${statusTag}`
       },
       { type: 14, divider: true },
       {
         type: 10,
         content:
-          `> -# **Persistence Sentinel Roles Status:**\n` +
+          `> **Persistence Sentinel Roles**\n\n` +
           `-# ${BULLET_EMOJI} **Athena Unbypassable:** ${unbStatus}\n` +
-          `-# ${BULLET_EMOJI} **Athena Firewall:** ${fwStatus}\n\n` +
-          `> -# **Sentinel Integrity & Protection:**\n` +
+          `-# ${BULLET_EMOJI} **Athena Firewall:** ${fwStatus}\n` +
+          `-# ${BULLET_EMOJI} **Quarantine Role:** ${qRole ? `\`${qRole.name}\` (\`${qRole.id}\`) — ${ON} **Bound**` : `\`Not Set\` — ${RED_OFF} **Missing**`}\n\n` +
+          `> **Sentinel Integrity & Self-Heal**\n\n` +
           `-# ${BULLET_EMOJI} **Anti-Strip Protection:** ${antiStripText}\n` +
           `-# ${BULLET_EMOJI} **Anti-Role Delete Guard:** ${antiDeleteText}\n` +
           `-# ${BULLET_EMOJI} **Anti-Role Perm Modification:** ${antiPermText}\n` +
-          `-# ${BULLET_EMOJI} **Bot Role Assignment:** ${botAssignmentText}` +
-          (!isSecurityEnabled ? `\n\n> -# <a:uptime:1552608831060844575> **Idle Mode Architecture:** When Security / Antinuke Firewall is not enabled, the bot transitions to Idle Mode and does not keep any persistence roles. They are automatically deleted until armed via \`!security enable all\`.` : '')
+          `-# ${BULLET_EMOJI} **Bot Role Assignment:** ${botAssignmentText}\n\n` +
+          `> **Single-Hit Killshot & Clearance Summary**\n\n` +
+          `-# ${BULLET_EMOJI} **Killshot Modules:** \`${armedCount}/${totalModules}\` armed  |  **Threshold:** \`${cfg.antiNukeThreshold ?? 1}\` *(Single-Hit)*\n` +
+          `-# ${BULLET_EMOJI} **Warm Strike Lanes:** \`${warmTls}\` Raw TLS  |  \`${warmH2}\` HTTP/2\n` +
+          `-# ${BULLET_EMOJI} **Access Lists:** \`${eoCount}\` Extra Owner(s)  |  \`${bwCount}\` Whitelisted Bot(s) *(antiBotAdd: Server/Bot Owner ONLY)*` +
+          (!isSecurityEnabled ? `\n\n> -# ${ON} **Idle Mode:** Security is disarmed, so persistence roles are removed. Run \`!security enable all\` or \`!ss\` to arm all ${totalModules} shields.` : `\n\n> -# **Quick Actions:** Use the buttons below or run \`!unb deploy\`, \`!unb align\`, or \`!ss\`.`)
       },
+      { type: 14, divider: true },
+      actionRow.toJSON(),
       { type: 14, divider: true },
       {
         type: 10,
-        content: `-# **Athena Prime Bulletproof Security System • Persistence Sentinel**`
+        content: `-# **Athena Prime • Unbypassable Persistence Sentinel (${cfg.securityDbId || 'ATH-SEC-PENDING'})**`
       }
     ]
   };
@@ -269,6 +310,34 @@ async function handleUnbypassable(context, isSlash, args = []) {
   }
 
   return await context.reply(payload).catch(() => null);
+}
+
+export async function handleUnbypassableButton(interaction) {
+  const guild = interaction.guild;
+  if (!guild) return;
+  const cid = String(interaction.customId || '');
+  const uid = interaction.user?.id;
+  if (cid.startsWith('unb_refresh_')) {
+    await interaction.deferUpdate().catch(() => null);
+    return handleUnbypassable({ guild, user: interaction.user, member: interaction.member, client: interaction.client, deferred: true, replied: false, editReply: p => interaction.editReply(p), reply: p => interaction.editReply(p) }, true, []);
+  }
+  const canManage = isExtraOwnerOrHigher(uid, guild) || Boolean(interaction.member?.permissions?.has?.(PermissionFlagsBits.Administrator));
+  if (!canManage) {
+    return interaction.reply(cv2.asEphemeral(cv2.danger(`Access Denied | ${WRONG_EMOJI}`, `${formatUserLink(interaction.user, guild)} Only **Administrators**, **Extra Owners**, **Server Owner**, or **Bot Owner** can run sentinel repairs.`)));
+  }
+  await interaction.deferUpdate().catch(() => null);
+  if (cid.startsWith('unb_deploy_')) {
+    const cfg = db.getGuildConfig(guild.id) || {};
+    if (!(cfg.securityEnabled && cfg.antiNukeEnabled)) {
+      return interaction.followUp(cv2.asEphemeral(cv2.warn(`Security Disarmed | ${WARN_EMOJI}`, `Run \`!security enable all\` first to arm all ${ALL_ANTINUKE_MODULE_KEYS.length} shields and deploy persistence roles.`))).catch(() => null);
+    }
+    return handleUnbypassable({ guild, user: interaction.user, member: interaction.member, client: interaction.client, deferred: true, replied: false, editReply: p => interaction.editReply(p), reply: p => interaction.editReply(p) }, true, ['deploy']);
+  }
+  if (cid.startsWith('unb_align_')) {
+    const { syncSupportingRolePositions } = await import('../utils/antiStrip.js');
+    await syncSupportingRolePositions(guild, 'Athena Sentinel Align Button').catch(() => false);
+    return handleUnbypassable({ guild, user: interaction.user, member: interaction.member, client: interaction.client, deferred: true, replied: false, editReply: p => interaction.editReply(p), reply: p => interaction.editReply(p) }, true, []);
+  }
 }
 
 /**
@@ -304,18 +373,20 @@ async function handleFirewall(context, isSlash, args = []) {
     : `WS 443 Gateway Reconnecting... [Code: ${wsStatus}]`;
 
   // 2. Real-Time REST & Connection Pool
+  const laneInfo = getRawTlsLaneStatus?.() || {};
   const restIcon = wsPing > 500 ? LOAD : ON;
-  const restText = `Rate Limit Buckets Synced [Pre-Warmed Undici TLS: 120 Conns Pool]`;
+  const restText = `Rate Limit Buckets Synced [Raw TLS: ${laneInfo.warmSockets ?? 0}/16 \u2022 HTTP/2: ${laneInfo.h2Sessions ?? 0}/8 \u2022 Undici: 128 Pool]`;
 
   // 3. Real SQLite Database & Memory Cache
   const cachedGuildsCount = Object.keys(db.cache?.guilds || {}).length;
   let dbFileSizeKb = '0';
   try {
-    if (fs.existsSync('db.json')) {
-      dbFileSizeKb = (fs.statSync('db.json').size / 1024).toFixed(1);
+    const realDbPath = path.resolve('data', 'db.json');
+    if (fs.existsSync(realDbPath)) {
+      dbFileSizeKb = (fs.statSync(realDbPath).size / 1024).toFixed(1);
     }
   } catch {}
-  const dbText = `SQLite WAL Active [${cachedGuildsCount} Servers Cached \u2022 ${dbFileSizeKb} KB Sync Memory]`;
+  const dbText = `JSON + Mongo Sync Active [${cachedGuildsCount} Servers Cached \u2022 ${dbFileSizeKb} KB on Disk]`;
 
   // 4. Real-time Cloud Backup Sync Telemetry
   const lastCloudBackup = db.cache?.lastCloudBackup;
@@ -335,10 +406,11 @@ async function handleFirewall(context, isSlash, args = []) {
 
   // 6. Local Server Firewall & Antinuke Modules Status
   const isServerSecured = Boolean(cfg.securityEnabled && cfg.antiNukeEnabled);
-  const activeModulesCount = Object.values(cfg.antinukeModules || {}).filter(Boolean).length;
+  const totalModCount = ALL_ANTINUKE_MODULE_KEYS.length;
+  const activeModulesCount = isServerSecured ? ALL_ANTINUKE_MODULE_KEYS.filter(k => cfg.antinukeModules?.[k] !== false).length : 0;
   const localFirewallIcon = isServerSecured ? ON : RED_OFF;
   const localFirewallText = isServerSecured
-    ? `God-Tier Firewall Armed [${activeModulesCount}/32 Security Modules Active]`
+    ? `Single-Hit Killshot Armed [${activeModulesCount}/${totalModCount} Security Modules Active]`
     : `Firewall Inactive [Run \`!security enable all\` to arm]`;
 
   // 7. Real Persistence Sentinel Roles Verification
