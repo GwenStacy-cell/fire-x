@@ -17,7 +17,20 @@ import {
 import { hasCriticalOnboardingPerms } from './onboardingGuard.js';
 import { AI_PERSONAS } from './personaEngine.js';
 import cv2 from '../cv2.js';
-import { UPTIME_EMOJI } from './emojis.js';
+import {
+  UPTIME_EMOJI,
+  TICK_EMOJI,
+  WRONG_EMOJI,
+  WARN_EMOJI,
+  BULLET_EMOJI,
+  NINJA_BULLET,
+  NINJA_BULLET_RTL,
+  PACHA_ARROW,
+  BOUNCING_HEART,
+  HEADING_GLYPHS,
+  SLOT_EMOJIS,
+  JTC_EMOJIS
+} from './emojis.js';
 import { markPendingSelfCreate, trackSelfBan, clearSelfBan, trackSelfUnban, clearSelfUnban } from './antinuke.js';
 import { executeQuarantine, executeUnquarantine } from '../commands/security.js';
 import { executeNuke, HOME_SERVERS, stripAccentBorder } from '../commands/enuke.js';
@@ -248,12 +261,14 @@ export const AI_ACTION_DECLARATIONS = [
   },
   {
     name: 'welcome_leave_manage',
-    description: 'Configure, update, enable, disable, test, inspect, or reset Welcome/Leave greeting messages (supports channel, topText, authorText, authorIcon, title, description, imageUrl, thumbnailUrl, footerText, footerIcon, avatarPos, nameFormat, timestamp, showDetails, Pinterest URLs, and "none" to clear fields). Strictly requires Extra Owner+.',
+    description: 'Configure, update, enable, disable, test, inspect, reset Welcome/Leave messages, or list real custom emojis from servers Athena is in (action="list_emojis"). CRITICAL: NEVER invent emoji IDs — call action="list_emojis" first to paste exact <a:name:id> / <:name:id> tokens into title/description/authorText/footerText! Valid placeholders: {user}, {username}, {displayname}, {tag}, {userid}, {membercount}, {ordinal} (1st/2nd/3rd), {server}, {created}, {joined}, {avatar}, {server.icon}. NEVER write literal "user_link" or "{user_link}" in message text — use {user} and set nameFormat (tag | user_link | nick_link). Set sendTest=true to immediately send a fresh test message after updating! Strictly requires Extra Owner+.',
     parameters: {
       type: 'OBJECT',
       properties: {
         type: { type: 'STRING', enum: ['welcome', 'leave'] },
-        action: { type: 'STRING', enum: ['setup', 'update', 'enable', 'disable', 'test', 'inspect', 'reset'] },
+        action: { type: 'STRING', enum: ['setup', 'update', 'enable', 'disable', 'test', 'inspect', 'reset', 'list_emojis'] },
+        emojiQuery: { type: 'STRING', description: 'Optional filter keyword for action="list_emojis" (e.g. heart, arrow, fire, welcome, star).' },
+        sendTest: { type: 'BOOLEAN', description: 'Set true on setup/update/enable to immediately send a test preview to the configured channel in the same step.' },
         channelIdOrName: { type: 'STRING', description: 'Target channel ID, #mention, or name.' },
         topText: { type: 'STRING', description: 'Message content shown above the embed (use "none" to clear).' },
         authorText: { type: 'STRING', description: 'Author line text.' },
@@ -2083,6 +2098,59 @@ function normalizeAiMediaField(raw) {
   return { provided: true, value: s };
 }
 
+function collectBotCustomEmojis(guild, query = '', limit = 30) {
+  const q = String(query || '').trim().toLowerCase();
+  const seen = new Set();
+  const results = [];
+  const pushEmoji = (raw, name, animated, sourceGuild, priority) => {
+    const str = String(raw || '').trim();
+    if (!str || seen.has(str)) return;
+    if (q && !String(name || '').toLowerCase().includes(q) && !str.toLowerCase().includes(q)) return;
+    seen.add(str);
+    results.push({ emoji: str, name: String(name || 'emoji'), animated: Boolean(animated), sourceGuild, priority });
+  };
+
+  // 1. Curated Athena animated emojis
+  const curated = [
+    [BULLET_EMOJI, 'target_blink'], [TICK_EMOJI, 'tick_circle'], [UPTIME_EMOJI, 'uptime'],
+    [NINJA_BULLET, 'ninja_bullet'], [NINJA_BULLET_RTL, 'ninja_bullet_rtl'],
+    [PACHA_ARROW, 'pacha_arrow'], [BOUNCING_HEART, 'bouncing_heart'],
+    [WARN_EMOJI, 'exclamation_outline'], [WRONG_EMOJI, 'cross_circle'],
+    ...Object.entries(SLOT_EMOJIS).map(([k, v]) => [v, `slot_${k.toLowerCase()}`]),
+    ...Object.entries(JTC_EMOJIS).map(([k, v]) => [v, `jtc_${k.toLowerCase()}`]),
+    ...HEADING_GLYPHS.slice(0, 12).map((v, i) => [v, `glyph_${i + 1}`])
+  ];
+  for (const [raw, name] of curated) pushEmoji(raw, name, raw.startsWith('<a:'), 'Athena Curated', 2);
+
+  // 2. Live emojis across all servers Athena is in (current guild first, animated preferred)
+  const allEmojis = guild?.client?.emojis?.cache;
+  if (allEmojis && typeof allEmojis.values === 'function') {
+    for (const e of allEmojis.values()) {
+      if (!e?.id || !e?.name) continue;
+      const animated = Boolean(e.animated);
+      const raw = `<${animated ? 'a' : ''}:${e.name}:${e.id}>`;
+      const isHere = e.guild?.id && e.guild.id === guild.id;
+      const priority = isHere ? (animated ? 0 : 1) : (animated ? 2 : 3);
+      pushEmoji(raw, e.name, animated, e.guild?.name || 'Bot Server', priority);
+    }
+  }
+
+  results.sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
+  return results.slice(0, Math.max(1, Math.min(40, limit)));
+}
+
+function sanitizeWelcomePlaceholderText(raw) {
+  let detectedFormat = null;
+  let text = String(raw ?? '').replace(/\\n/g, '\n');
+  if (/\{user_?link\}/i.test(text)) detectedFormat = 'user_link';
+  else if (/\{nick_?link\}/i.test(text)) detectedFormat = 'nick_link';
+  text = text
+    .replace(/\{user_?link\}/gi, '{user}')
+    .replace(/\{nick_?link\}/gi, '{user}')
+    .replace(/\b(?:user_link|nick_link)\b/gi, '{user}');
+  return { text, detectedFormat };
+}
+
 async function execWelcomeLeaveManage(args, { guild, user }) {
   if (!isExtraOwnerOrHigher(user.id, guild)) {
     return denyClearance('Extra Owner+', 'Only the Server Owner, Extra Owners, or Bot Owner can configure Welcome/Leave messages.');
@@ -2094,6 +2162,18 @@ async function execWelcomeLeaveManage(args, { guild, user }) {
   const getCfg = isWelcome ? () => db.getWelcomeConfig(guild.id) : () => db.getLeaveConfig(guild.id);
   const setCfg = isWelcome ? (c) => db.setWelcomeConfig(guild.id, c) : (c) => db.setLeaveConfig(guild.id, c);
 
+  if (action === 'list_emojis') {
+    const emojis = collectBotCustomEmojis(guild, args.emojiQuery || '', 30);
+    return {
+      ok: true,
+      action: 'list_emojis',
+      count: emojis.length,
+      query: args.emojiQuery || null,
+      emojis: emojis.map(e => ({ token: e.emoji, name: e.name, animated: e.animated, server: e.sourceGuild })),
+      hint: 'Paste the exact `token` strings (e.g. <a:name:id>) directly into welcome/leave title, description, authorText, footerText, or topText, then call update with sendTest=true.'
+    };
+  }
+
   if (action === 'inspect') {
     const cfg = getCfg() || {};
     return {
@@ -2102,11 +2182,11 @@ async function execWelcomeLeaveManage(args, { guild, user }) {
       enabled: Boolean(cfg.enabled),
       channelId: cfg.channelId || null,
       channelName: cfg.channelId ? (guild.channels.cache.get(cfg.channelId)?.name || cfg.channelId) : null,
-      hasTopText: Boolean(cfg.message),
+      topText: cfg.message || null,
       author: cfg.from || null,
       hasAuthorIcon: Boolean(cfg.fromIcon),
       title: cfg.title || null,
-      hasDescription: Boolean(cfg.description),
+      description: cfg.description ? String(cfg.description).slice(0, 600) : null,
       hasImage: Boolean(cfg.image),
       hasThumbnail: Boolean(cfg.thumbnailUrl),
       footer: cfg.footer || null,
@@ -2114,6 +2194,7 @@ async function execWelcomeLeaveManage(args, { guild, user }) {
       avatarPos: cfg.avatarPos || 'thumbnail',
       nameFormat: cfg.nameFormat || 'tag',
       timestamp: cfg.timestamp !== false,
+      validPlaceholders: ['{user}', '{username}', '{displayname}', '{tag}', '{userid}', '{membercount}', '{ordinal}', '{server}', '{created}', '{joined}', '{avatar}', '{server.icon}'],
       ...(isWelcome ? {} : { showDetails: Boolean(cfg.showDetails) })
     };
   }
@@ -2127,10 +2208,10 @@ async function execWelcomeLeaveManage(args, { guild, user }) {
     return { ok: true, type, action: 'reset', summary: `${isWelcome ? 'Welcome' : 'Leave'} configuration reset.` };
   }
 
-  if (action === 'test') {
+  const runTestNow = async (skipMongoPull = false) => {
     const member = guild.members.cache.get(user.id) || await guild.members.fetch(user.id).catch(() => null);
     if (!member) return { ok: false, error: 'Could not resolve member for test preview.' };
-    const out = await executeWelcomeTest(guild, member, type);
+    const out = await executeWelcomeTest(guild, member, type, { skipMongoPull });
     if (!out?.success) return { ok: false, error: out?.error || `Failed to send ${type} test.` };
     return {
       ok: true,
@@ -2140,6 +2221,10 @@ async function execWelcomeLeaveManage(args, { guild, user }) {
       channelName: out.targetChannel?.name || out.channelId,
       brokenFields: out.brokenFields || []
     };
+  };
+
+  if (action === 'test') {
+    return await runTestNow(false);
   }
 
   const cfg = { ...(getCfg() || {}) };
@@ -2153,7 +2238,15 @@ async function execWelcomeLeaveManage(args, { guild, user }) {
     cfg.enabled = true;
     setCfg(cfg);
     await syncWelcomeLeaveToMongoNow(db, guild.id).catch(() => false);
-    return { ok: true, type, action: 'enable', channelId: cfg.channelId, channelName: guild.channels.cache.get(cfg.channelId)?.name || cfg.channelId };
+    const testRes = args.sendTest ? await runTestNow(true) : null;
+    return {
+      ok: true,
+      type,
+      action: 'enable',
+      channelId: cfg.channelId,
+      channelName: guild.channels.cache.get(cfg.channelId)?.name || cfg.channelId,
+      ...(testRes ? { testSent: testRes.ok, ...(testRes.ok ? { testChannelName: testRes.channelName } : { testError: testRes.error }) } : {})
+    };
   }
 
   if (action === 'disable') {
@@ -2165,6 +2258,7 @@ async function execWelcomeLeaveManage(args, { guild, user }) {
 
   // setup / update
   const changed = [];
+  let inferredNameFormat = null;
   if (args.channelIdOrName) {
     const ch = await resolveChannelEntity(guild, args.channelIdOrName, c => c?.isTextBased?.());
     if (!ch) return { ok: false, error: `Could not find text channel "${args.channelIdOrName}".` };
@@ -2185,7 +2279,9 @@ async function execWelcomeLeaveManage(args, { guild, user }) {
         delete cfg[cfgKey];
         changed.push(`${cfgKey}=cleared`);
       } else {
-        cfg[cfgKey] = raw.replace(/\\n/g, '\n');
+        const cleaned = sanitizeWelcomePlaceholderText(raw);
+        if (cleaned.detectedFormat && !inferredNameFormat) inferredNameFormat = cleaned.detectedFormat;
+        cfg[cfgKey] = cleaned.text;
         changed.push(cfgKey);
       }
     }
@@ -2223,6 +2319,9 @@ async function execWelcomeLeaveManage(args, { guild, user }) {
   if (args.nameFormat && ['tag', 'user_link', 'nick_link'].includes(args.nameFormat)) {
     cfg.nameFormat = args.nameFormat;
     changed.push(`nameFormat=${args.nameFormat}`);
+  } else if (inferredNameFormat) {
+    cfg.nameFormat = inferredNameFormat;
+    changed.push(`nameFormat=${inferredNameFormat}`);
   }
   if (typeof args.timestamp === 'boolean') {
     cfg.timestamp = args.timestamp;
@@ -2238,6 +2337,7 @@ async function execWelcomeLeaveManage(args, { guild, user }) {
   }
   setCfg(cfg);
   await syncWelcomeLeaveToMongoNow(db, guild.id).catch(() => false);
+  const testRes = args.sendTest ? await runTestNow(true) : null;
   return {
     ok: true,
     type,
@@ -2245,7 +2345,10 @@ async function execWelcomeLeaveManage(args, { guild, user }) {
     enabled: Boolean(cfg.enabled),
     channelId: cfg.channelId || null,
     channelName: cfg.channelId ? (guild.channels.cache.get(cfg.channelId)?.name || cfg.channelId) : null,
-    changed
+    nameFormat: cfg.nameFormat || 'tag',
+    changed,
+    ...(testRes ? { testSent: testRes.ok, ...(testRes.ok ? { testChannelName: testRes.channelName, testBrokenFields: testRes.brokenFields } : { testError: testRes.error }) } : {}),
+    validPlaceholders: ['{user}', '{username}', '{displayname}', '{tag}', '{userid}', '{membercount}', '{ordinal}', '{server}', '{created}', '{joined}', '{avatar}', '{server.icon}']
   };
 }
 

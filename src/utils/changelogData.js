@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '25 December 2026',
+    version: 'v4.1.66',
+    author: 'Dev Prince',
+    headline: 'Welcome AI Custom Emoji Picker, Atomic Test Sending, Placeholder Auto-Fix & Tanglish Follow-Up Fixes',
+    summary: 'Fixed Welcome AI bugs seen in live Tanglish chat: added real bot-wide custom emoji lookup (list_emojis), atomic sendTest=true with stale-Mongo guard, {user_link}/{nick_link} & literal user_link auto-normalization, stalled future-tense tool-loop enforcement, and missing everyday Tanglish spellings (varala, panu, thappa, sonen, mathiten, perusa).',
+    whatsNew: [
+      '**Live Custom Emoji Lookup (`src/utils/aiActionExecutor.js`)**: Added `welcome_leave_manage(action="list_emojis", emojiQuery?)` so Athena pulls real `<a:name:id>` / `<:name:id>` tokens from curated emojis and every server Athena is in (current server & animated first) instead of refusing custom emoji requests.',
+      '**Atomic `sendTest: true` (`src/utils/aiActionExecutor.js`, `src/commands/welcome.js`)**: `setup`, `update`, and `enable` now optionally execute `executeWelcomeTest(..., { skipMongoPull: true })` in the same step so stale Mongo reads never overwrite fresh local edits and Athena reports honest `testSent` / `testError` status.'
+    ],
+    improvements: [
+      '**Tanglish Detection & Stalled-Promise Enforcement (`src/utils/athenaSelfState.js`, `src/utils/ai.js`, `src/utils/personaEngine.js`)**: Added everyday Tanglish spellings (`varala`, `varla`, `panu`, `pana`, `panitu`, `mathiten`, `thappa`, `sonen`, `perusa`, `irukura`, `irunthu`, `kandippa`, `aana`, `ellam`, etc.), relaxed sticky follow-up detection for 1–2 word replies, attached tools on follow-ups like `"Varala"`, and expanded `isUnbackedActionClaim()` to catch stalled future-tense replies (`"Let me check ... and send ..."`).'
+    ],
+    fixes: [
+      '**Fixed Literal `user_link` / `{user_link}` in Welcome Messages (`src/commands/welcome.js`, `src/utils/aiActionExecutor.js`)**: `resolvePlaceholders()` now resolves `{user_link}`, `{nick_link}`, `{member.ordinal}`, and `{ordinal_members}`, and `execWelcomeLeaveManage()` normalizes accidental `{user_link}` / `{nick_link}` / literal `user_link` tokens cleanly to `{user}` while preserving `nameFormat`.'
+    ]
+  },
+  {
+    date: '25 December 2026',
     version: 'v4.1.65',
     author: 'Dev Prince',
     headline: 'Full Clearance-Enforced AI Actions Suite & Hardened Command Clearance Hierarchy',

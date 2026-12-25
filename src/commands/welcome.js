@@ -79,9 +79,15 @@ export function resolvePlaceholders(text, memberOrUser, guildParam = null, cfg =
     .replace(/\{members\}/gi, countStr)
     .replace(/\{ordinal_membercount\}/gi, ordinalStr)
     .replace(/\{ordinal_count\}/gi, ordinalStr)
+    .replace(/\{ordinal_members\}/gi, ordinalStr)
+    .replace(/\{member\.ordinal\}/gi, ordinalStr)
     .replace(/\{ordinal\}/gi, ordinalStr)
 
     // 2. User Placeholders
+    .replace(/\{user_link\}/gi, userId ? `[${username}](https://discord.com/users/${userId})` : username)
+    .replace(/\{userlink\}/gi, userId ? `[${username}](https://discord.com/users/${userId})` : username)
+    .replace(/\{nick_link\}/gi, userId ? `[${displayName}](https://discord.com/users/${userId})` : displayName)
+    .replace(/\{nicklink\}/gi, userId ? `[${displayName}](https://discord.com/users/${userId})` : displayName)
     .replace(/\{user\.username\}/gi, username)
     .replace(/\{user\.name\}/gi, username)
     .replace(/\{username\}/gi, username)
@@ -151,20 +157,21 @@ export function resolvePlaceholders(text, memberOrUser, guildParam = null, cfg =
     .replace(/\{id\}/gi, userId);
 }
 
-function resolve(text, member, cfg = {}, extraData = {}) {
-  return resolvePlaceholders(text, member, member?.guild, cfg, extraData);
+function resolve(text, member, cfg = {}, extraData = {}, guildParam = null) {
+  return resolvePlaceholders(text, member, guildParam || member?.guild, cfg, extraData);
 }
 
 // ============================================================
 // BUILD EMBED FROM CONFIG
 // ============================================================
-export function buildWelcomeEmbed(member, cfg, extraData = {}) {
+export function buildWelcomeEmbed(member, cfg, extraData = {}, guildParam = null) {
   if (!cfg) return null;
+  const effectiveGuild = guildParam || member?.guild || null;
   const isLeave = extraData?.isLeave || Boolean(extraData?.leaveReason);
   const e = new EmbedBuilder();
 
   // Inherit server accent color from guild configuration
-  const guildConfig = member?.guild ? db.getGuildConfig(member.guild.id) : null;
+  const guildConfig = effectiveGuild ? db.getGuildConfig(effectiveGuild.id) : null;
   const accentColor = guildConfig?.accentColor || '#5865F2';
   try {
     const hex = accentColor.replace('#', '');
@@ -186,18 +193,18 @@ export function buildWelcomeEmbed(member, cfg, extraData = {}) {
   if (cfg.from || cfg.fromIcon || avatarPos === 'author') {
     try {
       const authorText = toPlainEmbedText(
-        cfg.from ? resolve(cfg.from, member, cfg, extraData) : resolve('{username}', member, cfg, extraData)
+        cfg.from ? resolve(cfg.from, member, cfg, extraData, effectiveGuild) : resolve('{username}', member, cfg, extraData, effectiveGuild)
       );
 
       let authorIcon = undefined;
       if (cfg.fromIcon) {
-        const rawIcon = resolve(cfg.fromIcon, member, cfg, extraData);
+        const rawIcon = resolve(cfg.fromIcon, member, cfg, extraData, effectiveGuild);
         if (isValidImageUrl(rawIcon, { allowAttachment: true })) authorIcon = rawIcon.trim();
       }
       if (!authorIcon && avatarPos === 'author') {
         authorIcon = userAvatar;
       } else if (!authorIcon) {
-        const gIcon = getSafeGuildIcon(member?.guild);
+        const gIcon = getSafeGuildIcon(effectiveGuild);
         if (gIcon) authorIcon = gIcon;
       }
 
@@ -209,25 +216,25 @@ export function buildWelcomeEmbed(member, cfg, extraData = {}) {
   }
 
   if (cfg.title) {
-    const t = resolve(cfg.title, member, cfg, extraData);
+    const t = resolve(cfg.title, member, cfg, extraData, effectiveGuild);
     if (t) e.setTitle(t.substring(0, 256));
   }
 
   if (cfg.description) {
-    const d = resolve(cfg.description, member, cfg, extraData);
+    const d = resolve(cfg.description, member, cfg, extraData, effectiveGuild);
     if (d) e.setDescription(d.substring(0, 4096));
   } else if (!cfg.title && !cfg.from) {
     if (isLeave) {
       const displayName = cleanDisplayName(member?.displayName || user?.displayName || user?.username || 'Member');
       e.setDescription(`**${displayName} has left the server.**`);
     } else {
-      e.setDescription(`**Welcome to ${member?.guild?.name || 'the server'}!**`);
+      e.setDescription(`**Welcome to ${effectiveGuild?.name || 'the server'}!**`);
     }
   }
 
   let thumbUrl = null;
   if (cfg.thumbnailUrl) {
-    const rawThumb = resolve(cfg.thumbnailUrl, member, cfg, extraData);
+    const rawThumb = resolve(cfg.thumbnailUrl, member, cfg, extraData, effectiveGuild);
     if (isValidImageUrl(rawThumb, { allowAttachment: true })) {
       thumbUrl = rawThumb.trim();
     }
@@ -241,7 +248,7 @@ export function buildWelcomeEmbed(member, cfg, extraData = {}) {
 
   let imageUrl = null;
   if (cfg.image) {
-    const rawImage = resolve(cfg.image, member, cfg, extraData);
+    const rawImage = resolve(cfg.image, member, cfg, extraData, effectiveGuild);
     if (isValidImageUrl(rawImage, { allowAttachment: true })) {
       imageUrl = rawImage.trim();
     }
@@ -255,11 +262,11 @@ export function buildWelcomeEmbed(member, cfg, extraData = {}) {
   if (cfg.footer || cfg.footerIcon || avatarPos === 'footer') {
     try {
       const footerText = toPlainEmbedText(
-        cfg.footer ? resolve(cfg.footer, member, cfg, extraData) : (isLeave ? 'Goodbye!' : 'Welcome!')
+        cfg.footer ? resolve(cfg.footer, member, cfg, extraData, effectiveGuild) : (isLeave ? 'Goodbye!' : 'Welcome!')
       );
       let footerIcon = undefined;
       if (cfg.footerIcon) {
-        const rawFooterIcon = resolve(cfg.footerIcon, member, cfg, extraData);
+        const rawFooterIcon = resolve(cfg.footerIcon, member, cfg, extraData, effectiveGuild);
         if (isValidImageUrl(rawFooterIcon, { allowAttachment: true })) footerIcon = rawFooterIcon.trim();
       }
       if (!footerIcon && avatarPos === 'footer') {
@@ -392,7 +399,7 @@ async function buildLiveWelcomePayload(guild, member, cfg, extraData = {}, { typ
   }
 
   const content = resolvedCfg?.message ? resolve(resolvedCfg.message, member, resolvedCfg, extraData) : undefined;
-  const embedObj = buildWelcomeEmbed(member, resolvedCfg, extraData);
+  const embedObj = buildWelcomeEmbed(member, resolvedCfg, extraData, guild);
   const payload = {};
   if (content) payload.content = content;
   if (embedObj) payload.embeds = [embedObj];
@@ -534,9 +541,11 @@ export function getManagerPanel(guildId, type, guild = null) {
   return replyData;
 }
 
-export async function executeWelcomeTest(guild, member, type = 'welcome') {
+export async function executeWelcomeTest(guild, member, type = 'welcome', options = {}) {
   const isWelcome = type === 'welcome';
-  await syncGuildWelcomeFromMongoIfNewer(db, guild.id).catch(() => false);
+  if (!options?.skipMongoPull) {
+    await syncGuildWelcomeFromMongoIfNewer(db, guild.id).catch(() => false);
+  }
   const cfg = (isWelcome ? db.getWelcomeConfig(guild.id) : db.getLeaveConfig(guild.id)) || {};
   if (!cfg.channelId) {
     return { success: false, error: `Please select a ${type} channel from the dropdown first.` };
