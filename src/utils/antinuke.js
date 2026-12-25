@@ -211,7 +211,9 @@ const recentSelfUnbans = new Map(); // `${guildId}:${userId}` -> expiryTs
 export function trackSelfBan(guildId, userId, ttlMs = 25_000) {
   if (!guildId || !userId) return;
   const key = `${guildId}:${userId}`;
-  recentSelfBans.set(key, Date.now() + ttlMs);
+  const nextExp = Date.now() + ttlMs;
+  const prev = recentSelfBans.get(key) || 0;
+  recentSelfBans.set(key, Math.max(prev, nextExp));
   const timer = setTimeout(() => {
     const exp = recentSelfBans.get(key);
     if (exp && Date.now() >= exp) recentSelfBans.delete(key);
@@ -238,7 +240,9 @@ export function isRecentSelfBan(guildId, userId) {
 export function trackSelfUnban(guildId, userId, ttlMs = 25_000) {
   if (!guildId || !userId) return;
   const key = `${guildId}:${userId}`;
-  recentSelfUnbans.set(key, Date.now() + ttlMs);
+  const nextExp = Date.now() + ttlMs;
+  const prev = recentSelfUnbans.get(key) || 0;
+  recentSelfUnbans.set(key, Math.max(prev, nextExp));
   const timer = setTimeout(() => {
     const exp = recentSelfUnbans.get(key);
     if (exp && Date.now() >= exp) recentSelfUnbans.delete(key);
@@ -384,6 +388,9 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
               .catch(() => finish(fallbackRes || { handled: false, ok: false, statusCode: 0 }));
           };
 
+          let primarySettled = false;
+          let lastSecondaryStatus = null;
+
           const startTlsHedge = (primaryRes) => {
             if (settled || tlsHedgeStarted) return;
             if (!useH2 || !warm.tls) {
@@ -395,8 +402,14 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
             rawTlsSendBan(guildId, userId, authHeader, encodedReason)
               .then((tlsRes) => {
                 if (settled) return;
-                if (tlsRes?.handled && (tlsRes.ok || [400, 401, 403, 404, 429].includes(tlsRes.statusCode))) {
+                if (tlsRes?.handled && tlsRes.ok) {
                   return finish({ ...tlsRes, via: 'Raw TLS' });
+                }
+                if (tlsRes?.handled && [400, 401, 403, 404, 429].includes(tlsRes.statusCode)) {
+                  lastSecondaryStatus = tlsRes;
+                  // Wait for primary if still in flight so a late 204 isn't dropped by a sibling 404/429
+                  if (primarySettled) return finish({ ...tlsRes, via: 'Raw TLS' });
+                  return;
                 }
                 startUndici(tlsRes || primaryRes);
               })
@@ -404,12 +417,16 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
           };
 
           const onPrimarySettled = (res) => {
+            primarySettled = true;
             if (settled) return;
             if (res?.handled && res.ok) {
               return finish({ ...res, via: primaryLabel });
             }
             if (res?.handled && [400, 401, 403, 404, 429].includes(res.statusCode)) {
               return finish({ ...res, via: primaryLabel });
+            }
+            if (lastSecondaryStatus) {
+              return finish({ ...lastSecondaryStatus, via: 'Raw TLS' });
             }
             // Instant failover to secondary warm lane on error/reset (no timer wait)
             if (useH2 && warm.tls && !tlsHedgeStarted) {
@@ -419,12 +436,15 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
             }
           };
 
-          if (useH2 && warm.tls && hasRouteHeadroom(`ban:${guildId}`, 2)) {
+          const banHasHeadroom = hasRouteHeadroom(`ban:${guildId}`, 2);
+          if (useH2 && warm.tls && banHasHeadroom) {
             tlsHedgeTimer = setTimeout(() => startTlsHedge(null), 12);
             tlsHedgeTimer.unref?.();
           }
-          undiciHedgeTimer = setTimeout(() => startUndici(null), 45);
-          undiciHedgeTimer.unref?.();
+          if (banHasHeadroom) {
+            undiciHedgeTimer = setTimeout(() => startUndici(null), 45);
+            undiciHedgeTimer.unref?.();
+          }
 
           primaryFn()
             .then(onPrimarySettled)
@@ -633,7 +653,7 @@ export async function rawRoleDelete(guildId, roleId, token, reason = '[ATHENA] U
 // ==========================================
 export async function rawUnban(guildId, userId, token, reason = '[ATHENA] Anti-Nuke: Ban Reverted') {
   trackSelfUnban(guildId, userId);
-  const ok = await rawAuxiliaryApi({
+  return await rawAuxiliaryApi({
     method: 'DELETE',
     path: `/api/v10/guilds/${guildId}/bans/${userId}`,
     reason,
@@ -641,8 +661,6 @@ export async function rawUnban(guildId, userId, token, reason = '[ATHENA] Anti-N
     routeKey: `unban:${guildId}`,
     rawTlsFn: (authHeader, encReason) => rawTlsSendUnban(guildId, userId, authHeader, encReason)
   });
-  if (!ok) clearSelfUnban(guildId, userId);
-  return ok;
 }
 
 export async function rawVanityReclaim(guildId, code, token, reason = '[ATHENA] Anti-Nuke: Vanity URL Reclaimed') {
@@ -2826,11 +2844,14 @@ export function isAuthorized(guild, executor, eventType = 'antinuke', options = 
   if (isBotOwnerSync(executor.id)) return true;
   if (executor.id === guild.ownerId) return true;
 
-  // Bot Join / Addition strict owner-exclusive gate:
+  // Bot Join / Addition strict owner-exclusive gate (normalized across all aliases/cases):
   // If checking a bot itself (executor.bot), verify !botwhitelist;
-  // if checking a human inviter (antiBotAdd / antibot), ONLY Server Owner & Bot Owner are permitted.
-  if (eventType === 'antibot' || eventType === 'antiBotAdd') {
-    if (executor.bot) return isBotAuthorized(guild, executor.id, options);
+  // if checking a human inviter (antiBotAdd / antibot / Unauthorized Bot Addition), ONLY Server Owner & Bot Owner are permitted.
+  const normEvtLow = String(eventType || '').toLowerCase().trim();
+  const normMapped = EVENT_TO_MODULE_MAP[normEvtLow];
+  const isBotAddEvent = normEvtLow === 'antibot' || normEvtLow === 'antibotadd' || normEvtLow === 'botadd' || normEvtLow === 'bot_add' || normEvtLow === 'bot addition' || normMapped === 'antiBotAdd';
+  if (isBotAddEvent) {
+    if (executor.bot || executor.user?.bot) return isBotAuthorized(guild, executor.id, options);
     return false;
   }
 
@@ -3123,9 +3144,11 @@ async function punish(guild, executor, eventType, config, forceBan = true) {
   if (executor.id === guild.client.user.id) return result;
   if (isAuthorized(guild, executor, eventType, { consume: false })) return result;
 
+  const normPunishLow = String(eventType || '').toLowerCase().trim();
+  const isBotAddPunish = normPunishLow === 'antibot' || normPunishLow === 'antibotadd' || normPunishLow === 'botadd' || EVENT_TO_MODULE_MAP[normPunishLow] === 'antiBotAdd';
   if (isPunishmentActive(guild.id, executor.id)) return result;
   lockPunishment(guild.id, executor.id);
-  condemn(guild.id, executor.id);
+  condemn(guild.id, executor.id, { allowExtraOwner: isBotAddPunish });
   setGuildUnderAttack(guild.id, executor.id, 60_000);
 
   const token = guild.client.token;
@@ -4187,7 +4210,7 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
   checkGlobalBurst(guild, action, executor.id);
 
   // ⚡ STEP 1: ELIMINATE THE VIOLATOR FIRST! (0ms Delay)
-  if (!isCondemned(guild.id, executor.id)) condemn(guild.id, executor.id);
+  if (!isCondemned(guild.id, executor.id)) condemn(guild.id, executor.id, { allowExtraOwner: action === AuditLogEvent.BotAdd });
   const punishPromise = effectiveSkipStrike
     ? Promise.resolve(preExecutedPunishResult || 'Eliminated (Direct Raw Ban — Instant)')
     : punish(guild, executor, eventType, config, forceBan);

@@ -32,10 +32,15 @@ let auxRequestsServed = 0;
 function pruneRouteBuckets(now) {
   if (routeBuckets.size < 400) return;
   for (const [key, entry] of routeBuckets.entries()) {
-    if (!entry || entry.resetAtMs <= now || routeBuckets.size > 450) {
+    if (!entry || entry.resetAtMs <= now) {
       routeBuckets.delete(key);
     }
-    if (routeBuckets.size <= 300) break;
+  }
+  if (routeBuckets.size > 450) {
+    for (const key of routeBuckets.keys()) {
+      routeBuckets.delete(key);
+      if (routeBuckets.size <= 350) break;
+    }
   }
 }
 
@@ -109,6 +114,11 @@ export function recordRateLimitState(routeKey, statusCode, headersLowerStrOrObj,
   }
 
   if (routeKey && Number.isFinite(remaining) && Number.isFinite(resetAfterSec)) {
+    const existing = routeBuckets.get(routeKey);
+    // Do not let an out-of-order hedged response clobber an active 429/exhausted bucket before it expires
+    if (existing && existing.resetAtMs > now && existing.remaining <= 0 && remaining > 0) {
+      return 0;
+    }
     pruneRouteBuckets(now);
     routeBuckets.set(routeKey, {
       remaining,
@@ -141,7 +151,8 @@ let initialized = false;
 let shuttingDown = false;
 let testMode = false;
 let cachedIpv4 = null;
-let cachedTlsSession = null;
+let cachedTlsSessionH1 = null;
+let cachedTlsSessionH2 = null;
 let dnsTimer = null;
 let heartbeatTimer = null;
 let consecutiveErrors = 0;
@@ -281,7 +292,7 @@ function spawnSocket() {
     servername: targetConfig.servername,
     rejectUnauthorized: targetConfig.rejectUnauthorized,
     ALPNProtocols: ['http/1.1'],
-    ...(cachedTlsSession ? { session: cachedTlsSession } : {})
+    ...(cachedTlsSessionH1 ? { session: cachedTlsSessionH1 } : {})
   };
 
   let sock;
@@ -313,7 +324,7 @@ function spawnSocket() {
   });
 
   sock.on('session', (session) => {
-    if (session) cachedTlsSession = session;
+    if (session) cachedTlsSessionH1 = session;
   });
 
   sock.on('data', (chunk) => handleSocketData(sock, chunk));
@@ -434,16 +445,19 @@ function spawnH2Session() {
     const session = connectDiscordHttp2(connectHost, {
       servername: DEFAULT_HOST,
       rejectUnauthorized: targetConfig.rejectUnauthorized,
-      session: cachedTlsSession,
+      session: cachedTlsSessionH2,
       timeout: 5_000,
       onTlsSession: (tlsSess) => {
-        if (tlsSess) cachedTlsSession = tlsSess;
+        if (tlsSess) cachedTlsSessionH2 = tlsSess;
       }
     });
     session.setTimeout(0);
     session.unref?.();
 
+    let dropped = false;
     const drop = () => {
+      if (dropped) return;
+      dropped = true;
       finishConnect();
       const idx = h2Sessions.indexOf(session);
       if (idx !== -1) h2Sessions.splice(idx, 1);
@@ -718,6 +732,11 @@ export function h2SendBan(guildId, userId, authHeader, encodedReason) {
         clearTimeout(timer);
         done({ handled: false, error: 'h2_stream_error' });
       });
+      stream.once('close', () => {
+        if (settled) return;
+        clearTimeout(timer);
+        done({ handled: false, error: 'h2_stream_closed' });
+      });
 
       stream.end(BAN_BODY_BUF);
     } catch {
@@ -883,7 +902,8 @@ export function shutdownRawTlsLane() {
     clearInterval(heartbeatTimer);
     heartbeatTimer = null;
   }
-  cachedTlsSession = null;
+  cachedTlsSessionH1 = null;
+  cachedTlsSessionH2 = null;
   idleSockets.length = 0;
   for (const s of allSockets) {
     try { s.destroy(); } catch {}

@@ -196,7 +196,7 @@
 
   function initThemeSystem() {
     let saved = 'dark';
-    try { saved = localStorage.getItem('athena_dash_theme') || 'dark'; } catch { /* ignore */ }
+    try { saved = localStorage.getItem('athena_dash_theme') || 'olympus'; } catch { /* ignore */ }
     applyTheme(saved, true);
 
     $('themeSelector')?.addEventListener('change', (e) => applyTheme(e.target.value));

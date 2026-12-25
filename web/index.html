@@ -1,16 +1,16 @@
 ﻿<!DOCTYPE html>
-<html class="dark" data-theme="dark" lang="en">
+<html class="dark" data-theme="olympus" lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Athena Prime • Autonomous Discord Defense &amp; Control Plane</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0e14'/%3E%3Cpath d='M32 6L54 15V31C54 45 44 55 32 58C20 55 10 45 10 31V15L32 6Z' fill='rgba(0,240,255,0.12)' stroke='%2300f0ff' stroke-width='2.5'/%3E%3Cpath d='M22 25L32 19L42 25L39 40L32 45L25 40L22 25Z' stroke='%237dffa2' stroke-width='2' fill='none'/%3E%3Ccircle cx='28' cy='30' r='2.2' fill='%2300f0ff'/%3E%3Ccircle cx='36' cy='30' r='2.2' fill='%2300f0ff'/%3E%3C/svg%3E" />
+  <title>Athena Prime • Parthenon Control Plane</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23141619'/%3E%3Cpath d='M32 6L54 15V31C54 45 44 55 32 58C20 55 10 45 10 31V15L32 6Z' fill='rgba(196,173,134,0.12)' stroke='%23c4ad86' stroke-width='2.2'/%3E%3Cpath d='M22 25L32 19L42 25L39 40L32 45L25 40L22 25Z' stroke='%2394ab95' stroke-width='1.8' fill='none'/%3E%3Ccircle cx='28' cy='30' r='2' fill='%23c4ad86'/%3E%3Ccircle cx='36' cy='30' r='2' fill='%23c4ad86'/%3E%3C/svg%3E" />
   <script>
     (function () {
       try {
-        var t = localStorage.getItem('athena_dash_theme') || 'dark';
+        var t = localStorage.getItem('athena_dash_theme') || 'olympus';
         var valid = ['dark', 'olympus', 'inferno', 'midnight', 'emerald', 'crimson', 'ocean', 'light'];
-        if (valid.indexOf(t) === -1) t = 'dark';
+        if (valid.indexOf(t) === -1) t = 'olympus';
         document.documentElement.dataset.theme = t;
         document.documentElement.classList.toggle('dark', t !== 'light');
       } catch (e) {}
@@ -18,7 +18,7 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script id="tailwind-config">
@@ -78,7 +78,8 @@
           fontFamily: {
             sans: ["Inter", "sans-serif"],
             mono: ["JetBrains Mono", "monospace"],
-            greek: ["Cinzel", "Georgia", "serif"]
+            greek: ["Cinzel", "Cormorant Garamond", "Georgia", "serif"],
+            editorial: ["Cormorant Garamond", "Georgia", "serif"]
           }
         }
       }
@@ -124,8 +125,8 @@
             </svg>
           </div>
           <div class="min-w-0">
-            <div class="font-bold uppercase tracking-wider text-primary text-sm truncate">ATHENA PRIME</div>
-            <div class="font-mono text-[10px] text-on-surface-variant tracking-widest uppercase truncate">ΑΘΗΝΑ • PARTHENON SOC</div>
+            <div class="font-bold uppercase tracking-wider text-primary text-sm truncate font-greek">ATHENA</div>
+            <div class="font-mono text-[10px] text-on-surface-variant tracking-widest uppercase truncate">ΑΘΗΝΑ • PARTHENON</div>
           </div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
@@ -364,14 +365,14 @@
           <span>Realm</span>
         </button>
         <div class="flex flex-wrap items-center justify-end gap-1.5 max-w-[168px]">
-          <button type="button" data-theme-pick="dark" title="Athena Aegis (Cyber Dark)" class="w-4 h-4 rounded-full bg-[#090d14] ring-1 ring-[#00f0ff]/75 transition-transform hover:scale-125"></button>
-          <button type="button" data-theme-pick="olympus" title="Mount Olympus (Imperial Gold)" class="w-4 h-4 rounded-full bg-gradient-to-br from-[#231d14] to-[#f5b942] ring-1 ring-[#f5b942]/90 transition-transform hover:scale-125"></button>
-          <button type="button" data-theme-pick="inferno" title="Hades Tartarus (Hellfire & Sparks)" class="w-4 h-4 rounded-full bg-gradient-to-tr from-[#260606] via-[#ff3b1a] to-[#ffba3b] ring-1 ring-[#ff581a]/95 shadow-[0_0_8px_rgba(255,88,26,0.5)] transition-transform hover:scale-125"></button>
-          <button type="button" data-theme-pick="midnight" title="Nyx Astral (Midnight Violet)" class="w-4 h-4 rounded-full bg-[#130f26] ring-1 ring-[#a78bfa]/85 transition-transform hover:scale-125"></button>
-          <button type="button" data-theme-pick="emerald" title="Artemis Grove (Emerald Sanctuary)" class="w-4 h-4 rounded-full bg-[#061812] ring-1 ring-[#10b981]/85 transition-transform hover:scale-125"></button>
-          <button type="button" data-theme-pick="crimson" title="Ares Phalanx (Spartan Crimson)" class="w-4 h-4 rounded-full bg-[#1c0910] ring-1 ring-[#fb7185]/85 transition-transform hover:scale-125"></button>
-          <button type="button" data-theme-pick="ocean" title="Poseidon Trident (Abyssal Ocean)" class="w-4 h-4 rounded-full bg-[#071525] ring-1 ring-[#38bdf8]/85 transition-transform hover:scale-125"></button>
-          <button type="button" data-theme-pick="light" title="Acropolis Marble (Frost Light)" class="w-4 h-4 rounded-full bg-[#f4f7fc] ring-1 ring-[#0284c7]/85 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="olympus" title="Parthenon Marble (Subtle Bronze & Slate)" class="w-4 h-4 rounded-full bg-gradient-to-br from-[#1e2126] to-[#c4ad86] ring-1 ring-[#c4ad86]/80 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="dark" title="Aegean Slate (Muted Sea-Glass)" class="w-4 h-4 rounded-full bg-[#181b20] ring-1 ring-[#88a8b0]/75 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="light" title="Pentelic Alabaster (Warm Light)" class="w-4 h-4 rounded-full bg-[#f5f2eb] ring-1 ring-[#8a7350]/75 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="midnight" title="Nyx Astral (Midnight Violet)" class="w-4 h-4 rounded-full bg-[#130f26] ring-1 ring-[#a78bfa]/75 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="emerald" title="Artemis Grove (Emerald Sanctuary)" class="w-4 h-4 rounded-full bg-[#061812] ring-1 ring-[#10b981]/75 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="crimson" title="Ares Phalanx (Spartan Crimson)" class="w-4 h-4 rounded-full bg-[#1c0910] ring-1 ring-[#fb7185]/75 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="ocean" title="Poseidon Trident (Abyssal Ocean)" class="w-4 h-4 rounded-full bg-[#071525] ring-1 ring-[#38bdf8]/75 transition-transform hover:scale-125"></button>
+          <button type="button" data-theme-pick="inferno" title="Hades Tartarus (Hellfire & Sparks)" class="w-4 h-4 rounded-full bg-gradient-to-tr from-[#260606] via-[#c44d34] to-[#d99a4a] ring-1 ring-[#c44d34]/80 transition-transform hover:scale-125"></button>
         </div>
       </div>
 
@@ -461,14 +462,14 @@
         <div class="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-lg bg-surface-container-high border border-outline-variant/30 shrink-0" title="Switch Hellenic Pantheon Theme">
           <span class="material-symbols-outlined text-[15px] text-primary-container hidden sm:inline">palette</span>
           <select id="themeSelector" aria-label="Theme Selector" class="bg-transparent font-mono text-[11px] font-semibold text-on-surface outline-none cursor-pointer max-w-[96px] sm:max-w-none">
-            <option value="dark">Athena • Aegis</option>
-            <option value="olympus">Olympus • Gold</option>
-            <option value="inferno">Hades • Hellfire</option>
+            <option value="olympus">Parthenon • Marble</option>
+            <option value="dark">Aegean • Slate</option>
+            <option value="light">Pentelic • Light</option>
             <option value="midnight">Nyx • Astral</option>
             <option value="emerald">Artemis • Grove</option>
             <option value="crimson">Ares • Spartan</option>
             <option value="ocean">Poseidon • Abyss</option>
-            <option value="light">Acropolis • Light</option>
+            <option value="inferno">Hades • Hellfire</option>
           </select>
         </div>
 

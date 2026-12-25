@@ -1775,15 +1775,17 @@ class Database {
 
     // O(1) zero-allocation hot path when no limited triggers exist on this guild
     if (!idx.hasLimited) {
-      if (idx.usersAll.has(userId)) return true;
+      if (canonicalEvt !== 'antibotadd' && idx.usersAll.has(userId)) return true;
       const uMods = idx.usersMod.get(userId);
       if (uMods && (uMods.has(rawEvt) || (canonicalEvt !== 'all' && uMods.has(canonicalEvt)) || (canonicalEvt === 'antinuke' && uMods.has('antinuke')))) {
         return true;
       }
       if (!options?.ignoreRoles && resolvedMember?.roles) {
         if (resolvedMember.roles.cache?.has) {
-          for (const rid of idx.rolesAll) {
-            if (resolvedMember.roles.cache.has(rid)) return true;
+          if (canonicalEvt !== 'antibotadd') {
+            for (const rid of idx.rolesAll) {
+              if (resolvedMember.roles.cache.has(rid)) return true;
+            }
           }
           for (const [rid, rMods] of idx.rolesMod) {
             if (resolvedMember.roles.cache.has(rid) && (rMods.has(rawEvt) || (canonicalEvt !== 'all' && rMods.has(canonicalEvt)) || (canonicalEvt === 'antinuke' && rMods.has('antinuke')))) {
@@ -1792,7 +1794,7 @@ class Database {
           }
         } else if (Array.isArray(resolvedMember.roles)) {
           for (const rid of resolvedMember.roles) {
-            if (idx.rolesAll.has(rid)) return true;
+            if (canonicalEvt !== 'antibotadd' && idx.rolesAll.has(rid)) return true;
             const rMods = idx.rolesMod.get(rid);
             if (rMods && (rMods.has(rawEvt) || (canonicalEvt !== 'all' && rMods.has(canonicalEvt)) || (canonicalEvt === 'antinuke' && rMods.has('antinuke')))) {
               return true;
@@ -1808,7 +1810,7 @@ class Database {
       for (const m of modules) {
         const lowerM = String(m).toLowerCase().trim();
         const canonicalM = WHITELIST_EVENT_ALIAS[lowerM] || lowerM;
-        if (lowerM === 'all') return true;
+        if (lowerM === 'all') return canonicalEvt !== 'antibotadd';
         if (canonicalEvt !== 'all' && (lowerM === rawEvt || canonicalM === canonicalEvt || lowerM === canonicalEvt)) return true;
         if (canonicalEvt === 'antinuke' && (lowerM === 'antinuke' || canonicalM === 'antinuke')) return true;
       }

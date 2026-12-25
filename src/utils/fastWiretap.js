@@ -144,19 +144,21 @@ function scheduleTransientBanRetry(guild, executorId, token, reason, actionType,
     if (guild?.id && executorId) uncondemn(guild.id, executorId);
     return;
   }
+  const actStr = String(actionType || '');
+  const isBotAddRetry = /bot_?add/i.test(actStr) || actStr === 'GUILD_AUDIT_LOG (28)' || actStr.startsWith('GUILD_AUDIT_LOG (28)');
   const delayMs = TRANSIENT_BAN_RETRY_DELAYS[attempt];
-  condemn(guild.id, executorId, delayMs + 800);
+  condemn(guild.id, executorId, delayMs + 800, { allowExtraOwner: isBotAddRetry });
   const timer = setTimeout(async () => {
     try {
       if (executorId === guild.ownerId || executorId === guild.client?.user?.id || isBotOwnerSync(executorId)) {
         uncondemn(guild.id, executorId);
         return;
       }
-      if (!String(actionType || '').includes('BOT_ADD') && db.isExtraOwner(guild.id, executorId)) {
+      if (!isBotAddRetry && db.isExtraOwner(guild.id, executorId)) {
         uncondemn(guild.id, executorId);
         return;
       }
-      if (!String(actionType || '').includes('BOT_ADD') && isAuthorized(guild, guild.members?.cache?.get?.(executorId) || { id: executorId }, 'all', { consume: false })) {
+      if (!isBotAddRetry && isAuthorized(guild, guild.members?.cache?.get?.(executorId) || { id: executorId }, 'all', { consume: false })) {
         uncondemn(guild.id, executorId);
         return;
       }
@@ -369,7 +371,6 @@ const WIRETAP_ROLLBACK_ACTIONS = new Set([
   AuditLogEvent.MemberBanRemove,
   AuditLogEvent.MemberBanAdd,
   AuditLogEvent.BotAdd,
-  AuditLogEvent.MemberRoleUpdate,
   AuditLogEvent.ChannelDelete,
   AuditLogEvent.RoleDelete
 ]);
@@ -833,7 +834,7 @@ export function attachWiretap(client) {
         // Always ban newly introduced rogue bots / privilege-escalation recipients in Phase 1 (even on condemned packets 2..N)
         if (actionType === AuditLogEvent.BotAdd && targetId && targetId !== client.user.id && !isCondemned(guildId, targetId)) {
           condemn(guildId, targetId);
-          const botStrike = rawBan(guildId, targetId, client.token, '[ATHENA WIRETAP] ⚡ Rogue Bot Banned', { actionType: 'BOT_ADD_REVERSAL' });
+          const botStrike = runWiretapBanWithFallback(guild, targetId, client.token, '[ATHENA WIRETAP] ⚡ Rogue Bot Banned', 'BOT_ADD_REVERSAL', 'Rogue Bot');
           trackInFlightPunishment(guildId, botStrike);
         } else if (actionType === AuditLogEvent.MemberRoleUpdate && targetId && targetId !== client.user.id && !isCondemned(guildId, targetId)) {
           const cachedTargetBot = Boolean(client.users.cache.get(targetId)?.bot);
@@ -998,10 +999,10 @@ export function attachWiretap(client) {
     const config = db.getGuildConfig(guildId);
     if (!config || !config.securityEnabled || !config.antiNukeEnabled) return;
 
-    // ⚡ Clear stale condemn / self-ban locks when a human member successfully joins the guild
-    if (packet.t === 'GUILD_MEMBER_ADD' && packet.d?.user?.id) {
-      uncondemn(guildId, packet.d.user.id);
-      if (!packet.d.user.bot) {
+    // ⚡ Clear stale condemn / self-ban locks ONLY for authorized human rejoin after a recent self-unban
+    if (packet.t === 'GUILD_MEMBER_ADD' && packet.d?.user?.id && !packet.d.user.bot) {
+      if (isRecentSelfUnban(guildId, packet.d.user.id)) {
+        uncondemn(guildId, packet.d.user.id);
         clearSelfBan(guildId, packet.d.user.id);
       }
     }
@@ -1017,12 +1018,12 @@ export function attachWiretap(client) {
             if (!isCondemned(guildId, botId)) {
               condemn(guildId, botId);
               setGuildUnderAttack(guildId, invId || botId, 60_000);
-              const botStrike = rawBan(guildId, botId, client.token, '[ATHENA WIRETAP] ⚡ Rogue Bot Banned On Join (0ms Pre-Emption)', { actionType: 'GUILD_MEMBER_ADD (0ms Join)' });
+              const botStrike = runWiretapBanWithFallback(guild, botId, client.token, '[ATHENA WIRETAP] ⚡ Rogue Bot Banned On Join (0ms Pre-Emption)', 'GUILD_MEMBER_ADD (0ms Join)', 'Rogue Bot Join');
               trackInFlightPunishment(guildId, botStrike);
             }
             if (invId && invId !== client.user.id && invId !== guild.ownerId && !isBotOwnerSync(invId) && !isCondemned(guildId, invId)) {
               condemn(guildId, invId, { allowExtraOwner: true });
-              const invStrike = rawBan(guildId, invId, client.token, `[ATHENA WIRETAP] ⚡ Unauthorized Bot Inviter Banned (${botId})`, { actionType: 'BOT_ADD_INVITER' });
+              const invStrike = runWiretapBanWithFallback(guild, invId, client.token, `[ATHENA WIRETAP] ⚡ Unauthorized Bot Inviter Banned (${botId})`, 'BOT_ADD_INVITER', 'Bot Inviter');
               trackInFlightPunishment(guildId, invStrike);
             }
             waitForInFlightPunishments(guildId).then(() => cascadeToInviter(guild, botId).catch(() => null));
@@ -1067,7 +1068,11 @@ export function attachWiretap(client) {
           if (canFetchRestAudit(guildId, AuditLogEvent.GuildUpdate, 1_200)) {
             racers.push(
               sharedFetchAuditLogs(guildId, client.token, AuditLogEvent.GuildUpdate).then(data => {
-                const entry = data?.audit_log_entries?.find(e => e.target_id === guildId);
+                const now = Date.now();
+                const entry = data?.audit_log_entries?.find(e =>
+                  e.target_id === guildId &&
+                  (now - (Number(BigInt(e.id) >> 22n) + 1420070400000) < 15_000)
+                );
                 if (!entry?.user_id) return null;
                 const u = data?.users?.find(usr => usr.id === entry.user_id);
                 return u ? { id: u.id, bot: Boolean(u.bot) } : { id: entry.user_id };
@@ -1085,7 +1090,7 @@ export function attachWiretap(client) {
           if (!isCondemned(guildId, executorObj.id)) {
             condemn(guildId, executorObj.id);
             setGuildUnderAttack(guildId, executorObj.id, 60_000);
-            const banStrike = rawBan(guildId, executorObj.id, client.token, '[ATHENA WIRETAP] ⚡ Vanity URL Attacker Banned', { actionType: 'GUILD_UPDATE_VANITY' });
+            const banStrike = runWiretapBanWithFallback(guild, executorObj.id, client.token, '[ATHENA WIRETAP] ⚡ Vanity URL Attacker Banned', 'GUILD_UPDATE_VANITY', 'Vanity Attacker');
             trackInFlightPunishment(guildId, banStrike);
           }
           await waitForInFlightPunishments(guildId);

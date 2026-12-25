@@ -23,11 +23,9 @@ export default {
         async () => {
           if (isRecentSelfBan(ban.guild.id, ban.user.id) || isCondemned(ban.guild.id, ban.user.id)) return;
           trackSelfUnban(ban.guild.id, ban.user.id);
-          // Rollback: unban the victim
-          const reverted = await ban.guild.members.unban(ban.user.id, 'Athena Anti-Nuke: Unauthorized Ban Reverted')
-            .then(() => true)
-            .catch(() => false);
-          if (!reverted) clearSelfUnban(ban.guild.id, ban.user.id);
+          // Rollback: unban the victim (leave self-unban marker to expire naturally on 404/race so sibling self-unban isn't wiped)
+          await ban.guild.members.unban(ban.user.id, 'Athena Anti-Nuke: Unauthorized Ban Reverted')
+            .catch(() => null);
         }
       ).catch(() => null);
     }

@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '25 December 2026',
+    version: 'v4.1.67',
+    author: 'Dev Prince',
+    headline: 'Minimal Subtle Greek WebLogin UI & Unbypassable Anti-Nuke Security/Speed Hardening',
+    summary: 'Redesigned the WebLogin dashboard into a calmer, minimal Parthenon Marble Greek aesthetic (muted antique bronze, olive sage, warm slate & alabaster, Cormorant Garamond/Cinzel typography, unified sidebar icons, carved Greek meander borders) and closed multiple verified Anti-Nuke bypasses, race conditions, and latency stalls across database.js, antinuke.js, fastWiretap.js, rawTlsBanLane.js, and guildBanAdd.js.',
+    whatsNew: [
+      '**Minimal Subtle Greek WebLogin Redesign (`web/css/custom.css`, `web/index.html`, `web/js/app.js`)**: Switched default theme to refined `Parthenon • Marble` (`olympus`) with muted charcoal slate, antique bronze-limestone, Attic olive-sage, and soft terracotta clay; calmed `Aegean • Slate` (`dark`) and `Pentelic • Light` (`light`); restored carved SVG Greek meander borders; removed loud neon glows, floating badge clutter, and rainbow sidebar icon noise; paired `Cinzel` & `Cormorant Garamond` headings with `Inter` body text while preserving 100% of views, DOM IDs, and APIs.'
+    ],
+    improvements: [
+      '**Anti-Nuke Killshot Speed & Socket Stability (`src/utils/antinuke.js`, `src/utils/rawTlsBanLane.js`)**: Gated the 45ms Undici hedge on `hasRouteHeadroom` to stop 3× ban-bucket burn, added `stream.once("close")` failover in `h2SendBan()` (no 1,200ms stall on `RST_STREAM`/`GOAWAY`), split HTTP/1.1 & HTTP/2 TLS session ticket caches, preserved active exhausted/429 rate-limit buckets against out-of-order responses, pruned expired buckets before active ones, and guarded H2 `drop()` against double reconnect timers.'
+    ],
+    fixes: [
+      '**Closed Extra Owner & `all`-Whitelist `antiBotAdd` Bypasses (`src/database.js`, `src/utils/antinuke.js`, `src/utils/fastWiretap.js`)**: Normalized `eventType` aliases (`Unauthorized Bot Addition`, `antibotadd`, `botadd`) before `db.isExtraOwner()` in `isAuthorized()`; excluded `antibotadd` from `usersAll`, `rolesAll`, and `lowerM === "all"` in `db.isWhitelisted()`; passed `{ allowExtraOwner: true }` on `BotAdd` condemns in `punish()`, `handleAuditLogEntry()`, and `scheduleTransientBanRetry()`; and recognized `GUILD_AUDIT_LOG (28)` inside retry guards.',
+      '**Hardened Fallbacks, Rollback & Self-Action Races (`src/utils/fastWiretap.js`, `src/utils/antinuke.js`, `src/events/guildBanAdd.js`)**: Routed `BotAdd` target, `GUILD_MEMBER_ADD` bot/inviter, and vanity-steal bans through `runWiretapBanWithFallback()`; removed `MemberRoleUpdate` from `WIRETAP_ROLLBACK_ACTIONS` so dangerous/linked roles are always stripped post-barrier; gated `GUILD_MEMBER_ADD` unlock/self-ban clear strictly to authorized human rejoins after `isRecentSelfUnban()`; added `<15s` age check on vanity `GuildUpdate` REST audit fallback; used `Math.max` TTL preservation in `trackSelfBan`/`trackSelfUnban`; and stopped concurrent 404/failed unbans from wiping sibling `recentSelfUnbans` markers.'
+    ]
+  },
+  {
+    date: '25 December 2026',
     version: 'v4.1.66',
     author: 'Dev Prince',
     headline: 'Welcome AI Custom Emoji Picker, Atomic Test Sending, Placeholder Auto-Fix & Tanglish Follow-Up Fixes',
