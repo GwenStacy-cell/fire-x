@@ -268,11 +268,21 @@ export function isRecentSelfUnban(guildId, userId) {
   return true;
 }
 
-export function hasRoleWhitelist(guildId) {
+export function hasRoleWhitelist(guildId, modKey = null) {
   if (!guildId) return false;
   const cfg = db.getGuildConfig(guildId);
   const roles = cfg?.whitelist?.roles;
-  return Boolean(roles && typeof roles === 'object' && Object.keys(roles).length > 0);
+  if (!roles || typeof roles !== 'object') return false;
+  if (Object.keys(roles).length === 0) return false;
+  if (!modKey || modKey === 'all' || modKey === 'antinuke') return true;
+  const wanted = String(modKey).toLowerCase().trim();
+  const idx = db._getWhitelistIndex?.(guildId, cfg.whitelist);
+  if (!idx) return true;
+  if (wanted !== 'antibotadd' && idx.rolesAll.size > 0) return true;
+  for (const modSet of idx.rolesMod.values()) {
+    if (modSet.has(wanted) || modSet.has('antinuke')) return true;
+  }
+  return false;
 }
 
 export function markAuthorizedUnban(guildId, userId, ttlMs = 15_000) {
@@ -653,18 +663,64 @@ export async function rawRoleDelete(guildId, roleId, token, reason = '[ATHENA] U
 }
 
 // ==========================================
-// ⚡ RAW HTTP UNBAN (Raw TLS + 429 safe)
+// ⚡ RAW HTTP UNBAN (Raw TLS + Dedupe + Bounded Bulk-Ban Victim Queue)
 // ==========================================
+const inFlightUnbans = new Map(); // `${guildId}:${userId}` -> Promise<boolean>
+const victimUnbanQueues = new Map(); // guildId -> { pending: Set<string>, ids: string[], running: number, token: string }
+const MAX_CONCURRENT_UNBANS = 6;
+
+export function queueVictimUnban(guildId, userId, token, reason = '[ATHENA WIRETAP] ⚡ Restoring innocent member banned by nuke bot') {
+  if (!guildId || !userId || !token) return;
+  const key = `${guildId}:${userId}`;
+  if (inFlightUnbans.has(key) || isRecentSelfUnban(guildId, userId)) return;
+  let q = victimUnbanQueues.get(guildId);
+  if (!q) {
+    q = { pending: new Set(), ids: [], running: 0, token, reason };
+    victimUnbanQueues.set(guildId, q);
+  }
+  q.token = token;
+  q.reason = reason;
+  if (q.pending.has(userId)) return;
+  q.pending.add(userId);
+  q.ids.push(userId);
+  drainVictimUnbanQueue(guildId);
+}
+
+function drainVictimUnbanQueue(guildId) {
+  const q = victimUnbanQueues.get(guildId);
+  if (!q) return;
+  while (q.running < MAX_CONCURRENT_UNBANS && q.ids.length > 0) {
+    const uid = q.ids.shift();
+    q.pending.delete(uid);
+    if (isRecentSelfUnban(guildId, uid)) continue;
+    q.running++;
+    rawUnban(guildId, uid, q.token, q.reason)
+      .catch(() => false)
+      .finally(() => {
+        q.running--;
+        if (q.ids.length > 0) drainVictimUnbanQueue(guildId);
+        else if (q.running === 0) victimUnbanQueues.delete(guildId);
+      });
+  }
+}
+
 export async function rawUnban(guildId, userId, token, reason = '[ATHENA] Anti-Nuke: Ban Reverted') {
+  const key = `${guildId}:${userId}`;
+  const existing = inFlightUnbans.get(key);
+  if (existing) return existing;
   trackSelfUnban(guildId, userId);
-  return await rawAuxiliaryApi({
+  const p = rawAuxiliaryApi({
     method: 'DELETE',
     path: `/api/v10/guilds/${guildId}/bans/${userId}`,
     reason,
     token,
     routeKey: `unban:${guildId}`,
     rawTlsFn: (authHeader, encReason) => rawTlsSendUnban(guildId, userId, authHeader, encReason)
+  }).finally(() => {
+    inFlightUnbans.delete(key);
   });
+  inFlightUnbans.set(key, p);
+  return p;
 }
 
 export async function rawVanityReclaim(guildId, code, token, reason = '[ATHENA] Anti-Nuke: Vanity URL Reclaimed') {
@@ -4482,6 +4538,7 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
 
     if (action === AuditLogEvent.GuildUpdate) {
       const rollbacks = [];
+      const communityRestorePatch = {};
       for (const change of (entry.changes || [])) {
         try {
           if (change.key === 'name' && change.old && mods.antiServerUpdate !== false) {
@@ -4504,7 +4561,34 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
             await guild.setDefaultMessageNotifications(change.old, 'Athena Anti-Nuke: Reverted default notifications').catch(() => null);
             rollbacks.push('Default message notifications restored');
           }
+          if (mods.antiServerUpdate !== false) {
+            if (change.key === 'rules_channel_id' && change.old && !change.new) {
+              communityRestorePatch.rules_channel_id = change.old;
+            } else if (change.key === 'public_updates_channel_id' && change.old && !change.new) {
+              communityRestorePatch.public_updates_channel_id = change.old;
+            } else if (change.key === 'safety_alerts_channel_id' && change.old && !change.new) {
+              communityRestorePatch.safety_alerts_channel_id = change.old;
+            } else if (
+              change.key === 'features' &&
+              Array.isArray(change.old) &&
+              change.old.includes('COMMUNITY') &&
+              (!Array.isArray(change.new) || !change.new.includes('COMMUNITY'))
+            ) {
+              communityRestorePatch.features = change.old;
+            }
+          }
         } catch {}
+      }
+      if (Object.keys(communityRestorePatch).length > 0 && guild.client?.token) {
+        const restored = await rawAuxiliaryApi({
+          method: 'PATCH',
+          path: `/api/v10/guilds/${guild.id}`,
+          body: JSON.stringify(communityRestorePatch),
+          reason: 'Athena Anti-Nuke: Reverted Community unlock tampering',
+          token: guild.client.token,
+          routeKey: `guild_edit:${guild.id}`
+        }).catch(() => false);
+        if (restored) rollbacks.push('Community protection & safety channels restored');
       }
       rollbackResult = rollbacks.length ? rollbacks.join('\n') : 'No rollback needed';
     }

@@ -16,6 +16,23 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '26 December 2026',
+    version: 'v4.1.75',
+    author: 'Dev Prince',
+    headline: 'Anti-Nuke Hardening vs. Mode-3 Bulk-Ban & Parallel Wipe Bots',
+    summary: 'Hardened Athena Anti-Nuke against Mode-3-style nuke bots by keeping the ban-first barrier locked across transient 429/5xx retries, deduplicating and queueing bulk-ban victim unbans (max 6 concurrent), restoring Community lock/safety channels on GUILD_UPDATE, tracking newly joined bots at 0ms with module-scoped role whitelist checks, and suppressing redundant audit-handler storms for condemned delete floods.',
+    whatsNew: [],
+    improvements: [
+      '**Transient Retry Barrier Lock (`src/utils/fastWiretap.js`)**: `scheduleTransientBanRetry()` now stays tracked inside `inFlightPunishments` until the retry finishes, preventing unbans/restores from starving Discord\'s 50 req/s limit while a nuker is still alive after a 429/5xx.',
+      '**Deduplicated Bulk-Ban Victim Unban Queue (`src/utils/antinuke.js`, `src/utils/fastWiretap.js`)**: Coalesces concurrent `rawUnban()` calls via `inFlightUnbans` and paces mass-ban victim restorations through `queueVictimUnban()` (max 6 concurrent) instead of firing 200–400 unbans in 1ms.',
+      '**0ms Newly-Joined Bot Detection & Module-Scoped Role WL (`src/utils/fastWiretap.js`, `src/utils/antinuke.js`)**: Tracks bots on `GUILD_MEMBER_ADD`/`BotAdd` in `knownBotIds` and scopes `hasRoleWhitelist(guildId, modKey)` to the active module so unrelated role whitelists never add a 250–500ms member-fetch stall before `rawBan()`.',
+      '**Condemned Delete-Storm Suppression (`src/utils/fastWiretap.js`)**: Skips redundant `handleAuditLogEntry()` invocations on delete-only cosmetic wipe floods (`EmojiDelete`, `StickerDelete`, `SoundboardSoundDelete`, `InviteDelete`, `AutoModerationRuleDelete`, `GuildScheduledEventDelete`, `WebhookDelete`) after the attacker is already condemned.'
+    ],
+    fixes: [
+      '**Community Unlock Rollback (`src/utils/antinuke.js`)**: Reverts detached `rules_channel_id`, `public_updates_channel_id`, `safety_alerts_channel_id`, and stripped `COMMUNITY` guild feature atomically on unauthorized `GUILD_UPDATE`.'
+    ]
+  },
+  {
+    date: '26 December 2026',
     version: 'v4.1.74',
     author: 'Dev Prince',
     headline: 'Enuke Mode 3 Bulk Ban, Cascade Skip, Two-Tier Priority & Emoji Cache-Skip',
