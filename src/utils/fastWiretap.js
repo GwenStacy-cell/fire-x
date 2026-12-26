@@ -15,6 +15,12 @@ import {
   rawDeleteInvite,
   rawDeleteSoundboardSound,
   rawDeleteSticker,
+  upsertSoundboardSnapshot,
+  getSoundboardSnapshot,
+  removeSoundboardSnapshot,
+  fetchDiscordCdnBytes,
+  rawRestoreSoundboardSound,
+  queueAssetRestore,
   rawClearTimeout,
   isCondemned, 
   condemn, 
@@ -92,7 +98,11 @@ const DESTRUCTIVE_EVENTS = new Set([
   'GUILD_MEMBER_ADD',
   'INVITE_CREATE',
   'GUILD_UPDATE',
-  'WEBHOOKS_UPDATE'
+  'WEBHOOKS_UPDATE',
+  'GUILD_SOUNDBOARD_SOUND_CREATE',
+  'GUILD_SOUNDBOARD_SOUND_UPDATE',
+  'GUILD_SOUNDBOARD_SOUNDS_UPDATE',
+  'GUILD_SOUNDBOARD_SOUND_DELETE'
 ]);
 
 // Helper: Resolves with the FIRST truthy non-null value (unlike Promise.race which aborts on early null timeout)
@@ -407,6 +417,7 @@ const NO_ROLLBACK_DELETE_ACTIONS = new Set([
 const processedAuditIds = new Set();
 const processedPacketKeys = new Map(); // pKey -> expiryTimestamp
 const recentWebhookScans = new Map();  // channelId -> expiryTimestamp
+const pendingSoundboardAssets = new Map(); // `${guildId}:${soundId}` -> { meta, audioPromise }
 const ACTIONS_NEEDING_CHANGES = new Set([
   AuditLogEvent.GuildUpdate,
   AuditLogEvent.RoleUpdate,
@@ -437,6 +448,34 @@ export function attachWiretap(client) {
 
     const guildId = packet.d?.guild_id || packet.d?.id;
     if (!guildId) return;
+
+    // Lightweight 0ms Soundboard metadata cache & instant CDN capture before Discord purges deleted audio
+    if (packet.t === 'GUILD_SOUNDBOARD_SOUND_CREATE' || packet.t === 'GUILD_SOUNDBOARD_SOUND_UPDATE') {
+      upsertSoundboardSnapshot(guildId, packet.d);
+      return;
+    }
+    if (packet.t === 'GUILD_SOUNDBOARD_SOUNDS_UPDATE') {
+      const list = Array.isArray(packet.d?.soundboard_sounds) ? packet.d.soundboard_sounds : [];
+      for (const s of list) upsertSoundboardSnapshot(guildId, s);
+      return;
+    }
+    if (packet.t === 'GUILD_SOUNDBOARD_SOUND_DELETE') {
+      const sid = packet.d?.sound_id;
+      if (sid) {
+        const meta = getSoundboardSnapshot(guildId, sid);
+        const cfg = db.getGuildConfig(guildId);
+        if (meta && cfg?.securityEnabled && cfg?.antiNukeEnabled && cfg?.antinukeModules?.antiSoundboardDelete !== false) {
+          const pKey = `${guildId}:${sid}`;
+          pendingSoundboardAssets.set(pKey, {
+            meta,
+            audioPromise: fetchDiscordCdnBytes(`https://cdn.discordapp.com/soundboard-sounds/${sid}`, 512 * 1024, 3500)
+          });
+          const expTimer = setTimeout(() => pendingSoundboardAssets.delete(pKey), 60_000);
+          expTimer.unref?.();
+        }
+      }
+      return;
+    }
 
     // Normalize & record audit log entries into 0ms ring FIRST (even before active-security early exit, for ServerLogs zero-REST lookup)
     if (packet.t === 'GUILD_AUDIT_LOG_ENTRY_CREATE') {
@@ -537,6 +576,10 @@ export function attachWiretap(client) {
       const isBotOwner = isBotOwnerSync(executorId);
       if (isServerOwner || isBotOwner || (isExtraOwner && actionType !== AuditLogEvent.BotAdd)) {
         recordAuditEntry(guildId, rawEntry);
+        if (actionType === AuditLogEvent.SoundboardSoundDelete && targetId) {
+          removeSoundboardSnapshot(guildId, targetId);
+          pendingSoundboardAssets.delete(`${guildId}:${targetId}`);
+        }
         if (actionType === AuditLogEvent.MemberRoleUpdate && targetId && db.isExploitTainted?.(guildId, targetId)) {
           db.removeExploitTaint(guildId, targetId);
         }
@@ -743,6 +786,10 @@ export function attachWiretap(client) {
 
       if (isAuthorizedUser) {
         ensureAuditRecorded();
+        if (actionType === AuditLogEvent.SoundboardSoundDelete && targetId) {
+          removeSoundboardSnapshot(guildId, targetId);
+          pendingSoundboardAssets.delete(`${guildId}:${targetId}`);
+        }
         if (actionType === AuditLogEvent.MemberRoleUpdate && targetId && db.isExploitTainted?.(guildId, targetId)) {
           db.removeExploitTaint(guildId, targetId);
         }
@@ -951,6 +998,20 @@ export function attachWiretap(client) {
             rawRoleDelete(guildId, targetId, client.token, '[ATHENA WIRETAP] Rogue Spam Role Vaporized').catch(() => null);
           } else if (actionType === AuditLogEvent.SoundboardSoundCreate && targetId) {
             rawDeleteSoundboardSound(guildId, targetId, client.token).catch(() => null);
+          } else if (actionType === AuditLogEvent.SoundboardSoundDelete && targetId) {
+            const pKey = `${guildId}:${targetId}`;
+            const saved = pendingSoundboardAssets.get(pKey);
+            pendingSoundboardAssets.delete(pKey);
+            const meta = saved?.meta || getSoundboardSnapshot(guildId, targetId);
+            removeSoundboardSnapshot(guildId, targetId);
+            if (meta) {
+              const audioPromise = saved?.audioPromise || fetchDiscordCdnBytes(`https://cdn.discordapp.com/soundboard-sounds/${targetId}`, 512 * 1024, 3500);
+              queueAssetRestore(guild, 'soundboard', targetId, async () => {
+                const audioBuf = await audioPromise.catch(() => null);
+                if (!audioBuf) return null;
+                return await rawRestoreSoundboardSound(guildId, meta, audioBuf, client.token);
+              });
+            }
           } else if (actionType === AuditLogEvent.StickerCreate && targetId) {
             rawDeleteSticker(guildId, targetId, client.token).catch(() => null);
           } else if (actionType === AuditLogEvent.GuildUpdate) {

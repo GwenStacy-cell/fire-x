@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '26 December 2026',
+    version: 'v4.1.76',
+    author: 'Dev Prince',
+    headline: 'Anti-Nuke Auto-Restore for Deleted Stickers, Soundboard Sounds & Paced Emoji Recovery',
+    summary: 'Added automatic post-elimination restoration for deleted stickers and soundboard sounds (grabbing CDN bytes immediately on deletion before purge) and routed emojis, stickers, and soundboard sounds through a single low-priority, paced restore queue (<=2 concurrent uploads/guild strictly after bans and channel/role recovery).',
+    whatsNew: [
+      '**Sticker Auto-Restore (`src/events/stickerDelete.js`, `index.js`)**: Captures sticker bytes immediately on `stickerDelete`, eliminates the nuker first, and re-creates the sticker (`name`, `tags`, `description`) via `queueAssetRestore()`.',
+      '**Soundboard Auto-Restore (`src/utils/antinuke.js`, `src/utils/fastWiretap.js`)**: Snapshots soundboard metadata on Gateway create/update and infrastructure sync, captures audio bytes immediately on `GUILD_SOUNDBOARD_SOUND_DELETE`, clears snapshots on authorized deletes, and re-uploads unauthorized deletions via `POST /api/v10/guilds/{id}/soundboard-sounds` over the Undici pool (never clogging emergency Raw TLS ban sockets).'
+    ],
+    improvements: [
+      '**Paced Asset Restore Queue (`src/utils/antinuke.js`, `src/events/emojiDelete.js`)**: Routes emoji, sticker, and soundboard restorations through `queueAssetRestore()` (deduped by ID, `<=2` concurrent uploads per guild, yields to `inFlightPunishments` and `activeGuildRestores`) and pre-fetches emoji CDN bytes at `t=0ms` with URL fallback.'
+    ],
+    fixes: []
+  },
+  {
+    date: '26 December 2026',
     version: 'v4.1.75',
     author: 'Dev Prince',
     headline: 'Anti-Nuke Hardening vs. Mode-3 Bulk-Ban & Parallel Wipe Bots',

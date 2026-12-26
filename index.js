@@ -196,6 +196,7 @@ import guildBanRemoveEvent from './src/events/guildBanRemove.js';
 import webhookUpdateEvent from './src/events/webhookUpdate.js';
 import emojiCreateEvent from './src/events/emojiCreate.js';
 import emojiDeleteEvent from './src/events/emojiDelete.js';
+import stickerDeleteEvent from './src/events/stickerDelete.js';
 import inviteCreateEvent from './src/events/inviteCreate.js';
 import inviteDeleteEvent from './src/events/inviteDelete.js';
 import messageDeleteEvent from './src/events/messageDelete.js';
@@ -228,6 +229,7 @@ const events = [
   webhookUpdateEvent,
   emojiCreateEvent,
   emojiDeleteEvent,
+  stickerDeleteEvent,
   inviteCreateEvent,
   inviteDeleteEvent,
   messageReactionAddEvent,

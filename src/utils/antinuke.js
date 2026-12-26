@@ -758,6 +758,204 @@ export async function rawDeleteSoundboardSound(guildId, soundId, token, reason =
   });
 }
 
+// ==========================================
+// SOUNDBOARD METADATA SNAPSHOTS & LOW-PRIORITY ASSET RESTORE QUEUE
+// Restores emojis, stickers & soundboard sounds at <=2 concurrent uploads strictly AFTER
+// bans and channel/role recovery so asset re-uploads never starve Discord's 50 req/s limit!
+// ==========================================
+const soundboardSnapshots = new Map(); // guildId -> Map<soundId, { sound_id, name, volume, emoji_id, emoji_name }>
+const soundboardFetchedGuilds = new Set();
+
+export function upsertSoundboardSnapshot(guildId, sound) {
+  const sid = sound?.sound_id || sound?.soundId || sound?.id;
+  if (!guildId || !sid || !sound?.name) return;
+  let map = soundboardSnapshots.get(guildId);
+  if (!map) {
+    map = new Map();
+    soundboardSnapshots.set(guildId, map);
+  }
+  map.set(String(sid), {
+    sound_id: String(sid),
+    name: String(sound.name).slice(0, 32),
+    volume: typeof sound.volume === 'number' ? Math.max(0, Math.min(1, sound.volume)) : 1,
+    emoji_id: sound.emoji_id ?? sound.emojiId ?? null,
+    emoji_name: sound.emoji_name ?? sound.emojiName ?? null
+  });
+}
+
+export function getSoundboardSnapshot(guildId, soundId) {
+  if (!guildId || !soundId) return null;
+  return soundboardSnapshots.get(guildId)?.get(String(soundId)) || null;
+}
+
+export function removeSoundboardSnapshot(guildId, soundId) {
+  if (!guildId || !soundId) return;
+  soundboardSnapshots.get(guildId)?.delete(String(soundId));
+}
+
+export async function syncSoundboardSnapshot(guild) {
+  if (!guild?.id || isGuildUnderAttack(guild.id)) return;
+  const cfg = db.getGuildConfig(guild.id);
+  if (!cfg?.securityEnabled || !cfg?.antiNukeEnabled) return;
+  if (guild.soundboardSounds?.cache?.size > 0) {
+    for (const s of guild.soundboardSounds.cache.values()) upsertSoundboardSnapshot(guild.id, s);
+  }
+  if (!guild.client?.token || soundboardFetchedGuilds.has(guild.id)) return;
+  soundboardFetchedGuilds.add(guild.id);
+  try {
+    const res = await dispatcher.request({
+      origin: 'https://discord.com',
+      path: `/api/v10/guilds/${guild.id}/soundboard-sounds`,
+      method: 'GET',
+      headers: {
+        authorization: getBotAuthHeader(guild.client.token),
+        'user-agent': 'DiscordBot (Athena, 4.0.0)'
+      }
+    });
+    if (res.statusCode !== 200) {
+      await res.body?.dump?.().catch(() => null);
+      return;
+    }
+    const data = await res.body.json().catch(() => null);
+    const items = Array.isArray(data?.items) ? data.items : (Array.isArray(data) ? data : []);
+    for (const s of items) upsertSoundboardSnapshot(guild.id, s);
+  } catch {}
+}
+
+export async function fetchDiscordCdnBytes(url, maxBytes = 512 * 1024, timeoutMs = 3500) {
+  try {
+    const u = new URL(String(url || ''));
+    if (u.protocol !== 'https:' || (u.hostname !== 'cdn.discordapp.com' && u.hostname !== 'media.discordapp.net')) {
+      return null;
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    timer.unref?.();
+    try {
+      const res = await fetch(u.href, { signal: ctrl.signal });
+      if (!res.ok) return null;
+      const arrBuf = await res.arrayBuffer();
+      if (!arrBuf || arrBuf.byteLength === 0 || arrBuf.byteLength > maxBytes) return null;
+      return Buffer.from(arrBuf);
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return null;
+  }
+}
+
+export async function rawRestoreSoundboardSound(guildId, meta, audioBuf, token, reason = '[ATHENA] Anti-Nuke: Restored deleted soundboard sound') {
+  if (!guildId || !meta?.name || !audioBuf?.length || !token) return null;
+  if (audioBuf.length > 512 * 1024) return null;
+  const isOgg = audioBuf.length >= 4 && audioBuf.subarray(0, 4).toString('ascii') === 'OggS';
+  const mime = isOgg ? 'audio/ogg' : 'audio/mp3';
+  const payload = {
+    name: String(meta.name).slice(0, 32),
+    sound: `data:${mime};base64,${audioBuf.toString('base64')}`,
+    volume: typeof meta.volume === 'number' ? Math.max(0, Math.min(1, meta.volume)) : 1
+  };
+  if (meta.emoji_id) payload.emoji_id = String(meta.emoji_id);
+  else if (meta.emoji_name) payload.emoji_name = String(meta.emoji_name);
+
+  // Use Undici pool (never clog the 16 small Raw TLS emergency ban sockets with ~700KB audio JSON!)
+  const authHeader = getBotAuthHeader(token);
+  const encodedReason = encodeAuditReason(reason);
+  const body = JSON.stringify(payload);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const waitMs = getRouteWaitMs(`soundboard_create:${guildId}`);
+    if (waitMs > 0) await new Promise(r => setTimeout(r, waitMs));
+    try {
+      const res = await dispatcher.request({
+        origin: 'https://discord.com',
+        path: `/api/v10/guilds/${guildId}/soundboard-sounds`,
+        method: 'POST',
+        headers: {
+          authorization: authHeader,
+          'content-type': 'application/json',
+          'x-audit-log-reason': encodedReason,
+          'user-agent': 'DiscordBot (Athena, 4.0.0)'
+        },
+        body
+      });
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        const created = await res.body.json().catch(() => null);
+        if (created?.sound_id) upsertSoundboardSnapshot(guildId, created);
+        return created || { ok: true };
+      }
+      if (res.statusCode === 429 && attempt === 0) {
+        const data = await res.body.json().catch(() => null);
+        const retryMs = Math.min(5000, Math.max(150, Math.ceil(Number(data?.retry_after || res.headers?.['retry-after'] || 0.5) * 1000)));
+        recordRateLimitState(`soundboard_create:${guildId}`, 429, retryMs);
+        await new Promise(r => setTimeout(r, retryMs));
+        continue;
+      }
+      await res.body?.dump?.().catch(() => null);
+      return null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+const assetRestoreQueues = new Map(); // guildId -> { pending: Set<string>, tasks: Array<{ key, id, run }>, running: number }
+const MAX_CONCURRENT_ASSET_RESTORES = 2;
+
+export function queueAssetRestore(guild, kind, itemId, runFn) {
+  const guildId = guild?.id || (typeof guild === 'string' ? guild : null);
+  if (!guildId || !itemId || typeof runFn !== 'function') return;
+  const sid = String(itemId);
+  if (isRestorationHandled(sid)) return;
+  const taskKey = `${kind}:${sid}`;
+  let q = assetRestoreQueues.get(guildId);
+  if (!q) {
+    q = { pending: new Set(), tasks: [], running: 0 };
+    assetRestoreQueues.set(guildId, q);
+  }
+  if (q.pending.has(taskKey)) return;
+  q.pending.add(taskKey);
+  markRestorationQueued(sid);
+  q.tasks.push({ key: taskKey, id: sid, run: runFn });
+  drainAssetRestoreQueue(guildId);
+}
+
+function drainAssetRestoreQueue(guildId) {
+  const q = assetRestoreQueues.get(guildId);
+  if (!q) return;
+  while (q.running < MAX_CONCURRENT_ASSET_RESTORES && q.tasks.length > 0) {
+    const task = q.tasks.shift();
+    q.running++;
+    (async () => {
+      try {
+        // Strictly yield to ban-first barrier AND active channel/role recovery first!
+        await waitForInFlightPunishments(guildId);
+        const yieldUntil = Date.now() + 1200;
+        while (activeGuildRestores.has(guildId) && Date.now() < yieldUntil) {
+          await new Promise(r => setTimeout(r, 80));
+        }
+        const created = await task.run();
+        if (created) {
+          restorationRegistry.restored.set(task.id, Date.now());
+          const newId = created?.id || created?.sound_id;
+          if (newId) restorationRegistry.restored.set(String(newId), Date.now());
+          const cleanupTimer = setTimeout(() => {
+            restorationRegistry.restored.delete(task.id);
+            if (newId) restorationRegistry.restored.delete(String(newId));
+          }, 15 * 60 * 1000);
+          cleanupTimer.unref?.();
+        }
+      } catch {} finally {
+        q.pending.delete(task.key);
+        restorationRegistry.queued.delete(task.id);
+        q.running--;
+        if (q.tasks.length > 0) drainAssetRestoreQueue(guildId);
+        else if (q.running === 0) assetRestoreQueues.delete(guildId);
+      }
+    })();
+  }
+}
+
 export async function rawDeleteSticker(guildId, stickerId, token, reason = '[ATHENA] Unauthorized Sticker Annihilated') {
   if (!guildId || !stickerId || !token) return false;
   return await rawAuxiliaryApi({
@@ -1125,6 +1323,10 @@ export function snapshotGuildInfrastructure(guild, options = {}) {
           members: Array.isArray(r.members) ? r.members.slice(0, 2000) : []
         }))
       });
+    }
+    const cfg = db.getGuildConfig(guild.id);
+    if (cfg?.securityEnabled && cfg?.antiNukeEnabled && guild.client?.token && !soundboardFetchedGuilds.has(guild.id)) {
+      syncSoundboardSnapshot(guild).catch(() => null);
     }
   } catch (err) {
     console.error(`[AntiNuke Snapshot] Failed for ${guild.name}:`, err.message);

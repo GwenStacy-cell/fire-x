@@ -1,6 +1,11 @@
 ﻿import { AuditLogEvent } from 'discord.js';
-import { cacheDeletedItem, directStrike, deletedCache, isRestorationHandled, markRestorationQueued, restorationRegistry } from '../utils/antinuke.js';
-import db from '../database.js';
+import {
+  cacheDeletedItem,
+  directStrike,
+  deletedCache,
+  fetchDiscordCdnBytes,
+  queueAssetRestore
+} from '../utils/antinuke.js';
 import { buildServerLogEmbed, logServerEvent, getAuditExecutorAndReason as getLogAudit, isServerLogModuleEnabled } from '../utils/serverLogger.js';
 import { formatUserLink } from '../utils/helpers.js';
 
@@ -10,6 +15,8 @@ export default {
     if (!emoji.guild) return;
 
     cacheDeletedItem(emoji.id, emoji);
+    // Start grabbing image bytes immediately at t=0ms before Discord purges CDN
+    const imageBytesPromise = emoji.url ? fetchDiscordCdnBytes(emoji.url, 512 * 1024, 3500) : Promise.resolve(null);
 
     directStrike(
       emoji.guild,
@@ -17,25 +24,18 @@ export default {
       'Emoji Deletion',
       emoji.id,
       async () => {
-        if (isRestorationHandled(emoji.id)) return;
-        markRestorationQueued(emoji.id);
-        try {
-          const cached = deletedCache.get(emoji.id);
-          if (!cached) return;
-          const created = await emoji.guild.emojis.create({
-            attachment: cached.url,
+        queueAssetRestore(emoji.guild, 'emoji', emoji.id, async () => {
+          const cached = deletedCache.get(emoji.id) || emoji;
+          if (!cached?.name) return null;
+          const imgBuf = await imageBytesPromise.catch(() => null);
+          const attachment = imgBuf || cached.url;
+          if (!attachment) return null;
+          return await emoji.guild.emojis.create({
+            attachment,
             name: cached.name,
             reason: 'Athena Anti-Nuke: Restored deleted emoji'
           });
-          restorationRegistry.restored.set(emoji.id, Date.now());
-          if (created?.id) restorationRegistry.restored.set(created.id, Date.now());
-          setTimeout(() => {
-            restorationRegistry.restored.delete(emoji.id);
-            if (created?.id) restorationRegistry.restored.delete(created.id);
-          }, 15 * 60 * 1000);
-        } catch {} finally {
-          restorationRegistry.queued.delete(emoji.id);
-        }
+        });
       }
     ).catch(() => null);
 
