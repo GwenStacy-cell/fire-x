@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '26 December 2026',
+    version: 'v4.1.73',
+    author: 'Dev Prince',
+    headline: 'Faster Enuke Mode 3: Zero-Wait Asset Wipes, Non-Blocking Unlock & Instant Warm Launch',
+    summary: 'Eliminated startup and per-asset GET stalls in !enuke Mode 3 by firing cached asset deletions at t=0ms alongside concurrent gap-fill fetches, running Community unlock in parallel with channel deletes and spam creation (merging simple renames into one PATCH), protecting WH Turbo webhooks from Pipeline D self-deletion, unblocking H2 prewarm past 4 sessions, and replacing O(n) thundering-herd worker wakeups.',
+    whatsNew: [],
+    improvements: [
+      '**Instant Mode 3 Launch (`src/commands/enuke.js`)**: Proceeds once 4 HTTP/2 sessions are warm (450ms safety cap, remaining sessions fill in background) instead of stalling up to 2.5s on a single slow session.',
+      '**Non-Blocking Community Unlock & Merged Rename (`src/commands/enuke.js`)**: Fires Community unlock concurrently with normal channel deletes and new channel creation, waits only for the locked Community channels, and merges `name`/`verification_level` into the unlock `PATCH` when no icon/banner download is requested.',
+      '**Zero-Wait Cached Asset Wipes (`src/commands/enuke.js`)**: Deletes Gateway-cached emojis, stickers, scheduled events, soundboard sounds, invites, and AutoMod rules at `t=0ms` while fetching remote lists concurrently for any uncached leftovers (deduped strictly by ID).',
+      '**WH Turbo Self-Protection & O(1) Worker Wakeups (`src/commands/enuke.js`)**: Tracks newly spawned webhook IDs so Mode 3 `Pipeline D` never deletes its own spam webhooks, and swaps `shift()` broadcast wakeups for targeted `pop()` single-worker wakeups.'
+    ],
+    fixes: []
+  },
+  {
+    date: '26 December 2026',
     version: 'v4.1.72',
     author: 'Dev Prince',
     headline: 'Parallel Enuke Role Delete/Create, Single-Pass Restoration Queue & Defense Lane Isolation',
