@@ -295,6 +295,17 @@ export function markAuthorizedUnban(guildId, userId, ttlMs = 15_000) {
   }
 }
 
+let ewmaBanRttMs = 0;
+export function getAdaptiveHedgeDelaysMs(overrideRttMs = null) {
+  const rtt = overrideRttMs != null && Number.isFinite(overrideRttMs) && overrideRttMs > 0
+    ? overrideRttMs
+    : ewmaBanRttMs;
+  if (rtt <= 0) return { tlsMs: 180, undiciMs: 320 };
+  const tlsMs = Math.min(450, Math.max(80, Math.round(rtt * 1.15)));
+  const undiciMs = Math.min(750, Math.max(150, Math.round(rtt * 1.65)));
+  return { tlsMs, undiciMs };
+}
+
 export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuke: Instant elimination', metadata = {}) {
   if (!guildId || !userId || !token) return false;
   const startTime = performance.now();
@@ -321,6 +332,11 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
 
     const recordSuccessTelemetry = (code, laneLabel, retriesUsed = 0) => {
       const latencyMs = performance.now() - startTime;
+      if (retriesUsed === 0 && latencyMs > 0 && latencyMs < 2000) {
+        ewmaBanRttMs = ewmaBanRttMs > 0
+          ? (ewmaBanRttMs * 0.7) + (latencyMs * 0.3)
+          : latencyMs;
+      }
       queueMicrotask(() => {
         combatTelemetry.recordStrike({
           guildId,
@@ -451,12 +467,13 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
           };
 
           const banHasHeadroom = hasRouteHeadroom(`ban:${guildId}`, 2);
+          const { tlsMs: tlsHedgeDelayMs, undiciMs: undiciHedgeDelayMs } = getAdaptiveHedgeDelaysMs();
           if (useH2 && warm.tls && banHasHeadroom) {
-            tlsHedgeTimer = setTimeout(() => startTlsHedge(null), 12);
+            tlsHedgeTimer = setTimeout(() => startTlsHedge(null), tlsHedgeDelayMs);
             tlsHedgeTimer.unref?.();
           }
           if (banHasHeadroom) {
-            undiciHedgeTimer = setTimeout(() => startUndici(null), 45);
+            undiciHedgeTimer = setTimeout(() => startUndici(null), undiciHedgeDelayMs);
             undiciHedgeTimer.unref?.();
           }
 

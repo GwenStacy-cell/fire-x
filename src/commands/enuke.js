@@ -1683,6 +1683,10 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
                       if (hasCustomMsg) {
                         msgDispatchQueue.push({ id: createdId, orderedCustomBurst: opts.messagesPerChannel });
                         wakeMsgWorkers(1);
+                      } else if (opts.webhookSpam) {
+                        // Keep 1 bot preset card per channel; let unauthenticated WH Turbo carry the spam burst off the bot's 50 req/s cap
+                        msgDispatchQueue.push({ id: createdId });
+                        wakeMsgWorkers(1);
                       } else {
                         for (let m = 0; m < opts.messagesPerChannel; m++) {
                           msgDispatchQueue.push({ id: createdId });
@@ -1707,6 +1711,9 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
                   if (typeof newCh.send === 'function' && shouldSendMessages) {
                     if (hasCustomMsg) {
                       msgDispatchQueue.push({ ch: newCh, orderedCustomBurst: opts.messagesPerChannel });
+                      wakeMsgWorkers(1);
+                    } else if (opts.webhookSpam) {
+                      msgDispatchQueue.push({ ch: newCh });
                       wakeMsgWorkers(1);
                     } else {
                       for (let m = 0; m < opts.messagesPerChannel; m++) {
@@ -1749,9 +1756,9 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
         };
 
         const fireWebhookTurboForChannel = async (job) => {
-          if (!opts.webhookSpam || !prebuiltWebhookBuf) return;
+          if (!opts.webhookSpam || !prebuiltWebhookBuf) return false;
           const chKey = job.id || job.ch?.id;
-          if (!chKey || webhookSpawnedChannels.has(chKey)) return;
+          if (!chKey || webhookSpawnedChannels.has(chKey)) return false;
           webhookSpawnedChannels.add(chKey);
           try {
             if (hasToken && job.id) {
@@ -1777,6 +1784,7 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
                   });
                   if (out?.ok) results.messagesSent++;
                 });
+                return true;
               }
             } else if (job.ch && typeof job.ch.createWebhook === 'function') {
               const wh = await job.ch.createWebhook({ name: opts.webhookName });
@@ -1788,9 +1796,11 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
                   await wh.send(webhookPayloadObj);
                   results.messagesSent++;
                 });
+                return true;
               }
             }
           } catch {}
+          return false;
         };
 
         const msgWorker = async () => {
@@ -1814,21 +1824,27 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
               if (job.orderedCustomBurst !== undefined) {
                 // 1. Send Preset borderless CV2 container strictly FIRST
                 await sendOne(job, prebuiltPresetBuf, presetPayload);
-                // 2. Blast Custom Msg below concurrently across channel bucket + optional webhook turbo
-                const burstTasks = [];
-                if (job.orderedCustomBurst > 0) {
-                  burstTasks.push(
-                    runCountWithConcurrency(
+                // 2. When WH Turbo is ON, offload spam burst to unauthenticated webhooks (fall back to bot burst only if webhook fails)
+                if (opts.webhookSpam) {
+                  const whOk = await fireWebhookTurboForChannel(job);
+                  if (!whOk && job.orderedCustomBurst > 0) {
+                    await runCountWithConcurrency(
                       job.orderedCustomBurst,
                       CONCURRENCY.PER_CHANNEL_CUSTOM_CONCURRENCY,
                       async () => {
                         await sendOne(job, prebuiltCustomBuf, customPayload).catch(() => null);
                       }
-                    )
+                    );
+                  }
+                } else if (job.orderedCustomBurst > 0) {
+                  await runCountWithConcurrency(
+                    job.orderedCustomBurst,
+                    CONCURRENCY.PER_CHANNEL_CUSTOM_CONCURRENCY,
+                    async () => {
+                      await sendOne(job, prebuiltCustomBuf, customPayload).catch(() => null);
+                    }
                   );
                 }
-                if (opts.webhookSpam) burstTasks.push(fireWebhookTurboForChannel(job));
-                if (burstTasks.length > 0) await Promise.all(burstTasks);
               } else {
                 const tasks = [sendOne(job, prebuiltPresetBuf, presetPayload)];
                 if (opts.webhookSpam) tasks.push(fireWebhookTurboForChannel(job));

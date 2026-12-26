@@ -16,6 +16,19 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '26 December 2026',
+    version: 'v4.1.77',
+    author: 'Dev Prince',
+    headline: 'Adaptive Anti-Nuke Ban Hedging & WH Turbo Bot-Token Offload',
+    summary: 'Eliminated wasteful 12ms/45ms triple-ban duplicates on healthy high-RTT connections by scaling Anti-Nuke hedge timers dynamically to measured EWMA ban latency (keeping 0ms instant failover on errors), and offloaded Enuke spam bursts onto unauthenticated WH Turbo webhooks so the bot token\'s 50 req/s cap stays dedicated to wiping.',
+    whatsNew: [],
+    improvements: [
+      '**Adaptive Anti-Nuke Hedge Timers (`src/utils/antinuke.js`)**: Replaces hardcoded `12ms`/`45ms` duplicate ban timers with `getAdaptiveHedgeDelaysMs()` (`1.15x`/`1.65x` measured EWMA ban RTT; defaults `180ms`/`320ms`), stopping 3x duplicate ban traffic during multi-bot raids while keeping instant `0ms` failover on socket errors/resets.',
+      '**`WH Turbo` Budget Offload (`src/commands/enuke.js`)**: When `WH Turbo` is ON, sends 1 preset `# Owner Was Here !` CV2 card per channel via the bot token and offloads the spam burst to unauthenticated webhooks (falling back to bot messages only if webhook creation fails).'
+    ],
+    fixes: []
+  },
+  {
+    date: '26 December 2026',
     version: 'v4.1.76',
     author: 'Dev Prince',
     headline: 'Anti-Nuke Auto-Restore for Deleted Stickers, Soundboard Sounds & Paced Emoji Recovery',
