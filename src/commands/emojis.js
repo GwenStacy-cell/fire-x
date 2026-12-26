@@ -287,6 +287,111 @@ export async function handleEmojiInteractions(interaction) {
 }
 
 /**
+ * Validates that a remote asset URL is http(s) and does not point to localhost/private/link-local hosts.
+ */
+function isSafeExternalUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return false;
+  if (host === '::1' || host === '0.0.0.0' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:')) return false;
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (a === 10 || a === 127 || a === 0) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+  }
+  return true;
+}
+
+async function safeFetchBuffer(rawUrl, maxBytes = 6 * 1024 * 1024, timeoutMs = 8000) {
+  if (!isSafeExternalUrl(rawUrl)) return null;
+  let currentUrl = rawUrl;
+  for (let hop = 0; hop < 3; hop++) {
+    const res = await fetch(currentUrl, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) }).catch(() => null);
+    if (!res) return null;
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get('location');
+      if (!loc) return null;
+      let next;
+      try { next = new URL(loc, currentUrl).toString(); } catch { return null; }
+      if (!isSafeExternalUrl(next)) return null;
+      currentUrl = next;
+      continue;
+    }
+    if (!res.ok) return null;
+    const cl = Number(res.headers.get('content-length') || 0);
+    if (cl > maxBytes) return null;
+    const ab = await res.arrayBuffer().catch(() => null);
+    if (!ab || ab.byteLength === 0 || ab.byteLength > maxBytes) return null;
+    return Buffer.from(ab);
+  }
+  return null;
+}
+
+/**
+ * Properly walks GIF87a/GIF89a block structure (LSD, GCT, Extensions, Image Descriptors & sub-blocks)
+ * to locate the true 0x3B trailer byte instead of cutting early on LZW payload bytes.
+ */
+function findGifEnd(buffer, start, maxBytes = 10 * 1024 * 1024) {
+  const limit = Math.min(buffer.length, start + maxBytes);
+  let p = start + 6; // GIF87a / GIF89a
+  if (p + 7 > limit) return -1;
+  const gctPacked = buffer[p + 4];
+  p += 7; // Logical Screen Descriptor
+  if (gctPacked & 0x80) {
+    const gctSize = 3 * (1 << ((gctPacked & 0x07) + 1));
+    p += gctSize;
+  }
+  if (p >= limit) return -1;
+
+  while (p < limit) {
+    const intro = buffer[p++];
+    if (intro === 0x3b) {
+      return p; // inclusive end offset
+    }
+    if (intro === 0x2c) {
+      // Image Descriptor (9 bytes) + optional LCT + LZW min code size + data sub-blocks
+      if (p + 9 > limit) return -1;
+      const lctPacked = buffer[p + 8];
+      p += 9;
+      if (lctPacked & 0x80) {
+        const lctSize = 3 * (1 << ((lctPacked & 0x07) + 1));
+        p += lctSize;
+      }
+      if (p >= limit) return -1;
+      p += 1; // LZW minimum code size
+      while (p < limit) {
+        const subLen = buffer[p++];
+        if (subLen === 0) break;
+        p += subLen;
+      }
+    } else if (intro === 0x21) {
+      // Extension block: label + data sub-blocks
+      if (p >= limit) return -1;
+      p += 1; // extension label
+      while (p < limit) {
+        const subLen = buffer[p++];
+        if (subLen === 0) break;
+        p += subLen;
+      }
+    } else {
+      return -1; // invalid block introducer
+    }
+  }
+  return -1;
+}
+
+/**
  * Scans a binary buffer (such as an .exe, archive, or binary asset) and extracts
  * embedded PNG and GIF images.
  */
@@ -316,7 +421,7 @@ function carveImagesFromBuffer(buffer, maxImages = 100) {
     offset = fullEnd;
   }
 
-  // Scan for GIF images if room allows
+  // Scan for GIF images using true block-parser trailer detection
   offset = 0;
   const gif87 = Buffer.from('GIF87a');
   const gif89 = Buffer.from('GIF89a');
@@ -329,13 +434,11 @@ function carveImagesFromBuffer(buffer, maxImages = 100) {
     else if (s89 !== -1) start = s89;
     if (start === -1) break;
 
-    // Search for GIF trailer 0x3B (at least 32 bytes ahead)
-    let end = buffer.indexOf(0x3b, start + 32);
-    if (end === -1 || (end - start) > 10 * 1024 * 1024) {
+    const fullEnd = findGifEnd(buffer, start, 10 * 1024 * 1024);
+    if (fullEnd === -1) {
       offset = start + 6;
       continue;
     }
-    const fullEnd = end + 1;
     const gifBuf = buffer.subarray(start, fullEnd);
     if (gifBuf.length >= 32) {
       images.push({
@@ -377,7 +480,7 @@ export async function handleEmojiBatchImport(message, args = []) {
   if (!message.attachments || message.attachments.size === 0) {
     await message.reply(cv2.info('Emjs', 'Please upload/attach the JSON, ZIP, or EXE emoji file in your next message. You have 2 minutes...'));
 
-    const filter = m => m.author.id === message.author.id;
+    const filter = m => m.author.id === message.author.id && m.attachments.size > 0;
     const collected = await message.channel.awaitMessages({ filter, max: 1, time: 120000, errors: ['time'] }).catch(() => null);
 
     if (!collected || collected.size === 0) {
@@ -400,35 +503,32 @@ export async function handleEmojiBatchImport(message, args = []) {
     for (const attachment of uploadMsg.attachments.values()) {
       const fileName = attachment.name.toLowerCase();
 
-      // Case 1: JSON file
+      // Case 1: JSON / TXT file
       if (fileName.endsWith('.json') || fileName.endsWith('.txt')) {
-        const res = await fetch(attachment.url);
-        const text = await res.text();
+        if (attachment.size && attachment.size > 2 * 1024 * 1024) continue;
+        const textBuf = await safeFetchBuffer(attachment.url, 2 * 1024 * 1024, 10_000);
+        if (!textBuf) continue;
+        const text = textBuf.toString('utf8');
         let parsed = null;
         try {
           parsed = JSON.parse(text);
         } catch {
-          // Check if plain text with emoji mentions
+          // Plain text fallback: extract ALL custom emoji mentions per line
           const lines = text.split('\n');
           for (const line of lines) {
-            const m = line.match(/<(a)?:([a-zA-Z0-9_]+):(\d+)>/);
-            if (m) {
+            for (const m of line.matchAll(/<(a)?:([a-zA-Z0-9_]+):(\d+)>/g)) {
               const isAnim = !!m[1];
               const ext = isAnim ? 'gif' : 'png';
               const dlUrl = `https://cdn.discordapp.com/emojis/${m[3]}.${ext}?size=256&quality=lossless`;
-              try {
-                const imgRes = await fetch(dlUrl);
-                if (imgRes.ok) {
-                  const buf = Buffer.from(await imgRes.arrayBuffer());
-                  itemsToUpload.push({ name: m[2], buffer: buf, isAnimated: isAnim });
-                }
-              } catch {}
+              const buf = await safeFetchBuffer(dlUrl);
+              if (buf) {
+                itemsToUpload.push({ name: m[2], buffer: buf, isAnimated: isAnim });
+              }
             }
           }
         }
 
-        if (parsed) {
-          // If array: [ { name, url }, ... ] or [ "<:name:id>", ... ]
+        if (parsed && typeof parsed === 'object') {
           if (Array.isArray(parsed)) {
             for (const item of parsed) {
               if (typeof item === 'string') {
@@ -436,53 +536,60 @@ export async function handleEmojiBatchImport(message, args = []) {
                 if (m) {
                   const isAnim = !!m[1];
                   const dlUrl = `https://cdn.discordapp.com/emojis/${m[3]}.${isAnim ? 'gif' : 'png'}?size=256&quality=lossless`;
-                  try {
-                    const imgRes = await fetch(dlUrl);
-                    if (imgRes.ok) {
-                      itemsToUpload.push({ name: m[2], buffer: Buffer.from(await imgRes.arrayBuffer()), isAnimated: isAnim });
-                    }
-                  } catch {}
+                  const buf = await safeFetchBuffer(dlUrl);
+                  if (buf) itemsToUpload.push({ name: m[2], buffer: buf, isAnimated: isAnim });
                 }
               } else if (item && typeof item === 'object') {
-                const name = item.name || item.title || item.id;
-                const url = item.url || item.image || item.data || item.link;
+                const name = typeof (item.name || item.title || item.id) === 'string' || typeof item.id === 'number'
+                  ? String(item.name || item.title || item.id)
+                  : null;
+                const url = typeof (item.url || item.image || item.data || item.link) === 'string'
+                  ? (item.url || item.image || item.data || item.link)
+                  : null;
                 if (name && url) {
-                  try {
-                    const imgRes = await fetch(url);
-                    if (imgRes.ok) {
-                      const buf = Buffer.from(await imgRes.arrayBuffer());
-                      const isAnim = url.includes('.gif') || (item.animated === true);
-                      itemsToUpload.push({ name, buffer: buf, isAnimated: isAnim });
-                    }
-                  } catch {}
+                  const buf = await safeFetchBuffer(url);
+                  if (buf) {
+                    const isAnim = url.toLowerCase().includes('.gif') || item.animated === true || buf.subarray(0, 3).toString('ascii') === 'GIF';
+                    itemsToUpload.push({ name, buffer: buf, isAnimated: isAnim });
+                  }
                 }
               }
             }
-          } else if (typeof parsed === 'object') {
+          } else {
             const emojiList = Array.isArray(parsed.emojis) ? parsed.emojis : null;
             if (emojiList) {
               for (const item of emojiList) {
-                const name = item.name || item.id;
-                const url = item.url || item.image || (item.id ? `https://cdn.discordapp.com/emojis/${item.id}.${item.animated ? 'gif' : 'png'}?size=256&quality=lossless` : null);
-                if (name && url) {
-                  try {
-                    const imgRes = await fetch(url);
-                    if (imgRes.ok) {
-                      itemsToUpload.push({ name, buffer: Buffer.from(await imgRes.arrayBuffer()), isAnimated: !!item.animated || url.includes('.gif') });
-                    }
-                  } catch {}
+                if (!item || typeof item !== 'object') continue;
+                const rawName = item.name || item.id;
+                const name = rawName != null ? String(rawName) : null;
+                const candidateUrl = typeof (item.url || item.image) === 'string'
+                  ? (item.url || item.image)
+                  : (item.id && /^\d{15,22}$/.test(String(item.id))
+                    ? `https://cdn.discordapp.com/emojis/${item.id}.${item.animated ? 'gif' : 'png'}?size=256&quality=lossless`
+                    : null);
+                if (name && candidateUrl) {
+                  const buf = await safeFetchBuffer(candidateUrl);
+                  if (buf) {
+                    itemsToUpload.push({
+                      name,
+                      buffer: buf,
+                      isAnimated: !!item.animated || candidateUrl.toLowerCase().includes('.gif') || buf.subarray(0, 3).toString('ascii') === 'GIF'
+                    });
+                  }
                 }
               }
             } else {
               // Key-value pairs: { "name": "url" }
               for (const [name, url] of Object.entries(parsed)) {
-                if (typeof url === 'string' && url.startsWith('http')) {
-                  try {
-                    const imgRes = await fetch(url);
-                    if (imgRes.ok) {
-                      itemsToUpload.push({ name, buffer: Buffer.from(await imgRes.arrayBuffer()), isAnimated: url.includes('.gif') });
-                    }
-                  } catch {}
+                if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+                  const buf = await safeFetchBuffer(url);
+                  if (buf) {
+                    itemsToUpload.push({
+                      name,
+                      buffer: buf,
+                      isAnimated: url.toLowerCase().includes('.gif') || buf.subarray(0, 3).toString('ascii') === 'GIF'
+                    });
+                  }
                 }
               }
             }

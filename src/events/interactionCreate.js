@@ -4,14 +4,14 @@ import { generateImageCaptcha, generateMathCaptcha, validateAnswer } from '../ut
 import { buildXpDashboard } from '../commands/leveling.js';
 import commandMap from '../commands/loader.js';
 import cv2 from '../cv2.js';
-import { createRoleStates, buildCreateRolePanel } from '../commands/rolemanager.js';
+import { createRoleStates, buildCreateRolePanel, createRoleStateKey, ALL_PERMISSIONS_COUNT, CREATE_ROLE_TTL_MS } from '../commands/rolemanager.js';
 import { setGuildContext } from '../embed.js';
 
 // Import all button handlers dynamically
 import * as downloader from '../utils/mediaDownloader.js';
 import db from '../database.js';
 
-import { isBotOwnerSync, isExtraOwner, isExtraOwnerOrHigher, isServerAdmin, getBotOwnerIds, checkCommandClearance, formatUserLink, formatChannelLink, logToSecurityChannel } from '../utils/helpers.js';
+import { isAuthorized, isBotOwnerSync, isExtraOwner, isExtraOwnerOrHigher, isServerAdmin, getBotOwnerIds, checkCommandClearance, formatUserLink, formatChannelLink, logToSecurityChannel } from '../utils/helpers.js';
 import { getRandomHeadingGlyph } from '../utils/emojis.js';
 const TOGGLE_ON = '<:emoji_16:1533860111704002665>';
 
@@ -2341,38 +2341,59 @@ export default {
       if (interaction.isModalSubmit()) {
       // CREATEROLE MODALS
       if (interaction.isModalSubmit() && interaction.customId === 'cr_modal_name') {
-        const userId = interaction.user.id;
-        const state = createRoleStates.get(userId);
-        if (!state) return interaction.reply({ content: 'Session expired.', flags: 64 });
+        if (!(await isAuthorized(interaction.user, interaction.guild))) {
+          return interaction.reply({ content: 'Unauthorized.', flags: 64 });
+        }
+        const crKey = createRoleStateKey(interaction.guild?.id, interaction.user.id);
+        const state = createRoleStates.get(crKey);
+        if (!state || (Date.now() - (state.createdAt || 0)) > CREATE_ROLE_TTL_MS) {
+          createRoleStates.delete(crKey);
+          return interaction.reply({ content: 'Session expired.', flags: 64 });
+        }
         state.name = interaction.fields.getTextInputValue('role_name').trim();
-        createRoleStates.set(userId, state);
+        state.createdAt = Date.now();
+        createRoleStates.set(crKey, state);
         return interaction.update(buildCreateRolePanel(state));
       }
 
       if (interaction.isModalSubmit() && interaction.customId === 'cr_modal_color') {
-        const userId = interaction.user.id;
-        const state = createRoleStates.get(userId);
-        if (!state) return interaction.reply({ content: 'Session expired.', flags: 64 });
+        if (!(await isAuthorized(interaction.user, interaction.guild))) {
+          return interaction.reply({ content: 'Unauthorized.', flags: 64 });
+        }
+        const crKey = createRoleStateKey(interaction.guild?.id, interaction.user.id);
+        const state = createRoleStates.get(crKey);
+        if (!state || (Date.now() - (state.createdAt || 0)) > CREATE_ROLE_TTL_MS) {
+          createRoleStates.delete(crKey);
+          return interaction.reply({ content: 'Session expired.', flags: 64 });
+        }
         let hex = interaction.fields.getTextInputValue('role_color').trim();
         if (!hex.startsWith('#')) hex = '#' + hex;
         if (!/^#[0-9A-Fa-f]{6}$/.test(hex)) {
           return interaction.reply({ content: 'Invalid hex color! Use format #FF5733', flags: 64 });
         }
         state.color = hex;
-        createRoleStates.set(userId, state);
+        state.createdAt = Date.now();
+        createRoleStates.set(crKey, state);
         return interaction.update(buildCreateRolePanel(state));
       }
 
       if (interaction.isModalSubmit() && interaction.customId === 'cr_modal_position') {
-        const userId = interaction.user.id;
-        const state = createRoleStates.get(userId);
-        if (!state) return interaction.reply({ content: 'Session expired.', flags: 64 });
-        const pos = parseInt(interaction.fields.getTextInputValue('role_position').trim());
+        if (!(await isAuthorized(interaction.user, interaction.guild))) {
+          return interaction.reply({ content: 'Unauthorized.', flags: 64 });
+        }
+        const crKey = createRoleStateKey(interaction.guild?.id, interaction.user.id);
+        const state = createRoleStates.get(crKey);
+        if (!state || (Date.now() - (state.createdAt || 0)) > CREATE_ROLE_TTL_MS) {
+          createRoleStates.delete(crKey);
+          return interaction.reply({ content: 'Session expired.', flags: 64 });
+        }
+        const pos = parseInt(interaction.fields.getTextInputValue('role_position').trim(), 10);
         if (isNaN(pos) || pos < 1) {
           return interaction.reply({ content: 'Invalid position! Must be a number ≥ 1', flags: 64 });
         }
         state.position = pos;
-        createRoleStates.set(userId, state);
+        state.createdAt = Date.now();
+        createRoleStates.set(crKey, state);
         return interaction.update(buildCreateRolePanel(state));
       }
     if (interaction.customId === 'modal_app_submit') {
@@ -3060,11 +3081,19 @@ export default {
       // CREATEROLE INTERACTIVE HANDLERS
       // ==========================================
       if (interaction.isButton() && (interaction.customId.startsWith('cr_') && interaction.customId !== 'cr_confirm')) {
-        const userId = interaction.user.id;
-        const state = createRoleStates.get(userId);
-        if (!state) return interaction.reply({ content: 'This session expired. Run `!createrole` again.', flags: 64 });
+        if (!(await isAuthorized(interaction.user, interaction.guild))) {
+          return interaction.reply({ content: 'Unauthorized.', flags: 64 });
+        }
+        const crKey = createRoleStateKey(interaction.guild?.id, interaction.user.id);
+        const state = createRoleStates.get(crKey);
+        if (!state || (Date.now() - (state.createdAt || 0)) > CREATE_ROLE_TTL_MS) {
+          createRoleStates.delete(crKey);
+          return interaction.reply({ content: 'This session expired. Run `!createrole` again.', flags: 64 });
+        }
 
         const id = interaction.customId;
+        const totalPages = Math.ceil(ALL_PERMISSIONS_COUNT / 15);
+        state.createdAt = Date.now();
 
         if (id.startsWith('cr_perm_')) {
           const permKey = id.replace('cr_perm_', '');
@@ -3073,34 +3102,32 @@ export default {
           } else {
             state.perms.push(permKey);
           }
-          createRoleStates.set(userId, state);
+          createRoleStates.set(crKey, state);
           return interaction.update(buildCreateRolePanel(state));
         }
 
         if (id === 'cr_prev') {
-          const totalPages = Math.ceil(25 / 15);
           state.page = state.page === 0 ? totalPages - 1 : state.page - 1;
-          createRoleStates.set(userId, state);
+          createRoleStates.set(crKey, state);
           return interaction.update(buildCreateRolePanel(state));
         }
 
         if (id === 'cr_next') {
-          const totalPages = Math.ceil(25 / 15);
           state.page = state.page >= totalPages - 1 ? 0 : state.page + 1;
-          createRoleStates.set(userId, state);
+          createRoleStates.set(crKey, state);
           return interaction.update(buildCreateRolePanel(state));
         }
 
         if (id === 'cr_allon') {
           const { PermissionFlagsBits: PF } = await import('discord.js');
           state.perms = Object.keys(PF).filter(k => PF[k] !== undefined && typeof PF[k] === 'bigint').map(k => k);
-          createRoleStates.set(userId, state);
+          createRoleStates.set(crKey, state);
           return interaction.update(buildCreateRolePanel(state));
         }
 
         if (id === 'cr_alloff') {
           state.perms = [];
-          createRoleStates.set(userId, state);
+          createRoleStates.set(crKey, state);
           return interaction.update(buildCreateRolePanel(state));
         }
 
@@ -3134,9 +3161,15 @@ export default {
 
       // CREATEROLE - CONFIRM
       if (interaction.isButton() && interaction.customId === 'cr_confirm') {
-        const userId = interaction.user.id;
-        const state = createRoleStates.get(userId);
-        if (!state) return interaction.reply({ content: 'Session expired. Run `!createrole` again.', flags: 64 });
+        if (!(await isAuthorized(interaction.user, interaction.guild))) {
+          return interaction.reply({ content: 'Unauthorized. You no longer have permission to create roles.', flags: 64 });
+        }
+        const crKey = createRoleStateKey(interaction.guild?.id, interaction.user.id);
+        const state = createRoleStates.get(crKey);
+        if (!state || (Date.now() - (state.createdAt || 0)) > CREATE_ROLE_TTL_MS) {
+          createRoleStates.delete(crKey);
+          return interaction.reply({ content: 'Session expired. Run `!createrole` again.', flags: 64 });
+        }
         if (!state.name) return interaction.reply({ content: 'Please set a role name first!', flags: 64 });
 
         const { PermissionsBitField } = await import('discord.js');
@@ -3159,12 +3192,15 @@ export default {
         if (!newRole) return;
 
         if (state.position != null && state.position > 0) {
-          const myHighest = interaction.guild.members.me.roles.highest.position;
-          const safePos = Math.min(state.position, myHighest - 1);
+          const myHighest = interaction.guild.members.me?.roles?.highest?.position ?? 1;
+          const userHighest = interaction.member?.roles?.highest?.position ?? 1;
+          const isTopOwner = isBotOwnerSync(interaction.user.id) || interaction.guild.ownerId === interaction.user.id;
+          const ceiling = isTopOwner ? Math.max(1, myHighest - 1) : Math.max(1, Math.min(myHighest, userHighest) - 1);
+          const safePos = Math.min(state.position, ceiling);
           await newRole.setPosition(safePos).catch(() => null);
         }
 
-        createRoleStates.delete(userId);
+        createRoleStates.delete(crKey);
 
         const summary = cv2.success('Role Created', [
           `**Name:** ${newRole.name}`,

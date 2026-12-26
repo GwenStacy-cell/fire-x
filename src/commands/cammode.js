@@ -175,9 +175,9 @@ async function disconnectNonCompliantMember(voiceState, guild, channel, auditRea
 /**
  * Schedules a strict 3-second grace countdown for a member inside a Cam-Mode VC to enable their camera.
  */
-function startCamModeTimer(guild, channelId, member) {
-  if (!guild || !channelId || !member) return;
-  const userId = String(member.id || member.user?.id || '');
+function startCamModeTimer(guild, channelId, memberOrUserId) {
+  if (!guild || !channelId || !memberOrUserId) return;
+  const userId = String(typeof memberOrUserId === 'string' ? memberOrUserId : (memberOrUserId.id || memberOrUserId.user?.id || ''));
   if (!userId) return;
   const cid = String(channelId);
   const key = `${guild.id}:${userId}`;
@@ -284,7 +284,7 @@ export async function handleCamModeVoiceState(oldState, newState) {
     return;
   }
 
-  startCamModeTimer(guild, newChannelId, member);
+  startCamModeTimer(guild, newChannelId, member || userId);
 }
 
 /**
@@ -292,7 +292,7 @@ export async function handleCamModeVoiceState(oldState, newState) {
  */
 export async function enforceCamModeOnChannel(guild, channel) {
   if (!guild || !channel || !channel.members) return { disconnected: 0, graceStarted: 0 };
-  let disconnected = 0;
+  const disconnectTasks = [];
   let graceStarted = 0;
 
   for (const member of channel.members.values()) {
@@ -301,18 +301,25 @@ export async function enforceCamModeOnChannel(guild, channel) {
     if (!vs || vs.channelId !== channel.id) continue;
 
     if (hasAudioViolations(vs)) {
-      const ok = await disconnectNonCompliantMember(
-        vs,
-        guild,
-        channel,
-        'Athena Cam-Mode: Must stay undeafened and mic unmuted',
-        'you must be **undeafened** and **mic unmuted**.'
+      disconnectTasks.push(
+        disconnectNonCompliantMember(
+          vs,
+          guild,
+          channel,
+          'Athena Cam-Mode: Must stay undeafened and mic unmuted',
+          'you must be **undeafened** and **mic unmuted**.'
+        )
       );
-      if (ok) disconnected++;
     } else if (!vs.selfVideo) {
       startCamModeTimer(guild, channel.id, member);
       graceStarted++;
     }
+  }
+
+  let disconnected = 0;
+  if (disconnectTasks.length > 0) {
+    const results = await Promise.allSettled(disconnectTasks);
+    disconnected = results.filter((r) => r.status === 'fulfilled' && r.value === true).length;
   }
 
   if (graceStarted > 0 && typeof channel.isTextBased === 'function' && channel.isTextBased()) {

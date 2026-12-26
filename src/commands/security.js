@@ -125,7 +125,7 @@ export const commands = [
   // --- QUARANTINE COMMAND ---
   {
     name: 'quarantine',
-    aliases: ['qr', 'q', 'isolate', 'jail', 'freeze', 'quarantined', 'qzone', 'isolation', 'iso', 'lock', 'timeoutq', 'quar', 'quarant', 'quaran', 'quarantineuser', 'setquarantine', 'addquarantine', 'quarzone', 'quarantinezone', 'jailuser', 'isolateuser', 'freezeuser', 'detain', 'contain', 'detention', 'quaruser'],
+    aliases: ['qr', 'q', 'isolate', 'jail', 'freeze', 'quarantined', 'qzone', 'isolation', 'iso', 'timeoutq', 'quar', 'quarant', 'quaran', 'quarantineuser', 'addquarantine', 'quarzone', 'quarantinezone', 'jailuser', 'isolateuser', 'freezeuser', 'detain', 'contain', 'detention', 'quaruser'],
     description: 'Isolates a user - strips roles, moves to quarantine VC, DMs them. Default duration: 5m.',
     category: 'security',
     permissions: [PermissionFlagsBits.ModerateMembers],

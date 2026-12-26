@@ -1067,6 +1067,7 @@ export async function handleJtcSelectMenu(interaction) {
 
   // ── TEMP TEXT CHANNEL ──
   if (value === 'jtc_text') {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => null);
     const jtcCfg = db.getJtcConfig(guild.id);
     const targetParentId = vcChannel.parentId || jtcCfg?.categoryId || null;
     const rawSlug = vcChannel.name.toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '') || 'room';
@@ -1076,7 +1077,7 @@ export async function handleJtcSelectMenu(interaction) {
       || guild.channels.cache.find(c => c.type === ChannelType.GuildText && c.name === textChannelName && c.parentId === targetParentId);
     if (existing) {
       db.setJtcTextChannel(vcChannel.id, existing.id);
-      return interaction.reply(cv2.e.warn(
+      return interaction.editReply(cv2.e.warn(
         `Already Exists | ${WARN_EMOJI}`,
         `A linked text channel already exists: ${formatChannelLink(existing, guild)}`
       ));
@@ -1087,8 +1088,14 @@ export async function handleJtcSelectMenu(interaction) {
       { id: member.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels] },
       { id: guild.client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ReadMessageHistory] }
     ];
+    const seenOverwriteIds = new Set(textOverwrites.map(o => o.id));
+    for (const [, m] of vcChannel.members) {
+      if (seenOverwriteIds.has(m.id)) continue;
+      seenOverwriteIds.add(m.id);
+      textOverwrites.push({ id: m.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] });
+    }
     const gCfg = db.getGuildConfig(guild.id);
-    if (gCfg?.quarantineRoleId) {
+    if (gCfg?.quarantineRoleId && !seenOverwriteIds.has(gCfg.quarantineRoleId)) {
       textOverwrites.push({ id: gCfg.quarantineRoleId, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] });
     }
 
@@ -1098,17 +1105,18 @@ export async function handleJtcSelectMenu(interaction) {
       parent: targetParentId,
       permissionOverwrites: textOverwrites,
       reason: `JTC Temp Text Channel for ${member.user.tag}`
-    });
+    }).catch(() => null);
+    if (!textCh) {
+      return interaction.editReply(cv2.e.danger(
+        `Creation Failed | ${WRONG_EMOJI}`,
+        'Could not create a temporary text channel. Check bot permissions.'
+      ));
+    }
 
     markRestorationQueued(textCh.id);
     db.setJtcTextChannel(vcChannel.id, textCh.id);
 
-    // Permit all current members
-    for (const [, m] of vcChannel.members) {
-      await textCh.permissionOverwrites.edit(m.id, { ViewChannel: true, SendMessages: true }).catch(() => null);
-    }
-
-    return interaction.reply(cv2.e.success(
+    return interaction.editReply(cv2.e.success(
       `Text Channel Created | ${TICK_EMOJI}`,
       `Temporary text channel created: ${formatChannelLink(textCh, guild)}\n\nOnly members in your voice room have access.`
     ));
@@ -1239,9 +1247,18 @@ export async function handleJtcModal(interaction) {
   }
 
   if (customId === 'jtc_limit_modal') {
-    const val = parseInt(interaction.fields.getTextInputValue('jtc_limit_val')) || 0;
-    const limit = Math.min(Math.max(val, 0), 99);
-    await vcChannel.setUserLimit(limit).catch(() => null);
+    const rawLimit = interaction.fields.getTextInputValue('jtc_limit_val').trim();
+    if (!/^\d{1,2}$/.test(rawLimit)) {
+      return interaction.reply(cv2.e.warn(
+        `Invalid Limit | ${WARN_EMOJI}`,
+        `Enter a whole number between **0** (Unlimited) and **99**.`
+      ));
+    }
+    const limit = Math.min(Math.max(parseInt(rawLimit, 10), 0), 99);
+    const ok = await vcChannel.setUserLimit(limit).then(() => true).catch(() => false);
+    if (!ok) {
+      return interaction.reply(cv2.e.danger(`Update Failed | ${WRONG_EMOJI}`, `Could not update the user limit on this channel.`));
+    }
     return interaction.reply(cv2.e.success(
       `Limit Configured | ${TICK_EMOJI}`,
       `User limit set to **${limit === 0 ? 'Unlimited' : limit}**.`
@@ -1253,8 +1270,14 @@ export async function handleJtcModal(interaction) {
     if (!status.startsWith('<a:') && !status.startsWith('<:') && !status.startsWith('http')) {
       status = `${PACHA_ARROW} ${status}`.substring(0, 500);
     }
+    const ok = await setVoiceChannelStatus(interaction.client, vcChannel.id, status);
+    if (!ok) {
+      return interaction.reply(cv2.e.danger(
+        `Status Failed | ${WRONG_EMOJI}`,
+        `Discord rejected the voice status update. Ensure the bot has **Set Voice Channel Status** permission.`
+      ));
+    }
     db.setJtcCustomStatus?.(vcChannel.id, true);
-    await setVoiceChannelStatus(interaction.client, vcChannel.id, status);
     return interaction.reply(cv2.e.success(
       `Status Configured | ${TICK_EMOJI}`,
       `Voice status set to: **${status}**`
@@ -1262,11 +1285,22 @@ export async function handleJtcModal(interaction) {
   }
 
   if (customId === 'jtc_bitrate_modal') {
-    const kbps = Math.min(Math.max(parseInt(interaction.fields.getTextInputValue('jtc_bitrate_val')) || 64, 8), 384);
-    await vcChannel.setBitrate(kbps * 1000).catch(() => null);
+    const maxKbps = Math.max(8, Math.floor((guild.maximumBitrate || 96000) / 1000));
+    const parsed = parseInt(interaction.fields.getTextInputValue('jtc_bitrate_val').trim(), 10);
+    if (!Number.isFinite(parsed)) {
+      return interaction.reply(cv2.e.warn(
+        `Invalid Bitrate | ${WARN_EMOJI}`,
+        `Enter a whole number between **8** and **${maxKbps}** kbps for this server's boost level.`
+      ));
+    }
+    const kbps = Math.min(Math.max(parsed, 8), maxKbps);
+    const ok = await vcChannel.setBitrate(kbps * 1000).then(() => true).catch(() => false);
+    if (!ok) {
+      return interaction.reply(cv2.e.danger(`Update Failed | ${WRONG_EMOJI}`, `Could not change bitrate to **${kbps}kbps**.`));
+    }
     return interaction.reply(cv2.e.success(
       `Bitrate Configured | ${TICK_EMOJI}`,
-      `Audio bitrate set to **${kbps}kbps**.`
+      `Audio bitrate set to **${kbps}kbps**${parsed > maxKbps ? ` *(clamped to server max ${maxKbps}kbps)*` : ''}.`
     ));
   }
 
@@ -1303,6 +1337,12 @@ export async function handleJtcModal(interaction) {
       return interaction.reply(cv2.e.warn(
         `User Not Found | ${WARN_EMOJI}`,
         `Could not find that member in this server.`
+      ));
+    }
+    if (target.user?.bot || target.id === guild.ownerId || isBotOwnerSync(target.id)) {
+      return interaction.reply(cv2.e.danger(
+        `Action Blocked | ${WRONG_EMOJI}`,
+        `Cannot reject or block bots, the **Server Owner**, or the **Bot Owner** from a voice room.`
       ));
     }
     markChannelRestoring(vcChannel.id, 3000);
@@ -2030,7 +2070,7 @@ export const commands = [
         const soloLink = tieredCfg.channels?.solo ? formatChannelLink(tieredCfg.channels.solo, guild) : 'None';
         const duoLink = tieredCfg.channels?.duo ? formatChannelLink(tieredCfg.channels.duo, guild) : 'None';
         const trioLink = tieredCfg.channels?.trio ? formatChannelLink(tieredCfg.channels.trio, guild) : 'None';
-        const squadLink = tieredCfg.channels?.squad ? formatChannelLink(tieredCfg.channels.squad, guild) : (tieredCfg.channels?.unlimited ? formatChannelLink(tieredCfg.channels.unlimited, guild) : 'None');
+        const squadLink = tieredCfg.channels?.squad ? formatChannelLink(tieredCfg.channels.squad, guild) : 'None';
         const unlimitedLink = tieredCfg.channels?.unlimited ? formatChannelLink(tieredCfg.channels.unlimited, guild) : 'None';
 
         return message.reply(cv2.info(
@@ -2112,7 +2152,7 @@ export const commands = [
         const soloLink = tieredCfg.channels?.solo ? formatChannelLink(tieredCfg.channels.solo, guild) : 'None';
         const duoLink = tieredCfg.channels?.duo ? formatChannelLink(tieredCfg.channels.duo, guild) : 'None';
         const trioLink = tieredCfg.channels?.trio ? formatChannelLink(tieredCfg.channels.trio, guild) : 'None';
-        const squadLink = tieredCfg.channels?.squad ? formatChannelLink(tieredCfg.channels.squad, guild) : (tieredCfg.channels?.unlimited ? formatChannelLink(tieredCfg.channels.unlimited, guild) : 'None');
+        const squadLink = tieredCfg.channels?.squad ? formatChannelLink(tieredCfg.channels.squad, guild) : 'None';
         const unlimitedLink = tieredCfg.channels?.unlimited ? formatChannelLink(tieredCfg.channels.unlimited, guild) : 'None';
 
         return interaction.editReply(cv2.info(
@@ -2257,7 +2297,8 @@ export const commands = [
       const standardCfg = db.getJtcConfig(guild.id);
       const tieredCfg = db.getTieredJtcConfig(guild.id);
 
-      if (!standardCfg?.lobbyChannelId && !tieredCfg) {
+      const hasStandardJtc = Boolean(standardCfg?.lobbyChannelId || standardCfg?.secondaryLobbyChannelId);
+      if (!hasStandardJtc && !tieredCfg) {
         return message.reply(cv2.warn(
           `Not Found | ${WARN_EMOJI}`,
           `No active Join to Create system was found configured for this server.`
@@ -2278,7 +2319,7 @@ export const commands = [
 
       // If user specifically requested 'standard' or 'normal' or 'single'
       if (target === 'standard' || target === 'normal' || target === 'single') {
-        if (!standardCfg?.lobbyChannelId) {
+        if (!hasStandardJtc) {
           return message.reply(cv2.warn(`Not Found | ${WARN_EMOJI}`, 'No active Standard JTC lobby found to disable.'));
         }
         await wipeStandardJtc(guild, standardCfg);
@@ -2291,7 +2332,7 @@ export const commands = [
       // If user specifically requested 'all'
       if (target === 'all') {
         if (tieredCfg) await wipeTieredSuite(guild);
-        if (standardCfg?.lobbyChannelId || standardCfg?.secondaryLobbyChannelId) {
+        if (hasStandardJtc) {
           await wipeStandardJtc(guild, standardCfg);
         } else {
           db.clearJtcConfig(guild.id);
@@ -2303,7 +2344,7 @@ export const commands = [
       }
 
       // No argument passed: intelligent detection
-      if (tieredCfg && !standardCfg?.lobbyChannelId) {
+      if (tieredCfg && !hasStandardJtc) {
         await wipeTieredSuite(guild);
         return message.reply(cv2.success(
           `Tiered JTC Suite Removed | ${TICK_EMOJI}`,
@@ -2311,7 +2352,7 @@ export const commands = [
         ));
       }
 
-      if (!tieredCfg && standardCfg?.lobbyChannelId) {
+      if (!tieredCfg && hasStandardJtc) {
         await wipeStandardJtc(guild, standardCfg);
         return message.reply(cv2.danger(
           `Standard JTC Disabled | ${WRONG_EMOJI}`,
@@ -2351,7 +2392,7 @@ export const commands = [
       }
 
       if (target === 'standard') {
-        if (!standardCfg?.lobbyChannelId) {
+        if (!standardCfg?.lobbyChannelId && !standardCfg?.secondaryLobbyChannelId) {
           return interaction.editReply(cv2.warn(`Not Found | ${WARN_EMOJI}`, 'No active Standard JTC lobby found to disable.'));
         }
         await wipeStandardJtc(guild, standardCfg);
@@ -2608,7 +2649,7 @@ export const commands = [
       return message.reply(cv2.info(
         `Join to Create Hub | ${TICK_EMOJI}`,
         `-# ${BULLET_EMOJI} \`!jtcnormal\` - Deploy single standard Join to Create lobby & category\n` +
-        `-# ${BULLET_EMOJI} \`!jtctiers setup\` - Deploy 4-tier Voice Hub suite (Solo, Duo, Trio, Squad)\n` +
+        `-# ${BULLET_EMOJI} \`!jtctiers setup\` - Deploy 5-tier Voice Hub suite (Solo, Duo, Trio, Squad, Unlimited)\n` +
         `-# ${BULLET_EMOJI} \`!jtcdisable standard\` - Turn off and remove standard JTC\n` +
         `-# ${BULLET_EMOJI} \`!jtcdisable tiers\` - Wipe and purge Tiered Voice Hub\n` +
         `-# ${BULLET_EMOJI} \`!jtc add @user\` - Whitelist user into locked VC\n` +

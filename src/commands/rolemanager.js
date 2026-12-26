@@ -14,7 +14,7 @@ import {
 import cv2 from '../cv2.js';
 import { BULLET_EMOJI, TICK_EMOJI, WRONG_EMOJI, getRandomHeadingGlyph } from '../utils/emojis.js';
 import db from '../database.js';
-import { isAuthorized, isBotOwnerSync } from '../utils/helpers.js';
+import { isAuthorized, isBotOwnerSync, formatUserLink } from '../utils/helpers.js';
 
 export const ROLE_COLOR_PRESETS = [
   { label: 'Reset Default (Transparent)', value: 'color_default', desc: 'Clear custom color to Discord theme default' },
@@ -650,7 +650,21 @@ const ALL_PERMISSIONS = [
 ];
 
 const PERM_PAGE_SIZE = 15;
+export const ALL_PERMISSIONS_COUNT = ALL_PERMISSIONS.length;
+export const CREATE_ROLE_TTL_MS = 30 * 60 * 1000;
 export const createRoleStates = new Map();
+
+export function createRoleStateKey(guildId, userId) {
+  return `${guildId || 'dm'}:${userId}`;
+}
+
+export function pruneExpiredCreateRoleStates(now = Date.now()) {
+  for (const [k, st] of createRoleStates.entries()) {
+    if (!st || (now - (st.createdAt || 0)) > CREATE_ROLE_TTL_MS) {
+      createRoleStates.delete(k);
+    }
+  }
+}
 
 export function buildCreateRolePanel(state) {
   const { name, color, perms, page, position } = state;
@@ -762,12 +776,11 @@ export const commands = [
       let replyDesc = '';
       if (addedRoles.length > 0) {
         db.removeExploitTaint(message.guild.id, target.id);
-        const qRole = message.guild.roles.cache.find(r => r.name.toLowerCase() === 'quarantined');
-        if (qRole && target.roles.cache.has(qRole.id)) {
-          await target.roles.remove(qRole, 'Quarantine role cleared via authorized role grant').catch(() => null);
+        if (qRolePre && target.roles.cache.has(qRolePre.id)) {
+          await target.roles.remove(qRolePre, 'Quarantine role cleared via authorized role grant').catch(() => null);
           db.removeQuarantine(message.guild.id, target.id);
         }
-        replyDesc += `${BULLET_EMOJI} ${message.author} has given **${addedRoles.join(', ')}** to ${target}\n`;
+        replyDesc += `${BULLET_EMOJI} ${formatUserLink(message.member || message.author, message.guild)} has given **${addedRoles.join(', ')}** to ${formatUserLink(target, message.guild)}\n`;
       }
       if (failedRoles.length > 0) {
         replyDesc += `**Failed:** ${failedRoles.join(', ')}\n`;
@@ -802,7 +815,8 @@ export const commands = [
       // BEFORE applying new roles so quarantine isolation sentinels do not strip the role during assignment
       db.removeExploitTaint(interaction.guild.id, target.id);
       db.removeQuarantine(interaction.guild.id, target.id);
-      const qRolePre = interaction.guild.roles.cache.find(r => r.name.toLowerCase() === 'quarantined');
+      const qRoleIdPre = db.getGuildConfig(interaction.guild.id)?.quarantineRoleId;
+      const qRolePre = qRoleIdPre ? (interaction.guild.roles.cache.get(qRoleIdPre) || await interaction.guild.roles.fetch(qRoleIdPre).catch(() => null)) : null;
       if (qRolePre && target.roles.cache.has(qRolePre.id)) {
         await target.roles.remove(qRolePre, 'Quarantine role cleared via authorized role grant').catch(() => null);
       }
@@ -828,12 +842,11 @@ export const commands = [
       let replyDesc = '';
       if (addedRoles.length > 0) {
         db.removeExploitTaint(interaction.guild.id, target.id);
-        const qRole = interaction.guild.roles.cache.find(r => r.name.toLowerCase() === 'quarantined');
-        if (qRole && target.roles.cache.has(qRole.id)) {
-          await target.roles.remove(qRole, 'Quarantine role cleared via authorized role grant').catch(() => null);
+        if (qRolePre && target.roles.cache.has(qRolePre.id)) {
+          await target.roles.remove(qRolePre, 'Quarantine role cleared via authorized role grant').catch(() => null);
           db.removeQuarantine(interaction.guild.id, target.id);
         }
-        replyDesc += `${BULLET_EMOJI} ${interaction.user} has given **${addedRoles.join(', ')}** to ${target}\n`;
+        replyDesc += `${BULLET_EMOJI} ${formatUserLink(interaction.member || interaction.user, interaction.guild)} has given **${addedRoles.join(', ')}** to ${formatUserLink(target, interaction.guild)}\n`;
       }
       if (failedRoles.length > 0) {
         replyDesc += `**Failed:** ${failedRoles.join(', ')}\n`;
@@ -844,7 +857,7 @@ export const commands = [
   },
   {
     name: 'removerole',
-    aliases: ['roledel', 'takerole'],
+    aliases: ['takerole'],
     description: 'Removes one or more roles from a user.',
     category: 'moderation',
     permissions: [PermissionFlagsBits.ManageRoles],
@@ -893,7 +906,7 @@ export const commands = [
       let replyTitle = removedRoles.length === 1 ? 'Role Removed' : 'Roles Removed';
       let replyDesc = '';
       if (removedRoles.length > 0) {
-        replyDesc += `${BULLET_EMOJI} ${message.author} has removed **${removedRoles.join(', ')}** from ${target}\n`;
+        replyDesc += `${BULLET_EMOJI} ${formatUserLink(message.member || message.author, message.guild)} has removed **${removedRoles.join(', ')}** from ${formatUserLink(target, message.guild)}\n`;
       }
       if (failedRoles.length > 0) {
         replyDesc += `**Failed:** ${failedRoles.join(', ')}\n`;
@@ -944,7 +957,7 @@ export const commands = [
       let replyTitle = removedRoles.length === 1 ? 'Role Removed' : 'Roles Removed';
       let replyDesc = '';
       if (removedRoles.length > 0) {
-        replyDesc += `${BULLET_EMOJI} ${interaction.user} has removed **${removedRoles.join(', ')}** from ${target}\n`;
+        replyDesc += `${BULLET_EMOJI} ${formatUserLink(interaction.member || interaction.user, interaction.guild)} has removed **${removedRoles.join(', ')}** from ${formatUserLink(target, interaction.guild)}\n`;
       }
       if (failedRoles.length > 0) {
         replyDesc += `**Failed:** ${failedRoles.join(', ')}\n`;
@@ -993,7 +1006,7 @@ export const commands = [
         }
       }
       
-      await message.reply(cv2.success('Roles Stripped', `Successfully stripped **${count}** roles from ${target}. Failed to remove **${failedCount}** roles (hierarchy/permissions).`));
+      await message.reply(cv2.success('Roles Stripped', `Successfully stripped **${count}** roles from ${formatUserLink(target, message.guild)}. Failed to remove **${failedCount}** roles (hierarchy/permissions).`));
     },
     async executeSlash(interaction) {
       if (!(await isAuthorized(interaction.user, interaction.guild))) {
@@ -1033,7 +1046,7 @@ export const commands = [
         }
       }
       
-      await interaction.reply(cv2.success('Roles Stripped', `Successfully stripped **${count}** roles from ${target}. Failed to remove **${failedCount}** roles.`));
+      await interaction.reply(cv2.success('Roles Stripped', `Successfully stripped **${count}** roles from ${formatUserLink(target, interaction.guild)}. Failed to remove **${failedCount}** roles.`));
     }
   },
   {
@@ -1146,8 +1159,9 @@ export const commands = [
     permissions: [PermissionFlagsBits.ManageRoles],
     async executePrefix(message) {
       if (!(await isAuthorized(message.author, message.guild))) return;
-      const state = { name: '', color: null, perms: [], page: 0, position: null, guildId: message.guild.id };
-      createRoleStates.set(message.author.id, state);
+      pruneExpiredCreateRoleStates();
+      const state = { name: '', color: null, perms: [], page: 0, position: null, guildId: message.guild.id, createdAt: Date.now() };
+      createRoleStates.set(createRoleStateKey(message.guild.id, message.author.id), state);
       const panel = buildCreateRolePanel(state);
       await message.reply(panel);
     },
@@ -1155,8 +1169,9 @@ export const commands = [
       if (!(await isAuthorized(interaction.user, interaction.guild))) {
         return interaction.reply(cv2.danger('Unauthorized', 'You do not have permission.'));
       }
-      const state = { name: '', color: null, perms: [], page: 0, position: null, guildId: interaction.guild.id };
-      createRoleStates.set(interaction.user.id, state);
+      pruneExpiredCreateRoleStates();
+      const state = { name: '', color: null, perms: [], page: 0, position: null, guildId: interaction.guild.id, createdAt: Date.now() };
+      createRoleStates.set(createRoleStateKey(interaction.guild.id, interaction.user.id), state);
       const panel = buildCreateRolePanel(state);
       await interaction.reply(panel);
     }

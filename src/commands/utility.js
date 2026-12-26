@@ -597,7 +597,7 @@ export const commands = [
         
         return message.reply(cv2.success(
           'AUTO MEDIA DOWNLOADER BOUND',
-          `The Auto-Media Downloader is now monitoring <#${channelMention.id}>.\nAny media links posted here will be automatically extracted and posted without buttons or manual prompts!`
+          `The Auto-Media Downloader is now monitoring ${formatChannelLink(channelMention, message.guild)}.\nAny media links posted here will be automatically extracted and posted without buttons or manual prompts!`
         ));
       },
       async executeSlash(interaction) {
@@ -609,7 +609,7 @@ export const commands = [
         
         return interaction.reply(cv2.success(
           'MEDIA DOWNLOADER BOUND',
-          `The Auto-Media Downloader is now monitoring <#${channel.id}>.\nPaste TikTok, Instagram, YouTube, Twitter/X, or Reddit links in that channel to interactively extract the raw MP4 video or convert it to MP3 audio.\nNote: Files are strictly limited to under 25MB to comply with Discord's attachment size limits.`
+          `The Auto-Media Downloader is now monitoring ${formatChannelLink(channel, interaction.guild)}.\nPaste TikTok, Instagram, YouTube, Twitter/X, or Reddit links in that channel to interactively extract the raw MP4 video or convert it to MP3 audio.\nNote: Files are strictly limited to under 25MB to comply with Discord's attachment size limits.`
         ));
       }
     },
@@ -3165,11 +3165,49 @@ export const commands = [
       }
 
       // 6. Direct image/GIF URLs in input
+      const isSafePublicHttpUrl = (rawUrl) => {
+        if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
+        let parsed;
+        try { parsed = new URL(rawUrl); } catch { return false; }
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+        const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+        if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return false;
+        if (host === '::1' || host === '0.0.0.0' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:')) return false;
+        const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+        if (ipv4) {
+          const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+          if (a === 10 || a === 127 || a === 0) return false;
+          if (a === 169 && b === 254) return false;
+          if (a === 172 && b >= 16 && b <= 31) return false;
+          if (a === 192 && b === 168) return false;
+          if (a === 100 && b >= 64 && b <= 127) return false;
+        }
+        return true;
+      };
+
+      const fetchPublicSafe = async (rawUrl) => {
+        let cur = rawUrl;
+        if (!isSafePublicHttpUrl(cur)) throw new Error('blocked private or invalid URL');
+        for (let hop = 0; hop < 3; hop++) {
+          const res = await fetch(cur, { redirect: 'manual', signal: AbortSignal.timeout(8000) });
+          if (res.status >= 300 && res.status < 400) {
+            const loc = res.headers.get('location');
+            if (!loc) throw new Error(`redirect missing location (HTTP ${res.status})`);
+            const next = new URL(loc, cur).toString();
+            if (!isSafePublicHttpUrl(next)) throw new Error('blocked redirect to private or invalid URL');
+            cur = next;
+            continue;
+          }
+          return res;
+        }
+        throw new Error('too many redirects');
+      };
+
       const URL_RE = /(https?:\/\/[^\s<>"']+\.(?:gif|png|jpe?g|webp)(?:\?[^\s<>"']*)?)/gi;
       const urlMatches = [...(input || '').matchAll(URL_RE)];
-      for (const m of urlMatches) {
+      const filteredUrlMatches = urlMatches.filter((m) => !/(?:cdn\.discordapp\.com|media\.discordapp\.net)\/emojis\//i.test(m[1]));
+      for (const m of filteredUrlMatches) {
         const fullUrl = m[1];
-        if (/(?:cdn\.discordapp\.com|media\.discordapp\.net)\/emojis\//i.test(fullUrl)) continue;
         let urlName = 'stolen_emoji';
         try {
           const parsed = new URL(fullUrl);
@@ -3177,10 +3215,12 @@ export const commands = [
           const filename = parts[parts.length - 1];
           if (filename) urlName = filename;
         } catch {}
-        const nameArg = args.find(a => a && !a.startsWith('http') && !a.startsWith('<'));
+        const singleNameArg = filteredUrlMatches.length === 1
+          ? args.find(a => a && !a.startsWith('http') && !a.startsWith('<'))
+          : null;
         addItem({
           type: 'asset',
-          name: cleanEmojiName(nameArg || urlName),
+          name: cleanEmojiName(singleNameArg || urlName),
           url: fullUrl
         });
       }
@@ -3190,22 +3230,24 @@ export const commands = [
       const tenorMatches = [...(input || '').matchAll(TENOR_RE)];
       for (const m of tenorMatches) {
         let tenorUrl = m[1];
-        if (tenorUrl.includes('tenor.com/view/')) {
+        if (tenorUrl.includes('tenor.com/view/') && isSafePublicHttpUrl(tenorUrl)) {
           try {
-            const tr = await fetch(tenorUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+            const tr = await fetch(tenorUrl, { headers: { 'User-Agent': 'Mozilla/5.0' }, redirect: 'manual', signal: AbortSignal.timeout(8000) });
             if (tr.ok) {
               const thtml = await tr.text();
               const om = thtml.match(/<meta property=["']og:image["'] content=["']([^"']+)["']/i) ||
                          thtml.match(/(https:\/\/[a-z0-9._/-]+\.gif)/i);
-              if (om && om[1]) tenorUrl = om[1];
+              if (om && om[1] && isSafePublicHttpUrl(om[1])) tenorUrl = om[1];
             }
           } catch {}
         }
         if (tenorUrl.includes('.gif') || tenorUrl.includes('media.tenor.com')) {
-          const nameArg = args.find(a => a && !a.startsWith('http') && !a.startsWith('<'));
+          const singleNameArg = tenorMatches.length === 1
+            ? args.find(a => a && !a.startsWith('http') && !a.startsWith('<'))
+            : null;
           addItem({
             type: 'asset',
-            name: cleanEmojiName(nameArg || 'tenor_gif'),
+            name: cleanEmojiName(singleNameArg || 'tenor_gif'),
             url: tenorUrl
           });
         }
@@ -3238,11 +3280,9 @@ export const commands = [
         }
 
         try {
-          const parsedUrl = new URL(item.url);
-          if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') throw new Error('Invalid image URL protocol');
-          let response = await fetch(item.url, { signal: AbortSignal.timeout(8000) });
+          let response = await fetchPublicSafe(item.url);
           if (!response.ok && item.fallbackUrl && item.fallbackUrl !== item.url) {
-            response = await fetch(item.fallbackUrl, { signal: AbortSignal.timeout(8000) });
+            response = await fetchPublicSafe(item.fallbackUrl);
           }
           if (!response.ok) throw new Error(`Download failed (HTTP ${response.status})`);
           const cl = Number(response.headers.get('content-length') || 0);
@@ -3780,7 +3820,7 @@ export const helpModules = [
     "`!slots <bet|all|half>` - 3-reel OwO casino slot machine with Luck Charm buffs `[Public]`",
     "`!hunt / !h` - Track wildlife for coin bounties & add catches to your `!zoo` `[Public]`",
     "`!fish / !f` - Cast fishing line into ocean depths & capture species for `!zoo` `[Public]`",
-    "`!mine / !m` - Excavate subterranean shafts for gold & gems (`!mines` for Casino grid) `[Public]`",
+    "`!mine / !dig` - Excavate subterranean shafts for gold & gems (`!mines` for Casino grid) `[Public]`",
     "`!coinflip / !cf [h|t] <bet|all|half>` - Double or nothing OwO coin wager `[Public]`",
     "`!blackjack / !bj <bet>` - Interactive Blackjack with Components V2 buttons & 2.5x natural payouts `[Public]`",
     "`!roulette / !roul <bet> <space>` - European roulette wheel betting (Red, Black, Green, Even, Odd, 0-36) `[Public]`",
@@ -4646,7 +4686,7 @@ commands.push({
       UseApplicationCommands: true
     }).catch(() => null);
 
-    return message.reply(cv2.success('Config Updated', `The \`/stats\` command is now locked to ${channel} and slash commands have been enabled for everyone there.`));
+    return message.reply(cv2.success('Config Updated', `The \`/stats\` command is now locked to ${formatChannelLink(channel, message.guild)} and slash commands have been enabled for everyone there.`));
   },
   async executeSlash(interaction) {
     const channel = interaction.options.getChannel('channel');
@@ -4660,7 +4700,7 @@ commands.push({
       UseApplicationCommands: true
     }).catch(() => null);
 
-    return interaction.reply(cv2.success('Config Updated', `The \`/stats\` command is now locked to ${channel} and slash commands have been enabled for everyone there.`));
+    return interaction.reply(cv2.success('Config Updated', `The \`/stats\` command is now locked to ${formatChannelLink(channel, interaction.guild)} and slash commands have been enabled for everyone there.`));
   }
 });
 
@@ -4962,6 +5002,18 @@ commands.push({
 
 
 export const activeCalculators = new Map();
+const CALCULATOR_TTL_MS = 15 * 60 * 1000;
+
+function pruneExpiredCalculators(now = Date.now()) {
+  for (const [id, sess] of activeCalculators.entries()) {
+    if (!sess || (now - (sess.lastUsedAt || sess.createdAt || 0)) > CALCULATOR_TTL_MS) {
+      activeCalculators.delete(id);
+    }
+  }
+}
+
+const _calcCleanupInterval = setInterval(() => pruneExpiredCalculators(), 5 * 60 * 1000);
+_calcCleanupInterval.unref?.();
 
 async function sendCalculator(context) {
   const isInteraction = !!context.isCommand;
@@ -5044,17 +5096,21 @@ async function sendCalculator(context) {
   }
   
   if (msg?.id) {
-    activeCalculators.set(msg.id, { equation: '0', owner: isInteraction ? context.user.id : context.author.id });
+    pruneExpiredCalculators();
+    const now = Date.now();
+    activeCalculators.set(msg.id, { equation: '0', owner: isInteraction ? context.user.id : context.author.id, createdAt: now, lastUsedAt: now });
   }
 }
 
 export async function handleCalculatorButton(interaction) {
   const msgId = interaction.message.id;
+  pruneExpiredCalculators();
   const session = activeCalculators.get(msgId);
   
   if (!session) {
     return interaction.reply({ content: 'This calculator session has expired.', flags: 64 });
   }
+  session.lastUsedAt = Date.now();
   
   if (session.owner !== interaction.user.id) {
     return interaction.reply({ content: 'This is not your calculator!', flags: 64 });

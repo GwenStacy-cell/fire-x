@@ -1674,7 +1674,7 @@ export const commands = [
   // --- MINE COMMAND (OwO STYLE EXCAVATION GAME) ---
   {
     name: 'mine',
-    aliases: ['dig', 'm'],
+    aliases: ['dig'],
     description: 'Excavate underground shafts for stone, iron, gold, and rare gemstone formations.',
     category: 'community',
     async executePrefix(message) {

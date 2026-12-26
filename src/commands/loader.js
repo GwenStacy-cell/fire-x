@@ -288,9 +288,12 @@ function registerCommandInMap(cmd) {
     }
   }
   commandMap.set(cmd.name, cmd);
+  primaryCommandNames.add(cmd.name);
   if (Array.isArray(cmd.aliases)) {
     for (const alias of cmd.aliases) {
-      commandMap.set(alias, cmd);
+      if (!primaryCommandNames.has(alias)) {
+        commandMap.set(alias, cmd);
+      }
     }
   }
   const idx = allCommands.findIndex((c) => c && c.name === cmd.name);

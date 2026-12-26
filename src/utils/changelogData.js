@@ -16,6 +16,24 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '26 December 2026',
+    version: 'v4.1.80',
+    author: 'Dev Prince',
+    headline: 'Spam, Ticket, RoleManager, JTC, Emoji GIF Parser, SSRF & Alias Collision Sweep',
+    summary: 'Fixed the dead revocation check and false-success DM/channel reporting in spam.js, added SSRF/redirect guards and true GIF block-parser trailer carving, secured ticket exports & stale ticket locks, scoped createrole state per guild+user with TTL & re-auth, hardened JTC modals, parallelized Cam-Mode disconnects, and eliminated cross-domain alias collisions.',
+    whatsNew: [],
+    improvements: [
+      '**True GIF Block Parser & SSRF Guards (`src/commands/emojis.js`, `src/commands/utility.js`)**: Replaced naive `0x3B` scanning with a GIF87a/89a block-structure trailer parser (`findGifEnd`), enforced public-URL & manual-redirect SSRF checks with timeouts and size caps on emoji/steal/Tenor downloads, fixed multi-URL custom name collisions in `!steal`, switched `!emojis` plain-text fallback to `line.matchAll`, added `m.attachments.size > 0` filter, and added a 15-minute `.unref()` TTL sweeper for `activeCalculators`.',
+      '**Parallel Cam-Mode & Loader Hardening (`src/commands/cammode.js`, `src/commands/loader.js`)**: Disconnected non-compliant Cam-Mode members concurrently via `Promise.allSettled`, handled uncached member IDs in `startCamModeTimer`, and protected `primaryCommandNames` during hot-reload in `registerCommandInMap`.',
+      '**Mention Formatting Cleanup (`src/commands/spam.js`, `src/commands/ticket.js`, `src/commands/rolemanager.js`, `src/commands/utility.js`)**: Replaced remaining raw `<@id>`/`<#id>` mentions in these modules with `formatUserLink`/`formatChannelLink`.'
+    ],
+    fixes: [
+      '**Spam Clearance & Accurate Reporting (`src/commands/spam.js`)**: Removed the accidental duplicate `if (interaction.user.id !== buttonOwnerId)` wrapper so live clearance revocation actually runs on `Send 5 More`; added `sentCount` / `50007` DM-blocked reporting in `spamUserDm` and `executeChannelSpam`, monotonic button IDs + `.unref()`, slash modal `targetUser` preservation, `args[0]`-only mention parsing, and `MessageFlags.Ephemeral` replies.',
+      '**Ticket, RoleManager & JTC Fixes (`src/commands/ticket.js`, `src/commands/rolemanager.js`, `src/events/interactionCreate.js`, `src/commands/jtc.js`)**: Added authorization to `executeTicketExport`, auto-pruned deleted `activeTickets` channels from rate-limit checks, removed fragile VC name-fallback deletion, scoped `createRoleStates` to `${guildId}:${userId}` with 30m TTL, re-auth, hierarchy ceiling, and `ALL_PERMISSIONS_COUNT`, replaced remaining hardcoded `quarantined` lookups in `addrole` with DB `quarantineRoleId`, clamped JTC bitrate to `guild.maximumBitrate`, validated `jtc_limit_modal`, checked `setVoiceChannelStatus` return before persisting `customStatus`, protected bots/owners in `jtc_reject_modal`, deferred `jtc_text` with atomic overwrites, fixed `jtctiers info` `squadLink` copy-paste fallback, and handled `secondaryLobbyChannelId` in `jtcdisable`.',
+      '**Cross-Domain Alias Collisions (`src/commands/autoreact.js`, `src/commands/rolemanager.js`, `src/commands/economy.js`, `src/commands/security.js`, `src/commands/utility.js`)**: Dropped hijacking duplicate aliases (`ar` from `autoreact`, `roledel` from `removerole`, `m` from `mine`, and `lock`/`setquarantine` from `quarantine`) so every alias resolves to its intended command and updated `!mine / !dig` help text.'
+    ]
+  },
+  {
+    date: '26 December 2026',
     version: 'v4.1.79',
     author: 'Dev Prince',
     headline: 'VCDrag, TagDrag, Ticket, AutoReact, RoleManager, Spam, Emoji & JTC Hardening Sweep',

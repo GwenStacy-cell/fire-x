@@ -12,7 +12,7 @@ import {
 } from 'discord.js';
 import db from '../database.js';
 import cv2 from '../cv2.js';
-import { isBotOwnerSync } from '../utils/helpers.js';
+import { isBotOwnerSync, formatUserLink, formatChannelLink } from '../utils/helpers.js';
 import { generateTicketTriage, buildTicketTriageContainer } from '../utils/ai.js';
 import {
   dispatchTicketExports,
@@ -119,7 +119,7 @@ export const commands = [
       if (subcommand === 'log') {
         const channel = interaction.options.getChannel('channel');
         db.updateTicketConfig(guildId, { logChannelId: channel.id });
-        return interaction.reply(cv2.success('Ticket Log Channel Configured | <a:03_tick_circle:1565665642084827206>', `All closed ticket conversation transcripts and resolution cards will automatically be exported to <#${channel.id}>.`));
+        return interaction.reply(cv2.success('Ticket Log Channel Configured | <a:03_tick_circle:1565665642084827206>', `All closed ticket conversation transcripts and resolution cards will automatically be exported to ${formatChannelLink(channel, interaction.guild)}.`));
       }
 
       if (subcommand === 'export') {
@@ -223,7 +223,7 @@ export const commands = [
           return message.reply(cv2.info('Ticket Transcript Logging', 'Usage: `!ticket log <#channel>`\nSpecifies where complete conversation transcripts & resolution cards are automatically sent upon ticket close.'));
         }
         db.updateTicketConfig(message.guild.id, { logChannelId: targetChannel.id });
-        return message.reply(cv2.success('Ticket Log Channel Configured | <a:03_tick_circle:1565665642084827206>', `All closed ticket conversation transcripts and resolution summaries will automatically be exported to <#${targetChannel.id}>.`));
+        return message.reply(cv2.success('Ticket Log Channel Configured | <a:03_tick_circle:1565665642084827206>', `All closed ticket conversation transcripts and resolution summaries will automatically be exported to ${formatChannelLink(targetChannel, message.guild)}.`));
       }
 
       if (sub === 'ai' || sub === 'triage') {
@@ -297,7 +297,7 @@ export const commands = [
         db.updateTicketConfig(message.guild.id, ticketUpdate);
 
         const roleMentions = staffRoles.map(id => `<@&${id}>`).join(', ');
-        await message.reply(cv2.success('Ticket System Deployed | <a:03_tick_circle:1565665642084827206>', `Tickets will be created under <#${category.id}> and ${roleMentions} will be pinged.${aiTriageEnabled ? '\n-# **Smart Ticket Triage:** Enabled' : ''}`));
+        await message.reply(cv2.success('Ticket System Deployed | <a:03_tick_circle:1565665642084827206>', `Tickets will be created under ${formatChannelLink(category, message.guild)} and ${roleMentions} will be pinged.${aiTriageEnabled ? '\n-# **Smart Ticket Triage:** Enabled' : ''}`));
       } else {
         return message.reply(cv2.info('Ticket Control Matrix',
           `**Commands & Usage:**\n` +
@@ -484,23 +484,47 @@ export async function executeTicketClose(guild, channel, closerMemberOrUser, rep
 
   // Graceful 5-second delay for Discord file transfers to finish cleanly
   const closeTimer = setTimeout(async () => {
-    // Voice channel cleanup
-    let voiceChannel = null;
+    // Voice channel cleanup (strictly by DB voiceId)
     if (tData.voiceId) {
-      voiceChannel = guild.channels.cache.get(tData.voiceId) || (await guild.channels.fetch(tData.voiceId).catch(() => null));
-    }
-    if (!voiceChannel) {
-      const vcName = `Ticket ${ticketId} VC`;
-      voiceChannel = guild.channels.cache.find(c => c.name === vcName && c.parentId === channel.parentId);
-    }
-    if (voiceChannel) {
-      await voiceChannel.delete('Ticket resolved and closed').catch(() => null);
+      const voiceChannel = guild.channels.cache.get(tData.voiceId) || (await guild.channels.fetch(tData.voiceId).catch(() => null));
+      if (voiceChannel) {
+        await voiceChannel.delete('Ticket resolved and closed').catch(() => null);
+      }
     }
 
     // Text channel cleanup
     await channel.delete('Ticket resolved and closed').catch(() => null);
   }, 5000);
   closeTimer.unref?.();
+}
+
+/**
+ * Removes stale activeTickets records whose Discord text channel was manually deleted.
+ */
+async function hasLiveOpenTicketForUser(guild, config, userId) {
+  if (!config?.activeTickets) return false;
+  let dirty = false;
+  let foundLive = false;
+  for (const [id, data] of Object.entries(config.activeTickets)) {
+    if (!data || data.ownerId !== userId) continue;
+    if (!data.textId) {
+      delete config.activeTickets[id];
+      dirty = true;
+      continue;
+    }
+    const ch = guild.channels.cache.get(data.textId) || await guild.channels.fetch(data.textId).catch((err) => {
+      if (err?.code === 10003 || err?.status === 404) return null;
+      return undefined; // transient error -> keep record
+    });
+    if (ch === null) {
+      delete config.activeTickets[id];
+      dirty = true;
+    } else {
+      foundLive = true;
+    }
+  }
+  if (dirty) db.save();
+  return foundLive;
 }
 
 /**
@@ -512,7 +536,12 @@ export async function executeTicketExport(guild, channel, member, replyFn) {
     return replyFn(cv2.warn('Invalid Channel | <a:exclamation_outline1:1565666739356827759>', 'This command can only be used inside an active ticket channel.'));
   }
 
-  const { ticketId, data: tData } = ticketInfo;
+  const { ticketId, data: tData, config } = ticketInfo;
+  const uid = member?.id || member?.user?.id;
+  if (!hasTicketStaffAccess(guild, member, config) && (!tData.ownerId || tData.ownerId !== uid)) {
+    return replyFn(cv2.danger('Permission Denied | <a:04_cross_circle:1565665644806934639>', 'Only **Ticket Staff**, **Admins**, **Owners**, or the **ticket creator** can export this transcript.'));
+  }
+
   await replyFn({ content: '<a:uptime:1552608831060844575> **Compiling live conversation transcripts...**' }).catch(() => null);
 
   const messages = await fetchTicketMessages(channel, 1000);
@@ -528,9 +557,9 @@ export async function executeTicketExport(guild, channel, member, replyFn) {
         type: 10,
         content:
           `<a:target_blink:1565667466984554588> **Ticket ID:** \`#${ticketId}\`\n` +
-          `<a:target_blink:1565667466984554588> **Channel:** <#${channel.id}>\n` +
+          `<a:target_blink:1565667466984554588> **Channel:** ${formatChannelLink(channel, guild)}\n` +
           `<a:target_blink:1565667466984554588> **Messages Captured:** \`${messages.length}\`\n` +
-          `<a:target_blink:1565667466984554588> **Generated By:** <@${member.id}>\n\n` +
+          `<a:target_blink:1565667466984554588> **Generated By:** ${formatUserLink(member, guild)}\n\n` +
           `Interactive HTML viewer and UTF-8 plain text archive are attached below.`
       },
       { type: 14, divider: true },
@@ -580,8 +609,8 @@ export async function executeTicketClaim(guild, channel, member, replyFn) {
   db.recordStaffAction(guild.id, member.id, 'tickets');
 
   // Update channel topic
-  const ownerMention = tData.ownerId ? `<@${tData.ownerId}>` : 'Member';
-  await channel.setTopic(`Ticket #${ticketId} | Owner: ${ownerMention} | Claimed by: ${member.user.tag}`).catch(() => null);
+  const ownerLabel = tData.ownerId ? (guild.members.cache.get(tData.ownerId)?.user?.tag || tData.ownerId) : 'Member';
+  await channel.setTopic(`Ticket #${ticketId} | Owner: ${ownerLabel} | Claimed by: ${member.user.tag}`).catch(() => null);
 
   const container = {
     type: 17,
@@ -591,7 +620,7 @@ export async function executeTicketClaim(guild, channel, member, replyFn) {
       {
         type: 10,
         content:
-          `<a:target_blink:1565667466984554588> **Support Agent:** <@${member.id}> (\`${member.user.tag}\`)\n` +
+          `<a:target_blink:1565667466984554588> **Support Agent:** ${formatUserLink(member, guild)} (\`${member.user.tag}\`)\n` +
           `<a:target_blink:1565667466984554588> **Status:** Staff assigned & in progress\n` +
           `<a:target_blink:1565667466984554588> **Staff Activity Quota:** Recorded in Staff Pulse matrix.`
       },
@@ -631,9 +660,9 @@ export async function executeTicketLockToggle(guild, channel, member, shouldLock
   db.save();
 
   if (shouldLock) {
-    return replyFn(cv2.warn('Ticket Locked | <a:exclamation_outline1:1565666739356827759>', `Ticket #${ticketId} has been locked by <@${member.id}>. The member can no longer send messages until unlocked.`));
+    return replyFn(cv2.warn('Ticket Locked | <a:exclamation_outline1:1565666739356827759>', `Ticket #${ticketId} has been locked by ${formatUserLink(member, guild)}. The member can no longer send messages until unlocked.`));
   } else {
-    return replyFn(cv2.success('Ticket Unlocked | <a:03_tick_circle:1565665642084827206>', `Ticket #${ticketId} has been unlocked by <@${member.id}>. The member may send messages again.`));
+    return replyFn(cv2.success('Ticket Unlocked | <a:03_tick_circle:1565665642084827206>', `Ticket #${ticketId} has been unlocked by ${formatUserLink(member, guild)}. The member may send messages again.`));
   }
 }
 
@@ -677,7 +706,7 @@ export async function executeTicketAddUser(guild, channel, executor, targetMembe
     }
   }
 
-  return replyFn(cv2.success('Access Granted | <a:03_tick_circle:1565665642084827206>', `<@${targetMember.id}> (\`${targetMember.user.tag}\`) has been added to ticket #${ticketId} by <@${executor.id}>.`));
+  return replyFn(cv2.success('Access Granted | <a:03_tick_circle:1565665642084827206>', `${formatUserLink(targetMember, guild)} (\`${targetMember.user.tag}\`) has been added to ticket #${ticketId} by ${formatUserLink(executor, guild)}.`));
 }
 
 /**
@@ -707,7 +736,7 @@ export async function executeTicketRemoveUser(guild, channel, executor, targetMe
     }
   }
 
-  return replyFn(cv2.success('Access Revoked | <a:03_tick_circle:1565665642084827206>', `<@${targetMember.id}> (\`${targetMember.user.tag}\`) has been removed from ticket #${ticketId} by <@${executor.id}>.`));
+  return replyFn(cv2.success('Access Revoked | <a:03_tick_circle:1565665642084827206>', `${formatUserLink(targetMember, guild)} (\`${targetMember.user.tag}\`) has been removed from ticket #${ticketId} by ${formatUserLink(executor, guild)}.`));
 }
 
 /**
@@ -720,10 +749,10 @@ export async function executeTicketInfo(guild, channel, member, replyFn) {
   }
 
   const { ticketId, data: tData } = ticketInfo;
-  const ownerMention = tData.ownerId ? `<@${tData.ownerId}> (\`${tData.ownerId}\`)` : '`Unknown`';
-  const claimedMention = tData.claimedBy ? `<@${tData.claimedBy}>` : '`Unclaimed`';
+  const ownerMention = tData.ownerId ? `${formatUserLink(tData.ownerId, guild)} (\`${tData.ownerId}\`)` : '`Unknown`';
+  const claimedMention = tData.claimedBy ? formatUserLink(tData.claimedBy, guild) : '`Unclaimed`';
   const createdTimestamp = tData.createdAt ? Math.floor(tData.createdAt / 1000) : Math.floor(channel.createdTimestamp / 1000);
-  const vcMention = tData.voiceId ? `<#${tData.voiceId}>` : '`None`';
+  const vcMention = tData.voiceId ? formatChannelLink(tData.voiceId, guild) : '`None`';
   const statusStr = tData.isLocked ? '`Locked (Member Restricted)`' : '`Active & Open`';
 
   const container = {
@@ -933,7 +962,7 @@ export async function createTicketChannels({ guild, user, reason = 'General Supp
     name: `ticket-${ticketId}`,
     type: ChannelType.GuildText,
     parent: category ? category.id : undefined,
-    topic: `Ticket #${ticketId} | Owner: <@${user.id}> (${user.tag}) | Reason: ${reason}`,
+    topic: `Ticket #${ticketId} | Owner: ${user.tag} (${user.id}) | Reason: ${reason}`,
     permissionOverwrites: textOverwrites
   });
 
@@ -969,13 +998,8 @@ export async function handleTicketButtons(interaction) {
   if (customId === 'ticket_open' || customId === 'ticket_open_general') {
     const config = db.getTickets(guild.id);
 
-    // Rate Limit: Check if user already has an active ticket
-    let alreadyOpen = false;
-    if (config.activeTickets) {
-      for (const [id, data] of Object.entries(config.activeTickets)) {
-        if (data.ownerId === user.id) alreadyOpen = true;
-      }
-    }
+    // Rate Limit: Check if user already has a LIVE active ticket (auto-prune deleted channels)
+    const alreadyOpen = await hasLiveOpenTicketForUser(guild, config, user.id);
 
     if (alreadyOpen) {
       return interaction.reply({ content: '-# **Rate Limit:** You already have an open ticket in this server!', flags: 64 }).catch(() => null);
@@ -991,8 +1015,9 @@ export async function handleTicketButtons(interaction) {
         interactionChannel: interaction.channel
       });
 
+      const userLink = formatUserLink(member || user, guild);
       const rolePings = (ticketConfig.staffRoleIds || []).map(id => `<@&${id}>`).join(' ');
-      const pings = `<@${user.id}>${rolePings ? ' ' + rolePings : ''}`;
+      const pings = rolePings ? `${userLink} ${rolePings}` : userLink;
       const container = {
         type: 17,
         components: [
@@ -1002,10 +1027,10 @@ export async function handleTicketButtons(interaction) {
             type: 10,
             content:
               `${pings}\n\n` +
-              `**Welcome <@${user.id}>!** Please describe your request or issue below.\n` +
+              `**Welcome ${userLink}!** Please describe your request or issue below.\n` +
               `A staff member will assist you shortly.\n\n` +
-              `<a:target_blink:1565667466984554588> **Dedicated Voice Room:** <#${voiceChannel.id}>\n` +
-              `<a:target_blink:1565667466984554588> **Associated Text Channel:** <#${textChannel.id}>\n` +
+              `<a:target_blink:1565667466984554588> **Dedicated Voice Room:** ${formatChannelLink(voiceChannel, guild)}\n` +
+              `<a:target_blink:1565667466984554588> **Associated Text Channel:** ${formatChannelLink(textChannel, guild)}\n` +
               `<a:target_blink:1565667466984554588> **Forensic Archival:** Live conversation will be exported upon closure.`
           },
           { type: 14, divider: true },
@@ -1039,10 +1064,10 @@ export async function handleTicketButtons(interaction) {
           embeds: [{
             title: `Support Ticket #${ticketId}`,
             description:
-              `**Welcome <@${user.id}>!** Please describe your request or issue below.\n` +
+              `**Welcome ${userLink}!** Please describe your request or issue below.\n` +
               `A staff member will assist you shortly.\n\n` +
-              `<a:target_blink:1565667466984554588> **Dedicated Voice Room:** <#${voiceChannel.id}>\n` +
-              `<a:target_blink:1565667466984554588> **Associated Text Channel:** <#${textChannel.id}>\n` +
+              `<a:target_blink:1565667466984554588> **Dedicated Voice Room:** ${formatChannelLink(voiceChannel, guild)}\n` +
+              `<a:target_blink:1565667466984554588> **Associated Text Channel:** ${formatChannelLink(textChannel, guild)}\n` +
               `<a:target_blink:1565667466984554588> **Forensic Archival:** Live conversation will be exported upon closure.`,
             color: 0x5865F2,
             footer: { text: 'Athena Prime Support & Security Matrix • V1.0.0' }
@@ -1062,7 +1087,7 @@ export async function handleTicketButtons(interaction) {
       }
 
       await interaction.editReply({
-        content: `-# <a:03_tick_circle:1565665642084827206> **Ticket Channels Created:** Text <#${textChannel.id}> | Voice <#${voiceChannel.id}>`
+        content: `-# <a:03_tick_circle:1565665642084827206> **Ticket Channels Created:** Text ${formatChannelLink(textChannel, guild)} | Voice ${formatChannelLink(voiceChannel, guild)}`
       }).catch(() => null);
     } catch (error) {
       console.error('[Ticket Create]', error);
@@ -1162,12 +1187,7 @@ export async function handleTicketSelectMenu(interaction) {
 
   if (customId === 'ticket_select_option') {
     const config = db.getTickets(guild.id);
-    let alreadyOpen = false;
-    if (config.activeTickets) {
-      for (const [id, data] of Object.entries(config.activeTickets)) {
-        if (data.ownerId === user.id) alreadyOpen = true;
-      }
-    }
+    const alreadyOpen = await hasLiveOpenTicketForUser(guild, config, user.id);
     if (alreadyOpen) return interaction.reply({ content: '-# **Rate Limit:** You already have an open ticket in this server!', flags: 64 }).catch(() => null);
 
     const reason = values[0];
@@ -1282,14 +1302,15 @@ export async function handleTicketModals(interaction) {
       const details = fields.getTextInputValue('details');
       const nowStr = new Date().toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
+      const userLink = formatUserLink(member || user, guild);
       const rolePings = (ticketConfig.staffRoleIds || []).map(id => `<@&${id}>`).join(' ');
-      const pings = `<@${user.id}>${rolePings ? ' ' + rolePings : ''}`;
+      const pings = rolePings ? `${userLink} ${rolePings}` : userLink;
       const infoContent =
         `${pings}\n\n` +
-        `**Welcome <@${user.id}>!** Your support ticket has been created.\nA staff member will assist you shortly.\n\n` +
-        `<a:target_blink:1565667466984554588> **Dedicated Voice Room:** <#${voiceChannel.id}>\n` +
-        `<a:target_blink:1565667466984554588> **Associated Text Channel:** <#${textChannel.id}>\n` +
-        `<a:target_blink:1565667466984554588> **Created By:** <@${user.id}>\n` +
+        `**Welcome ${userLink}!** Your support ticket has been created.\nA staff member will assist you shortly.\n\n` +
+        `<a:target_blink:1565667466984554588> **Dedicated Voice Room:** ${formatChannelLink(voiceChannel, guild)}\n` +
+        `<a:target_blink:1565667466984554588> **Associated Text Channel:** ${formatChannelLink(textChannel, guild)}\n` +
+        `<a:target_blink:1565667466984554588> **Created By:** ${userLink}\n` +
         `<a:target_blink:1565667466984554588> **Inquiry Type:** \`${reason}\`\n` +
         `<a:target_blink:1565667466984554588> **Timestamp:** \`${nowStr}\`\n\n` +
         `**Dossier Provided:**\n` +
@@ -1352,7 +1373,7 @@ export async function handleTicketModals(interaction) {
       }
 
       await interaction.editReply({
-        content: `-# <a:03_tick_circle:1565665642084827206> **Ticket Channels Created:** Text <#${textChannel.id}> | Voice <#${voiceChannel.id}>`
+        content: `-# <a:03_tick_circle:1565665642084827206> **Ticket Channels Created:** Text ${formatChannelLink(textChannel, guild)} | Voice ${formatChannelLink(voiceChannel, guild)}`
       }).catch(() => null);
     } catch (error) {
       console.error('[Ticket Modal Create]', error);
