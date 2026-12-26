@@ -573,6 +573,7 @@ export function attachWiretap(client) {
         const pChange = mappedChanges.find(c => c.key === 'permissions');
         const nChange = mappedChanges.find(c => c.key === 'name');
         const posChange = mappedChanges.find(c => c.key === 'position');
+        const cosmeticChange = mappedChanges.find(c => c.key === 'color' || c.key === 'hoist' || c.key === 'mentionable');
         const isSentinelOrBotRole = targetId && (
           targetId === config.firewallRoleId ||
           targetId === config.unbypassableRoleId ||
@@ -592,7 +593,7 @@ export function attachWiretap(client) {
         if (posChange && (mods.antiRoleReorder !== false || isSentinelOrBotRole)) {
           requiredModKeys.push('antiRoleReorder');
         }
-        if (nChange && (mods.antiRoleUpdate !== false || isSentinelOrBotRole)) {
+        if ((nChange || cosmeticChange) && (mods.antiRoleUpdate !== false || isSentinelOrBotRole)) {
           requiredModKeys.push('antiRoleUpdate');
         }
         if (requiredModKeys.length === 0) { ensureAuditRecorded(); return; }
@@ -693,8 +694,15 @@ export function attachWiretap(client) {
         return;
       }
 
-      // Synchronous 0ms Whitelist Check (skips fetch for bots; fetches humans ONLY if uncached AND guild has role whitelists)
-      const actorForAuth = cachedMember || await resolveActorForWhitelist(guild, executorId, executorObj);
+      // 0ms fast-path before any REST member fetch (skips fetch for bots, BotAdd, owners, condemned, and user-level whitelists)
+      const needsRoleFetch = !cachedMember &&
+        !executorObj.bot &&
+        actionType !== AuditLogEvent.BotAdd &&
+        !isBotOwnerSync(executorId) &&
+        executorId !== guild.ownerId &&
+        !isCondemned(guildId, executorId) &&
+        !isAuthorized(guild, executorObj, modKey || 'antinuke', { ignoreRoles: true, consume: false });
+      const actorForAuth = cachedMember || (needsRoleFetch ? await resolveActorForWhitelist(guild, executorId, executorObj) : executorObj);
       const authDedupeKey = rawEntry.id || `${actionType}:${targetId || executorId}`;
       const isAuthorizedUser = actionType === AuditLogEvent.MemberRoleUpdate
         ? ((!roleNeedDangerousAuth || isAuthorized(guild, actorForAuth, 'antiMemberRoleUpdate', { dedupeKey: authDedupeKey })) &&
@@ -1476,19 +1484,29 @@ export function attachWiretap(client) {
           const guild = client.guilds.cache.get(guildId);
           const maliciousWebhookIds = [];
           const checkNow = Date.now();
-          for (const h of hooks) {
-            if (!h?.id || !h.user?.id || h.user.id === client.user.id) continue;
-            // Only treat freshly created webhooks (< 60s old) as newly spawned attack webhooks
+          const freshHooks = hooks.filter(h => {
+            if (!h?.id || !h.user?.id || h.user.id === client.user.id) return false;
             let createdMs = 0;
-            try {
-              createdMs = Number(BigInt(h.id) >> 22n) + 1420070400000;
-            } catch {}
-            if (createdMs > 0 && checkNow - createdMs > 60_000) continue;
-
-            const mem = guild
-              ? await resolveActorForWhitelist(guild, h.user.id, { id: h.user.id, bot: Boolean(h.user.bot) })
-              : { id: h.user.id };
-            if (guild && !isAuthorized(guild, mem, 'antiwebhooks', { dedupeKey: `wh:${h.id}` })) {
+            try { createdMs = Number(BigInt(h.id) >> 22n) + 1420070400000; } catch {}
+            return !(createdMs > 0 && checkNow - createdMs > 60_000);
+          });
+          // Deduplicate and resolve uncached webhook owners in parallel (zero sequential loop stalls)
+          const uniqueOwners = new Map();
+          for (const h of freshHooks) {
+            if (!uniqueOwners.has(h.user.id)) uniqueOwners.set(h.user.id, Boolean(h.user.bot));
+          }
+          const resolvedOwners = new Map();
+          await Promise.all(Array.from(uniqueOwners.entries()).map(async ([uid, isBot]) => {
+            if (isCondemned(guildId, uid)) {
+              resolvedOwners.set(uid, { id: uid, bot: isBot, _condemned: true });
+              return;
+            }
+            const mem = guild ? await resolveActorForWhitelist(guild, uid, { id: uid, bot: isBot }) : { id: uid, bot: isBot };
+            resolvedOwners.set(uid, mem);
+          }));
+          for (const h of freshHooks) {
+            const mem = resolvedOwners.get(h.user.id) || { id: h.user.id };
+            if (mem._condemned || (guild && !isAuthorized(guild, mem, 'antiwebhooks', { dedupeKey: `wh:${h.id}` }))) {
               maliciousWebhookIds.push(h.id);
               if (!isCondemned(guildId, h.user.id)) {
                 condemn(guildId, h.user.id);

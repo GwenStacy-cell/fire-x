@@ -81,7 +81,7 @@ export const combatTelemetry = {
   recentStrikes: [], // rolling last 15 strikes
   latencies: [],     // rolling last 50 strike latencies
 
-  recordStrike({ guildId, userId, latencyMs, status, statusCode, reason, actionType }) {
+  recordStrike({ guildId, userId, latencyMs, status, statusCode, reason, actionType, via = null, retries = 0 }) {
     this.totalStrikes++;
     const isSuccess = statusCode === 200 || statusCode === 204 || (typeof status === 'string' && status.startsWith('SUCCESS'));
     if (isSuccess) {
@@ -103,6 +103,8 @@ export const combatTelemetry = {
       status,
       statusCode,
       reason,
+      via: via || null,
+      retries: Number(retries) || 0,
       actionType: actionType || 'DIRECT_RAW_BAN',
       timestamp: Date.now()
     };
@@ -307,7 +309,7 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
     const canUseRawTls = dispatcher.request === defaultDispatcherRequest;
     if (canUseRawTls) initRawTlsLane(token);
 
-    const recordSuccessTelemetry = (code, laneLabel) => {
+    const recordSuccessTelemetry = (code, laneLabel, retriesUsed = 0) => {
       const latencyMs = performance.now() - startTime;
       queueMicrotask(() => {
         combatTelemetry.recordStrike({
@@ -316,6 +318,8 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
           latencyMs,
           status: `SUCCESS (${code} No Content${laneLabel ? ` · ${laneLabel}` : ''})`,
           statusCode: code,
+          via: laneLabel || 'Undici',
+          retries: retriesUsed,
           reason,
           actionType: metadata.actionType || (reason.includes('Join') ? 'GUILD_MEMBER_ADD (0ms Join)' : reason.includes('ChannelDelete') ? 'CHANNEL_DELETE (Direct)' : reason.includes('RoleDelete') ? 'GUILD_ROLE_DELETE (Direct)' : 'AUDIT_LOG_STRIKE')
         });
@@ -454,7 +458,7 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
         statusCode = outcome?.statusCode || 0;
         metadata.onResult?.(statusCode, outcome?.via || 'Raw TLS');
         if (outcome?.ok) {
-          recordSuccessTelemetry(statusCode, outcome.via || 'Raw TLS');
+          recordSuccessTelemetry(statusCode, outcome.via || 'Raw TLS', attempt);
           return true;
         }
         if (statusCode === 429 && attempt < 2) {
@@ -473,7 +477,7 @@ export async function rawBan(guildId, userId, token, reason = '[ATHENA] Anti-Nuk
       statusCode = uRes.statusCode;
       metadata.onResult?.(statusCode, 'Undici');
       if (uRes.ok) {
-        recordSuccessTelemetry(statusCode, '');
+        recordSuccessTelemetry(statusCode, 'Undici', attempt);
         return true;
       }
       if (statusCode === 429 && attempt < 2) {
@@ -1552,7 +1556,7 @@ export async function annihilateRogueChannels(guild, attackerId = null) {
   if (!guild || !guild.id || !guild.channels?.cache) return;
   const token = guild.client.token;
   const snap = ensureSnapshotHydrated(guild.id);
-  const baselineChannelIds = snap ? new Set(snap.channels.keys()) : new Set();
+  const baselineChannels = snap?.channels || null;
 
   try {
     const liveChannels = guild.channels.cache;
@@ -1562,7 +1566,7 @@ export async function annihilateRogueChannels(guild, attackerId = null) {
     for (const ch of liveChannels.values()) {
       if (!ch || !ch.id) continue;
       if (isProtectedSystemChannel(guild, ch.id)) continue;
-      if (baselineChannelIds.has(ch.id)) continue;
+      if (baselineChannels?.has(ch.id)) continue;
 
       // Created in the last 60 seconds and not in our pre-attack baseline snapshot
       const createdAt = ch.createdTimestamp || (/^\d+$/.test(String(ch.id)) ? (Number(BigInt(ch.id) >> 22n) + 1420070400000) : 0);
@@ -3521,7 +3525,15 @@ export async function directStrike(guild, auditType, eventType, targetId, rollba
   }
 
   let authExecutor = executor;
-  if (!guild.members?.cache?.get?.(executor.id) && hasRoleWhitelist(guild.id) && typeof guild.members?.fetch === 'function') {
+  const dsSkipFetch = Boolean(
+    executor.bot ||
+    auditType === AuditLogEvent.BotAdd ||
+    isBotOwnerSync(executor.id) ||
+    executor.id === guild.ownerId ||
+    isCondemned(guild.id, executor.id) ||
+    isAuthorized(guild, executor, eventType, { ignoreRoles: true, consume: false })
+  );
+  if (!dsSkipFetch && !guild.members?.cache?.get?.(executor.id) && hasRoleWhitelist(guild.id) && typeof guild.members?.fetch === 'function') {
     authExecutor = await guild.members.fetch(executor.id).catch(() => executor);
   }
 
@@ -3592,7 +3604,7 @@ export async function directStrike(guild, auditType, eventType, targetId, rollba
 
   // Track for unban guard
   recentBans.set(`${guild.id}:${executor.id}`, Date.now());
-  setTimeout(() => recentBans.delete(`${guild.id}:${executor.id}`), 30_000);
+  setTimeout(() => recentBans.delete(`${guild.id}:${executor.id}`), 30_000).unref?.();
 
   // ⚡ STEP 1: ELIMINATE THE VIOLATOR FIRST! (Single-Shot Direct Raw Ban)
   // Zero parallel repairs or logs leave the process until this settles!
@@ -3709,10 +3721,18 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
   }
   if (Date.now() - (createdAt.getTime ? createdAt.getTime() : Number(createdAt)) > 25_000) return;
 
-  const cachedMember = guild.members.cache.get(executorId) || (hasRoleWhitelist(guild.id) && typeof guild.members?.fetch === 'function'
+  const cachedUser = guild.client.users.cache.get(executorId);
+  const skipPreFetch = Boolean(
+    cachedUser?.bot ||
+    action === AuditLogEvent.BotAdd ||
+    isBotOwnerSync(executorId) ||
+    executorId === guild.ownerId ||
+    isCondemned(guild.id, executorId) ||
+    db.isExtraOwner(guild.id, executorId)
+  );
+  const cachedMember = guild.members.cache.get(executorId) || (!skipPreFetch && hasRoleWhitelist(guild.id) && typeof guild.members?.fetch === 'function'
     ? await guild.members.fetch(executorId).catch(() => null)
     : null);
-  const cachedUser = guild.client.users.cache.get(executorId);
   const executor = entry.executor || {
     id: executorId,
     tag: cachedUser?.tag || cachedMember?.user?.tag || `User (${executorId})`,
@@ -3872,6 +3892,7 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
       const pChange = entry.changes?.find(c => c.key === 'permissions');
       const nChange = entry.changes?.find(c => c.key === 'name');
       const posChange = entry.changes?.find(c => c.key === 'position');
+      const cosmeticChange = entry.changes?.find(c => c.key === 'color' || c.key === 'hoist' || c.key === 'mentionable');
       const isSentinelOrBot = targetId && (
         targetId === config.firewallRoleId ||
         targetId === config.unbypassableRoleId ||
@@ -3904,8 +3925,8 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
       if (posChange && (mods.antiRoleReorder !== false || isSentinelOrBot)) {
         roleChecks.push({ mod: 'antiRoleReorder', label: 'Role Reorder / Hierarchy Tampering' });
       }
-      if (nChange && (mods.antiRoleUpdate !== false || isSentinelOrBot)) {
-        roleChecks.push({ mod: 'antiRoleUpdate', label: 'Role Name Modification' });
+      if ((nChange || cosmeticChange) && (mods.antiRoleUpdate !== false || isSentinelOrBot)) {
+        roleChecks.push({ mod: 'antiRoleUpdate', label: nChange ? 'Role Name Modification' : 'Role Property Modification' });
       }
       if (roleChecks.length > 0) {
         const failed = roleChecks.filter(rc => !isAuthorized(guild, cachedMember || executor, rc.mod, authOpts));
@@ -3918,9 +3939,7 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
 
     case AuditLogEvent.MemberRoleUpdate: {
       if (mods.antiMemberRoleUpdate === false && mods.antiLinkedRole === false) return;
-      const roleActor = cachedMember || (hasRoleWhitelist(guild.id) && typeof guild.members?.fetch === 'function'
-        ? await guild.members.fetch(executor.id).catch(() => executor)
-        : executor);
+      const roleActor = cachedMember || executor;
       const isRootRoleActor = Boolean(executor && (
         executor.id === guild.client.user.id ||
         executor.id === guild.ownerId ||
@@ -4204,7 +4223,7 @@ export async function handleAuditLogEntry(guild, entry, options = {}) {
   }
 
   recentBans.set(`${guild.id}:${executor.id}`, Date.now());
-  setTimeout(() => recentBans.delete(`${guild.id}:${executor.id}`), 30_000);
+  setTimeout(() => recentBans.delete(`${guild.id}:${executor.id}`), 30_000).unref?.();
 
   // ⚡ Check Coordinated Multi-Account Burst (2-Second Window)
   checkGlobalBurst(guild, action, executor.id);

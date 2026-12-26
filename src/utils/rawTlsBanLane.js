@@ -21,6 +21,7 @@ const REQ_TAIL = Buffer.concat([Buffer.from('\r\nConnection: keep-alive\r\n\r\n'
 const PING_FRAME = Buffer.from('GET /api/v10/gateway HTTP/1.1\r\nHost: discord.com\r\nConnection: keep-alive\r\n\r\n', 'ascii');
 const CRLF_CRLF = Buffer.from('\r\n\r\n', 'ascii');
 const CHUNK_END = Buffer.from('0\r\n\r\n', 'ascii');
+const CHUNK_END_CRLF = Buffer.from('\r\n0\r\n\r\n', 'ascii');
 const REASON_MAX_AGE_CACHE_MS = 60_000;
 
 // Shared per-route & global Discord REST rate-limit bucket tracker
@@ -246,10 +247,16 @@ function handleSocketData(sock, chunk) {
       bodyEndIdx = bodyStart + st.contentLength;
     }
   } else if (st.isChunked) {
-    const cEnd = st.buf.indexOf(CHUNK_END, bodyStart);
-    if (cEnd !== -1) {
+    // Only match terminal zero-length chunk boundary at start of body or immediately after \r\n
+    if (st.buf.subarray(bodyStart, bodyStart + CHUNK_END.length).equals(CHUNK_END)) {
       bodyComplete = true;
-      bodyEndIdx = cEnd + CHUNK_END.length;
+      bodyEndIdx = bodyStart + CHUNK_END.length;
+    } else {
+      const cEnd = st.buf.indexOf(CHUNK_END_CRLF, bodyStart);
+      if (cEnd !== -1) {
+        bodyComplete = true;
+        bodyEndIdx = cEnd + CHUNK_END_CRLF.length;
+      }
     }
   }
 

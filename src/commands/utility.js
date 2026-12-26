@@ -386,8 +386,10 @@ export async function buildPingPayload(client, guild, user, member = null) {
 
   const stats = combatTelemetry.getStats();
   const strikeSummaryShort = stats.totalStrikes > 0 ? `${stats.avgLatency}ms AVG` : 'STANDBY';
+  const lastStrikeVia = stats.lastStrike?.via ? ` · last: ${stats.lastStrike.via}` : '';
+  const lastStrikeRetry = stats.lastStrike?.retries > 0 ? `, ${stats.lastStrike.retries}r` : '';
   const strikeText = stats.totalStrikes > 0
-    ? `${stats.avgLatency}ms avg (${stats.minLatency}-${stats.maxLatency}ms · ${stats.successfulStrikes}/${stats.totalStrikes} strikes)`
+    ? `${stats.avgLatency}ms avg (${stats.minLatency}-${stats.maxLatency}ms · ${stats.successfulStrikes}/${stats.totalStrikes} strikes${lastStrikeVia}${lastStrikeRetry})`
     : `Standby (0 strikes · Armed)`;
 
   const guildCount = client.guilds?.cache?.size || 0;

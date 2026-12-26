@@ -15,6 +15,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
  */
 export const CHANGELOG_ENTRIES = [
   {
+    date: '26 December 2026',
+    version: 'v4.1.71',
+    author: 'Dev Prince',
+    headline: 'Zero-Fetch Anti-Nuke Fast Path, Parallel Enuke Delete/Create & Least-Loaded HTTP/2',
+    summary: 'Eliminated pre-ban REST member-fetch stalls before rawBan(), parallelized WEBHOOKS_UPDATE owner checks, closed cosmetic RoleUpdate defacement gaps, fixed chunked HTTP/1.1 framing, added winning-lane/retry telemetry to !ping, and upgraded !enuke with 16 least-connections HTTP/2 sessions plus overlapped channel delete+create when safely below Discord\'s 500-channel cap.',
+    whatsNew: [],
+    improvements: [
+      '**Anti-Nuke <1s Hot-Path Speed (`src/utils/antinuke.js`, `src/utils/fastWiretap.js`, `src/utils/rawTlsBanLane.js`)**: Skipped REST `guild.members.fetch()` before `rawBan()` for bots, `BotAdd`, owners, condemned users, and user-level whitelists; removed duplicate `MemberRoleUpdate` fetch; deduplicated & parallelized `WEBHOOKS_UPDATE` owner resolution; removed `Set` copy inside `annihilateRogueChannels()`; `.unref()`\'d `recentBans` timers; and exposed winning lane + retry count inside `!ping` (`src/commands/utility.js`).',
+      '**Faster `!enuke` Pipeline (`src/commands/enuke.js`)**: Raised `H2_POOL_SIZE` to `16` with least-connections `_inFlight` balancing in `getReadyH2Session()`, overlapped deleting pre-existing channels concurrently with creating new channels & spamming messages when `existing + new <= 480`, and raised `WIPE_ALL_CONCURRENCY` to `6`.'
+    ],
+    fixes: [
+      '**Cosmetic `RoleUpdate` Trigger & Chunked Framing (`src/utils/antinuke.js`, `src/utils/fastWiretap.js`, `src/utils/rawTlsBanLane.js`)**: Added `color`, `hoist`, and `mentionable` checks under `antiRoleUpdate`, and tightened HTTP/1.1 chunked response completion checks to exact `0\\r\\n\\r\\n` / `\\r\\n0\\r\\n\\r\\n` boundaries.'
+    ]
+  },
+  {
     date: '25 December 2026',
     version: 'v4.1.70',
     author: 'Dev Prince',
