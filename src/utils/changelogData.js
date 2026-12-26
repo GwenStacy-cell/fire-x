@@ -16,6 +16,25 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '26 December 2026',
+    version: 'v4.1.81',
+    author: 'Dev Prince',
+    headline: '12-Module AutoMod Hardening, Speed Overhaul, Real NSFW Shield & Edit-Bypass Closure',
+    summary: 'Implemented the missing NSFW Links filter, closed multi-URL phishing and edit-to-bypass AutoMod holes, inverted filter pre-flight ordering to eliminate ~90% of redundant whitelist/auth lookups on normal chat, fixed failed quarantine warning clears, hoisted hot-path regexes, added Mass Mention role/@everyone detection, and synced 12/12 AutoMod armor across dashboard panels.',
+    whatsNew: [
+      '**Live NSFW Links Shield (`src/utils/phishingShield.js`, `src/events/messageCreate.js`, `src/commands/security.js`)**: Implemented `scanForNsfwLink()` with fast `.includes(".")` pre-flight, Discord NSFW-channel awareness, bypass support, and dedicated `NSFW Links` + `Phishing Shield` toggle buttons inside `!automod` Advanced Settings.'
+    ],
+    improvements: [
+      '**Hot-Path Speed Overhaul (`src/events/messageCreate.js`, `src/utils/ai.js`, `src/utils/phishingShield.js`, `src/utils/antiScam.js`)**: Moved cheap content/mention/attachment/embed pre-flights BEFORE `checkBypass()` and `await isAuthorized()` with per-message bypass memoization (cutting up to ~27 redundant whitelist checks per message); hoisted all regexes in `scanToxicityAndSentiment()`, `phishingShield.js`, `antiScam.js`, and AutoMod filters; replaced Tesseract busy-wait polling with a shared `workerInitPromise`; added `.unref()` + SSRF guards on image OCR fetches.',
+      '**Shared Edit-Bypass Defense (`src/events/messageCreate.js`, `src/events/messageUpdate.js`)**: Extracted `runAutoModPipeline()` and wired it into `messageUpdate` so editing a clean message into an invite, URL, NSFW link, phishing payload, blacklisted phrase, toxicity threat, full-caps spam, or rich selfbot embed is caught immediately without affecting Anti-Flood counts.'
+    ],
+    fixes: [
+      '**Phishing Multi-URL Bypass & Mass Mentions (`src/utils/phishingShield.js`, `src/utils/automodWarning.js`)**: Fixed `scanForPhishing()` only inspecting the first URL when paired with fake-gift phrasing (now scans every URL via `matchAll` and validates exact official Discord hostnames); extended `evaluateMassMentionViolation()` to detect `@everyone`/`@here` and `<@&roleId>` spam.',
+      '**Accurate Escalating Punishments (`src/utils/automodWarning.js`)**: Stopped clearing warnings or reporting quarantine success when `executeQuarantine()` fails — now applies a safe 10-minute fallback timeout when moderatable, otherwise retains the warning count honestly; added a final-warning notice at `maxWarnings - 1`.',
+      '**Anti-Flood Consistency & Panel Sync (`src/events/messageCreate.js`, `src/commands/security.js`, `src/events/interactionCreate.js`)**: Added `isAntiFloodEnabled()` so disabling either flag turns flood filtering off cleanly, ensured Anti-Flood deletes the triggering message even if missing from the fetched batch, validated word-filter cache fingerprints against in-place mutations, re-read fresh `db.getGuildConfig()` inside `am_*`/`bp_*` handlers, included `AI Toxicity`/`Anti Phishing`/`NSFW Links` in bypasses, updated armor meters to `12/12`, and replaced raw `<@id>`/`<#id>` scam alert mentions with `formatUserLink`/`formatChannelLink`.'
+    ]
+  },
+  {
+    date: '26 December 2026',
     version: 'v4.1.80',
     author: 'Dev Prince',
     headline: 'Spam, Ticket, RoleManager, JTC, Emoji GIF Parser, SSRF & Alias Collision Sweep',

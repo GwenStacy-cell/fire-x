@@ -16,25 +16,49 @@ async function getCanvas() {
 
 // On-demand lazy worker to eliminate startup memory overhead (~150MB saved)
 let workerInstance = null;
-let isInitializingWorker = false;
+let workerInitPromise = null;
 
 async function getWorker() {
   if (workerInstance) return workerInstance;
-  if (isInitializingWorker) {
-    while (isInitializingWorker) await new Promise(r => setTimeout(r, 50));
-    return workerInstance;
+  if (workerInitPromise) return workerInitPromise;
+  workerInitPromise = (async () => {
+    try {
+      const { createWorker } = await import('tesseract.js');
+      workerInstance = await createWorker('eng');
+      return workerInstance;
+    } catch (error) {
+      console.error('Failed to initialize Tesseract worker on demand:', error);
+      workerInstance = null;
+      return null;
+    } finally {
+      workerInitPromise = null;
+    }
+  })();
+  return workerInitPromise;
+}
+
+const MR_BEAST_RE = /mr\.?\s*beast/;
+const PROMO_RE = /promo/;
+const ZERO_WIDTH_RE = /[\u200B-\u200D\uFEFF\u2060]/g;
+
+function isSafeImageUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
+  let parsed;
+  try { parsed = new URL(rawUrl); } catch { return false; }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return false;
+  if (host === '::1' || host === '0.0.0.0' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:')) return false;
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (a === 10 || a === 127 || a === 0) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
   }
-  isInitializingWorker = true;
-  try {
-    const { createWorker } = await import('tesseract.js');
-    workerInstance = await createWorker('eng');
-  } catch (error) {
-    console.error('Failed to initialize Tesseract worker on demand:', error);
-    workerInstance = null;
-  } finally {
-    isInitializingWorker = false;
-  }
-  return workerInstance;
+  return true;
 }
 
 export const flaggedMessages = new Set();
@@ -51,10 +75,10 @@ function calculateThreatScore(lowerText) {
   if (lowerText.includes('kasowin') || lowerText.includes('helawin') || lowerText.includes('vyro')) return 10;
   
   let threatScore = 0;
-  if (lowerText.includes('mrbeast') || lowerText.includes('mr beast') || lowerText.match(/mr\.?\s*beast/)) threatScore += 1;
+  if (lowerText.includes('mrbeast') || lowerText.includes('mr beast') || MR_BEAST_RE.test(lowerText)) threatScore += 1;
   if (lowerText.includes('crypto') || lowerText.includes('usdt') || lowerText.includes('tether')) threatScore += 1;
   if (lowerText.includes('withdrawal') || lowerText.includes('deposit')) threatScore += 1;
-  if (lowerText.includes('promo code') || lowerText.includes('bonus') || lowerText.match(/promo/)) threatScore += 1;
+  if (lowerText.includes('promo code') || lowerText.includes('bonus') || PROMO_RE.test(lowerText)) threatScore += 1;
   if (lowerText.includes('5600') || lowerText.includes('5,600')) threatScore += 1;
   
   return threatScore;
@@ -66,8 +90,8 @@ function calculateThreatScore(lowerText) {
  * @returns {boolean} - Returns true if scam text is detected.
  */
 export function scanTextForScam(text) {
-  if (!text) return false;
-  const lowerText = text.toLowerCase().replace(/\s+/g, ' ');
+  if (!text || typeof text !== 'string') return false;
+  const lowerText = text.replace(ZERO_WIDTH_RE, '').toLowerCase().replace(/\s+/g, ' ');
   return calculateThreatScore(lowerText) >= 2;
 }
 
@@ -79,7 +103,7 @@ const ocrUrlVerdictCache = new Map(); // normalizedUrl -> { isScam, exp }
  * @returns {Promise<boolean>} - Returns true if scam text is detected.
  */
 export async function scanImageForScam(url) {
-  if (!url || typeof url !== 'string') return false;
+  if (!isSafeImageUrl(url)) return false;
   const now = Date.now();
   const cached = ocrUrlVerdictCache.get(url);
   if (cached && now < cached.exp) return cached.isScam;
@@ -89,6 +113,7 @@ export async function scanImageForScam(url) {
   
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3500);
+  timer.unref?.();
   try {
     const res = await fetch(url, {
       headers: { 'User-Agent': 'DiscordBot (https://discord.com, 1.0.0)' },

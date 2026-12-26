@@ -13,8 +13,9 @@ export function pruneAutomodWarnCooldowns(now = Date.now()) {
 }
 
 /**
- * Counts explicit user mentions (`<@id>` / `<@!id>`) in message text so normal Discord
- * reply pings do not trigger false Mass Mention violations.
+ * Counts explicit user mentions (`<@id>` / `<@!id>`), role mentions (`<@&id>`), and
+ * `@everyone` / `@here` mass pings in message text so normal Discord reply pings
+ * do not trigger false Mass Mention violations.
  */
 export function evaluateMassMentionViolation({
   message,
@@ -26,25 +27,48 @@ export function evaluateMassMentionViolation({
   windowMs = 15_000
 }) {
   const mentions = message?.mentions?.users;
-  if (!mentions || mentions.size === 0) return { triggered: false };
-
-  const content = String(message.content || '');
-  const authorId = message.author?.id;
-  const guildId = message.guild?.id;
+  const roleMentions = message?.mentions?.roles;
+  const content = String(message?.content || '');
+  const authorId = message?.author?.id;
+  const guildId = message?.guild?.id;
   if (!authorId || !guildId) return { triggered: false };
+
+  // Catch literal @everyone / @here mass-ping attempts immediately
+  if (message.mentions?.everyone || /(?:^|\s)@(?:everyone|here)(?:\s|$)/.test(content)) {
+    return {
+      triggered: true,
+      mode: 'everyone',
+      count: 1,
+      targets: []
+    };
+  }
 
   const explicitTargets = [];
   let totalExplicitOccurrences = 0;
-  for (const [targetId, user] of mentions) {
-    if (!targetId || targetId === authorId || user?.bot) continue;
-    const mentionMatches = content.match(new RegExp(`<@!?${targetId}>`, 'g'));
-    if (mentionMatches && mentionMatches.length > 0) {
-      explicitTargets.push({ targetId, user, occurrences: mentionMatches.length });
-      totalExplicitOccurrences += mentionMatches.length;
+
+  if (mentions && mentions.size > 0) {
+    for (const [targetId, user] of mentions) {
+      if (!targetId || targetId === authorId || user?.bot) continue;
+      const mentionMatches = content.match(new RegExp(`<@!?${targetId}>`, 'g'));
+      if (mentionMatches && mentionMatches.length > 0) {
+        explicitTargets.push({ targetId, user, occurrences: mentionMatches.length });
+        totalExplicitOccurrences += mentionMatches.length;
+      }
     }
   }
 
-  if (explicitTargets.length === 0) return { triggered: false };
+  if (roleMentions && roleMentions.size > 0) {
+    for (const [roleId] of roleMentions) {
+      const roleMatches = content.match(new RegExp(`<@&${roleId}>`, 'g'));
+      if (roleMatches && roleMatches.length > 0) {
+        totalExplicitOccurrences += roleMatches.length;
+      }
+    }
+  }
+
+  if (explicitTargets.length === 0 && totalExplicitOccurrences === 0) {
+    return { triggered: false };
+  }
 
   if (explicitTargets.length >= singleMessageLimit || totalExplicitOccurrences >= singleMessageLimit) {
     return {
@@ -88,7 +112,7 @@ export function evaluateMassMentionViolation({
   if (now - anyEntry.timestamp > windowMs) {
     anyEntry = { count: 0, timestamp: now };
   }
-  anyEntry.count += explicitTargets.length;
+  anyEntry.count += Math.max(explicitTargets.length, totalExplicitOccurrences);
   anyEntry.timestamp = now;
   mentionCache.set(anyKey, anyEntry);
 
@@ -106,7 +130,7 @@ export function evaluateMassMentionViolation({
 }
 
 /**
- * Issues an AutoMod warning and triggers quarantine punishment ONLY after reaching `maxWarnings`.
+ * Issues an AutoMod warning and triggers escalating punishment once reaching `maxWarnings`.
  * Debounces rapid concurrent pastes (2.5s) so one burst does not stack multiple strikes instantly.
  */
 export async function applyAutoModWarning({
@@ -164,15 +188,35 @@ export async function applyAutoModWarning({
 
   if (warns.length >= maxWarnings) {
     const qRes = (message.member && typeof executeQuarantine === 'function')
-      ? await executeQuarantine(guild, message.member, guild.members.me, `Automated: ${headingStr} limit reached`)
-      : { message: '' };
-    db.clearWarnings(guildId, userId);
+      ? await executeQuarantine(guild, message.member, guild.members.me, `Automated: ${headingStr} limit reached`).catch((err) => ({ success: false, message: err?.message || '' }))
+      : { success: false, message: 'Member unavailable for quarantine.' };
+
+    let punished = qRes?.success === true;
+    let outcomeText = 'has been automatically quarantined.';
+
+    if (punished) {
+      db.clearWarnings(guildId, userId);
+      outcomeText = `has been automatically quarantined. ${qRes?.message || ''}`.trim();
+    } else if (message.member?.moderatable && typeof message.member.timeout === 'function') {
+      // Fallback escalating 10-minute timeout when quarantine role/hierarchy is blocked
+      const timedOut = await message.member.timeout(10 * 60 * 1000, `Automated fallback: ${headingStr} limit reached`).then(() => true).catch(() => false);
+      if (timedOut) {
+        db.clearWarnings(guildId, userId);
+        punished = true;
+        outcomeText = 'could not be quarantined — applied **10-minute fallback timeout**.';
+      } else {
+        outcomeText = `reached max warnings (\`${warns.length}/${maxWarnings}\`), but punishment failed: ${qRes?.message || 'check role hierarchy.'}`;
+      }
+    } else {
+      outcomeText = `reached max warnings (\`${warns.length}/${maxWarnings}\`), but punishment failed: ${qRes?.message || 'check role hierarchy.'}`;
+    }
 
     const c = new ContainerBuilder();
-    const textContent = `-# > Reason: . ${userLink} , **Maximum Warnings Exceeded**\n-# > \u2800\u2800\u2800\u2800\u2570\u203A has been automatically quarantined. ${qRes?.message || ''}`;
+    const title = punished ? `Security Quarantine | ${WARN_EMOJI}` : `Max Warnings Reached | ${WARN_EMOJI}`;
+    const textContent = `-# > Reason: . ${userLink} , **Maximum Warnings Exceeded**\n-# > \u2800\u2800\u2800\u2800\u2570\u203A ${outcomeText}`;
     const section = new SectionBuilder()
       .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(`**Security Quarantine | ${WARN_EMOJI}**`),
+        new TextDisplayBuilder().setContent(`**${title}**`),
         new TextDisplayBuilder().setContent(textContent)
       )
       .setThumbnailAccessory(new ThumbnailBuilder().setURL(avatarUrl));
@@ -182,14 +226,17 @@ export async function applyAutoModWarning({
     return {
       warned: true,
       debounced: false,
-      punished: true,
+      punished,
       count: warns.length,
       maxWarnings
     };
   }
 
+  const finalWarningNote = warns.length === maxWarnings - 1
+    ? ' *(Final warning before quarantine!)*'
+    : '';
   const c = new ContainerBuilder();
-  const textContent = `-# > Reason: . ${userLink} , **${actionStr}**\n-# > \u2800\u2800\u2800\u2800\u2570\u203A has been warned " Your Limit is ${warns.length}/${maxWarnings} " Exceeding the limits will leads to punishments ,`;
+  const textContent = `-# > Reason: . ${userLink} , **${actionStr}**\n-# > \u2800\u2800\u2800\u2800\u2570\u203A has been warned " Your Limit is ${warns.length}/${maxWarnings} " Exceeding the limits will leads to punishments ,${finalWarningNote}`;
   const section = new SectionBuilder()
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(`**${headingStr} | ${WARN_EMOJI}**`),

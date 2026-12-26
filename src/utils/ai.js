@@ -1516,6 +1516,16 @@ export function clearAllAiChannelMemory() {
   return count;
 }
 
+const TOX_ZERO_WIDTH_RE = /[\u200B-\u200D\uFEFF\u2060]/g;
+const TOX_IPV4_RE = /\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\b/;
+const TOX_DOX_KEYWORDS_RE = /\b(dox|doxx|doxxed|doxxing|swat|swatted|swatting|leak|leaked|leaking|ip address|grabify|iplogger|lives at|house address|home address|their address|his address|her address|phone number)\b/i;
+const TOX_IP_ASSIGN_RE = /ip\s*[:=]/i;
+const TOX_SSN_RE = /\b\d{3}-\d{2}-\d{4}\b/;
+const TOX_PHONE_RE = /\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/;
+const TOX_PHYS_ADDR_RE = /(lives at|resides at|address is|house is)\s+([0-9]+\s+[a-z0-9\s,]+)/i;
+const TOX_DEATH_THREATS_RE = /\b(kill your\s*self|kys|hang your\s*self|slit your\s*(throat|wrist)|hope you die|go die|murder you|die in a fire|drink bleach)\b/i;
+const TOX_SEVERE_SLURS_RE = /\b(nigger|nigga|faggot|retard|retarded)\b/i;
+
 /**
  * Scans a message for severe toxicity, aggressive arguments/harassment,
  * and malicious doxxing attempts (IP addresses, physical addresses, SSNs, phone numbers).
@@ -1525,24 +1535,12 @@ export function scanToxicityAndSentiment(text) {
     return { isThreat: false };
   }
 
-  const clean = text.toLowerCase().trim();
+  const normalized = text.replace(TOX_ZERO_WIDTH_RE, '');
+  const clean = normalized.toLowerCase().trim();
+  if (!clean) return { isThreat: false };
 
-  // 1. Doxxing Detection Patterns
-  const ipv4Regex = /\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\b/;
-  const doxKeywordsRegex = /\b(dox|doxx|doxxed|doxxing|swat|swatted|swatting|leak|leaked|leaking|ip address|grabify|iplogger|lives at|house address|home address|their address|his address|her address|phone number)\b/i;
-  
-  const hasIp = ipv4Regex.test(text);
-  const hasDoxKeywords = doxKeywordsRegex.test(text);
-
-  // SSN pattern: 000-00-0000
-  const ssnRegex = /\b\d{3}-\d{2}-\d{4}\b/;
-  const hasSsn = ssnRegex.test(text);
-
-  // Phone number with dox context
-  const phoneRegex = /\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/;
-  const hasPhoneWithDox = hasDoxKeywords && phoneRegex.test(text);
-
-  if (hasSsn) {
+  // 1. Doxxing Detection Patterns (module-scoped pre-compiled regexes)
+  if (TOX_SSN_RE.test(normalized)) {
     return {
       isThreat: true,
       category: 'Doxxing Attempt (Social Security Number)',
@@ -1552,18 +1550,19 @@ export function scanToxicityAndSentiment(text) {
     };
   }
 
-  if (hasIp && (hasDoxKeywords || /ip\s*[:=]/i.test(text))) {
-    const ipMatch = text.match(ipv4Regex)?.[0] || 'IP Address';
+  const hasDoxKeywords = TOX_DOX_KEYWORDS_RE.test(clean);
+  const ipMatch = TOX_IPV4_RE.exec(normalized);
+  if (ipMatch && (hasDoxKeywords || TOX_IP_ASSIGN_RE.test(clean))) {
     return {
       isThreat: true,
       category: 'Doxxing Attempt (IP Address Broadcast)',
-      reason: `Malicious exposure or targeted leaking of IP address (${ipMatch}).`,
+      reason: `Malicious exposure or targeted leaking of IP address (${ipMatch[0]}).`,
       severity: 'HIGH',
-      detectedPattern: ipMatch
+      detectedPattern: ipMatch[0]
     };
   }
 
-  if (hasPhoneWithDox) {
+  if (hasDoxKeywords && TOX_PHONE_RE.test(normalized)) {
     return {
       isThreat: true,
       category: 'Doxxing Attempt (Phone Number Exposure)',
@@ -1573,7 +1572,7 @@ export function scanToxicityAndSentiment(text) {
     };
   }
 
-  if (hasDoxKeywords && /(lives at|resides at|address is|house is)\s+([0-9]+\s+[a-z0-9\s,]+)/i.test(text)) {
+  if (hasDoxKeywords && TOX_PHYS_ADDR_RE.test(clean)) {
     return {
       isThreat: true,
       category: 'Doxxing Attempt (Physical Address Exposure)',
@@ -1584,8 +1583,7 @@ export function scanToxicityAndSentiment(text) {
   }
 
   // 2. Severe Toxicity & Extreme Harassment
-  const deathThreatsRegex = /\b(kill your\s*self|kys|hang your\s*self|slit your\s*(throat|wrist)|hope you die|go die|murder you|die in a fire|drink bleach)\b/i;
-  if (deathThreatsRegex.test(clean)) {
+  if (TOX_DEATH_THREATS_RE.test(clean)) {
     return {
       isThreat: true,
       category: 'Severe Toxicity & Violent Threats',
@@ -1596,8 +1594,7 @@ export function scanToxicityAndSentiment(text) {
   }
 
   // Targeted malicious hate slurs / severe harassment
-  const severeSlursRegex = /\b(nigger|nigga|faggot|retard|retarded)\b/i;
-  if (severeSlursRegex.test(clean)) {
+  if (TOX_SEVERE_SLURS_RE.test(clean)) {
     return {
       isThreat: true,
       category: 'Severe Toxicity & Harassment',

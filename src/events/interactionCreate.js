@@ -4965,21 +4965,22 @@ export async function handleSecurityInteractions(interaction, guild) {
       if (customId !== 'am_select_honeypot_channel') {
         await interaction.deferUpdate().catch(() => null);
       }
+      const liveCfg = db.getGuildConfig(guild.id) || {};
       let updated = false;
       let targetRoleForBypass = null;
 
       if (customId === 'am_tgl_massmention') {
-        db.updateGuildConfig(guild.id, { antiSpamMentionEnabled: !config.antiSpamMentionEnabled });
+        db.updateGuildConfig(guild.id, { antiSpamMentionEnabled: !liveCfg.antiSpamMentionEnabled });
         updated = true;
       }
       else if (customId === 'am_tgl_flood') {
-        const nextFlood = !(config.antiFloodEnabled === true || config.antiSpamEnabled === true || (config.antiFloodEnabled !== false && config.antiSpamEnabled !== false));
+        const nextFlood = !(liveCfg.antiFloodEnabled !== false && liveCfg.antiSpamEnabled !== false);
         db.updateGuildConfig(guild.id, { antiFloodEnabled: nextFlood, antiSpamEnabled: nextFlood });
         updated = true;
       }
       else if (customId === 'am_tgl_link') {
-        const allowAll = config.allowAllLinks === true;
-        const currentAntiLink = !allowAll && config.antiLinkEnabled !== false;
+        const allowAll = liveCfg.allowAllLinks === true;
+        const currentAntiLink = !allowAll && liveCfg.antiLinkEnabled !== false;
         const newAntiLink = !currentAntiLink;
         db.updateGuildConfig(guild.id, {
           antiLinkEnabled: newAntiLink,
@@ -4988,8 +4989,8 @@ export async function handleSecurityInteractions(interaction, guild) {
         updated = true;
       }
       else if (customId === 'am_tgl_invite') {
-        const allowInvites = config.allowInvitesGlobally === true;
-        const currentAntiInvite = !allowInvites && config.antiInviteEnabled !== false;
+        const allowInvites = liveCfg.allowInvitesGlobally === true;
+        const currentAntiInvite = !allowInvites && liveCfg.antiInviteEnabled !== false;
         const newAntiInvite = !currentAntiInvite;
         db.updateGuildConfig(guild.id, {
           antiInviteEnabled: newAntiInvite,
@@ -4998,31 +4999,41 @@ export async function handleSecurityInteractions(interaction, guild) {
         updated = true;
       }
       else if (customId === 'am_tgl_word') {
-        db.updateGuildConfig(guild.id, { wordFilterEnabled: !(config.wordFilterEnabled !== false) });
+        db.updateGuildConfig(guild.id, { wordFilterEnabled: !(liveCfg.wordFilterEnabled !== false) });
         updated = true;
       }
       else if (customId === 'am_tgl_fonts') {
-        db.updateGuildConfig(guild.id, { bigFontsEnabled: !(config.bigFontsEnabled !== false) });
+        db.updateGuildConfig(guild.id, { bigFontsEnabled: !(liveCfg.bigFontsEnabled !== false) });
         updated = true;
       }
       else if (customId === 'am_tgl_hiddenurl') {
-        db.updateGuildConfig(guild.id, { hiddenUrlEnabled: !(config.hiddenUrlEnabled !== false) });
+        db.updateGuildConfig(guild.id, { hiddenUrlEnabled: !(liveCfg.hiddenUrlEnabled !== false) });
         updated = true;
       }
       else if (customId === 'am_tgl_filecheck') {
-        db.updateGuildConfig(guild.id, { fileCheckEnabled: !(config.fileCheckEnabled !== false) });
+        db.updateGuildConfig(guild.id, { fileCheckEnabled: !(liveCfg.fileCheckEnabled !== false) });
         updated = true;
       }
       else if (customId === 'am_tgl_aitoxicity') {
-        const current = config.aiToxicityEnabled === true;
-        db.updateGuildConfig(guild.id, { aiToxicityEnabled: !current });
+        db.updateGuildConfig(guild.id, { aiToxicityEnabled: !(liveCfg.aiToxicityEnabled === true) });
+        const { getAdvancedConfigPanel } = await import('../commands/security.js');
+        const newPanel = await getAdvancedConfigPanel(guild);
+        return cv2.respond(interaction, newPanel, 7).catch(() => null);
+      }
+      else if (customId === 'am_tgl_phishing') {
+        db.updateGuildConfig(guild.id, { antiPhishingEnabled: !(liveCfg.antiPhishingEnabled !== false) });
+        const { getAdvancedConfigPanel } = await import('../commands/security.js');
+        const newPanel = await getAdvancedConfigPanel(guild);
+        return cv2.respond(interaction, newPanel, 7).catch(() => null);
+      }
+      else if (customId === 'am_tgl_nsfw') {
+        db.updateGuildConfig(guild.id, { nsfwLinksEnabled: !(liveCfg.nsfwLinksEnabled !== false) });
         const { getAdvancedConfigPanel } = await import('../commands/security.js');
         const newPanel = await getAdvancedConfigPanel(guild);
         return cv2.respond(interaction, newPanel, 7).catch(() => null);
       }
       else if (customId === 'am_tgl_global_links') {
-        const currentAllowAll = config.allowAllLinks === true;
-        const newAllowAll = !currentAllowAll;
+        const newAllowAll = !(liveCfg.allowAllLinks === true);
         db.updateGuildConfig(guild.id, {
           allowAllLinks: newAllowAll,
           antiLinkEnabled: !newAllowAll
@@ -5032,15 +5043,13 @@ export async function handleSecurityInteractions(interaction, guild) {
         return cv2.respond(interaction, newPanel, 7).catch(() => null);
       }
       else if (customId === 'am_tgl_selfbot') {
-        const current = config.selfbotDetectionEnabled !== false;
-        db.updateGuildConfig(guild.id, { selfbotDetectionEnabled: !current });
+        db.updateGuildConfig(guild.id, { selfbotDetectionEnabled: !(liveCfg.selfbotDetectionEnabled !== false) });
         const { getAutoModPanel } = await import('../commands/security.js');
         const newPanel = await getAutoModPanel(guild);
         return cv2.respond(interaction, newPanel, 7).catch(() => null);
       }
       else if (customId === 'am_tgl_global_invites') {
-        const currentAllowInvites = config.allowInvitesGlobally === true;
-        const newAllowInvites = !currentAllowInvites;
+        const newAllowInvites = !(liveCfg.allowInvitesGlobally === true);
         db.updateGuildConfig(guild.id, {
           allowInvitesGlobally: newAllowInvites,
           antiInviteEnabled: !newAllowInvites
@@ -5142,34 +5151,34 @@ export async function handleSecurityInteractions(interaction, guild) {
           updated = true;
         } else if (parts[1] === 'all') {
           targetRoleForBypass = parts[2];
-          const bypasses = { ...(config.automodBypasses || {}) };
-          bypasses[targetRoleForBypass] = ['Anti Invite', 'Swear Words', 'URL Filter', 'Spam Filter', 'Mass Mentions', 'Anti Flood', 'Hidden URL Filter', 'Selfbot Detection', 'File Check', 'Big Fonts'];
+          const bypasses = { ...(liveCfg.automodBypasses || {}) };
+          bypasses[targetRoleForBypass] = ['Anti Invite', 'Swear Words', 'URL Filter', 'Spam Filter', 'Mass Mentions', 'Anti Flood', 'Hidden URL Filter', 'Selfbot Detection', 'File Check', 'Big Fonts', 'AI Toxicity', 'Anti Phishing', 'NSFW Links'];
           db.updateGuildConfig(guild.id, { automodBypasses: bypasses });
           updated = true;
         } else if (parts[1] === 'reset') {
             targetRoleForBypass = parts[2];
-            const bypasses = { ...(config.automodBypasses || {}) };
+            const bypasses = { ...(liveCfg.automodBypasses || {}) };
             bypasses[targetRoleForBypass] = [];
             db.updateGuildConfig(guild.id, { automodBypasses: bypasses });
             updated = true;
           } else if (parts[1] === 'save') {
             targetRoleForBypass = parts[2];
-            const bypasses = config.automodBypasses || {};
+            const bypasses = liveCfg.automodBypasses || {};
             const roleBypasses = bypasses[targetRoleForBypass] || [];
-            const filterStr = (roleBypasses.includes('all') || roleBypasses.length >= 10) ? 'All Automoderation Events' : (roleBypasses.length > 0 ? roleBypasses.join(', ') : 'None');
+            const filterStr = (roleBypasses.includes('all') || roleBypasses.length >= 13) ? 'All Automoderation Events' : (roleBypasses.length > 0 ? roleBypasses.join(', ') : 'None');
             
             await interaction.message.delete().catch(() => null);
             
             const { ContainerBuilder, TextDisplayBuilder, MessageFlags } = await import('discord.js');
             const c = new ContainerBuilder().addTextDisplayComponents(
-              new TextDisplayBuilder().setContent(`-# > **[${interaction.member?.displayName || interaction.user.displayName || interaction.user.username}](https://discord.com/users/${interaction.user.id})** Has Bypass **${filterStr}** For <@&${targetRoleForBypass}>`)
+              new TextDisplayBuilder().setContent(`-# > **${formatUserLink(interaction.member || interaction.user, guild)}** updated AutoMod bypasses (**${filterStr}**) for <@&${targetRoleForBypass}>`)
             );
             return interaction.channel.send({ components: [c], flags: MessageFlags.IsComponentsV2 }).catch(() => null);
           } else {
           const filterName = parts[1];
           targetRoleForBypass = parts[2];
-          const bypasses = { ...(config.automodBypasses || {}) };
-          const allBypassKeys = ['Anti Invite', 'Swear Words', 'URL Filter', 'Spam Filter', 'Mass Mentions', 'Anti Flood', 'Hidden URL Filter', 'Selfbot Detection', 'File Check', 'Big Fonts'];
+          const bypasses = { ...(liveCfg.automodBypasses || {}) };
+          const allBypassKeys = ['Anti Invite', 'Swear Words', 'URL Filter', 'Spam Filter', 'Mass Mentions', 'Anti Flood', 'Hidden URL Filter', 'Selfbot Detection', 'File Check', 'Big Fonts', 'AI Toxicity', 'Anti Phishing', 'NSFW Links'];
           const prevFilters = Array.isArray(bypasses[targetRoleForBypass]) ? bypasses[targetRoleForBypass] : [];
           let nextFilters = prevFilters.includes('all') ? [...allBypassKeys] : [...prevFilters];
           

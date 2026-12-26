@@ -21,7 +21,7 @@ import { createMockInteraction } from '../utils/mockInteraction.js';
 import { processMediaLink, cacheMediaUrl } from '../utils/mediaDownloader.js';
 import { buildAutoReplyPreview } from '../commands/trigger.js';
 import { handleCountingMessage } from '../utils/countingEngine.js';
-import { scanForPhishing } from '../utils/phishingShield.js';
+import { scanForPhishing, scanForNsfwLink } from '../utils/phishingShield.js';
 import { scanToxicityAndSentiment } from '../utils/ai.js';
 import {
   hasPendingEnukeChallenge,
@@ -66,9 +66,28 @@ const FILTER_TO_MODULE_MAP = {
   'AI Toxicity': 'antiToxicity',
   'antiToxicity': 'antiToxicity',
   'Anti Phishing': 'antiPhishing',
+  'antiPhishing': 'antiPhishing',
+  'NSFW Links': 'nsfwLinks',
+  'nsfwLinks': 'nsfwLinks',
+  'antiNsfw': 'nsfwLinks',
   'Quarantine': 'quarantine',
   'quarantine': 'quarantine'
 };
+
+export function isAntiFloodEnabled(cfg) {
+  if (!cfg) return true;
+  if (cfg.antiFloodEnabled === false || cfg.antiSpamEnabled === false) return false;
+  return true;
+}
+
+const INVITE_GLOBAL_RE = /(?:https?:\/\/)?(?:www\.)?(?:discord\.(?:gg|io|me|li)|discord(?:app)?\.com\/invite)\/[a-zA-Z0-9-]+/gi;
+const INVITE_FALLBACK_RE = /discord(?:\.(?:gg|io|me|li)|(?:app)?\.com\/invite)\//i;
+const URL_GLOBAL_RE = /https?:\/\/[^\s]+/gi;
+const MD_LINK_GLOBAL_RE = /\[([^\]]+)\]\((https?:\/\/[^\)]+)\)/gi;
+const CAPS_STRIP_EMOJI_RE = /<a?:[a-zA-Z0-9_]+:\d{15,22}>/g;
+const CAPS_STRIP_MENTION_RE = /<[@#][!&]?\d{15,22}>/g;
+const CAPS_STRIP_URL_RE = /https?:\/\/\S+/gi;
+const FORBIDDEN_FILE_EXTS = new Set(['.exe', '.bat', '.cmd', '.scr', '.vbs', '.js', '.zip', '.rar', '.tar', '.gz']);
 
 let _cachedBotRegexId = null;
 let _botMentionSpaceRe = null;
@@ -921,7 +940,7 @@ export default {
               const dmEmbed = new EmbedBuilder()
                 .setColor('#ff0000') // Pure red for owner warning
                 .setTitle('<a:emoji_35:1533024049926639699> Automated Scam Intervention')
-                .setDescription(`Hello **${owner.user.username}**,\nI have successfully intercepted and deleted a fraudulent scam message in your server **${message.guild.name}**.\n\n**Offender:** <@${message.author.id}>\n**Location:** <#${message.channel.id}>\n**Detected Keywords:** Mr. Beast / Kasowin / Helawin / Crypto Casino`)
+                .setDescription(`Hello **${owner.user.username}**,\nI have successfully intercepted and deleted a fraudulent scam message in your server **${message.guild.name}**.\n\n**Offender:** ${formatUserLink(message.author, message.guild)} (\`${message.author.id}\`)\n**Location:** ${formatChannelLink(message.channel, message.guild)}\n**Detected Keywords:** Mr. Beast / Kasowin / Helawin / Crypto Casino`)
                 .setFooter({ text: 'Athena Bulletproof Security System � V1.0.0' });
               await owner.send({ embeds: [dmEmbed] }).catch(() => null);
             }
@@ -978,14 +997,14 @@ export default {
                // 1. Channel Warning
                const scamEmbed = new EmbedBuilder()
                  .setColor('#ff0000') // Pure red
-                 .setDescription(`<a:emoji_35:1533024049926639699> <@${message.author.id}>, your image was flagged as a scam and removed.`);
+                 .setDescription(`<a:emoji_35:1533024049926639699> ${formatUserLink(message.author, message.guild)}, your image was flagged as a scam and removed.`);
                if (message.channel && message.channel.send) await message.channel.send({ embeds: [scamEmbed] }).catch(() => null); else return;
                
                // 2. Security Channel Log
                const logEmbed = new EmbedBuilder()
                  .setColor('#2b2d31') // Typical aesthetic dark theme accent, or fallback to default
                  .setTitle('LOG: MALICIOUS SCAM IMAGE DELETED')
-                 .setDescription(`**User:** <@${message.author.id}> (${message.author.tag})\n**Action:** Posted a fraudulent image containing known scam keywords (Mr. Beast/Kasowin/Helawin/Crypto Casino).`)
+                 .setDescription(`**User:** ${formatUserLink(message.author, message.guild)} (${message.author.tag})\n**Action:** Posted a fraudulent image containing known scam keywords (Mr. Beast/Kasowin/Helawin/Crypto Casino).`)
                  .addFields([{ name: 'Channel', value: formatChannelLink(message.channel, message.guild) }])
                  .setFooter({ text: 'Athena Bulletproof Security System � V1.0.0' })
                  .setTimestamp();
@@ -1008,7 +1027,7 @@ export default {
                    const dmEmbed = new EmbedBuilder()
                      .setColor('#ff0000') // Pure red for owner warning
                      .setTitle('<a:emoji_35:1533024049926639699> Automated Scam Intervention')
-                     .setDescription(`Hello **${owner.user.username}**,\nI have successfully intercepted and deleted a fraudulent scam image in your server **${message.guild.name}**.\n\n**Offender:** <@${message.author.id}>\n**Location:** <#${message.channel.id}>\n**Detected Keywords:** Mr. Beast / Kasowin / Helawin / Crypto Casino`)
+                     .setDescription(`Hello **${owner.user.username}**,\nI have successfully intercepted and deleted a fraudulent scam image in your server **${message.guild.name}**.\n\n**Offender:** ${formatUserLink(message.author, message.guild)} (\`${message.author.id}\`)\n**Location:** ${formatChannelLink(message.channel, message.guild)}\n**Detected Keywords:** Mr. Beast / Kasowin / Helawin / Crypto Casino`)
                      .setFooter({ text: 'Athena Bulletproof Security System � V1.0.0' });
                    await owner.send({ embeds: [dmEmbed] }).catch(() => null);
                  }
@@ -1312,581 +1331,8 @@ export default {
       message.member = message.guild.members.cache.get(message.author.id) || await message.guild.members.fetch(message.author.id).catch(() => null);
     }
 
-    const needsInviteImmunityCheck = Boolean(dbConfig.antiInviteEnabled);
-    const needsLinkImmunityCheck = Boolean(dbConfig.antiLinkEnabled);
-    const needsSpamImmunityCheck = Boolean(dbConfig.antiSpamEnabled || dbConfig.antiFloodEnabled);
-    const hasAntiInviteImmunity = needsInviteImmunityCheck ? db.isWhitelisted(message.guild, userId, 'antiinvite', { consume: false }) : false;
-    const hasAntiLinkImmunity = needsLinkImmunityCheck ? db.isWhitelisted(message.guild, userId, 'antilink', { consume: false }) : false;
-    const hasAntiSpamImmunity = needsSpamImmunityCheck ? db.isWhitelisted(message.guild, userId, 'antispam', { consume: false }) : false;
-
-      // ==========================================
-      // AUTOMATED MODERATION & SECURITY MATRIX
-      // ==========================================
-      const isBotOwner = isBotOwnerSync(message.author.id);
-      const isExtraOwner = db.isExtraOwner(message.guild.id, message.author.id);
-      const isServerOwner = message.author.id === message.guild.ownerId;
-      // Native Discord permissions (ManageMessages / Administrator) NEVER bypass AutoMod unless explicitly whitelisted!
-      const isAdmin = false;
-
-      const checkBypass = (filterName, hasImmunity = false) => {
-        if (message.author.id === message.client.user.id || isBotOwner || isExtraOwner || isServerOwner || isAdmin || hasImmunity) return true;
-        
-        // 1. Direct Whitelist Database Lookup (User or Roles — read-only so normal chat never burns trigger quotas)
-        const mappedModule = FILTER_TO_MODULE_MAP[filterName] || filterName;
-        if (db.isWhitelisted(message.guild, message.member || message.author, mappedModule, { consume: false })) return true;
-        if (db.isWhitelisted(message.guild, message.member || message.author, filterName, { consume: false })) return true;
-        if (db.isWhitelisted(message.guild, message.member || message.author, 'all', { consume: false })) return true;
-
-        // 2. Automod Bypasses in guild config
-        const bypasses = dbConfig.automodBypasses || {};
-        const memberRoles = message.member?.roles?.cache;
-        if (!memberRoles) return false;
-        
-        for (const [roleId, allowedFilters] of Object.entries(bypasses)) {
-          if (memberRoles.has(roleId) && Array.isArray(allowedFilters) && (allowedFilters.includes('all') || allowedFilters.includes(filterName) || allowedFilters.includes(mappedModule))) {
-            return true;
-          }
-        }
-        return false;
-      };
-
-      const logAutoModMsgDelete = async (deletedByLabel, reasonText, extraLine = '') => {
-        if (!isServerLogModuleEnabled(message.guild.id, 'msgDeletes')) return;
-        const authorTier = getUserTierName(message.guild, message.member || message.author);
-        const safeSnippet = (message.content || 'No text content.').slice(0, 1200);
-        const innerComps = [
-          { type: 10, content: `# ${getRandomHeadingGlyph()} Message Deleted | <a:exclamation_outline1:1565666739356827759>` },
-          { type: 14, divider: true },
-          { type: 10, content: `-# **Author:** ${formatUserLink(message.author, message.guild)} (\`${message.author.id}\`) [${authorTier}]` },
-          { type: 10, content: `-# **Deleted By:** ${deletedByLabel}` },
-          ...(extraLine ? [{ type: 10, content: extraLine }] : []),
-          { type: 10, content: `-# **Reason:** ${reasonText}` },
-          { type: 10, content: `-# **Channel:** ${formatChannelLink(message.channel, message.guild)}` },
-          { type: 14, divider: true },
-          { type: 10, content: `-# **Message Content:**\n${safeSnippet.split('\n').map(l => `-# ${l}`).join('\n')}` },
-          { type: 14, divider: true },
-          { type: 10, content: `-# **Athena Diagnostic Logs**` }
-        ];
-        const delPayload = { components: [{ type: 17, components: innerComps }], flags: 32768 };
-        await attachDeletedMediaToPayload(message, delPayload, message.guild);
-        await logServerEvent(message.guild, 'msgDeletes', delPayload).catch(() => null);
-      };
-
-      const applyWarning = async (logReason, actionStr, headingStr, extraData = null) => {
-        return applyAutoModWarning({
-          message,
-          db,
-          dbConfig,
-          logReason,
-          actionStr,
-          headingStr,
-          extraData,
-          executeQuarantine,
-          logToSecurityChannel
-        });
-      };
-
-      // 0. MASS MENTION SPAM (respects maxWarnings — no 1st-strike timeout)
-      if (dbConfig.antiSpamMentionEnabled === true && !checkBypass('Mass Mentions')) {
-        const mentionVerdict = evaluateMassMentionViolation({
-          message,
-          mentionCache: massMentionCache
-        });
-        if (mentionVerdict.triggered) {
-          markIgnoredDelete(message.client, message.id);
-          await message.delete().catch(() => null);
-          const mentionDetail = mentionVerdict.mode === 'single_message'
-            ? `User mass-pinged ${mentionVerdict.count} members in a single message.`
-            : `User spam-pinged ${mentionVerdict.targetUser?.tag || 'a member'} ${mentionVerdict.count} times rapidly.`;
-          await logAutoModMsgDelete('Athena Prime (Mass Mention Filter)', mentionDetail);
-          await applyWarning(mentionDetail, 'Mass Mentions', 'Warned Mass Mentions');
-          return;
-        }
-      }
-
-      // ==========================================
-      // AI TOXICITY, SENTIMENT & DOXXING AUTOMOD (OPT-IN & WARNING-GATED)
-      // ==========================================
-      const scanContent = normalizeAutoModScanText(message.content);
-      const isToxicityEnabled = Boolean(dbConfig.aiToxicityEnabled === true);
-      if (isToxicityEnabled && !checkBypass('AI Toxicity') && !(await isAuthorized(message.member || message.author, message.guild))) {
-        const toxScan = scanToxicityAndSentiment(scanContent);
-        if (toxScan.isThreat) {
-          markIgnoredDelete(message.client, message.id);
-          await message.delete().catch(() => null);
-          await logAutoModMsgDelete('Athena Prime (AI Toxicity Shield)', `${toxScan.category}: ${toxScan.reason}`);
-          await applyWarning(
-            `AI Toxicity Filter (${toxScan.category}): ${toxScan.reason}`,
-            toxScan.category,
-            'Warned AI Toxicity',
-            toxScan.detectedPattern || null
-          );
-          return;
-        }
-      }
-
-      // ==========================================
-      // AUTOMATED ANTI-PHISHING & ANTI-SCAM SHIELD (WARNING-GATED)
-      // ==========================================
-      const phishScan = scanForPhishing(scanContent);
-      if (phishScan.isPhishing && !checkBypass('Anti Phishing')) {
-        markIgnoredDelete(message.client, message.id);
-        await message.delete().catch(() => null);
-        await logAutoModMsgDelete('Athena Prime (Anti-Phishing Shield)', `${phishScan.reason}: ${phishScan.matchedDomain}`);
-        await applyWarning(
-          `Anti-Phishing Shield (${phishScan.reason}): ${phishScan.matchedDomain}`,
-          'Phishing / Scam Link Blocked',
-          'Warned Phishing / Scam Shield',
-          phishScan.matchedDomain ? [phishScan.matchedDomain] : null
-        );
-        return;
-      }
-
-      // 1. ANTI-INVITE
-      const isGlobalInviteAllowed = dbConfig.allowInvitesGlobally === true;
-      const isInviteAllowedChannel = dbConfig.inviteAllowedChannel === message.channel.id;
-      
-      if (!isGlobalInviteAllowed && !isInviteAllowedChannel && dbConfig.antiInviteEnabled !== false && !checkBypass('Anti Invite', hasAntiInviteImmunity)) {
-        const rawLower = scanContent.toLowerCase();
-        if (rawLower.includes('discord.gg') || rawLower.includes('discord.com/invite') || rawLower.includes('discordapp.com/invite') || rawLower.includes('discord.io') || rawLower.includes('discord.me') || rawLower.includes('discord.li')) {
-          const inviteRegex = /(?:https?:\/\/)?(?:www\.)?(?:discord\.(?:gg|io|me|li)|discord(?:app)?\.com\/invite)\/[a-zA-Z0-9-]+/gi;
-          const fallbackRegex = /(discord\.(gg|io|me|li)\/|discord(app)?\.com\/invite\/)/gi;
-          if (inviteRegex.test(scanContent) || fallbackRegex.test(scanContent)) {
-            const rawMatches = scanContent.match(inviteRegex) || [];
-            const detectedInvites = rawMatches.length > 0 ? rawMatches : ['Discord Invite Link'];
-            
-            let highlightedContent = message.content;
-            for (const inv of detectedInvites) {
-              const escaped = inv.replace(/[.*+?^$!()|[\]\\]/g, '\\$&');
-              highlightedContent = highlightedContent.replace(new RegExp(`(${escaped})`, 'gi'), '**||$1||**');
-            }
-            if (highlightedContent.length > 1000) {
-              highlightedContent = highlightedContent.substring(0, 997) + '...';
-            }
-
-            const authorTier = getUserTierName(message.guild, message.member || message.author);
-            const inviteList = detectedInvites.map(m => `\`||${m}||\``).join(', ');
-
-            // Suppress redundant generic messageDelete event log
-            markIgnoredDelete(message.client, message.id);
-
-            await message.delete().catch(() => null);
-
-          // 1. Detailed Security Channel Log
-          const securityLog = {
-            type: 17,
-            components: [
-              { type: 10, content: `# ${getRandomHeadingGlyph()} Discord Invite Link Blocked | <a:03_tick_circle:1565665642084827206>` },
-              { type: 14, divider: true },
-              {
-                type: 10,
-                content:
-                  `-# **Offending Member:** ${formatUserLink(message.author, message.guild)} (\`${message.author.id}\` | \`${message.author.tag}\`)\n` +
-                  `-# **Author Clearance Tier:** \`[${authorTier}]\`\n` +
-                  `-# **Channel:** ${formatChannelLink(message.channel, message.guild)}\n` +
-                  `-# **Detected Invite URL(s):** ${inviteList}\n` +
-                  `-# **Action Taken:** \`Invite Deleted & Auto-Mod Strike Recorded\``
-              },
-              { type: 14, divider: true },
-              {
-                type: 10,
-                content: `### Highlighted Content:\n> ${highlightedContent}`
-              },
-              { type: 14, divider: true },
-              { type: 10, content: `-# **Athena Prime Auto-Mod Sentinel Active**` }
-            ]
-          };
-          await logToSecurityChannel(message.guild, { components: [securityLog], flags: 32768 });
-
-          // 2. Detailed Message Delete Log
-          let delInnerComps = [
-            { type: 10, content: `# ${getRandomHeadingGlyph()} Message Deleted | <a:exclamation_outline1:1565666739356827759>` },
-            { type: 14, divider: true },
-            { type: 10, content: `-# **Author:** [${cleanDisplayName(message.author.displayName || message.author.username)}](https://discord.com/users/${message.author.id}) (\`${message.author.id}\`) [${authorTier}]` },
-            { type: 10, content: `-# **Deleted By:** Athena Prime (Anti-Invite Auto-Mod)` },
-            { type: 10, content: `-# **Reason:** Unauthorized Discord invite promotion: ${inviteList}` },
-            { type: 10, content: `-# **Channel:** ${formatChannelLink(message.channel, message.guild)}` },
-            { type: 14, divider: true },
-            { type: 10, content: `-# **Message Content (Highlighted):**` }
-          ];
-          for (const line of highlightedContent.split('\n')) {
-            delInnerComps.push({ type: 10, content: `-# ${line}` });
-          }
-          delInnerComps.push({ type: 14, divider: true });
-          delInnerComps.push({ type: 10, content: `-# **Athena Diagnostic Logs**` });
-
-          const inviteDelPayload = {
-            components: [{ type: 17, components: delInnerComps }],
-            flags: 32768
-          };
-          if (isServerLogModuleEnabled(message.guild.id, 'msgDeletes')) {
-            await attachDeletedMediaToPayload(message, inviteDelPayload, message.guild);
-            await logServerEvent(message.guild, 'msgDeletes', inviteDelPayload);
-          }
-
-          await applyWarning(`Deleted invite promotion from member. Detected: ${inviteList}`, `Posted Discord Invite`, 'Warned Sending Invites');
-          return;
-        }
-      }
-    }
-
-      // 1.5 ANTI-LINK (URL FILTER)
-      const isLinkAllowedChannel = (dbConfig.linkAllowedChannel === message.channel.id) ||
-                                   (dbConfig.urlAllowedChannel === message.channel.id) ||
-                                   (dbConfig.antiLinkAllowedChannel === message.channel.id) ||
-                                   (Array.isArray(dbConfig.allowedLinkChannels) && dbConfig.allowedLinkChannels.includes(message.channel.id));
-
-      if (dbConfig.allowAllLinks !== true && !isLinkAllowedChannel && dbConfig.antiLinkEnabled !== false && !checkBypass('URL Filter', hasAntiLinkImmunity)) {
-        if (/https?:\/\//i.test(scanContent)) {
-          const linkRegex = /https?:\/\/[^\s]+/gi;
-          const matches = scanContent.match(linkRegex);
-          if (matches && matches.length > 0) {
-            const allowedDomains = Array.isArray(dbConfig.allowedLinks)
-              ? dbConfig.allowedLinks
-                  .map(d => String(d).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0])
-                  .filter(Boolean)
-              : [];
-
-            const isDomainWhitelisted = (rawUrl) => {
-              if (allowedDomains.length === 0) return false;
-              try {
-                const host = new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, '');
-                return allowedDomains.some(d => host === d || host.endsWith('.' + d));
-              } catch {
-                return false;
-              }
-            };
-
-            const detectedUrls = [...new Set(matches)].filter(u => !isDomainWhitelisted(u));
-            if (detectedUrls.length > 0) {
-            const urlList = detectedUrls.map(u => `\`||${u}||\``).join(', ');
-
-            let highlightedContent = message.content;
-            for (const u of detectedUrls) {
-              const escaped = u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-              highlightedContent = highlightedContent.replace(new RegExp(`(${escaped})`, 'gi'), '**||$1||**');
-            }
-            if (highlightedContent.length > 1000) {
-              highlightedContent = highlightedContent.substring(0, 997) + '...';
-            }
-
-            const authorTier = getUserTierName(message.guild, message.member || message.author);
-
-            // Suppress redundant generic messageDelete event log
-            markIgnoredDelete(message.client, message.id);
-
-            await message.delete().catch(() => null);
-
-          // 1. Detailed Security Channel Log
-          const securityLog = {
-            type: 17,
-            components: [
-              { type: 10, content: `# ${getRandomHeadingGlyph()} URL Link Filter Blocked | <a:03_tick_circle:1565665642084827206>` },
-              { type: 14, divider: true },
-              {
-                type: 10,
-                content:
-                  `-# **Offending Member:** ${formatUserLink(message.author, message.guild)} (\`${message.author.id}\` | \`${message.author.tag}\`)\n` +
-                  `-# **Author Clearance Tier:** \`[${authorTier}]\`\n` +
-                  `-# **Channel:** ${formatChannelLink(message.channel, message.guild)}\n` +
-                  `-# **Filtered URL(s):** ${urlList}\n` +
-                  `-# **Action Taken:** \`Link Deleted & Auto-Mod Strike Recorded\``
-              },
-              { type: 14, divider: true },
-              {
-                type: 10,
-                content: `### Highlighted Content:\n> ${highlightedContent}`
-              },
-              { type: 14, divider: true },
-              { type: 10, content: `-# **Athena Prime Auto-Mod Sentinel Active**` }
-            ]
-          };
-          await logToSecurityChannel(message.guild, { components: [securityLog], flags: 32768 });
-
-          // 2. Detailed Message Delete Log (msgDeletes)
-          let delInnerComps = [
-            { type: 10, content: `# ${getRandomHeadingGlyph()} Message Deleted | <a:exclamation_outline1:1565666739356827759>` },
-            { type: 14, divider: true },
-            { type: 10, content: `-# **Author:** ${formatUserLink(message.author, message.guild)} (\`${message.author.id}\`) [${authorTier}]` },
-            { type: 10, content: `-# **Deleted By:** Athena Prime (Anti-Link Auto-Mod)` },
-            { type: 10, content: `-# **Filtered URL(s):** ${urlList}` },
-            { type: 10, content: `-# **Reason:** Unauthorized link/URL detected: ${urlList}` },
-            { type: 10, content: `-# **Channel:** ${formatChannelLink(message.channel, message.guild)}` },
-            { type: 14, divider: true },
-            { type: 10, content: `-# **Message Content (Highlighted):**` }
-          ];
-          for (const line of highlightedContent.split('\n')) {
-            delInnerComps.push({ type: 10, content: `-# ${line}` });
-          }
-          delInnerComps.push({ type: 14, divider: true });
-          delInnerComps.push({ type: 10, content: `-# **Athena Diagnostic Logs**` });
-
-          const inviteDelPayload = {
-            components: [{ type: 17, components: delInnerComps }],
-            flags: 32768
-          };
-          if (isServerLogModuleEnabled(message.guild.id, 'msgDeletes')) {
-            await attachDeletedMediaToPayload(message, inviteDelPayload, message.guild);
-            await logServerEvent(message.guild, 'msgDeletes', inviteDelPayload);
-          }
-
-          await applyWarning(`Deleted message containing URL(s): ${urlList}`, `Posted Links: ${urlList}`, 'Warned URL Filter', detectedUrls);
-          return;
-            }
-        }
-      }
-    }
-
-      // 1.6 HIDDEN URL FILTER
-      if (dbConfig.hiddenUrlEnabled !== false && !isLinkAllowedChannel && !checkBypass('Hidden URL Filter')) {
-        const mdLinkRegex = /\[([^\]]+)\]\((https?:\/\/[^\)]+)\)/gi;
-        let match;
-        while ((match = mdLinkRegex.exec(scanContent)) !== null) {
-          const textPart = match[1].toLowerCase();
-          const urlPart = match[2].toLowerCase();
-          if (/(https?:\/\/|[a-z0-9]+\.(com|net|org|gg|io|info))/.test(textPart)) {
-            const textDomainMatch = textPart.match(/([a-z0-9-]+\.[a-z]+)/);
-            if (textDomainMatch && !urlPart.includes(textDomainMatch[1])) {
-               const deceptiveUrl = match[2];
-               markIgnoredDelete(message.client, message.id);
-               await message.delete().catch(() => null);
-
-               const authorTier = getUserTierName(message.guild, message.member || message.author);
-               const hiddenUrlDelPayload = {
-                 components: [{
-                   type: 17,
-                   components: [
-                     { type: 10, content: `# ${getRandomHeadingGlyph()} Message Deleted | <a:exclamation_outline1:1565666739356827759>` },
-                     { type: 14, divider: true },
-                     { type: 10, content: `-# **Author:** ${formatUserLink(message.author, message.guild)} (\`${message.author.id}\`) [${authorTier}]` },
-                     { type: 10, content: `-# **Deleted By:** Athena Prime (Hidden URL Filter)` },
-                     { type: 10, content: `-# **Deceptive URL:** \`||${deceptiveUrl}||\`` },
-                     { type: 10, content: `-# **Channel:** ${formatChannelLink(message.channel, message.guild)}` },
-                     { type: 14, divider: true },
-                     { type: 10, content: `-# **Athena Diagnostic Logs**` }
-                   ]
-                 }],
-                 flags: 32768
-               };
-               if (isServerLogModuleEnabled(message.guild.id, 'msgDeletes')) {
-                 await attachDeletedMediaToPayload(message, hiddenUrlDelPayload, message.guild);
-                 await logServerEvent(message.guild, 'msgDeletes', hiddenUrlDelPayload);
-               }
-
-               await applyWarning(`Deceptive/Hidden hyperlink markdown detected: \`||${deceptiveUrl}||\``, `Posted Hidden URL: \`||${deceptiveUrl}||\``, 'Warned Hidden URL', [deceptiveUrl]);
-               return;
-            }
-          }
-        }
-      }
-
-      // 1.7 FILE CHECK
-      if (dbConfig.fileCheckEnabled !== false && !checkBypass('File Check')) {
-         if (message.attachments.size > 0) {
-            const forbiddenExts = ['.exe', '.bat', '.cmd', '.scr', '.vbs', '.js', '.zip', '.rar', '.tar', '.gz'];
-            for (const [, attachment] of message.attachments) {
-               const fname = String(attachment?.name || attachment?.filename || '').toLowerCase();
-               const dotIdx = fname.lastIndexOf('.');
-               const ext = dotIdx !== -1 ? fname.slice(dotIdx) : '';
-               if (ext && forbiddenExts.includes(ext)) {
-                  markIgnoredDelete(message.client, message.id);
-                  await message.delete().catch(() => null);
-                  await logAutoModMsgDelete('Athena Prime (File Check Auto-Mod)', `Forbidden file extension: \`${attachment.name || fname}\``);
-                  await applyWarning(`Uploaded a forbidden file extension: ${attachment.name || fname}`, `Uploaded Blocked File`, 'Warned File Uploading');
-                  return;
-               }
-            }
-         }
-      }
-
-      // 2. WORD BLACKLIST FILTER (with compiled per-guild RegExp cache)
-      if (!checkBypass('Swear Words')) {
-        if (dbConfig.wordFilterEnabled !== false && dbConfig.blacklistWords && dbConfig.blacklistWords.length > 0) {
-          if (!message.client._compiledWordFilters) message.client._compiledWordFilters = new Map();
-          let cachedWf = message.client._compiledWordFilters.get(message.guild.id);
-          if (!cachedWf || cachedWf.ref !== dbConfig.blacklistWords || cachedWf.len !== dbConfig.blacklistWords.length) {
-            const entries = [];
-            for (const word of dbConfig.blacklistWords) {
-              if (!word || typeof word !== 'string') continue;
-              const trimmedWord = word.trim();
-              if (!trimmedWord) continue;
-              const escaped = trimmedWord.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
-              try {
-                const startsAlnum = /^[a-z0-9]/i.test(trimmedWord);
-                const endsAlnum = /[a-z0-9]$/i.test(trimmedWord);
-                const leftBound = startsAlnum ? '(?:^|[^a-z0-9])' : '';
-                const rightBound = endsAlnum ? '(?:$|[^a-z0-9])' : '';
-                entries.push({
-                  word: trimmedWord,
-                  lower: trimmedWord.toLowerCase(),
-                  matchRe: new RegExp(`${leftBound}${escaped}${rightBound}`, 'i'),
-                  hlRe: new RegExp(`(${escaped})`, 'gi')
-                });
-              } catch {}
-            }
-            cachedWf = { ref: dbConfig.blacklistWords, len: dbConfig.blacklistWords.length, entries };
-            message.client._compiledWordFilters.set(message.guild.id, cachedWf);
-          }
-
-          const msgLower = scanContent.toLowerCase();
-          const matchedEntries = cachedWf.entries.filter(e => msgLower.includes(e.lower) && e.matchRe.test(msgLower));
-          const matchedWords = matchedEntries.map(e => e.word);
-          if (matchedEntries.length > 0) {
-            let highlightedContent = message.content;
-            for (const entry of matchedEntries) {
-              highlightedContent = highlightedContent.replace(entry.hlRe, '**||$1||**');
-            }
-            if (highlightedContent.length > 1000) {
-              highlightedContent = highlightedContent.substring(0, 997) + '...';
-            }
-
-            const authorTier = getUserTierName(message.guild, message.member || message.author);
-            const wordList = matchedWords.map(w => `\`||${w}||\``).join(', ');
-
-            // Suppress redundant generic messageDelete event log
-            markIgnoredDelete(message.client, message.id);
-
-            await message.delete().catch(() => null);
-
-            // 1. Comprehensive Security Channel Log
-            const securityLog = {
-              type: 17,
-              components: [
-                { type: 10, content: `# ${getRandomHeadingGlyph()} Blacklisted Word Neutralized | <a:03_tick_circle:1565665642084827206>` },
-                { type: 14, divider: true },
-                {
-                  type: 10,
-                  content:
-                    `-# **Offending Member:** ${formatUserLink(message.author, message.guild)} (\`${message.author.id}\` | \`${message.author.tag}\`)\n` +
-                    `-# **Author Clearance Tier:** \`[${authorTier}]\`\n` +
-                    `-# **Channel:** ${formatChannelLink(message.channel, message.guild)}\n` +
-                    `-# **Violating Phrase(s):** ${wordList}\n` +
-                    `-# **Action Taken:** \`Message Deleted & Auto-Mod Strike Recorded\``
-                },
-                { type: 14, divider: true },
-                {
-                  type: 10,
-                  content: `### Highlighted Content:\n> ${highlightedContent}`
-                },
-                { type: 14, divider: true },
-                { type: 10, content: `-# **Athena Prime Auto-Mod Sentinel Active**` }
-              ]
-            };
-            await logToSecurityChannel(message.guild, { components: [securityLog], flags: 32768 });
-
-            // 2. Comprehensive Message Delete Log
-            let delInnerComps = [
-              { type: 10, content: `# ${getRandomHeadingGlyph()} Message Deleted | <a:exclamation_outline1:1565666739356827759>` },
-              { type: 14, divider: true },
-              { type: 10, content: `-# **Author:** [${cleanDisplayName(message.author.displayName || message.author.username)}](https://discord.com/users/${message.author.id}) (\`${message.author.id}\`) [${authorTier}]` },
-              { type: 10, content: `-# **Deleted By:** Athena Prime (Blacklisted Word Auto-Mod)` },
-              { type: 10, content: `-# **Reason:** Blacklisted phrase matched: ${wordList}` },
-              { type: 10, content: `-# **Channel:** ${formatChannelLink(message.channel, message.guild)}` },
-              { type: 14, divider: true },
-              { type: 10, content: `-# **Message Content (Highlighted):**` }
-            ];
-            for (const line of highlightedContent.split('\n')) {
-              delInnerComps.push({ type: 10, content: `-# ${line}` });
-            }
-            delInnerComps.push({ type: 14, divider: true });
-            delInnerComps.push({ type: 10, content: `-# **Athena Diagnostic Logs**` });
-
-            const wordDelPayload = {
-              components: [{ type: 17, components: delInnerComps }],
-              flags: 32768
-            };
-            if (isServerLogModuleEnabled(message.guild.id, 'msgDeletes')) {
-              await attachDeletedMediaToPayload(message, wordDelPayload, message.guild);
-              await logServerEvent(message.guild, 'msgDeletes', wordDelPayload);
-            }
-
-            await applyWarning(`Matched blacklisted phrase(s): ${wordList}`, `Used Swear Words`, 'Warned Using Swear Words');
-            return;
-          }
-        }
-      }
-      
-      // 2.5 BIG FONTS
-      if (dbConfig.bigFontsEnabled !== false && !checkBypass('Big Fonts')) {
-         const strippedForCaps = scanContent
-           .replace(/<a?:[a-zA-Z0-9_]+:\d{15,22}>/g, ' ')
-           .replace(/<[@#][!&]?\d{15,22}>/g, ' ')
-           .replace(/https?:\/\/\S+/gi, ' ');
-         const letters = strippedForCaps.replace(/[^a-zA-Z]/g, '');
-         if (letters.length > 10) {
-            const upperCount = letters.replace(/[^A-Z]/g, '').length;
-            if (upperCount / letters.length > 0.8) {
-               markIgnoredDelete(message.client, message.id);
-               await message.delete().catch(() => null);
-               await logAutoModMsgDelete('Athena Prime (Big Fonts Auto-Mod)', 'Excessive uppercase usage (Big Fonts)');
-               await applyWarning(`Excessive uppercase usage (Big Fonts)`, `Used Big Fonts`, 'Warned Big Fonts');
-               return;
-            }
-         }
-      }
-
-      // 2.7 SELFBOT DETECTION
-      if (dbConfig.selfbotDetectionEnabled !== false && !checkBypass('Selfbot Detection')) {
-         if (!message.author.bot && message.embeds.length > 0) {
-            // Check if any embed is a "rich" embed (which standard users cannot send natively)
-            if (message.embeds.some(e => e.type === 'rich')) {
-               markIgnoredDelete(message.client, message.id);
-               await message.delete().catch(() => null);
-               await logAutoModMsgDelete('Athena Prime (Selfbot Detection)', 'Illegal automated rich embed generated by non-bot account');
-               return await applyWarning('Illegal Automated Rich Embed Generation (Selfbot Detection)', 'Selfbot Rich Embed Blocked', 'Selfbot Detection');
-            }
-         }
-      }
-
-      // 3. ANTI-SPAM & ANTI FLOOD
-      const isAntiFloodActive = (dbConfig.antiFloodEnabled === true) || (dbConfig.antiSpamEnabled === true) || (dbConfig.antiFloodEnabled !== false && dbConfig.antiSpamEnabled !== false);
-      if (isAntiFloodActive && !checkBypass('Spam Filter', hasAntiSpamImmunity) && !checkBypass('Anti Flood', hasAntiSpamImmunity)) {
-        const now = Date.now();
-        const floodVerdict = evaluateAntiFlood({
-          cache: spamCache,
-          cacheKey,
-          content: scanContent,
-          now,
-          fastMax: Math.max(4, Number(config?.antiSpam?.maxMessages) || 5),
-          fastWindowMs: Math.max(4500, Number(config?.antiSpam?.intervalMs) || 4500)
-        });
-
-        if (floodVerdict.triggered) {
-          const lastCooldown = spamCooldown.get(cacheKey) || 0;
-          if (now - lastCooldown > 5000) {
-            spamCooldown.set(cacheKey, now);
-            spamCache.delete(cacheKey);
-            let deletedCount = 1;
-            try {
-              const fetched = await message.channel.messages.fetch({ limit: 35 });
-              const userSpam = fetched.filter(m => m.author?.id === userId && !m.pinned && (now - m.createdTimestamp < 30_000));
-              for (const spamMsg of userSpam.values()) {
-                markIgnoredDelete(message.client, spamMsg.id);
-              }
-              if (userSpam.size > 0) {
-                deletedCount = userSpam.size;
-                await message.channel.bulkDelete(userSpam, true).catch(async () => {
-                  await message.delete().catch(() => null);
-                });
-              }
-            } catch {
-              markIgnoredDelete(message.client, message.id);
-              await message.delete().catch(() => null);
-            }
-            await logAutoModMsgDelete(
-              'Athena Prime (Anti-Flood Auto-Mod)',
-              floodVerdict.detail || 'User triggered anti-flood rate limits.',
-              `-# **Messages Purged:** \`${deletedCount}\``
-            );
-            await applyWarning(floodVerdict.detail || 'User triggered anti-flood rate limits.', 'Spammed Messages', 'Warned Spamming');
-          } else {
-            // Continue deleting incoming flood lines during the short warn-debounce window so chat stays clean
-            markIgnoredDelete(message.client, message.id);
-            await message.delete().catch(() => null);
-          }
-          return;
-        }
-      }
+      const runAutoMod = await runAutoModPipeline(message, dbConfig, { includeFloodAndFiles: true, cacheKey });
+      if (runAutoMod.blocked) return;
 
       // ==========================================
       // 3.5. AUTO-RESPONDER TRIGGERS
@@ -2700,3 +2146,568 @@ export default {
   }
 };
 
+
+
+/**
+ * Shared high-speed AutoMod pipeline for both `messageCreate` and `messageUpdate`.
+ * Content pre-flights run BEFORE whitelist/bypass/auth lookups so normal chat incurs zero DB overhead.
+ */
+export async function runAutoModPipeline(message, dbConfig, options = {}) {
+  const {
+    includeFloodAndFiles = true,
+    cacheKey = `${message.guild.id}-${message.author.id}`
+  } = options;
+
+  const guild = message.guild;
+  const userId = message.author.id;
+  if (!guild || !dbConfig || message.author.id === message.client.user?.id) {
+    return { blocked: false };
+  }
+
+  const isBotOwner = isBotOwnerSync(userId);
+  const isExtraOwner = db.isExtraOwner(guild.id, userId);
+  const isServerOwner = userId === guild.ownerId;
+  if (isBotOwner || isExtraOwner || isServerOwner) {
+    return { blocked: false };
+  }
+
+  const bypassCache = new Map();
+  const checkBypass = (filterName) => {
+    if (bypassCache.has(filterName)) return bypassCache.get(filterName);
+    const mappedModule = FILTER_TO_MODULE_MAP[filterName] || filterName;
+    let bypassed = false;
+    if (
+      db.isWhitelisted(guild, message.member || message.author, mappedModule, { consume: false }) ||
+      db.isWhitelisted(guild, message.member || message.author, filterName, { consume: false }) ||
+      db.isWhitelisted(guild, message.member || message.author, 'all', { consume: false })
+    ) {
+      bypassed = true;
+    } else {
+      const bypasses = dbConfig.automodBypasses;
+      const memberRoles = message.member?.roles?.cache;
+      if (bypasses && memberRoles) {
+        for (const [roleId, allowedFilters] of Object.entries(bypasses)) {
+          if (
+            memberRoles.has(roleId) &&
+            Array.isArray(allowedFilters) &&
+            (allowedFilters.includes('all') || allowedFilters.includes(filterName) || allowedFilters.includes(mappedModule))
+          ) {
+            bypassed = true;
+            break;
+          }
+        }
+      }
+    }
+    bypassCache.set(filterName, bypassed);
+    return bypassed;
+  };
+
+  const logAutoModMsgDelete = async (deletedByLabel, reasonText, extraLine = '') => {
+    if (!isServerLogModuleEnabled(guild.id, 'msgDeletes')) return;
+    const authorTier = getUserTierName(guild, message.member || message.author);
+    const safeSnippet = (message.content || 'No text content.').slice(0, 1200);
+    const innerComps = [
+      { type: 10, content: `# ${getRandomHeadingGlyph()} Message Deleted | <a:exclamation_outline1:1565666739356827759>` },
+      { type: 14, divider: true },
+      { type: 10, content: `-# **Author:** ${formatUserLink(message.author, guild)} (\`${userId}\`) [${authorTier}]` },
+      { type: 10, content: `-# **Deleted By:** ${deletedByLabel}` },
+      ...(extraLine ? [{ type: 10, content: extraLine }] : []),
+      { type: 10, content: `-# **Reason:** ${reasonText}` },
+      { type: 10, content: `-# **Channel:** ${formatChannelLink(message.channel, guild)}` },
+      { type: 14, divider: true },
+      { type: 10, content: `-# **Message Content:**\n${safeSnippet.split('\n').map(l => `-# ${l}`).join('\n')}` },
+      { type: 14, divider: true },
+      { type: 10, content: `-# **Athena Diagnostic Logs**` }
+    ];
+    const delPayload = { components: [{ type: 17, components: innerComps }], flags: 32768 };
+    await attachDeletedMediaToPayload(message, delPayload, guild);
+    await logServerEvent(guild, 'msgDeletes', delPayload).catch(() => null);
+  };
+
+  const applyWarning = async (logReason, actionStr, headingStr, extraData = null) => {
+    return applyAutoModWarning({
+      message,
+      db,
+      dbConfig,
+      logReason,
+      actionStr,
+      headingStr,
+      extraData,
+      executeQuarantine,
+      logToSecurityChannel
+    });
+  };
+
+  const scanContent = normalizeAutoModScanText(message.content);
+  const scanLower = scanContent.toLowerCase();
+
+  // 0. MASS MENTION / @EVERYONE / @HERE / ROLE PING SPAM (pre-flight mentions first)
+  if (
+    dbConfig.antiSpamMentionEnabled === true &&
+    (message.mentions?.users?.size > 0 || message.mentions?.roles?.size > 0 || message.mentions?.everyone || scanLower.includes('@everyone') || scanLower.includes('@here'))
+  ) {
+    const mentionVerdict = evaluateMassMentionViolation({
+      message,
+      mentionCache: massMentionCache
+    });
+    if (mentionVerdict.triggered && !checkBypass('Mass Mentions')) {
+      markIgnoredDelete(message.client, message.id);
+      await message.delete().catch(() => null);
+      const mentionDetail = mentionVerdict.mode === 'everyone'
+        ? 'Attempted unauthorized @everyone / @here mass mention.'
+        : mentionVerdict.mode === 'single_message'
+          ? `User mass-pinged ${mentionVerdict.count} users/roles in a single message.`
+          : `User spam-pinged ${mentionVerdict.targetUser?.tag || 'members'} ${mentionVerdict.count} times rapidly.`;
+      await logAutoModMsgDelete('Athena Prime (Mass Mention Filter)', mentionDetail);
+      await applyWarning(mentionDetail, 'Mass Mentions', 'Warned Mass Mentions');
+      return { blocked: true, filter: 'Mass Mentions' };
+    }
+  }
+
+  // 0.5 AI TOXICITY, SENTIMENT & DOXXING AUTOMOD (pre-flight regex BEFORE bypass/auth await!)
+  if (dbConfig.aiToxicityEnabled === true && scanContent.length > 0) {
+    const toxScan = scanToxicityAndSentiment(scanContent);
+    if (toxScan.isThreat && !checkBypass('AI Toxicity') && !(await isAuthorized(message.member || message.author, guild))) {
+      markIgnoredDelete(message.client, message.id);
+      await message.delete().catch(() => null);
+      await logAutoModMsgDelete('Athena Prime (AI Toxicity Shield)', `${toxScan.category}: ${toxScan.reason}`);
+      await applyWarning(
+        `AI Toxicity Filter (${toxScan.category}): ${toxScan.reason}`,
+        toxScan.category,
+        'Warned AI Toxicity',
+        toxScan.detectedPattern || null
+      );
+      return { blocked: true, filter: 'AI Toxicity' };
+    }
+  }
+
+  // 0.8 ANTI-PHISHING & ANTI-SCAM SHIELD (pre-flight '.' inside scanForPhishing)
+  if (dbConfig.antiPhishingEnabled !== false && scanContent.length > 0) {
+    const phishScan = scanForPhishing(scanContent);
+    if (phishScan.isPhishing && !checkBypass('Anti Phishing')) {
+      markIgnoredDelete(message.client, message.id);
+      await message.delete().catch(() => null);
+      await logAutoModMsgDelete('Athena Prime (Anti-Phishing Shield)', `${phishScan.reason}: ${phishScan.matchedDomain}`);
+      await applyWarning(
+        `Anti-Phishing Shield (${phishScan.reason}): ${phishScan.matchedDomain}`,
+        'Phishing / Scam Link Blocked',
+        'Warned Phishing / Scam Shield',
+        phishScan.matchedDomain ? [phishScan.matchedDomain] : null
+      );
+      return { blocked: true, filter: 'Anti Phishing' };
+    }
+  }
+
+  const isLinkAllowedChannel =
+    (dbConfig.linkAllowedChannel === message.channel.id) ||
+    (dbConfig.urlAllowedChannel === message.channel.id) ||
+    (dbConfig.antiLinkAllowedChannel === message.channel.id) ||
+    (Array.isArray(dbConfig.allowedLinkChannels) && dbConfig.allowedLinkChannels.includes(message.channel.id));
+
+  // 0.9 NSFW LINKS SHIELD (skipped in Discord NSFW-marked channels)
+  if (dbConfig.nsfwLinksEnabled !== false && !message.channel?.nsfw && !isLinkAllowedChannel && scanContent.length > 0) {
+    const nsfwScan = scanForNsfwLink(scanContent);
+    if (nsfwScan.isNsfw && !checkBypass('NSFW Links')) {
+      markIgnoredDelete(message.client, message.id);
+      await message.delete().catch(() => null);
+      await logAutoModMsgDelete('Athena Prime (NSFW Link Shield)', `${nsfwScan.reason}: \`||${nsfwScan.matchedDomain}||\``);
+      await applyWarning(
+        `NSFW Link Shield blocked explicit domain: \`||${nsfwScan.matchedDomain}||\``,
+        'Explicit NSFW Link Blocked',
+        'Warned NSFW Links',
+        nsfwScan.matchedDomain ? [nsfwScan.matchedDomain] : null
+      );
+      return { blocked: true, filter: 'NSFW Links' };
+    }
+  }
+
+  // 1. ANTI-INVITE (fast substring pre-flight + single match pass before checkBypass)
+  const isGlobalInviteAllowed = dbConfig.allowInvitesGlobally === true;
+  const isInviteAllowedChannel = dbConfig.inviteAllowedChannel === message.channel.id;
+  if (
+    !isGlobalInviteAllowed &&
+    !isInviteAllowedChannel &&
+    dbConfig.antiInviteEnabled !== false &&
+    (scanLower.includes('discord.gg') || scanLower.includes('discord.com/invite') || scanLower.includes('discordapp.com/invite') || scanLower.includes('discord.io') || scanLower.includes('discord.me') || scanLower.includes('discord.li'))
+  ) {
+    INVITE_GLOBAL_RE.lastIndex = 0;
+    const rawMatches = scanContent.match(INVITE_GLOBAL_RE) || [];
+    const matched = rawMatches.length > 0 || INVITE_FALLBACK_RE.test(scanContent);
+    if (matched && !checkBypass('Anti Invite')) {
+      const detectedInvites = rawMatches.length > 0 ? rawMatches : ['Discord Invite Link'];
+      let highlightedContent = message.content;
+      for (const inv of detectedInvites) {
+        const escaped = inv.replace(/[.*+?^$!()|[\]\\]/g, '\\$&');
+        highlightedContent = highlightedContent.replace(new RegExp(`(${escaped})`, 'gi'), '**||$1||**');
+      }
+      if (highlightedContent.length > 1000) highlightedContent = highlightedContent.substring(0, 997) + '...';
+
+      const authorTier = getUserTierName(guild, message.member || message.author);
+      const inviteList = detectedInvites.map(m => `\`||${m}||\``).join(', ');
+      markIgnoredDelete(message.client, message.id);
+      await message.delete().catch(() => null);
+
+      const securityLog = {
+        type: 17,
+        components: [
+          { type: 10, content: `# ${getRandomHeadingGlyph()} Discord Invite Link Blocked | <a:03_tick_circle:1565665642084827206>` },
+          { type: 14, divider: true },
+          {
+            type: 10,
+            content:
+              `-# **Offending Member:** ${formatUserLink(message.author, guild)} (\`${userId}\` | \`${message.author.tag}\`)\n` +
+              `-# **Author Clearance Tier:** \`[${authorTier}]\`\n` +
+              `-# **Channel:** ${formatChannelLink(message.channel, guild)}\n` +
+              `-# **Detected Invite URL(s):** ${inviteList}\n` +
+              `-# **Action Taken:** \`Invite Deleted & Auto-Mod Strike Recorded\``
+          },
+          { type: 14, divider: true },
+          { type: 10, content: `### Highlighted Content:\n> ${highlightedContent}` },
+          { type: 14, divider: true },
+          { type: 10, content: `-# **Athena Prime Auto-Mod Sentinel Active**` }
+        ]
+      };
+      await logToSecurityChannel(guild, { components: [securityLog], flags: 32768 });
+
+      if (isServerLogModuleEnabled(guild.id, 'msgDeletes')) {
+        const delInnerComps = [
+          { type: 10, content: `# ${getRandomHeadingGlyph()} Message Deleted | <a:exclamation_outline1:1565666739356827759>` },
+          { type: 14, divider: true },
+          { type: 10, content: `-# **Author:** ${formatUserLink(message.author, guild)} (\`${userId}\`) [${authorTier}]` },
+          { type: 10, content: `-# **Deleted By:** Athena Prime (Anti-Invite Auto-Mod)` },
+          { type: 10, content: `-# **Reason:** Unauthorized Discord invite promotion: ${inviteList}` },
+          { type: 10, content: `-# **Channel:** ${formatChannelLink(message.channel, guild)}` },
+          { type: 14, divider: true },
+          { type: 10, content: `-# **Message Content (Highlighted):**` },
+          ...highlightedContent.split('\n').map(line => ({ type: 10, content: `-# ${line}` })),
+          { type: 14, divider: true },
+          { type: 10, content: `-# **Athena Diagnostic Logs**` }
+        ];
+        const inviteDelPayload = { components: [{ type: 17, components: delInnerComps }], flags: 32768 };
+        await attachDeletedMediaToPayload(message, inviteDelPayload, guild);
+        await logServerEvent(guild, 'msgDeletes', inviteDelPayload);
+      }
+
+      await applyWarning(`Deleted invite promotion from member. Detected: ${inviteList}`, 'Posted Discord Invite', 'Warned Sending Invites');
+      return { blocked: true, filter: 'Anti Invite' };
+    }
+  }
+
+  // 1.5 ANTI-LINK (URL FILTER)
+  if (dbConfig.allowAllLinks !== true && !isLinkAllowedChannel && dbConfig.antiLinkEnabled !== false && scanLower.includes('http')) {
+    URL_GLOBAL_RE.lastIndex = 0;
+    const matches = scanContent.match(URL_GLOBAL_RE);
+    if (matches && matches.length > 0) {
+      const allowedDomains = Array.isArray(dbConfig.allowedLinks)
+        ? dbConfig.allowedLinks
+            .map(d => String(d).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0])
+            .filter(Boolean)
+        : [];
+      const isDomainWhitelisted = (rawUrl) => {
+        if (allowedDomains.length === 0) return false;
+        try {
+          const host = new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, '');
+          return allowedDomains.some(d => host === d || host.endsWith('.' + d));
+        } catch {
+          return false;
+        }
+      };
+      const detectedUrls = [...new Set(matches)].filter(u => !isDomainWhitelisted(u));
+      if (detectedUrls.length > 0 && !checkBypass('URL Filter')) {
+        const urlList = detectedUrls.map(u => `\`||${u}||\``).join(', ');
+        let highlightedContent = message.content;
+        for (const u of detectedUrls) {
+          const escaped = u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          highlightedContent = highlightedContent.replace(new RegExp(`(${escaped})`, 'gi'), '**||$1||**');
+        }
+        if (highlightedContent.length > 1000) highlightedContent = highlightedContent.substring(0, 997) + '...';
+
+        const authorTier = getUserTierName(guild, message.member || message.author);
+        markIgnoredDelete(message.client, message.id);
+        await message.delete().catch(() => null);
+
+        const securityLog = {
+          type: 17,
+          components: [
+            { type: 10, content: `# ${getRandomHeadingGlyph()} URL Link Filter Blocked | <a:03_tick_circle:1565665642084827206>` },
+            { type: 14, divider: true },
+            {
+              type: 10,
+              content:
+                `-# **Offending Member:** ${formatUserLink(message.author, guild)} (\`${userId}\` | \`${message.author.tag}\`)\n` +
+                `-# **Author Clearance Tier:** \`[${authorTier}]\`\n` +
+                `-# **Channel:** ${formatChannelLink(message.channel, guild)}\n` +
+                `-# **Filtered URL(s):** ${urlList}\n` +
+                `-# **Action Taken:** \`Link Deleted & Auto-Mod Strike Recorded\``
+            },
+            { type: 14, divider: true },
+            { type: 10, content: `### Highlighted Content:\n> ${highlightedContent}` },
+            { type: 14, divider: true },
+            { type: 10, content: `-# **Athena Prime Auto-Mod Sentinel Active**` }
+          ]
+        };
+        await logToSecurityChannel(guild, { components: [securityLog], flags: 32768 });
+
+        if (isServerLogModuleEnabled(guild.id, 'msgDeletes')) {
+          const delInnerComps = [
+            { type: 10, content: `# ${getRandomHeadingGlyph()} Message Deleted | <a:exclamation_outline1:1565666739356827759>` },
+            { type: 14, divider: true },
+            { type: 10, content: `-# **Author:** ${formatUserLink(message.author, guild)} (\`${userId}\`) [${authorTier}]` },
+            { type: 10, content: `-# **Deleted By:** Athena Prime (Anti-Link Auto-Mod)` },
+            { type: 10, content: `-# **Filtered URL(s):** ${urlList}` },
+            { type: 10, content: `-# **Reason:** Unauthorized link/URL detected: ${urlList}` },
+            { type: 10, content: `-# **Channel:** ${formatChannelLink(message.channel, guild)}` },
+            { type: 14, divider: true },
+            { type: 10, content: `-# **Message Content (Highlighted):**` },
+            ...highlightedContent.split('\n').map(line => ({ type: 10, content: `-# ${line}` })),
+            { type: 14, divider: true },
+            { type: 10, content: `-# **Athena Diagnostic Logs**` }
+          ];
+          const urlDelPayload = { components: [{ type: 17, components: delInnerComps }], flags: 32768 };
+          await attachDeletedMediaToPayload(message, urlDelPayload, guild);
+          await logServerEvent(guild, 'msgDeletes', urlDelPayload);
+        }
+
+        await applyWarning(`Deleted message containing URL(s): ${urlList}`, `Posted Links: ${urlList}`, 'Warned URL Filter', detectedUrls);
+        return { blocked: true, filter: 'URL Filter' };
+      }
+    }
+  }
+
+  // 1.6 HIDDEN URL FILTER (fast '](' pre-flight)
+  if (dbConfig.hiddenUrlEnabled !== false && !isLinkAllowedChannel && scanContent.includes('](')) {
+    MD_LINK_GLOBAL_RE.lastIndex = 0;
+    let match;
+    while ((match = MD_LINK_GLOBAL_RE.exec(scanContent)) !== null) {
+      const textPart = match[1].toLowerCase();
+      const urlPart = match[2].toLowerCase();
+      if (/(https?:\/\/|[a-z0-9]+\.(com|net|org|gg|io|info))/.test(textPart)) {
+        const textDomainMatch = textPart.match(/([a-z0-9-]+\.[a-z]+)/);
+        if (textDomainMatch && !urlPart.includes(textDomainMatch[1])) {
+          if (checkBypass('Hidden URL Filter')) break;
+          const deceptiveUrl = match[2];
+          markIgnoredDelete(message.client, message.id);
+          await message.delete().catch(() => null);
+
+          const authorTier = getUserTierName(guild, message.member || message.author);
+          if (isServerLogModuleEnabled(guild.id, 'msgDeletes')) {
+            const hiddenUrlDelPayload = {
+              components: [{
+                type: 17,
+                components: [
+                  { type: 10, content: `# ${getRandomHeadingGlyph()} Message Deleted | <a:exclamation_outline1:1565666739356827759>` },
+                  { type: 14, divider: true },
+                  { type: 10, content: `-# **Author:** ${formatUserLink(message.author, guild)} (\`${userId}\`) [${authorTier}]` },
+                  { type: 10, content: `-# **Deleted By:** Athena Prime (Hidden URL Filter)` },
+                  { type: 10, content: `-# **Deceptive URL:** \`||${deceptiveUrl}||\`` },
+                  { type: 10, content: `-# **Channel:** ${formatChannelLink(message.channel, guild)}` },
+                  { type: 14, divider: true },
+                  { type: 10, content: `-# **Athena Diagnostic Logs**` }
+                ]
+              }],
+              flags: 32768
+            };
+            await attachDeletedMediaToPayload(message, hiddenUrlDelPayload, guild);
+            await logServerEvent(guild, 'msgDeletes', hiddenUrlDelPayload);
+          }
+
+          await applyWarning(`Deceptive/Hidden hyperlink markdown detected: \`||${deceptiveUrl}||\``, `Posted Hidden URL: \`||${deceptiveUrl}||\``, 'Warned Hidden URL', [deceptiveUrl]);
+          return { blocked: true, filter: 'Hidden URL Filter' };
+        }
+      }
+    }
+  }
+
+  // 1.7 FILE CHECK (create-only; pre-flight attachment size first)
+  if (includeFloodAndFiles && dbConfig.fileCheckEnabled !== false && message.attachments?.size > 0) {
+    for (const [, attachment] of message.attachments) {
+      const fname = String(attachment?.name || attachment?.filename || '').toLowerCase();
+      const dotIdx = fname.lastIndexOf('.');
+      const ext = dotIdx !== -1 ? fname.slice(dotIdx) : '';
+      if (ext && FORBIDDEN_FILE_EXTS.has(ext) && !checkBypass('File Check')) {
+        markIgnoredDelete(message.client, message.id);
+        await message.delete().catch(() => null);
+        await logAutoModMsgDelete('Athena Prime (File Check Auto-Mod)', `Forbidden file extension: \`${attachment.name || fname}\``);
+        await applyWarning(`Uploaded a forbidden file extension: ${attachment.name || fname}`, 'Uploaded Blocked File', 'Warned File Uploading');
+        return { blocked: true, filter: 'File Check' };
+      }
+    }
+  }
+
+  // 2. WORD BLACKLIST FILTER (fingerprint-validated compiled per-guild RegExp cache)
+  if (dbConfig.wordFilterEnabled !== false && Array.isArray(dbConfig.blacklistWords) && dbConfig.blacklistWords.length > 0 && scanLower.length > 0) {
+    if (!message.client._compiledWordFilters) message.client._compiledWordFilters = new Map();
+    const wl = dbConfig.blacklistWords;
+    const fp = `${wl.length}:${wl[0] || ''}:${wl[wl.length - 1] || ''}`;
+    let cachedWf = message.client._compiledWordFilters.get(guild.id);
+    if (!cachedWf || cachedWf.ref !== wl || cachedWf.fp !== fp) {
+      const entries = [];
+      for (const word of wl) {
+        if (!word || typeof word !== 'string') continue;
+        const trimmedWord = word.trim();
+        if (!trimmedWord) continue;
+        const escaped = trimmedWord.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
+        try {
+          const startsAlnum = /^[a-z0-9]/i.test(trimmedWord);
+          const endsAlnum = /[a-z0-9]$/i.test(trimmedWord);
+          const leftBound = startsAlnum ? '(?:^|[^a-z0-9])' : '';
+          const rightBound = endsAlnum ? '(?:$|[^a-z0-9])' : '';
+          entries.push({
+            word: trimmedWord,
+            lower: trimmedWord.toLowerCase(),
+            matchRe: new RegExp(`${leftBound}${escaped}${rightBound}`, 'i'),
+            hlRe: new RegExp(`(${escaped})`, 'gi')
+          });
+        } catch {}
+      }
+      cachedWf = { ref: wl, fp, entries };
+      message.client._compiledWordFilters.set(guild.id, cachedWf);
+    }
+
+    const matchedEntries = cachedWf.entries.filter(e => scanLower.includes(e.lower) && e.matchRe.test(scanLower));
+    if (matchedEntries.length > 0 && !checkBypass('Swear Words')) {
+      const matchedWords = matchedEntries.map(e => e.word);
+      let highlightedContent = message.content;
+      for (const entry of matchedEntries) {
+        highlightedContent = highlightedContent.replace(entry.hlRe, '**||$1||**');
+      }
+      if (highlightedContent.length > 1000) highlightedContent = highlightedContent.substring(0, 997) + '...';
+
+      const authorTier = getUserTierName(guild, message.member || message.author);
+      const wordList = matchedWords.map(w => `\`||${w}||\``).join(', ');
+      markIgnoredDelete(message.client, message.id);
+      await message.delete().catch(() => null);
+
+      const securityLog = {
+        type: 17,
+        components: [
+          { type: 10, content: `# ${getRandomHeadingGlyph()} Blacklisted Word Neutralized | <a:03_tick_circle:1565665642084827206>` },
+          { type: 14, divider: true },
+          {
+            type: 10,
+            content:
+              `-# **Offending Member:** ${formatUserLink(message.author, guild)} (\`${userId}\` | \`${message.author.tag}\`)\n` +
+              `-# **Author Clearance Tier:** \`[${authorTier}]\`\n` +
+              `-# **Channel:** ${formatChannelLink(message.channel, guild)}\n` +
+              `-# **Violating Phrase(s):** ${wordList}\n` +
+              `-# **Action Taken:** \`Message Deleted & Auto-Mod Strike Recorded\``
+          },
+          { type: 14, divider: true },
+          { type: 10, content: `### Highlighted Content:\n> ${highlightedContent}` },
+          { type: 14, divider: true },
+          { type: 10, content: `-# **Athena Prime Auto-Mod Sentinel Active**` }
+        ]
+      };
+      await logToSecurityChannel(guild, { components: [securityLog], flags: 32768 });
+
+      if (isServerLogModuleEnabled(guild.id, 'msgDeletes')) {
+        const delInnerComps = [
+          { type: 10, content: `# ${getRandomHeadingGlyph()} Message Deleted | <a:exclamation_outline1:1565666739356827759>` },
+          { type: 14, divider: true },
+          { type: 10, content: `-# **Author:** ${formatUserLink(message.author, guild)} (\`${userId}\`) [${authorTier}]` },
+          { type: 10, content: `-# **Deleted By:** Athena Prime (Blacklisted Word Auto-Mod)` },
+          { type: 10, content: `-# **Reason:** Blacklisted phrase matched: ${wordList}` },
+          { type: 10, content: `-# **Channel:** ${formatChannelLink(message.channel, guild)}` },
+          { type: 14, divider: true },
+          { type: 10, content: `-# **Message Content (Highlighted):**` },
+          ...highlightedContent.split('\n').map(line => ({ type: 10, content: `-# ${line}` })),
+          { type: 14, divider: true },
+          { type: 10, content: `-# **Athena Diagnostic Logs**` }
+        ];
+        const wordDelPayload = { components: [{ type: 17, components: delInnerComps }], flags: 32768 };
+        await attachDeletedMediaToPayload(message, wordDelPayload, guild);
+        await logServerEvent(guild, 'msgDeletes', wordDelPayload);
+      }
+
+      await applyWarning(`Matched blacklisted phrase(s): ${wordList}`, 'Used Swear Words', 'Warned Using Swear Words');
+      return { blocked: true, filter: 'Swear Words' };
+    }
+  }
+
+  // 2.5 BIG FONTS (pre-flight length > 10 before stripping/bypass)
+  if (dbConfig.bigFontsEnabled !== false && scanContent.length > 10) {
+    const strippedForCaps = scanContent
+      .replace(CAPS_STRIP_EMOJI_RE, ' ')
+      .replace(CAPS_STRIP_MENTION_RE, ' ')
+      .replace(CAPS_STRIP_URL_RE, ' ');
+    const letters = strippedForCaps.replace(/[^a-zA-Z]/g, '');
+    if (letters.length > 10) {
+      const upperCount = letters.replace(/[^A-Z]/g, '').length;
+      if (upperCount / letters.length > 0.8 && !checkBypass('Big Fonts')) {
+        markIgnoredDelete(message.client, message.id);
+        await message.delete().catch(() => null);
+        await logAutoModMsgDelete('Athena Prime (Big Fonts Auto-Mod)', 'Excessive uppercase usage (Big Fonts)');
+        await applyWarning('Excessive uppercase usage (Big Fonts)', 'Used Big Fonts', 'Warned Big Fonts');
+        return { blocked: true, filter: 'Big Fonts' };
+      }
+    }
+  }
+
+  // 2.7 SELFBOT DETECTION (pre-flight embeds.length > 0 before bypass)
+  if (dbConfig.selfbotDetectionEnabled !== false && !message.author.bot && message.embeds?.length > 0) {
+    if (message.embeds.some(e => e.type === 'rich') && !checkBypass('Selfbot Detection')) {
+      markIgnoredDelete(message.client, message.id);
+      await message.delete().catch(() => null);
+      await logAutoModMsgDelete('Athena Prime (Selfbot Detection)', 'Illegal automated rich embed generated by non-bot account');
+      await applyWarning('Illegal Automated Rich Embed Generation (Selfbot Detection)', 'Selfbot Rich Embed Blocked', 'Selfbot Detection');
+      return { blocked: true, filter: 'Selfbot Detection' };
+    }
+  }
+
+  // 3. ANTI-SPAM & ANTI FLOOD (create-only, single bypass check)
+  if (includeFloodAndFiles && isAntiFloodEnabled(dbConfig)) {
+    const now = Date.now();
+    const floodVerdict = evaluateAntiFlood({
+      cache: spamCache,
+      cacheKey,
+      content: scanContent,
+      now,
+      fastMax: Math.max(4, Number(config?.antiSpam?.maxMessages) || 5),
+      fastWindowMs: Math.max(4500, Number(config?.antiSpam?.intervalMs) || 4500)
+    });
+
+    if (floodVerdict.triggered && !checkBypass('Spam Filter') && !checkBypass('Anti Flood')) {
+      const lastCooldown = spamCooldown.get(cacheKey) || 0;
+      if (now - lastCooldown > 5000) {
+        spamCooldown.set(cacheKey, now);
+        spamCache.delete(cacheKey);
+        let deletedCount = 1;
+        try {
+          const fetched = await message.channel.messages.fetch({ limit: 35 });
+          const userSpam = fetched.filter(m => m.author?.id === userId && !m.pinned && (now - m.createdTimestamp < 30_000));
+          for (const spamMsg of userSpam.values()) {
+            markIgnoredDelete(message.client, spamMsg.id);
+          }
+          if (userSpam.size > 0) {
+            deletedCount = userSpam.size;
+            await message.channel.bulkDelete(userSpam, true).catch(async () => {
+              await message.delete().catch(() => null);
+            });
+            if (!userSpam.has(message.id)) {
+              markIgnoredDelete(message.client, message.id);
+              await message.delete().catch(() => null);
+            }
+          } else {
+            markIgnoredDelete(message.client, message.id);
+            await message.delete().catch(() => null);
+          }
+        } catch {
+          markIgnoredDelete(message.client, message.id);
+          await message.delete().catch(() => null);
+        }
+        await logAutoModMsgDelete(
+          'Athena Prime (Anti-Flood Auto-Mod)',
+          floodVerdict.detail || 'User triggered anti-flood rate limits.',
+          `-# **Messages Purged:** \`${deletedCount}\``
+        );
+        await applyWarning(floodVerdict.detail || 'User triggered anti-flood rate limits.', 'Spammed Messages', 'Warned Spamming');
+      } else {
+        markIgnoredDelete(message.client, message.id);
+        await message.delete().catch(() => null);
+      }
+      return { blocked: true, filter: 'Anti Flood' };
+    }
+  }
+
+  return { blocked: false };
+}

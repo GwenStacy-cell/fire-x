@@ -4103,9 +4103,11 @@ export async function getSecurityHealthPanel(guild) {
 
   const activeFilters = [
     config.antiSpamMentionEnabled === true,
-    config.antiFloodEnabled === true || config.antiSpamEnabled === true || (config.antiFloodEnabled !== false && config.antiSpamEnabled !== false),
+    config.antiFloodEnabled !== false && config.antiSpamEnabled !== false,
     !(config.allowAllLinks === true) && config.antiLinkEnabled !== false,
     !(config.allowInvitesGlobally === true) && config.antiInviteEnabled !== false,
+    config.nsfwLinksEnabled !== false,
+    config.antiPhishingEnabled !== false,
     config.wordFilterEnabled !== false,
     config.bigFontsEnabled !== false,
     config.hiddenUrlEnabled !== false,
@@ -4175,7 +4177,7 @@ export async function getSecurityHealthPanel(guild) {
               `> -# ${BULLET_EMOJI} **Anti-GhostPing Sentry:** ${config.antiGhostPing ? '`ACTIVE & MONITORING`' : '`Disabled`'} · **Anomaly Guard:** ${config.anomalyDetection?.enabled !== false ? '`Armed`' : '`Off`'}\n` +
               `> -# ${BULLET_EMOJI} **Tripwire Summary:** ${sentryStatus}\n\n` +
               `-# **4. AutoMod, Logging & Raid Matrix**\n` +
-              `> -# ${BULLET_EMOJI} **AutoMod Armor:** \`${activeFilters}/10 Filters Armed\` · **Max Warns:** \`${config.maxWarnings || 3}\` · **Dual-Key:** ${config.dualKey?.enabled ? '`Armed`' : '`Standby`'}\n` +
+              `> -# ${BULLET_EMOJI} **AutoMod Armor:** \`${activeFilters}/12 Filters Armed\` · **Max Warns:** \`${config.maxWarnings || 3}\` · **Dual-Key:** ${config.dualKey?.enabled ? '`Armed`' : '`Standby`'}\n` +
               `> -# ${BULLET_EMOJI} **Security Logs:** ${secLogText} · **Server Logs:** ${srvLogText}\n` +
               `> -# ${BULLET_EMOJI} **Join-Velocity Auto-Shield:** ${autoShieldActive ? `\`ARMED (${threshold} joins / ${windowSec}s)\`` : '`Disabled (Manual only)`'} · **Raid Mode:** ${raidModeActive ? '`ENGAGED`' : '`Standby`'}\n` +
               `> -# ${BULLET_EMOJI} **Infrastructure Snapshot:** \`${snapChannels} channels\` · \`${snapRoles} roles\` *(Synced ${snapAge})*`
@@ -5509,6 +5511,8 @@ export async function handleSecurityToggleAll(guild, moderator, enable) {
       antiLinkEnabled:          false,
       antiSpamMentionEnabled:   false,
       antiFloodEnabled:         false,
+      antiPhishingEnabled:      false,
+      nsfwLinksEnabled:         false,
       wordFilterEnabled:        false,
       automodAIEnabled:         false,
       automodDoxxingEnabled:    false,
@@ -6471,6 +6475,8 @@ export async function runSecurityEnableSequence(guild, updateMessageFn, executor
           antiSpamMentionEnabled: true,
           antiLinkEnabled: true,
           antiFloodEnabled: true,
+          antiPhishingEnabled: true,
+          nsfwLinksEnabled: true,
           wordFilterEnabled: true,
           allowAllLinks: false,
           allowInvitesGlobally: false,
@@ -7005,11 +7011,13 @@ export async function getAutoModPanel(guild) {
   const config = db.getGuildConfig(guild.id);
   
   const spamMentionOn = config.antiSpamMentionEnabled === true;
-  const antiFloodOn = config.antiFloodEnabled === true || config.antiSpamEnabled === true || (config.antiFloodEnabled !== false && config.antiSpamEnabled !== false);
+  const antiFloodOn = config.antiFloodEnabled !== false && config.antiSpamEnabled !== false;
   const allowAllLinks = config.allowAllLinks === true;
   const allowInvites = config.allowInvitesGlobally === true;
   const antiLinkOn = !allowAllLinks && config.antiLinkEnabled !== false;
   const antiInviteOn = !allowInvites && config.antiInviteEnabled !== false;
+  const nsfwLinksOn = config.nsfwLinksEnabled !== false;
+  const phishingOn = config.antiPhishingEnabled !== false;
   const wordFilterOn = config.wordFilterEnabled !== false;
   const bigFontsOn = config.bigFontsEnabled !== false;
   const hiddenUrlOn = config.hiddenUrlEnabled !== false;
@@ -7046,19 +7054,19 @@ export async function getAutoModPanel(guild) {
   
   const activeFilters = [
     spamMentionOn, antiFloodOn, antiLinkOn, antiInviteOn,
-    wordFilterOn, bigFontsOn, hiddenUrlOn, fileCheckOn,
-    selfbotOn, !!config.aiToxicityEnabled
+    nsfwLinksOn, phishingOn, wordFilterOn, bigFontsOn,
+    hiddenUrlOn, fileCheckOn, selfbotOn, !!config.aiToxicityEnabled
   ].filter(Boolean).length;
 
-  const automodProgress = renderSleekProgressBar(activeFilters, 10, 14);
+  const automodProgress = renderSleekProgressBar(activeFilters, 12, 14);
 
-  const automodAccent = config?.accentColor || (activeFilters >= 8 ? '#00f0ff' : '#a855f7');
+  const automodAccent = config?.accentColor || (activeFilters >= 9 ? '#00f0ff' : '#a855f7');
 
   const panelContainer = new ContainerBuilder();
 
   panelContainer.addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${getRandomHeadingGlyph()} AUTOMOD | HEURISTIC FILTERING & SECURITY MATRIX\n` +
     `**Athena Unbypassable !**\n\n` +
-    `-# ${BULLET_EMOJI} **Heuristic Filter Armor:** ${automodProgress} (${activeFilters}/10 Filters Armed)`
+    `-# ${BULLET_EMOJI} **Heuristic Filter Armor:** ${automodProgress} (${activeFilters}/12 Filters Armed)`
   ));
 
   panelContainer.addSeparatorComponents(new SeparatorBuilder().setDivider(true));
@@ -7088,6 +7096,8 @@ export async function getAutoModPanel(guild) {
     `-# **| Anti Flood Engine:** ${antiFloodOn ? TOGGLE_ON : TOGGLE_OFF}\n` +
     `-# **| Anti-Link Engine:** ${antiLinkOn ? TOGGLE_ON : TOGGLE_OFF}\n` +
     `-# **| Anti-Invite Engine:** ${antiInviteOn ? TOGGLE_ON : TOGGLE_OFF}\n` +
+    `-# **| NSFW Links Shield:** ${nsfwLinksOn ? TOGGLE_ON : TOGGLE_OFF}\n` +
+    `-# **| Phishing & Scams Shield:** ${phishingOn ? TOGGLE_ON : TOGGLE_OFF}\n` +
     `-# **| Word Filter:** ${wordFilterOn ? TOGGLE_ON : TOGGLE_OFF}\n` +
     `-# **| Big Fonts:** ${bigFontsOn ? TOGGLE_ON : TOGGLE_OFF}\n` +
     `-# **| Selfbot Detection:** ${selfbotOn ? TOGGLE_ON : TOGGLE_OFF}\n` +
@@ -7188,6 +7198,9 @@ export async function getGranularBypassPanel(guild, roleId) {
     `-# ${status('Selfbot Detection')}\n` +
     `-# ${status('File Check')}\n` +
     `-# ${status('Big Fonts')}\n` +
+    `-# ${status('AI Toxicity')}\n` +
+    `-# ${status('Anti Phishing')}\n` +
+    `-# ${status('NSFW Links')}\n` +
     `-# ${E_CLOCK} **File Timeout Duration:** 15 mins`
   ));
 
@@ -7291,6 +7304,8 @@ export async function getAdvancedConfigPanel(guild) {
   const c = new ContainerBuilder();
   c.addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${getRandomHeadingGlyph()} AUTOMOD | ADVANCED GLOBAL & HONEYPOT SETTINGS\n` +
     `-# **| AI Toxicity & Sentiment Shield:** ${config.aiToxicityEnabled ? '<:on:1533844867191406672>' : '<:off:1533844858983157851>'}\n` +
+    `-# **| Phishing & Scams Shield:** ${config.antiPhishingEnabled !== false ? '<:on:1533844867191406672>' : '<:off:1533844858983157851>'}\n` +
+    `-# **| NSFW Links Shield:** ${config.nsfwLinksEnabled !== false ? '<:on:1533844867191406672>' : '<:off:1533844858983157851>'}\n` +
     `-# **| Allow All Links (Global):** ${config.allowAllLinks ? '<:on:1533844867191406672>' : '<:off:1533844858983157851>'}\n` +
     `-# **| Allow Invites (Global):** ${config.allowInvitesGlobally ? '<:on:1533844867191406672>' : '<:off:1533844858983157851>'}\n` +
     `-# **| Honeypot Sentinel:** ${hp.armed ? '<:on:1533844867191406672> ARMED' : '<:off:1533844858983157851> DISARMED'} (\`${hp.punishment.toUpperCase()}\` · \`${hp.triggersCount}\` triggers)\n` +
@@ -7298,7 +7313,9 @@ export async function getAdvancedConfigPanel(guild) {
   ));
   
   const row1 = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('am_tgl_aitoxicity').setLabel('AI Toxicity AutoMod').setStyle(config.aiToxicityEnabled ? ButtonStyle.Success : ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('am_tgl_aitoxicity').setLabel('AI Toxicity').setStyle(config.aiToxicityEnabled ? ButtonStyle.Success : ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('am_tgl_phishing').setLabel('Phishing Shield').setStyle(config.antiPhishingEnabled !== false ? ButtonStyle.Success : ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('am_tgl_nsfw').setLabel('NSFW Links').setStyle(config.nsfwLinksEnabled !== false ? ButtonStyle.Success : ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId('am_tgl_global_links').setLabel('Allow ALL Links').setStyle(config.allowAllLinks ? ButtonStyle.Success : ButtonStyle.Secondary),
       new ButtonBuilder().setCustomId('am_tgl_global_invites').setLabel('Global Invites').setStyle(config.allowInvitesGlobally ? ButtonStyle.Success : ButtonStyle.Secondary)
   );
