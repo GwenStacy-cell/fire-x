@@ -16,6 +16,21 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '26 December 2026',
+    version: 'v4.1.74',
+    author: 'Dev Prince',
+    headline: 'Enuke Mode 3 Bulk Ban, Cascade Skip, Two-Tier Priority & Emoji Cache-Skip',
+    summary: 'Cut Mode 3 REST request volume drastically against Discord\'s 50 req/s global limit by switching member bans to POST /bulk-ban (up to 200 users/req with seamless single-ban fallback), skipping redundant webhook/invite deletions on channels already destroyed, prioritizing Tier 1 wipe/ban operations ahead of Tier 2 cosmetics, and skipping redundant GET /emojis and GET /stickers when Gateway caches are populated.',
+    whatsNew: [],
+    improvements: [
+      '**Discord Bulk Ban (`src/commands/enuke.js`)**: Uses `POST /api/v10/guilds/{id}/bulk-ban` (200 users per request; requires `BanMembers` + `ManageGuild`) with automatic single-ban fallback on denial/error or for `kick`/`softban`.',
+      '**Webhook & Invite Cascade Skip (`src/commands/enuke.js`)**: Tracks deleted vs. failed channels so Mode 3 skips `DELETE` (and `GET` when all channels are destroyed) for webhooks and invites Discord already wiped automatically.',
+      '**Two-Tier Global-Limit Priority (`src/commands/enuke.js`)**: Fires Tier 1 (`bulk-ban`, channels, roles, branding, AutoMod) at `t=0ms` ahead of Tier 2 (`emojis`, `stickers`, `soundboard`, `events`, surviving-channel leftovers) so the main server wipe never stalls behind cosmetic deletions.',
+      '**Emoji & Sticker Cache-Skip (`src/commands/enuke.js`)**: Skips redundant `GET /emojis` and `GET /stickers` when `GuildEmojisAndStickers` caches are already populated in RAM.'
+    ],
+    fixes: []
+  },
+  {
+    date: '26 December 2026',
     version: 'v4.1.73',
     author: 'Dev Prince',
     headline: 'Faster Enuke Mode 3: Zero-Wait Asset Wipes, Non-Blocking Unlock & Instant Warm Launch',

