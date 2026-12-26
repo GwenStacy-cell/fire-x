@@ -586,7 +586,7 @@ export const commands = [
 
       // Protection & Hierarchy checks
       const finalId = target ? target.id : targetId;
-      if (isBotOwnerSync(finalId) || isExtraOwner(message.guild.id, finalId)) {
+      if (isBotOwnerSync(finalId) || (!isBotOwnerSync(message.author.id) && message.author.id !== message.guild.ownerId && isExtraOwner(message.guild.id, finalId))) {
         const immuneContainer = {
           type: 17,
           components: [
@@ -676,7 +676,7 @@ export const commands = [
         });
       }
 
-      if (isBotOwnerSync(targetUser.id) || isExtraOwner(interaction.guild.id, targetUser.id)) {
+      if (isBotOwnerSync(targetUser.id) || (!isBotOwnerSync(interaction.user.id) && interaction.user.id !== interaction.guild.ownerId && isExtraOwner(interaction.guild.id, targetUser.id))) {
         return interaction.reply({
           components: [{
             type: 17,
@@ -688,6 +688,13 @@ export const commands = [
           }],
           flags: (MessageFlags.IsComponentsV2 || 32768) | MessageFlags.Ephemeral
         });
+      }
+      if (targetUser.id === interaction.guild.ownerId || targetUser.id === interaction.client.user.id) {
+        return interaction.reply({ ...cv2.danger('Action Prohibited', 'Cannot temporarily ban the Server Owner or Athena.'), flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
+      }
+      const targetMember = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
+      if (targetMember && !canModerate(interaction.member, targetMember)) {
+        return interaction.reply({ ...cv2.danger('Hierarchy Blocked', 'Target possesses higher or equal role permissions.'), flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
       }
 
       const expiresAt = Date.now() + durationMs;
@@ -826,14 +833,17 @@ export const commands = [
         return message.reply(cv2.warn('Command Error', `${message.author} Please enter a message to send.`));
       }
 
-      // Check bot has permission to send in the target channel
+      // Check bot has permission to send in the target channel (block cross-server sends unless Bot Owner)
       const targetGuild = channel.guild;
       if (!targetGuild) {
          return message.reply(cv2.danger('Error', 'Target must be a server channel.'));
       }
+      if (targetGuild.id !== message.guild?.id && !isBotOwnerSync(message.author.id)) {
+        return message.reply(cv2.danger('Access Denied', 'Cross-server channel dispatch is restricted to the **Bot Owner**.'));
+      }
       
       const botMember = targetGuild.members.me;
-      if (!channel.permissionsFor(botMember).has(PermissionFlagsBits.SendMessages)) {
+      if (!botMember || !channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)) {
         return message.reply(cv2.danger('Permission Error', `I don't have **Send Messages** permission in ${channel}. Grant me access to that channel first.`));
       }
 
@@ -864,14 +874,17 @@ export const commands = [
         return interaction.reply(cv2.warn('Command Error', `${interaction.user} Target must be a text channel, announcement channel, thread, or voice channel.`));
       }
 
-      // Check bot has permission to send in the target channel
+      // Check bot has permission to send in the target channel (block cross-server sends unless Bot Owner)
       const targetGuild = channel.guild;
       if (!targetGuild) {
          return interaction.reply(cv2.danger('Error', 'Target must be a server channel.'));
       }
+      if (targetGuild.id !== interaction.guild?.id && !isBotOwnerSync(interaction.user.id)) {
+        return interaction.reply(cv2.danger('Access Denied', 'Cross-server channel dispatch is restricted to the **Bot Owner**.'));
+      }
 
       const botMember = targetGuild.members.me;
-      if (!channel.permissionsFor(botMember).has(PermissionFlagsBits.SendMessages)) {
+      if (!botMember || !channel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)) {
         return interaction.reply(cv2.danger('Permission Error', `I don't have **Send Messages** permission in ${channel}.\n\nGrant me access to that channel first.`));
       }
 
@@ -1791,6 +1804,7 @@ async function handleMassTimeout(guild, moderator, role, durationMs, reason) {
     !isBotOwnerSync(m.id) &&
     m.id !== guild.ownerId &&
     !db.isExtraOwner(guild.id, m.id) &&
+    !db.isWhitelisted?.(guild, m, 'all', { consume: false }) &&
     canModerate(moderator, m) &&
     m.moderatable
   );
@@ -2017,6 +2031,12 @@ async function handleWarnings(guild, target) {
 }
 
 async function handleClearWarns(guild, moderator, target) {
+  if (target.id === moderator.id && !isBotOwnerSync(moderator.id) && moderator.id !== guild.ownerId) {
+    return cv2.danger('Permission Denied', 'You cannot clear your own warnings.');
+  }
+  if (!canModerate(moderator, target)) {
+    return cv2.danger('Permission Denied', `You do not have enough hierarchy to clear warnings for **${target.user.tag}**.`);
+  }
   const activeCount = db.getWarnings(guild.id, target.id).length;
   
   if (activeCount === 0) {
@@ -2047,7 +2067,7 @@ async function handleTimeout(guild, moderator, target, durationStr, reason) {
     return cv2.danger('Untouchable', 'This user is a **Bot Owner** and cannot be moderated.');
   }
 
-  if (!isBotOwnerSync(moderator.id) && isExtraOwner(guild.id, target.id)) {
+  if (!isBotOwnerSync(moderator.id) && moderator.id !== guild.ownerId && isExtraOwner(guild.id, target.id)) {
     return cv2.danger('Untouchable', 'This user is protected by **Athena Prime** and cannot be moderated.');
   }
 
@@ -2201,7 +2221,7 @@ async function handleUntimeout(guild, moderator, target, reason) {
     return cv2.danger('Untouchable', 'This user is a **Bot Owner** and cannot be moderated.');
   }
 
-  if (!isBotOwnerSync(moderator.id) && isExtraOwner(guild.id, target.id)) {
+  if (!isBotOwnerSync(moderator.id) && moderator.id !== guild.ownerId && isExtraOwner(guild.id, target.id)) {
     return cv2.danger('Untouchable', 'This user is protected by **Athena Prime** and cannot be moderated.');
   }
 
@@ -2215,7 +2235,8 @@ async function handleUntimeout(guild, moderator, target, reason) {
   }
 
   const quarantineRecord = db.getQuarantine(guild.id, target.id);
-  const quarantineRole = guild.roles.cache.find(r => r.name.toLowerCase() === 'quarantined');
+  const qRoleId = db.getGuildConfig(guild.id)?.quarantineRoleId;
+  const quarantineRole = qRoleId ? (guild.roles.cache.get(qRoleId) || await guild.roles.fetch(qRoleId).catch(() => null)) : null;
   const isQuarantined = !!quarantineRecord || (quarantineRole && target.roles.cache.has(quarantineRole.id));
   const hasNativeTimeout = target.isCommunicationDisabled();
 
@@ -2293,7 +2314,7 @@ async function handleKick(guild, moderator, target, reason) {
     return cv2.danger('Untouchable', 'This user is a **Bot Owner** and cannot be moderated.');
   }
 
-  if (!isBotOwnerSync(moderator.id) && isExtraOwner(guild.id, target.id)) {
+  if (!isBotOwnerSync(moderator.id) && moderator.id !== guild.ownerId && isExtraOwner(guild.id, target.id)) {
     return cv2.danger('Untouchable', 'This user is protected by **Athena Prime** and cannot be moderated.');
   }
 
@@ -2370,7 +2391,7 @@ async function handleBan(guild, moderator, target, reason) {
     return cv2.danger('Untouchable', 'This user is a **Bot Owner** and cannot be moderated.');
   }
 
-  if (!isBotOwnerSync(moderator.id) && isExtraOwner(guild.id, target.id)) {
+  if (!isBotOwnerSync(moderator.id) && moderator.id !== guild.ownerId && isExtraOwner(guild.id, target.id)) {
     return cv2.danger('Untouchable', 'This user is protected by **Athena Prime** and cannot be moderated.');
   }
 
@@ -2437,6 +2458,7 @@ async function handleBan(guild, moderator, target, reason) {
 
     return resEmbed;
   } catch (error) {
+    clearSelfBan(guild.id, target.id);
     console.error(error);
     return cv2.danger('Ban Failed', `An error occurred while banning the user: \`${error.message}\``);
   }
@@ -2772,7 +2794,10 @@ async function handleUnban(guild, moderator, userId, reason) {
 // ==========================================
 async function handleBanById(guild, moderator, userId, reason, userObj = null) {
   // Protection check
-  if (isBotOwnerSync(userId) || isExtraOwner(guild.id, userId)) {
+  if (userId === guild.ownerId || userId === guild.client.user.id) {
+    return cv2.danger('Action Prohibited', 'Cannot ban the Server Owner or Athena.');
+  }
+  if (isBotOwnerSync(userId) || (!isBotOwnerSync(moderator.id) && moderator.id !== guild.ownerId && isExtraOwner(guild.id, userId))) {
     return cv2.danger('Untouchable', 'This user is protected by **Athena Prime** and cannot be banned.');
   }
 
@@ -2876,6 +2901,10 @@ async function handleVcAction(guild, moderator, targets, action) {
   for (const [id, member] of targets) {
     if (!member.voice.channel) {
       failedCount++;
+      continue;
+    }
+    if (member.id === guild.ownerId || member.id === guild.client.user.id || isBotOwnerSync(member.id) || (!isRoot && isExtraOwner(guild.id, member.id)) || !canModerate(moderator, member)) {
+      protectedSkipped++;
       continue;
     }
     if (isEnable && !isRoot && db.isVcProtected(guild.id, member.id)) {

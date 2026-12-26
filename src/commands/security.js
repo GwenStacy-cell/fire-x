@@ -117,6 +117,7 @@ export function scheduleAutoUnquarantine(client, guildId, userId, durationMs) {
       console.error('[AutoUnquarantine]', err);
     }
   }, durationMs);
+  handle.unref?.();
   autoUnquarantineTimers.set(key, handle);
 }
 
@@ -626,19 +627,18 @@ export const commands = [
         targetId = targetRole.id;
         type = 'roles';
       } else {
-        // Fallback to checking if they provided an ID directly
-        const rawId = args[0].replace(/[^0-9]/g, '');
-        if (message.guild.roles.cache.has(rawId)) {
+        // Fallback to checking if they provided a valid Discord snowflake ID directly
+        const rawId = args[0].replace(/[<@!&>]/g, '').trim();
+        if (!/^\d{15,22}$/.test(rawId)) {
+          return message.reply(cv2.warn('Invalid Target', 'Please mention a valid User or Role, or pass a valid Discord ID.'));
+        }
+        const roleMatch = message.guild.roles.cache.get(rawId) || await message.guild.roles.fetch(rawId).catch(() => null);
+        if (roleMatch) {
           targetId = rawId;
           type = 'roles';
         } else {
-          // Assume user ID
           targetId = rawId;
           type = 'users';
-        }
-        
-        if (!rawId) {
-          return message.reply(cv2.warn('Invalid Target', 'Please mention a valid User or Role.'));
         }
       }
 
@@ -1375,13 +1375,18 @@ export const commands = [
 
       const action = args[0]?.toLowerCase();
       let targetUser = message.mentions.users.first();
-      
-      if (!targetUser && args[1]) {
-        targetUser = await message.client.users.fetch(args[1]).catch(() => null);
+      const rawIdArg = args[1] ? args[1].replace(/[<@!>]/g, '').trim() : '';
+
+      if (!targetUser && rawIdArg && /^\d{15,22}$/.test(rawIdArg)) {
+        targetUser = await message.client.users.fetch(rawIdArg).catch(() => null);
+        // Allow removing stale/deleted Extra Owner IDs even if Discord user fetch returns null
+        if (!targetUser && action === 'remove') {
+          targetUser = { id: rawIdArg, tag: `User (${rawIdArg})`, username: rawIdArg, bot: false };
+        }
       }
 
       if (!action || (action !== 'list' && !targetUser)) {
-        return message.reply(cv2.warn('Command Error', `${message.author} Usage: \`!extraowner add <@user|ID>\`, \`!extraowner remove <@user|ID>\`, or \`!extraowner list\``));
+        return message.reply(cv2.warn('Command Error', `${formatUserLink(message.author, message.guild)} Usage: \`!extraowner add <@user|ID>\`, \`!extraowner remove <@user|ID>\`, or \`!extraowner list\``));
       }
 
       const result = await handleExtraOwner(message.guild, message.member, action, targetUser);
@@ -1605,8 +1610,11 @@ export const commands = [
         ));
       }
 
-      // Detect invoked alias
-      const invokedWord = message.content.trim().slice(1).split(/\s+/)[0]?.toLowerCase();
+      // Detect invoked alias using active guild prefix (supports multi-char prefixes)
+      const activePrefix = String(db.getGuildConfig(message.guild.id)?.prefix || '!');
+      const rawTrimmed = message.content.trim();
+      const withoutPrefix = rawTrimmed.startsWith(activePrefix) ? rawTrimmed.slice(activePrefix.length) : rawTrimmed.slice(1);
+      const invokedWord = withoutPrefix.split(/\s+/)[0]?.toLowerCase();
       let action = args[0]?.toLowerCase();
       let botId = args[1];
 
@@ -4053,7 +4061,7 @@ export async function getSecurityHealthPanel(guild) {
   const armedShields = isSecured ? modKeys.filter(k => config.antinukeModules?.[k] !== false).length : 0;
   const extraOwnersCount = db.getExtraOwners ? db.getExtraOwners(guild.id).length : 0;
   const wlUsersCount = Object.keys(config.whitelist?.users || {}).length;
-  const botWlCount = Array.isArray(config.botWhitelist) ? config.botWhitelist.length : 0;
+  const botWlCount = db.getBotWhitelist(guild.id).length;
 
   // 5. Real-Time Audit Log Socket Latency Measurement
   let socketLatencyMs = 0;
@@ -4249,7 +4257,6 @@ export const ALL_WHITELIST_MODULES = {
 export const ANTINUKE_ALL_KEYS = Object.keys(ANTI_NUKE_MODULES);
 
 export async function getWhitelistPanel(guild, targetId, type, view = 'info') {
-  const config = db.getGuildConfig(guild.id);
   const rawWData = db.getWhitelist(guild.id, targetId, type) || {};
   const wData = {
     modules: Array.isArray(rawWData.modules) ? rawWData.modules : [],
@@ -4257,14 +4264,14 @@ export async function getWhitelistPanel(guild, targetId, type, view = 'info') {
     currentUsage: Number(rawWData.currentUsage) || 0
   };
   
-  // Try to resolve name
+  // Resolve name once (cache-first) without redundant REST fetches
   let targetName = 'Unknown Target';
   if (type === 'users') {
-    const member = await guild.members.fetch(targetId).catch(() => null);
+    const member = guild.members.cache.get(targetId) || await guild.members.fetch(targetId).catch(() => null);
     if (member) targetName = member.displayName || member.user.username;
     else targetName = 'User';
   } else {
-    const role = guild.roles.cache.get(targetId);
+    const role = guild.roles.cache.get(targetId) || await guild.roles.fetch(targetId).catch(() => null);
     if (role) targetName = role.name;
     else targetName = 'Role';
   }
@@ -4289,15 +4296,6 @@ export async function getWhitelistPanel(guild, targetId, type, view = 'info') {
   }
 
   const enabledCount = wData.modules.includes('all') ? allKeys.length : allKeys.filter(k => wData.modules.includes(k)).length;
-  const accessProgress = renderSleekProgressBar(enabledCount, allKeys.length, 14);
-
-  let targetAvatarUrl = null;
-  if (type === 'users') {
-    const member = await guild.members.fetch(targetId).catch(() => null);
-    targetAvatarUrl = member?.user?.displayAvatarURL ? member.user.displayAvatarURL({ extension: 'png', size: 256, forceStatic: true }) : null;
-  } else {
-    targetAvatarUrl = guild.iconURL({ extension: 'png', size: 256, forceStatic: true });
-  }
 
   const limitText = wData.triggerLimit === 0 ? 'Unlimited (0)' : `${wData.triggerLimit} Actions`;
   
@@ -4374,7 +4372,7 @@ export async function getWhitelistPanel(guild, targetId, type, view = 'info') {
           { type: 2, custom_id: `wl_all_${type}_${targetId}`, label: 'Whitelist All', style: 2 },
           { type: 2, custom_id: `wl_reset_${type}_${targetId}`, label: 'Reset All', style: 2 },
           { type: 2, custom_id: `wl_save_${type}_${targetId}`, label: 'Save Changes', style: 2 },
-          { type: 2, custom_id: `wlo_back`, label: 'Close', style: 2 }
+          { type: 2, custom_id: `wlo_back`, label: 'Back', style: 2 }
         ]
       },
       {
@@ -4523,16 +4521,16 @@ export async function getWhitelistSelectPanel(guild, type, action) {
         .setDisabled(true)
         .addOptions([{ label: 'None', value: 'none' }]);
     } else {
-      const options = [];
-      for (const id of ids.slice(0, 25)) {
+      const slice = ids.slice(0, 25);
+      const options = await Promise.all(slice.map(async (id) => {
         if (isUser) {
-          const u = await guild.client.users.fetch(id).catch(()=>null);
-          options.push({ label: String(u ? u.tag : id).slice(0, 100), value: id });
-        } else {
-          const r = guild.roles.cache.get(id);
-          options.push({ label: String(r ? r.name : id).slice(0, 100), value: id });
+          const cached = guild.members.cache.get(id)?.user || guild.client.users.cache.get(id);
+          const u = cached || await guild.client.users.fetch(id).catch(() => null);
+          return { label: String(u ? u.tag : id).slice(0, 100), value: id };
         }
-      }
+        const r = guild.roles.cache.get(id) || await guild.roles.fetch(id).catch(() => null);
+        return { label: String(r ? r.name : id).slice(0, 100), value: id };
+      }));
       menu = new StringSelectMenuBuilder()
         .setCustomId(`wlo_select${action}_${type}`)
         .setPlaceholder(placeholder)
@@ -4899,7 +4897,7 @@ export async function getAntinukeConfigPanel(guild) {
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId('cycle_punishment')
-      .setLabel(`Punishment: ${config.antiNukePunishment.toUpperCase()}`)
+      .setLabel(`Punishment: ${(config.antiNukePunishment || 'ban').toUpperCase()}`)
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId('sec_architecture_guide')
@@ -4929,7 +4927,7 @@ export async function handleAntinukeToggleAll(guild, moderator, enable) {
   if (!isAllowed) {
     return cv2.danger('Access Denied | <a:04_cross_circle:1565665644806934639>', enable
       ? 'Only the **Server Owner**, **Extra Owners**, or **Bot Owner** can arm all security shields.'
-      : 'Only the **Server Owner** or **Bot Owner** can disarm all 32 security shields.');
+      : `Only the **Server Owner** or **Bot Owner** can disarm all ${ANTINUKE_ALL_KEYS.length} security shields.`);
   }
 
   if (enable) {
@@ -5038,25 +5036,27 @@ export async function handleAntinukeToggleAll(guild, moderator, enable) {
 async function handleExtraOwner(guild, moderator, action, targetUser) {
   if (action === 'add') {
     if (!targetUser) return cv2.warn('Missing User', 'Please specify a user to add as extra owner.');
+    if (targetUser.bot) return cv2.danger('Bot Account Blocked', 'Bots cannot be added as Extra Owners. Use `!botwhitelist add <botId>` instead.');
+    if (targetUser.id === guild.ownerId) return cv2.info('Already Server Owner', `${formatUserLink(targetUser, guild)} is already the **Server Owner**.`);
     
     const success = db.addExtraOwner(guild.id, targetUser.id);
     if (success) {
-      logToSecurityChannel(guild, cv2.log('Extra Owner Added', `**${moderator.user.tag}** added **${targetUser.tag}** as an Extra Owner.`, [], 'success'));
-      return cv2.owner('Extra Owner Added', `Successfully added **${targetUser.tag}** as an **Extra Owner**.\n\nThey are now:\n- __**Immune**__ to all moderation actions\n- __**Authorized**__ to use all bot commands\n- __**Whitelisted**__ from all auto-mod filters`);
+      logToSecurityChannel(guild, cv2.log('Extra Owner Added', `${formatUserLink(moderator, guild)} added ${formatUserLink(targetUser, guild)} as an Extra Owner.`, [], 'success'));
+      return cv2.owner('Extra Owner Added', `Successfully added ${formatUserLink(targetUser, guild)} as an **Extra Owner**.\n\nThey are now:\n<a:target_blink:1565667466984554588> __**Immune**__ to moderation & Anti-Nuke (**except Bot Addition**)\n<a:target_blink:1565667466984554588> __**Authorized**__ to manage server security & staff panels\n<a:target_blink:1565667466984554588> __**Whitelisted**__ from all auto-mod filters`);
     } else {
-      return cv2.info('Already Extra Owner', `**${targetUser.tag}** is already registered as an Extra Owner.`);
+      return cv2.info('Already Extra Owner', `${formatUserLink(targetUser, guild)} is already registered as an Extra Owner.`);
     }
   } else if (action === 'remove') {
     if (!targetUser) return cv2.warn('Missing User', 'Please specify a user to remove from extra owners.');
     
     const success = db.removeExtraOwner(guild.id, targetUser.id);
     if (success) {
-      logToSecurityChannel(guild, cv2.log('Extra Owner Removed', `**${moderator.user.tag}** removed **${targetUser.tag}** from Extra Owners.`, [], 'warning'));
-      return cv2.success('Extra Owner Removed', `Successfully removed **${targetUser.tag}** from Extra Owners. They no longer have owner-level privileges.`);
+      logToSecurityChannel(guild, cv2.log('Extra Owner Removed', `${formatUserLink(moderator, guild)} removed ${formatUserLink(targetUser, guild)} from Extra Owners.`, [], 'warning'));
+      return cv2.success('Extra Owner Removed', `Successfully removed ${formatUserLink(targetUser, guild)} from Extra Owners. They no longer have owner-level privileges.`);
     } else {
-      return cv2.warn('Not Extra Owner', `**${targetUser.tag}** is not currently an Extra Owner.`);
+      return cv2.warn('Not Extra Owner', `${formatUserLink(targetUser, guild)} is not currently an Extra Owner.`);
     }
-  } else {
+  } else if (action === 'list') {
     // List
     const owners = db.getExtraOwners(guild.id);
     const primaryOwnerId = getPrimaryBotOwnerId();
@@ -5064,8 +5064,10 @@ async function handleExtraOwner(guild, moderator, action, targetUser) {
       return cv2.info('No Extra Owners', `There are no extra owners configured for this server.\n\n**Bot Owner:** ${formatUserLink(primaryOwnerId, guild)}\n**Server Owner:** ${formatUserLink(guild.ownerId, guild)}`);
     }
 
-    const formattedList = owners.map(id => `- ${formatUserLink(id, guild)} (ID: \`${id}\`)`).join('\n');
+    const formattedList = owners.map(id => `<a:target_blink:1565667466984554588> ${formatUserLink(id, guild)} (ID: \`${id}\`)`).join('\n');
     return cv2.owner('Extra Owners List', `**Bot Owner:** ${formatUserLink(primaryOwnerId, guild)}\n**Server Owner:** ${formatUserLink(guild.ownerId, guild)}\n\n**Extra Owners:**\n${formattedList}`);
+  } else {
+    return cv2.warn('Invalid Action', 'Usage: `!extraowner add <@user|ID>`, `!extraowner remove <@user|ID>`, or `!extraowner list`');
   }
 }
 
@@ -5094,7 +5096,13 @@ async function handleBotWhitelist(guild, action, botId) {
         '<a:target_blink:1565667466984554588> Use `!whitelist` for scoped user exemptions or pass a valid **Bot User ID**.'
       );
     }
-    db.addBotToWhitelist(guild.id, cleanId);
+    const added = db.addBotToWhitelist(guild.id, cleanId);
+    if (!added) {
+      return cv2.info(
+        'Already Whitelisted | <a:exclamation_outline1:1565666739356827759>',
+        `Bot ${formatUserLink(cleanId, guild)} (\`${cleanId}\`) is already in the **Bot Whitelist**.`
+      );
+    }
 
     const desc = `Bot ${formatUserLink(cleanId, guild)} (\`${cleanId}\`) has been added to the **Bot Whitelist**.\n\n` +
                  `<a:target_blink:1565667466984554588> This bot is granted **100% full immunity to ALL Anti-Nuke protections**.\n` +
@@ -5646,7 +5654,9 @@ export async function getSecurityStatusPanel(guild) {
     antiMassBan: 'Anti Mass Ban',
     antiAutomodUpdate: 'Anti Automod Update',
     antiAppCommands: 'Anti App Commands',
-    antiLinkedRole: 'Anti Linked Role Exploit'
+    antiLinkedRole: 'Anti Linked Role Exploit',
+    antiOnboarding: 'Anti Onboarding Admin Exploit',
+    antiTimeout: 'Anti Member Timeout'
   };
 
   const emojiOn  = '<:on:1533844867191406672>';
@@ -6704,8 +6714,7 @@ export async function getSecureDashboardPanel(guild) {
 
 
 export async function handleScanServer(guild, page = 0) {
-  const config = db.getGuildConfig(guild.id);
-  const whitelistedIds = config.botWhitelist || [];
+  const whitelistedIds = db.getBotWhitelist(guild.id);
   
   await guild.members.fetch().catch(() => null);
 const allMembers = guild.members.cache;
@@ -7974,6 +7983,9 @@ export async function handleMassBanQuarantineAction(guild, moderator) {
 }
 
 export async function handleExtendQuarantineAction(guild, moderator, extraMinutes = 15) {
+  if (!isExtraOwnerOrHigher(moderator?.id || moderator?.user?.id, guild)) {
+    return cv2.danger('Access Denied | <a:04_cross_circle:1565665644806934639>', 'This action is strictly restricted to **Extra Owners** and the **Server Owner**.');
+  }
   const config = db.getGuildConfig(guild.id);
   const qRoleId = config.quarantineRoleId;
   const qRole = qRoleId ? (guild.roles.cache.get(qRoleId) || await guild.roles.fetch(qRoleId).catch(() => null)) : null;

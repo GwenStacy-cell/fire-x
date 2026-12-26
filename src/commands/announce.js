@@ -734,7 +734,7 @@ export async function handleAnnouncementInteractions(interaction) {
       const container = buildAnnouncementContainer(draft, color);
 
       try {
-        await targetMsg.edit({ components: [container], flags: MessageFlags.IsComponentsV2 });
+        await targetMsg.edit({ content: null, embeds: [], components: [container], flags: MessageFlags.IsComponentsV2 });
         db.savePublishedAnnouncement?.(interaction.guild.id, {
           messageId: targetMsg.id,
           channelId: targetChannel.id,

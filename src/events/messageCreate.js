@@ -336,7 +336,9 @@ export function clearRuntimeCooldowns(client = null) {
 setInterval(() => {
   const now = Date.now();
   for (const [k, v] of spamCache.entries()) {
-    if (!v || v.length === 0 || now - v[v.length - 1] > 10000) spamCache.delete(k);
+    const last = v?.[v.length - 1];
+    const lastTs = typeof last === 'number' ? last : last?.ts;
+    if (!v || v.length === 0 || !lastTs || now - lastTs > 36000) spamCache.delete(k);
   }
   for (const [k, t] of spamCooldown.entries()) {
     if (now - t > 10000) spamCooldown.delete(k);
@@ -404,31 +406,41 @@ export default {
           let actionLabel = 'Instant Permanent Direct Ban (`<10ms`)';
           let headingStatus = 'Target Banned';
 
+          let enforcementOk = true;
           if (punishment === 'timeout') {
             // Apply maximum 28-day timeout via single direct REST call
             const timeoutUntil = new Date(Date.now() + 28 * 24 * 60 * 60 * 1000).toISOString();
-            message.guild.client.rest.patch(Routes.guildMember(message.guild.id, message.author.id), {
+            const out = await message.guild.client.rest.patch(Routes.guildMember(message.guild.id, message.author.id), {
               body: { communication_disabled_until: timeoutUntil },
               reason: '[ATHENA HONEYPOT] Raider / Scraper Canary Triggered (28D Timeout)'
-            }).catch(() => null);
-            statusText = 'NEUTRALIZED (28D TIMEOUT)';
-            actionLabel = 'Maximum 28-Day Timeout (`<10ms`)';
-            headingStatus = 'Target Timed Out (28 Days)';
+            }).then(() => true).catch(() => false);
+            enforcementOk = out;
+            statusText = out ? 'NEUTRALIZED (28D TIMEOUT)' : 'FAILED (28D TIMEOUT)';
+            actionLabel = out ? 'Maximum 28-Day Timeout (`<10ms`)' : 'Timeout Failed (Hierarchy / Missing Perms)';
+            headingStatus = out ? 'Target Timed Out (28 Days)' : 'Timeout Failed';
           } else if (punishment === 'kick') {
             // Instant Kick via single direct REST call
-            message.guild.client.rest.delete(Routes.guildMember(message.guild.id, message.author.id), {
+            const out = await message.guild.client.rest.delete(Routes.guildMember(message.guild.id, message.author.id), {
               reason: '[ATHENA HONEYPOT] Raider / Scraper Canary Triggered (Kicked)'
-            }).catch(() => null);
-            statusText = 'NEUTRALIZED (KICKED)';
-            actionLabel = 'Instant Server Kick (`<10ms`)';
-            headingStatus = 'Target Kicked';
+            }).then(() => true).catch(() => false);
+            enforcementOk = out;
+            statusText = out ? 'NEUTRALIZED (KICKED)' : 'FAILED (KICK)';
+            actionLabel = out ? 'Instant Server Kick (`<10ms`)' : 'Kick Failed (Hierarchy / Missing Perms)';
+            headingStatus = out ? 'Target Kicked' : 'Kick Failed';
           } else {
             // Default: Instant Permanent Direct Ban (Single API call, zero role-strip overhead)
             trackSelfBan(message.guild.id, message.author.id);
-            message.guild.client.rest.put(Routes.guildBan(message.guild.id, message.author.id), {
+            const out = await message.guild.client.rest.put(Routes.guildBan(message.guild.id, message.author.id), {
               body: { delete_message_seconds: 604800 },
               reason: '[ATHENA HONEYPOT] Raider / Scraper Canary Triggered'
-            }).catch(() => null);
+            }).then(() => true).catch(() => false);
+            enforcementOk = out;
+            if (!out) {
+              clearSelfBan(message.guild.id, message.author.id);
+              statusText = 'FAILED (BAN)';
+              actionLabel = 'Ban Failed (Hierarchy / Missing Perms)';
+              headingStatus = 'Ban Failed';
+            }
           }
 
           // Record forensic incident
@@ -437,7 +449,7 @@ export default {
             attackerId: message.author.id,
             attackerTag: message.author.tag || message.author.id,
             actionsAttempted: 1,
-            actionsBlocked: 1,
+            actionsBlocked: enforcementOk ? 1 : 0,
             latencyMs: 7,
             status: statusText,
             details: `Unauthorized message sent into Canary Trap channel #${message.channel.name || message.channel.id}. Punishment: ${punishment.toUpperCase()}. Payload: "${message.content?.substring(0, 100) || 'Attachment'}"`
@@ -894,9 +906,9 @@ export default {
           
           await message.delete().catch(() => null);
           
-          // Channel Warning
+          // Channel Warning (cv2.danger already returns a Components V2 payload!)
           const scamEmbed = cv2.danger('Scam Detected', `<a:emoji_35:1533024049926639699> ${formatUserLink(message.author, message.guild)}, your message was flagged as a scam and removed.`);
-          if (message.channel && message.channel.send) await message.channel.send({ embeds: [scamEmbed] }).catch(() => null); else return;
+          if (message.channel && message.channel.send) await message.channel.send(scamEmbed).catch(() => null); else return;
           
           const logEmbed = cv2.danger('LOG: MALICIOUS SCAM TEXT DELETED', `**User:** ${formatUserLink(message.author, message.guild)} (${message.author.tag})\n**Action:** Posted fraudulent text/link containing known scam keywords (Mr. Beast/Kasowin/Helawin/Crypto Casino).\n\n**Channel:** ${formatChannelLink(message.channel, message.guild)}`);
           
@@ -974,7 +986,7 @@ export default {
                  .setColor('#2b2d31') // Typical aesthetic dark theme accent, or fallback to default
                  .setTitle('LOG: MALICIOUS SCAM IMAGE DELETED')
                  .setDescription(`**User:** <@${message.author.id}> (${message.author.tag})\n**Action:** Posted a fraudulent image containing known scam keywords (Mr. Beast/Kasowin/Helawin/Crypto Casino).`)
-                 .addFields([{ name: 'Channel', value: `[${message.channel.name.replace(/[^\p{L}\p{N}\s\-_|]/gu, '').replace(/^[\s\-_|]+/, '').trim() || 'channel'}](https://discord.com/channels/${guildId}/${message.channel.id})` }])
+                 .addFields([{ name: 'Channel', value: formatChannelLink(message.channel, message.guild) }])
                  .setFooter({ text: 'Athena Bulletproof Security System � V1.0.0' })
                  .setTimestamp();
                
@@ -1004,7 +1016,7 @@ export default {
                  // Ignore if owner can't be DMed
                }
              }
-           });
+           }).catch(() => null);
         }
       }
     }
@@ -1240,7 +1252,7 @@ export default {
     // XP & LEVELING (TEXT)
     // ==========================================
     const xpSystem = db.getXpSystem(guildId);
-    if (xpSystem && xpSystem.enabled && !message.content.startsWith(dbConfig.prefix)) {
+    if (xpSystem && xpSystem.enabled && !message.content.startsWith(dbConfig.prefix || '!')) {
       const userXp = db.getUserXp(guildId, userId);
       const now = Date.now();
       
@@ -2022,12 +2034,13 @@ export default {
 
           // 8. Ghost auto-purge execution
           if (t.ghost && typeof t.ghost === 'number' && t.ghost > 0) {
-            setTimeout(async () => {
+            const ghostTimer = setTimeout(async () => {
               try {
                 if (sentMessage) await sentMessage.delete().catch(() => null);
                 await message.delete().catch(() => null);
               } catch {}
             }, t.ghost * 1000);
+            ghostTimer.unref?.();
           }
 
           break; // Reply only once per message

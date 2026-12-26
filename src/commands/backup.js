@@ -32,11 +32,7 @@ export const commands = [
           const backupId = generateBackupId();
           db.saveBackup(backupId, backupData);
           
-          await loadingMsg.edit({ 
-            content: null,
-            embeds: [new EmbedBuilder().setTitle('Backup Complete').setDescription('Successfully saved a snapshot of the server.').setColor('#00ff00')],
-            flags: 16384
-          });
+          await loadingMsg.edit(cv2.success('Backup Complete | <a:03_tick_circle:1565665642084827206>', `Successfully saved a snapshot of **${message.guild.name}** (\`${backupId}\`).`));
         } catch (err) {
           console.error('[Backup Create Error]', err);
           await loadingMsg.edit({ content: '-# **Failed to create backup.** An internal error occurred.' });
@@ -51,7 +47,7 @@ export const commands = [
           return message.reply(cv2.warn('No Backup Found', 'This server does not have any saved backups in the database.'));
         }
         
-        return message.reply(cv2.info('Backup Information', '**Server:** ' + backupData.guildName + '\n**Backup ID:** `' + backupId + '`\n**Saved At:** <t:' + Math.floor(backupData.timestamp / 1000) + ':R>\n\n**Channels:** ' + backupData.channels.length + '\n**Categories:** ' + backupData.categories.length + '\n**Roles:** ' + backupData.roles.length));
+        return message.reply(cv2.info('Backup Information', '**Server:** ' + backupData.guildName + '\n**Backup ID:** `' + backupId + '`\n**Saved At:** <t:' + Math.floor((backupData.timestamp || backupData.createdAt || Date.now()) / 1000) + ':R>\n\n**Channels:** ' + backupData.channels.length + '\n**Categories:** ' + backupData.categories.length + '\n**Roles:** ' + backupData.roles.length));
       } 
       
       else if (subcommand === 'restore') {
@@ -87,11 +83,7 @@ export const commands = [
         
         const results = await restoreGuild(message.guild, backupData, updateStatus, message.channel.id);
         
-        await loadingMsg.edit({
-          content: null,
-          embeds: [new EmbedBuilder().setTitle('Restoration Complete | <a:03_tick_circle:1565665642084827206>').setDescription('Successfully restored the server from backup.').setColor('#00ff00')],
-          flags: 16384
-        });
+        await loadingMsg.edit(cv2.success('Restoration Complete | <a:03_tick_circle:1565665642084827206>', 'Successfully restored the server from backup.'));
       }
     }
   },

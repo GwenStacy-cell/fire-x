@@ -11,7 +11,8 @@ import { setGuildContext } from '../embed.js';
 import * as downloader from '../utils/mediaDownloader.js';
 import db from '../database.js';
 
-import { isBotOwnerSync, isExtraOwner, isExtraOwnerOrHigher, isServerAdmin, getBotOwnerIds, checkCommandClearance, formatUserLink, formatChannelLink } from '../utils/helpers.js';
+import { isBotOwnerSync, isExtraOwner, isExtraOwnerOrHigher, isServerAdmin, getBotOwnerIds, checkCommandClearance, formatUserLink, formatChannelLink, logToSecurityChannel } from '../utils/helpers.js';
+import { getRandomHeadingGlyph } from '../utils/emojis.js';
 const TOGGLE_ON = '<:emoji_16:1533860111704002665>';
 
 // ==========================================
@@ -266,14 +267,26 @@ export default {
       try {
         const aiannounce = await import('../commands/aiannounce.js');
         return await aiannounce.handleAIAnnouncementInteractions(interaction);
-      } catch (e) { console.error(e); }
+      } catch (e) {
+        console.error(e);
+        if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
+          await interaction.reply({ content: `-# <a:04_cross_circle:1565665644806934639> Action failed: ${e.message}`, flags: MessageFlags.Ephemeral }).catch(() => null);
+        }
+        return;
+      }
     }
 
     if (interaction.customId && interaction.customId.startsWith('tts_')) {
       try {
         const { handleTtsInteraction } = await import('../commands/tts.js');
         return await handleTtsInteraction(interaction);
-      } catch (e) { console.error('[InteractionCreate] TTS interaction error:', e); }
+      } catch (e) {
+        console.error('[InteractionCreate] TTS interaction error:', e);
+        if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
+          await interaction.reply({ content: `-# <a:04_cross_circle:1565665644806934639> TTS action failed: ${e.message}`, flags: MessageFlags.Ephemeral }).catch(() => null);
+        }
+        return;
+      }
     }
 
     if (interaction.customId && interaction.customId.startsWith('mrn_')) {
@@ -296,14 +309,44 @@ export default {
       try {
         const { handleDmInteraction } = await import('../commands/dm.js');
         return await handleDmInteraction(interaction);
-      } catch (e) { console.error('[InteractionCreate] DM interaction error:', e); }
+      } catch (e) {
+        console.error('[InteractionCreate] DM interaction error:', e);
+        if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
+          await interaction.reply({ content: `-# <a:04_cross_circle:1565665644806934639> DM action failed: ${e.message}`, flags: MessageFlags.Ephemeral }).catch(() => null);
+        }
+        return;
+      }
     }
 
     if (interaction.customId && interaction.customId.startsWith('emoj_')) {
       try {
         const { handleEmojiInteractions } = await import('../commands/emojis.js');
         return await handleEmojiInteractions(interaction);
-      } catch (e) { console.error('[InteractionCreate] Emoji interaction error:', e); }
+      } catch (e) {
+        console.error('[InteractionCreate] Emoji interaction error:', e);
+        if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
+          await interaction.reply({ content: `-# <a:04_cross_circle:1565665644806934639> Emoji action failed: ${e.message}`, flags: MessageFlags.Ephemeral }).catch(() => null);
+        }
+        return;
+      }
+    }
+
+    if (interaction.customId && (interaction.customId.startsWith('spam_modal_') || interaction.customId.startsWith('spam_more_'))) {
+      try {
+        const spamMod = await import('../commands/spam.js');
+        if (interaction.isModalSubmit() && interaction.customId.startsWith('spam_modal_') && typeof spamMod.handleSpamModal === 'function') {
+          return await spamMod.handleSpamModal(interaction);
+        }
+        if (interaction.isButton() && interaction.customId.startsWith('spam_more_') && typeof spamMod.handleSpamMoreButton === 'function') {
+          return await spamMod.handleSpamMoreButton(interaction);
+        }
+      } catch (e) {
+        console.error('[InteractionCreate] Spam interaction error:', e);
+        if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
+          await interaction.reply({ content: `-# <a:04_cross_circle:1565665644806934639> Action failed: ${e.message}`, flags: MessageFlags.Ephemeral }).catch(() => null);
+        }
+        return;
+      }
     }
 
     // ==========================================
@@ -1321,7 +1364,7 @@ export default {
         if (!guild) return;
         const isAuth = isBotOwnerSync(interaction.user.id) || guild.ownerId === interaction.user.id || db.isExtraOwner(guild.id, interaction.user.id);
         if (!isAuth) {
-          return interaction.reply({ content: `-# ${WRONG_EMOJI} Only the Server Owner or Extra Owners can configure Honeypots.`, flags: MessageFlags.Ephemeral });
+          return interaction.reply({ content: `-# ${cv2.WRONG_EMOJI} Only the Server Owner or Extra Owners can configure Honeypots.`, flags: MessageFlags.Ephemeral });
         }
         await interaction.deferUpdate().catch(() => null);
         if (cid === 'honeypot_setup') {
@@ -1770,7 +1813,8 @@ export default {
         if (!interaction.client._xpRewardRoleCache) interaction.client._xpRewardRoleCache = new Map();
         const roleIds = [...interaction.roles.keys()];
         interaction.client._xpRewardRoleCache.set(interaction.user.id, roleIds);
-        setTimeout(() => interaction.client._xpRewardRoleCache.delete(interaction.user.id), 120000);
+        const cacheTimer = setTimeout(() => interaction.client._xpRewardRoleCache.delete(interaction.user.id), 120000);
+        cacheTimer.unref?.();
         const modal = new ModalBuilder().setCustomId('xp_reward_level_modal').setTitle('Set Level for Role Reward');
         modal.addComponents(new ActionRowBuilder().addComponents(
           new TextInputBuilder().setCustomId('level').setLabel('At which level should this role be given?').setStyle(TextInputStyle.Short).setRequired(true)
@@ -2714,12 +2758,19 @@ export default {
         await setupHoneypot(interaction.guild, interaction.user, selectedPunishment, channelId).catch(() => null);
 
         if (bannerUrl) {
-          const trapChannel = interaction.guild.channels.cache.get(channelId);
-          if (trapChannel) {
-            const { EmbedBuilder } = await import('discord.js');
-            const config = db.getGuildConfig(interaction.guild.id);
-            const embed = new EmbedBuilder().setImage(bannerUrl).setColor(config.accentColor || 0x2b2d31);
-            trapChannel.send({ embeds: [embed] }).catch(() => null);
+          let isValidBanner = false;
+          try {
+            const parsed = new URL(bannerUrl);
+            isValidBanner = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+          } catch {}
+          if (isValidBanner) {
+            const trapChannel = interaction.guild.channels.cache.get(channelId) || await interaction.guild.channels.fetch(channelId).catch(() => null);
+            if (trapChannel) {
+              const { EmbedBuilder } = await import('discord.js');
+              const config = db.getGuildConfig(interaction.guild.id);
+              const embed = new EmbedBuilder().setImage(bannerUrl).setColor(config.accentColor || 0x2b2d31);
+              trapChannel.send({ embeds: [embed] }).catch(() => null);
+            }
           }
         }
 
@@ -2822,13 +2873,23 @@ export default {
             return interaction.reply({ content: "-# <a:04_cross_circle:1565665644806934639> Only the **Server Owner** or **Bot Owner** can add Extra Owners.", flags: MessageFlags.Ephemeral });
           }
           const rawTarget = interaction.fields.getTextInputValue("target_id") || "";
-          const match = rawTarget.trim().match(/^\d{17,20}$/);
+          const match = rawTarget.trim().match(/^\d{15,22}$/);
           if (!match) {
             return interaction.reply({ content: "-# <a:04_cross_circle:1565665644806934639> Please enter a valid Discord User ID.", flags: MessageFlags.Ephemeral });
           }
           const targetId = match[0];
-          const db = (await import("../database.js")).default;
-          db.addExtraOwner(interaction.guild.id, targetId);
+          const targetUser = interaction.client.users.cache.get(targetId) || await interaction.client.users.fetch(targetId).catch(() => null);
+          if (targetUser?.bot) {
+            return interaction.reply({ content: "-# <a:04_cross_circle:1565665644806934639> Bot accounts cannot be added as Extra Owners. Use `!botwhitelist add <botId>` instead.", flags: MessageFlags.Ephemeral });
+          }
+          if (targetId === interaction.guild.ownerId) {
+            return interaction.reply({ content: `-# <a:exclamation_outline1:1565666739356827759> ${formatUserLink(targetId, interaction.guild)} is already the **Server Owner**.`, flags: MessageFlags.Ephemeral });
+          }
+          const added = db.addExtraOwner(interaction.guild.id, targetId);
+          if (!added) {
+            return interaction.reply({ content: `-# <a:exclamation_outline1:1565666739356827759> ${formatUserLink(targetId, interaction.guild)} is already an Extra Owner.`, flags: MessageFlags.Ephemeral });
+          }
+          logToSecurityChannel(interaction.guild, cv2.log('Extra Owner Added', `${formatUserLink(interaction.user, interaction.guild)} added ${formatUserLink(targetId, interaction.guild)} as an Extra Owner.`, [], 'success')).catch(() => null);
           return interaction.reply({ content: `Successfully added Extra Owner: ${formatUserLink(targetId, interaction.guild)}`, flags: MessageFlags.Ephemeral });
       }
       if (interaction.customId === "modal_2fa_setup") {
@@ -3350,6 +3411,9 @@ export default {
                return interaction.followUp({ content: '<a:04_cross_circle:1565665644806934639> Only the **Server Owner** or **Bot Owner** can ban bots via Scanner.', flags: MessageFlags.Ephemeral }).catch(() => null);
              }
              const botId = interaction.values[0];
+             if (botId === interaction.client.user.id || db.isBotWhitelisted(interaction.guild, botId)) {
+               return interaction.followUp({ content: '<a:04_cross_circle:1565665644806934639> Cannot ban Athena or a whitelisted bot via Scanner.', flags: MessageFlags.Ephemeral }).catch(() => null);
+             }
              await interaction.guild.members.ban(botId, { reason: 'Unauthorized Bot Banned via Scanner' }).catch(() => null);
              const newPanel = await handleScanServer(interaction.guild, page);
              return await cv2.respond(interaction, newPanel, 7);
@@ -3725,47 +3789,6 @@ export default {
         return;
       }
       
-      // LEVELING BUTTONS
-      if (interaction.customId === 'xp_dash') {
-        const panel = await buildXpDashboard(interaction.guild.id);
-        return cv2.respond(interaction, { ...panel, flags: (panel.flags || 32768) | MessageFlags.Ephemeral }, 4);
-      }
-
-      if (interaction.customId === 'xp_toggle') {
-        const system = db.getXpSystem(interaction.guild.id);
-        db.setXpSystem(interaction.guild.id, { ...system, enabled: !system.enabled });
-        const panel = await buildXpDashboard(interaction.guild.id);
-        return cv2.respond(interaction, panel, 7);
-      }
-
-      if (interaction.customId === 'xp_set_announce') {
-        const { ModalBuilder, TextInputBuilder, TextInputStyle } = await import('discord.js');
-        const modal = new ModalBuilder().setCustomId('xp_announce_modal').setTitle('Set Announce Channel');
-        modal.addComponents(new ActionRowBuilder().addComponents(
-          new TextInputBuilder().setCustomId('channel_id').setLabel('Paste the channel ID here').setStyle(TextInputStyle.Short).setRequired(true)
-        ));
-        return interaction.showModal(modal);
-      }
-
-      if (interaction.customId === 'xp_set_cmd') {
-        const { ModalBuilder, TextInputBuilder, TextInputStyle } = await import('discord.js');
-        const modal = new ModalBuilder().setCustomId('xp_cmd_modal').setTitle('Set Command Channel');
-        modal.addComponents(new ActionRowBuilder().addComponents(
-          new TextInputBuilder().setCustomId('channel_id').setLabel('Paste the channel ID here').setStyle(TextInputStyle.Short).setRequired(true)
-        ));
-        return interaction.showModal(modal);
-      }
-
-      if (interaction.customId === 'xp_clear') {
-        db.setXpSystem(interaction.guild.id, { enabled: false, announceChannelId: null, cmdChannelId: null, roleRewards: {}, multipliers: {} });
-        const panel = await buildXpDashboard(interaction.guild.id);
-        return cv2.respond(interaction, panel, 7);
-      }
-
-      if (interaction.customId === 'xp_save') {
-        return interaction.reply({ content: '<:emoji_16:1533860111704002665> XP settings saved successfully!', flags: 64 });
-      }
-
       // VOICE CONTROL BUTTONS
       if (interaction.customId.startsWith('vc_')) {
         const vc = interaction.member.voice.channel;
@@ -3895,6 +3918,7 @@ export async function handleSecurityInteractions(interaction, guild) {
 
     if (customId === 'sec_module_manage') {
       try {
+        await interaction.deferUpdate().catch(() => null);
         const sec = await import('../commands/security.js');
         const panel = await sec.getAntinukeConfigPanel(guild);
         return cv2.respond(interaction, panel, 7);
@@ -3903,6 +3927,7 @@ export async function handleSecurityInteractions(interaction, guild) {
 
     if (customId === 'sec_open_dashboard') {
       try {
+        await interaction.deferUpdate().catch(() => null);
         const sec = await import('../commands/security.js');
         const panel = await sec.getSecureDashboardPanel(guild);
         return cv2.respond(interaction, panel, 7);
@@ -3962,7 +3987,7 @@ export async function handleSecurityInteractions(interaction, guild) {
         return interaction.reply({ ...warningCard, flags: (warningCard.flags || MessageFlags.IsComponentsV2) | MessageFlags.Ephemeral });
       }
 
-      await interaction.deferUpdate();
+      await interaction.deferUpdate().catch(() => null);
       
       // Step 1: Animated Setup Checklist
       const success = await sec.runSecurityEnableSequence(guild, async (payload) => {
@@ -3985,7 +4010,7 @@ export async function handleSecurityInteractions(interaction, guild) {
       const isBotOwner = isBotOwnerSync(interaction.user.id);
       const isAllowed = isBotOwner || interaction.user.id === guild.ownerId;
       if (!isAllowed) {
-        return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Only the **Server Owner** or **Bot Owner** can disengage all 32 security shields.', flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Only the **Server Owner** or **Bot Owner** can disengage all 34 security shields.', flags: MessageFlags.Ephemeral });
       }
       const cfg = db.getGuildConfig(guild.id);
       if (!cfg.securityEnabled && !cfg.antiNukeEnabled) {
@@ -3999,7 +4024,7 @@ export async function handleSecurityInteractions(interaction, guild) {
       if (challenge) {
         return interaction.reply(challenge).catch(() => null);
       }
-      await interaction.deferReply();
+      await interaction.deferReply().catch(() => null);
       const result = await sec.handleSecurityToggleAll(guild, interaction.member || interaction.user, false);
       return interaction.editReply(result);
     }
@@ -4013,6 +4038,7 @@ export async function handleSecurityInteractions(interaction, guild) {
 
     if (customId === "sec_rescan_dash") {
       try {
+        await interaction.deferUpdate().catch(() => null);
         const sec = await import("../commands/security.js");
         const panel = await sec.getSecureDashboardPanel(guild);
         return cv2.respond(interaction, panel, 7);
@@ -4027,9 +4053,11 @@ export async function handleSecurityInteractions(interaction, guild) {
     }
     
     if (customId === "sec_wl_user" || customId === "sec_wl_role") {
-      const { getWhitelistOverviewPanel } = await import("../commands/security.js");
-      const panel = await getWhitelistOverviewPanel(interaction.guild);
-      return cv2.respond(interaction, { ...panel, flags: (panel.flags || 32768) | MessageFlags.Ephemeral }, 4);
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => null);
+      const { getWhitelistSelectPanel } = await import("../commands/security.js");
+      const wlType = customId === "sec_wl_user" ? "users" : "roles";
+      const panel = await getWhitelistSelectPanel(interaction.guild, wlType, "add");
+      return interaction.editReply({ ...panel, flags: (panel.flags || 32768) }).catch(() => null);
     }
 
     if (customId === "sec_2fa_gmail") {
@@ -4053,6 +4081,7 @@ export async function handleSecurityInteractions(interaction, guild) {
     // 🍯 Honeypot Raider Sentry Controls
     if (customId === 'sec_honeypot_deploy') {
       try {
+        await interaction.deferUpdate().catch(() => null);
         const sec = await import('../commands/security.js');
         const panel = await sec.handleHoneypotCommand(guild, interaction.member, 'deploy');
         return cv2.respond(interaction, panel, 7);
@@ -4061,6 +4090,7 @@ export async function handleSecurityInteractions(interaction, guild) {
 
     if (customId === 'sec_honeypot_remove') {
       try {
+        await interaction.deferUpdate().catch(() => null);
         const sec = await import('../commands/security.js');
         const panel = await sec.handleHoneypotCommand(guild, interaction.member, 'remove');
         return cv2.respond(interaction, panel, 7);
@@ -4070,6 +4100,7 @@ export async function handleSecurityInteractions(interaction, guild) {
     // 👻 Anti-GhostPing Sentry Toggle
     if (customId === 'sec_antighostping_toggle') {
       try {
+        await interaction.deferUpdate().catch(() => null);
         const sec = await import('../commands/security.js');
         const panel = await sec.handleAntiGhostPingCommand(guild, interaction.member, 'toggle');
         return cv2.respond(interaction, panel, 7);
@@ -4079,6 +4110,7 @@ export async function handleSecurityInteractions(interaction, guild) {
     // 🔒 Quarantine Vault Roster Actions
     if (customId === 'sec_mass_unquarantine') {
       try {
+        await interaction.deferUpdate().catch(() => null);
         const sec = await import('../commands/security.js');
         const panel = await sec.handleMassUnquarantineAction(guild, interaction.member);
         return cv2.respond(interaction, panel, 7);
@@ -4087,6 +4119,7 @@ export async function handleSecurityInteractions(interaction, guild) {
 
     if (customId === 'sec_mass_ban_quarantine') {
       try {
+        await interaction.deferUpdate().catch(() => null);
         const sec = await import('../commands/security.js');
         const panel = await sec.handleMassBanQuarantineAction(guild, interaction.member);
         return cv2.respond(interaction, panel, 7);
@@ -4095,6 +4128,7 @@ export async function handleSecurityInteractions(interaction, guild) {
 
     if (customId === 'sec_quarantine_extend') {
       try {
+        await interaction.deferUpdate().catch(() => null);
         const sec = await import('../commands/security.js');
         const panel = await sec.handleExtendQuarantineAction(guild, interaction.member, 15);
         return cv2.respond(interaction, panel, 7);
@@ -4103,6 +4137,7 @@ export async function handleSecurityInteractions(interaction, guild) {
 
     if (customId === 'sec_quarantine_refresh') {
       try {
+        await interaction.deferUpdate().catch(() => null);
         const sec = await import('../commands/security.js');
         const panel = await sec.getQuarantineListPanel(guild, interaction.member);
         return cv2.respond(interaction, panel, 7);
@@ -4789,16 +4824,20 @@ export async function handleSecurityInteractions(interaction, guild) {
         }
         if (customId === 'toggle_spam') {
           if (!config.securityEnabled) {
-            return interaction.reply({ content: '-# <:cross_red:1533860128015519895> Security is currently disabled on this server. Please execute `!security enable all` or click `⚡ Engage All Shields` in `!ss` first.', flags: MessageFlags.Ephemeral });
+            return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Security is currently disabled on this server. Please execute `!security enable all` or click `⚡ Engage All Shields` in `!ss` first.', flags: MessageFlags.Ephemeral });
           }
-          updateData.antiSpamEnabled = !config.antiSpamEnabled;
+          const nextSpam = !config.antiSpamEnabled;
+          updateData.antiSpamEnabled = nextSpam;
+          updateData.antiFloodEnabled = nextSpam;
           updated = true;
         }
         if (customId === 'toggle_invite') {
           if (!config.securityEnabled) {
-            return interaction.reply({ content: '-# <:cross_red:1533860128015519895> Security is currently disabled on this server. Please execute `!security enable all` or click `⚡ Engage All Shields` in `!ss` first.', flags: MessageFlags.Ephemeral });
+            return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Security is currently disabled on this server. Please execute `!security enable all` or click `⚡ Engage All Shields` in `!ss` first.', flags: MessageFlags.Ephemeral });
           }
-          updateData.antiInviteEnabled = (config.antiInviteEnabled === true) ? false : true;
+          const nextInvite = config.antiInviteEnabled !== true;
+          updateData.antiInviteEnabled = nextInvite;
+          updateData.allowInvitesGlobally = !nextInvite;
           updated = true;
         }
         if (customId === 'cycle_punishment') {
@@ -5140,7 +5179,7 @@ export async function handleSecurityInteractions(interaction, guild) {
         if (interaction.isUserSelectMenu() || interaction.isRoleSelectMenu()) {
           targetId = interaction.values[0];
         } else if (interaction.isStringSelectMenu()) {
-          if (interaction.values[0] === 'none') return interaction.deferUpdate();
+          if (interaction.values[0] === 'none') return;
           targetId = interaction.values[0];
         }
         
@@ -5168,6 +5207,7 @@ export async function handleSecurityInteractions(interaction, guild) {
       const type = actionParts[2];
       
       try {
+        await interaction.deferUpdate().catch(() => null);
         const sec = await import('../commands/security.js');
         const panel = await sec.getWhitelistSelectPanel(guild, type, subAction);
         return cv2.respond(interaction, panel, 7);
@@ -5316,12 +5356,12 @@ export async function handleSecurityInteractions(interaction, guild) {
           }).catch(() => null);
         }
       } else {
-        await interaction.update({ content: 'Saved.', components: [] });
+        await interaction.editReply({ content: 'Saved.', components: [] }).catch(() => null);
       }
     }
   } catch(e) {
     console.error(e);
-    await interaction.update({ content: 'Saved.', components: [] });
+    await interaction.editReply({ content: 'Saved.', components: [] }).catch(() => null);
   }
 }
 
@@ -5374,11 +5414,11 @@ export async function handleWhitelistModal(interaction) {
       const panel = await sec.getWhitelistPanel(interaction.guild, targetId, type, 'manage');
       await cv2.respond(interaction, panel, 7);
     } else {
-      await interaction.update({ content: 'Saved.', components: [] });
+      await interaction.editReply({ content: 'Saved.', components: [] }).catch(() => null);
     }
   } catch(e) {
     console.error(e);
-    await interaction.update({ content: 'Saved.', components: [] });
+    await interaction.editReply({ content: 'Saved.', components: [] }).catch(() => null);
   }
 }
 

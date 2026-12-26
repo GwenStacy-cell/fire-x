@@ -193,16 +193,21 @@ export async function fetchImageDataUri(rawUrl) {
   }
   if (isPinterestUrl(targetUrl)) {
     const resolved = await resolveMediaUrl(targetUrl).catch(() => null);
-    if (resolved?.url) targetUrl = resolved.url;
+    if (typeof resolved === 'string' && /^https?:\/\//i.test(resolved)) targetUrl = resolved;
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
+  timer.unref?.();
   try {
     const res = await fetch(targetUrl, {
       headers: { 'User-Agent': 'AthenaBot/4.1' },
       signal: controller.signal
     });
     if (!res.ok) throw new Error(`Image host returned HTTP ${res.status}.`);
+    const cl = Number(res.headers.get('content-length') || 0);
+    if (cl > 8 * 1024 * 1024) {
+      throw new Error('Image exceeds Discord 8 MB upload limit.');
+    }
     const ct = String(res.headers.get('content-type') || 'image/png').split(';')[0].trim().toLowerCase();
     if (!ct.startsWith('image/')) {
       throw new Error(`URL did not return an image (Content-Type: ${ct}).`);

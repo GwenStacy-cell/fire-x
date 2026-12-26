@@ -412,7 +412,11 @@ export default {
       for (const gw of activeGiveaways) {
         if (!gw.ended && gw.endsAt <= Date.now()) {
           console.log(chalk.blue(` Automatically ending giveaway: ${gw.messageId}`));
-          await endGiveaway(client, gw.messageId, gw);
+          try {
+            await endGiveaway(client, gw.messageId, gw);
+          } catch (gwErr) {
+            console.error(`[Giveaway Sweep] Failed ending ${gw.messageId}:`, gwErr?.message || gwErr);
+          }
         }
       }
     }, 15000);
@@ -505,15 +509,16 @@ export default {
     // Periodic Sentinel Hierarchy Watchdog (Runs every 90 seconds, staggered per guild)
     // Continuously ensures supporting secondary (Firewall) and hidden (Unbypassable) roles
     // are dragged directly underneath the bot's primary role without heap spikes or API limits.
-    setInterval(() => {
+    createSafeInterval(() => {
       const guilds = [...client.guilds.cache.values()];
       guilds.forEach((guild, idx) => {
         const cfg = db.getGuildConfig(guild.id);
         if (cfg && (cfg.securityEnabled || cfg.antiNukeEnabled)) {
-          setTimeout(() => {
+          const t = setTimeout(() => {
             syncSupportingRolePositions(guild, 'Athena Periodic Sentinel Hierarchy Watchdog').catch(() => null);
             auditBotHierarchyExposure(guild, { reason: 'Periodic Sentinel Hierarchy Watchdog' }).catch(() => null);
           }, idx * 250);
+          t.unref?.();
         }
       });
     }, 90000);
@@ -671,10 +676,12 @@ export default {
             }
           } else {
             const { getQueue } = await import('../utils/musicManager.js');
+            const { activeVoiceSessions } = await import('../utils/soundboardEngine.js').catch(() => ({ activeVoiceSessions: null }));
             const queue = getQueue(guildId);
             const isPlayingMusic = queue && (queue.isPlaying || queue.current || queue.songs.length > 0 || queue.isPreparing);
+            const isSoundboardActive = Boolean(activeVoiceSessions?.has?.(guildId));
 
-            if (!isPlayingMusic) {
+            if (!isPlayingMusic && !isSoundboardActive) {
               console.log(`[24/7 Watchdog] Bot missing from Home VC in ${guild.name}. Auto-reconnecting...`);
               await connectToHomeVc(guild, conf.homeVcId, true);
             }

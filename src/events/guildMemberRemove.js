@@ -20,17 +20,19 @@ export default {
     sendLeaveMessage(member).catch(err => {
       console.error(`[LeaveMessage] Failed in guild ${guild.id}:`, err?.message || err);
     });
-    try {
-      const config = db.getGuildConfig(guild.id);
-      const guildIcon = getSafeGuildIcon(guild);
-      const leaveDm = embed.build({
-        title: `Goodbye from ${guild.name}!`,
-        description: `We're sorry to see you go from **${guild.name}**. We will miss you! <a:uptime:1552608831060844575>`,
-        color: config.accentColor || '#2b2d31',
-        ...(guildIcon ? { thumbnail: guildIcon } : {})
-      });
-      member.send({ embeds: [leaveDm] }).catch(() => null);
-    } catch {}
+    if (!member.user?.bot) {
+      try {
+        const config = db.getGuildConfig(guild.id);
+        const guildIcon = getSafeGuildIcon(guild);
+        const leaveDm = embed.build({
+          title: `Goodbye from ${guild.name}!`,
+          description: `We're sorry to see you go from **${guild.name}**. We will miss you! <a:uptime:1552608831060844575>`,
+          color: config.accentColor || '#2b2d31',
+          ...(guildIcon ? { thumbnail: guildIcon } : {})
+        });
+        member.send({ embeds: [leaveDm] }).catch(() => null);
+      } catch {}
+    }
 
     // Non-blocking server logging — runs whenever either kicks or leaves logging is active
     (async () => {

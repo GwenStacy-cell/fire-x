@@ -100,7 +100,7 @@ export default {
         let deleteLog = ring && ring.executor ? {
           executor: ring.executor,
           target: { id: ring.targetId },
-          createdTimestamp: ring.createdAt || Date.now(),
+          createdTimestamp: ring.timestamp || 0,
           extra: ring.extra,
           reason: ring.reason
         } : null;
@@ -117,11 +117,11 @@ export default {
           const { executor, target, createdTimestamp, extra, reason } = deleteLog;
           const channelMatch = !extra?.channel?.id || extra.channel.id === message.channel.id;
           if (target && target.id === message.author.id && channelMatch && createdTimestamp > (Date.now() - 6000)) {
-            if (executor.id === message.client.user.id) {
+            if (executor?.id === message.client.user.id) {
               deletedBy = `${formatUser(executor)} (Auto-Moderation / Blacklist)`;
-            } else if (executor.bot) {
+            } else if (executor?.bot) {
               deletedBy = `${formatUser(executor)} (Bot)`;
-            } else {
+            } else if (executor) {
               deletedBy = `${formatUser(executor)}`;
             }
             if (reason) deletionReason = `\n-# **Reason:** ${reason}`;

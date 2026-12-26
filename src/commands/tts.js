@@ -235,33 +235,34 @@ export async function queueTtsMessage(member, text, overrideVoice = null, option
     }
 
     try {
-      session.connection = joinVoiceChannel({
+      const conn = joinVoiceChannel({
         channelId: voiceChannel.id,
         guildId: guildId,
         adapterCreator: voiceChannel.guild.voiceAdapterCreator,
         selfDeaf: false,
         selfMute: false
       });
+      session.connection = conn;
 
-      session.connection.on(VoiceConnectionStatus.Destroyed, () => {
-        session.connection = null;
+      conn.on(VoiceConnectionStatus.Destroyed, () => {
+        if (session.connection === conn) session.connection = null;
       });
 
-      session.connection.on(VoiceConnectionStatus.Disconnected, async () => {
+      conn.on(VoiceConnectionStatus.Disconnected, async () => {
         try {
           await Promise.race([
-            entersState(session.connection, VoiceConnectionStatus.Signalling, 5_000),
-            entersState(session.connection, VoiceConnectionStatus.Connecting, 5_000),
+            entersState(conn, VoiceConnectionStatus.Signalling, 5_000),
+            entersState(conn, VoiceConnectionStatus.Connecting, 5_000),
           ]);
         } catch (e) {
-          if (session.connection) {
-            try { session.connection.destroy(); } catch (_) {}
+          if (session.connection === conn) {
+            try { conn.destroy(); } catch (_) {}
             session.connection = null;
           }
         }
       });
 
-      await entersState(session.connection, VoiceConnectionStatus.Ready, 10_000).catch(() => null);
+      await entersState(conn, VoiceConnectionStatus.Ready, 10_000).catch(() => null);
     } catch (err) {
       console.error('[TTS] Error connecting to voice channel:', err);
       return false;

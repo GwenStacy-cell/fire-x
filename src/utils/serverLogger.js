@@ -164,6 +164,10 @@ export async function logServerEvent(guild, moduleName, embedData) {
           } else if (serverLogs.defaultChannelId === targetChannelId) {
             serverLogs.defaultChannelId = null;
             db.updateGuildConfig(guild.id, { serverLogs });
+          } else if (moduleName === 'invites' && config.inviteChannelId === targetChannelId) {
+            db.updateGuildConfig(guild.id, { inviteChannelId: null });
+          } else if (moduleName === 'voice' && config.voiceLogChannel === targetChannelId) {
+            db.updateGuildConfig(guild.id, { voiceLogChannel: null });
           }
         }
         return null;
@@ -196,6 +200,10 @@ export async function logServerEvent(guild, moduleName, embedData) {
         } else if (serverLogs.defaultChannelId === targetChannelId) {
           serverLogs.defaultChannelId = null;
           db.updateGuildConfig(guild.id, { serverLogs });
+        } else if (moduleName === 'invites' && config.inviteChannelId === targetChannelId) {
+          db.updateGuildConfig(guild.id, { inviteChannelId: null });
+        } else if (moduleName === 'voice' && config.voiceLogChannel === targetChannelId) {
+          db.updateGuildConfig(guild.id, { voiceLogChannel: null });
         }
       } else {
         console.warn(`[ServerLogger] Failed to dispatch ${moduleName} log to ${targetChannelId} in ${guild.id}: [${err?.code || 'ERR'}] ${err?.message}`);
@@ -218,9 +226,14 @@ export async function logServerEvent(guild, moduleName, embedData) {
 export async function logVoiceChannelStatusUpdate(guild, channelId, newStatus) {
   if (!guild || !channelId) return;
   if (!isServerLogModuleEnabled(guild.id, 'voice')) return;
+  const normalizedStatus = newStatus || '';
   const prevStatus = voiceStatusCache.get(channelId);
-  if (prevStatus === newStatus) return; // Deduplicate identical status pulses
-  voiceStatusCache.set(channelId, newStatus || '');
+  if (prevStatus === normalizedStatus) return; // Deduplicate identical status pulses
+  if (voiceStatusCache.size > 5000) {
+    const oldest = voiceStatusCache.keys().next().value;
+    if (oldest) voiceStatusCache.delete(oldest);
+  }
+  voiceStatusCache.set(channelId, normalizedStatus);
 
   const channel = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
   const channelName = channel ? channel.name : 'Unknown Voice Channel';

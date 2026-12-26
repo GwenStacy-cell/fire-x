@@ -177,10 +177,13 @@ export async function setupHoneypot(guild, user, punishment = null, customChanne
     customTargetChannel = guild.channels.cache.get(cId) || await guild.channels.fetch(cId).catch(() => null);
   }
 
-  // 1. Reuse or ensure Honeypot Decoy Role (`Athena Canary Sentinel`)
-  let canaryRole = cfg.honeypotRoleId ? (guild.roles.cache.get(cfg.honeypotRoleId) || await guild.roles.fetch(cfg.honeypotRoleId).catch(() => null)) : null;
+  // 1. Preserve old role/channel refs so we only remove them AFTER the new trap is confirmed created!
+  const prevRoleId = cfg.honeypotRoleId || null;
+  const prevChannelId = cfg.honeypotChannelId || null;
+  let canaryRole = prevRoleId ? (guild.roles.cache.get(prevRoleId) || await guild.roles.fetch(prevRoleId).catch(() => null)) : null;
+  let oldRoleToDelete = null;
   if (!customTargetChannel && canaryRole && canaryRole.editable) {
-    await canaryRole.delete('Athena Prime Honeypot Reconfiguration').catch(() => null);
+    oldRoleToDelete = canaryRole;
     canaryRole = null;
   }
 
@@ -193,14 +196,6 @@ export async function setupHoneypot(guild, user, punishment = null, customChanne
       permissions: [],
       reason: `Ghost Honeypot Sentinel Role initialized by ${user?.tag || user?.id || 'System'}`
     }).catch(() => null);
-  }
-
-  // 2. Clean old auto-created trap channel when re-deploying default trap (never delete a user-supplied customChannel)
-  if (!customTargetChannel && cfg.honeypotChannelId) {
-    const existingChannel = guild.channels.cache.get(cfg.honeypotChannelId);
-    if (existingChannel && existingChannel.deletable) {
-      await existingChannel.delete('Athena Prime Honeypot Reconfiguration').catch(() => null);
-    }
   }
 
   let topicRule = 'immediate permanent ban';
@@ -250,7 +245,22 @@ export async function setupHoneypot(guild, user, punishment = null, customChanne
   }
 
   if (!canaryChannel) {
+    // Clean up newly created replacement role so old trap stays intact on failure
+    if (oldRoleToDelete && canaryRole && canaryRole.id !== oldRoleToDelete.id && canaryRole.editable) {
+      await canaryRole.delete('Rollback failed Honeypot redeploy').catch(() => null);
+    }
     return { success: false, error: 'Failed to create canary channel. Check guild channel limits.' };
+  }
+
+  // Delete previous auto-created trap channel/role ONLY after the new trap succeeded
+  if (!customTargetChannel && prevChannelId && prevChannelId !== canaryChannel.id) {
+    const existingChannel = guild.channels.cache.get(prevChannelId) || await guild.channels.fetch(prevChannelId).catch(() => null);
+    if (existingChannel && existingChannel.deletable) {
+      await existingChannel.delete('Athena Prime Honeypot Reconfiguration').catch(() => null);
+    }
+  }
+  if (oldRoleToDelete && oldRoleToDelete.id !== canaryRole?.id && oldRoleToDelete.editable) {
+    await oldRoleToDelete.delete('Athena Prime Honeypot Reconfiguration').catch(() => null);
   }
 
   // 5. Commit IDs strictly into Database
@@ -288,7 +298,7 @@ export async function removeHoneypot(guild) {
   const roleId = cfg.honeypotRoleId;
 
   if (channelId) {
-    const channel = guild.channels.cache.get(channelId);
+    const channel = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
     if (channel && channel.deletable) {
       await channel.delete('Ghost Honeypot Sentinel Decommissioned').catch(() => null);
     }

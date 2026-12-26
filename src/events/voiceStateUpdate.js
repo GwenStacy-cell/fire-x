@@ -177,12 +177,14 @@ export default {
           // If left Theater VC
           else if (oldState.channelId === theaterVcId && newState.channelId !== theaterVcId) {
              if (newState.channelId) {
-               // They joined another VC
-               const updates = {};
-               if (newState.serverMute) updates.mute = false;
-               if (newState.serverDeaf) updates.deaf = false;
-               if (Object.keys(updates).length > 0) {
-                 await member.edit(updates).catch(() => null);
+               // They joined another VC — never unmute users under voice suppression!
+               if (!db.isVoiceSuppressed?.(guild.id, member.id)) {
+                 const updates = {};
+                 if (newState.serverMute) updates.mute = false;
+                 if (newState.serverDeaf) updates.deaf = false;
+                 if (Object.keys(updates).length > 0) {
+                   await member.edit(updates).catch(() => null);
+                 }
                }
              } else {
                // They fully disconnected. Voice state can't be mutated.
@@ -202,14 +204,14 @@ export default {
                   try {
                     let auditLogs = await guild.fetchAuditLogs({ limit: 1, type: AuditLogEvent.MemberUpdate });
                     let entry = auditLogs.entries.first();
-                    if (entry && entry.target.id === member.id && (Date.now() - entry.createdTimestamp) < 10000) {
+                    if (entry && entry.target?.id === member.id && (Date.now() - entry.createdTimestamp) < 10000) {
                       return entry.executor;
                     }
                     // Wait and retry if API was too slow
                     await new Promise(r => setTimeout(r, 800));
                     auditLogs = await guild.fetchAuditLogs({ limit: 1, type: AuditLogEvent.MemberUpdate });
                     entry = auditLogs.entries.first();
-                    if (entry && entry.target.id === member.id && (Date.now() - entry.createdTimestamp) < 10000) {
+                    if (entry && entry.target?.id === member.id && (Date.now() - entry.createdTimestamp) < 10000) {
                       return entry.executor;
                     }
                   } catch(e) {}

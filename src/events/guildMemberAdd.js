@@ -159,11 +159,13 @@ export default {
           return (checkJoinDanger && isDangerous) || (checkJoinLinked && isLinked);
         });
 
+        const hasLinkedJoinRole = dangerousJoinRoles.some(r => Boolean(r.tags?.guildConnections));
         const hasNonLinkedJoinRole = dangerousJoinRoles.some(r => !r.tags?.guildConnections);
+        const needDangerCheck = checkJoinDanger && (hasNonLinkedJoinRole || !checkJoinLinked);
+        const needLinkedCheck = checkJoinLinked && hasLinkedJoinRole;
         const isRoleWhitelisted = dangerousJoinRoles.size > 0 && (
-          (!hasNonLinkedJoinRole && checkJoinLinked && isAuthorized(guild, member, 'antiLinkedRole', { consume: false })) ||
-          (hasNonLinkedJoinRole && isAuthorized(guild, member, 'antiMemberRoleUpdate', { consume: false }) &&
-            (!dangerousJoinRoles.some(r => Boolean(r.tags?.guildConnections)) || isAuthorized(guild, member, 'antiLinkedRole', { consume: false })))
+          (!needDangerCheck || isAuthorized(guild, member, 'antiMemberRoleUpdate', { consume: false })) &&
+          (!needLinkedCheck || isAuthorized(guild, member, 'antiLinkedRole', { consume: false }))
         );
 
         if (dangerousJoinRoles.size > 0 && !isRoleWhitelisted) {
@@ -690,10 +692,26 @@ export default {
           statsDB.logInvite(guild.id, usedInvite.inviter.id, member.id);
         }
 
+        const clearDeadInviteLogChannel = () => {
+          const curCfg = db.getGuildConfig(guild.id);
+          const patch = {};
+          if (curCfg.inviteChannelId === effectiveInviteChannelId) patch.inviteChannelId = null;
+          if (curCfg.serverLogs?.modules?.invites?.channelId === effectiveInviteChannelId) {
+            patch.serverLogs = {
+              ...curCfg.serverLogs,
+              modules: {
+                ...curCfg.serverLogs.modules,
+                invites: { ...curCfg.serverLogs.modules.invites, channelId: null }
+              }
+            };
+          }
+          if (Object.keys(patch).length > 0) db.updateGuildConfig(guild.id, patch);
+        };
+
         const inviteChannel = guild.channels.cache.get(effectiveInviteChannelId) ||
           await guild.channels.fetch(effectiveInviteChannelId).catch((fetchErr) => {
             if (fetchErr?.code === 10003 && !isRestorationHandled(effectiveInviteChannelId)) {
-              db.updateGuildConfig(guild.id, { inviteChannelId: null });
+              clearDeadInviteLogChannel();
             }
             return null;
           });
@@ -742,7 +760,7 @@ export default {
           const invitePayload = cv2.sanitizeCV2Payload({ components: [inviteEmbed], flags: 32768 });
           await inviteChannel.send(invitePayload).catch(err => {
             if (err?.code === 10003 && !isRestorationHandled(effectiveInviteChannelId)) {
-              db.updateGuildConfig(guild.id, { inviteChannelId: null });
+              clearDeadInviteLogChannel();
             } else {
               console.warn(`[InviteTracker] Failed to send invite log in ${guild.id} -> ${effectiveInviteChannelId}: [${err?.code || 'ERR'}] ${err?.message}`);
             }

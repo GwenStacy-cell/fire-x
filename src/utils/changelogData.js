@@ -16,6 +16,22 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '26 December 2026',
+    version: 'v4.1.78',
+    author: 'Dev Prince',
+    headline: 'Bot-Wide Bug Sweep: !wl, !extraowner, !scanserver, Backup, Mod, Events & Speed Fixes',
+    summary: 'Fixed dozens of confirmed runtime crashes, dead/broken button handlers, permission mismatches, silent alert drops, infinite 10003 refetch loops, and event-loop stalls across !wl, !extraowner, !botwhitelist, !scanserver, !security, !backup, moderation, welcome, announce, servermanager, emojis, honeypot, ezal, tts, and core event listeners.',
+    whatsNew: [],
+    improvements: [
+      '**Non-Blocking `!extraowner` / `!botwhitelist` DB (`src/database.js`, `src/commands/security.js`)**: Replaced synchronous `flushSync()` calls with `saveCritical()` + `_touchDomain()`, stopped `getExtraOwners()` from mutating cache on read, returned boolean duplicate status from `addBotToWhitelist()`, parallelized `getWhitelistSelectPanel()` (cache-first `Promise.all` instead of 25 sequential fetches), removed duplicate `members.fetch()` in `getWhitelistPanel()`, and aligned `antiBotAdd` strictly as owner-only across DB and panels.',
+      '**Responsive Security & Command Handlers (`src/events/interactionCreate.js`, `src/commands/welcome.js`, `src/commands/emojis.js`, `src/commands/servermanager.js`, `src/commands/ezal.js`)**: Added missing `deferUpdate()` before slow `sec_*`/`wlo_*` actions, stopped blocking `welcome` modal replies on Mongo sync, prevented `ezal` `!ehelp` timeout from overwriting Pages 2–5 back to Page 1, sanitized `emoj_*` `custom_id`s against colon/100-char overflow while aligning Extra Owner access, fixed `servermanager` Pinterest URL resolution + pre-buffer size check, and unref\'d long-lived timers.'
+    ],
+    fixes: [
+      '**Security & Interaction Crashes (`src/commands/security.js`, `src/events/interactionCreate.js`, `src/commands/backup.js`, `src/commands/honeypot.js`)**: Fixed `config.botWhitelist` missing in `!scanserver`/`!health` (blocking `scanserver_ban_` from banning Athena or whitelisted bots), removed legacy role-ID bypass in `isBotWhitelisted()`, fixed `WRONG_EMOJI` (`honeypot_`) and `getRandomHeadingGlyph` (`fam:`) `ReferenceError`s, fixed double `deferUpdate()` and `update()`-after-defer in `!wl`, fixed `EmbedBuilder is not defined` + `flags: 16384` + `<t:NaN:R>` in `!backup`, fixed `!botunwhitelist` multi-char prefix detection, added `antiOnboarding`/`antiTimeout` to `!ss` (34/34), synced `toggle_spam`/`toggle_invite` with AutoMod flags, removed unreachable duplicate `xp_*` routes, wired `spam_modal_`/`spam_more_`, fixed `sec_wl_user`/`sec_wl_role` routing, and made Honeypot redeploy create new traps before deleting old ones.',
+      '**Moderation, Events & Logs (`src/commands/moderation.js`, `src/commands/announce.js`, `src/commands/tts.js`, `src/events/*`, `src/utils/serverLogger.js`, `src/utils/helpers.js`)**: Fixed Server/Bot Owner blocked from moderating Extra Owners in `tempban`/`timeout`/`untimeout`/`kick`/`ban`/`banById`, added `canModerate`/owner/self guards to `/tempban`/`banById`/`clearwarns`/`vc*`, fixed cross-server `!say`/`/say` escalation, switched `handleUntimeout` to DB `quarantineRoleId`, fixed `clearSelfBan` on ban failures, fixed `announce` editing legacy embeds (`content: null, embeds: []`), fixed `tts` stale listener race, fixed `messageCreate` TDZ `guildId` crash + `cv2.danger` sent as `embeds` + `spamCache` `NaN` eviction + truthful Honeypot logging, fixed `messageDelete` `ring.timestamp`, fixed `messageUpdate` partial edit logs & unhandled rejections, fixed `10003` log-channel cleanup loops, fixed `guildMemberAdd` role-WL bug, preserved animated guild branding + isolated rollback errors in `guildUpdate`, skipped bot leave DMs, and fixed `ready.js` watchdogs (including Soundboard awareness in 24/7 Home VC).'
+    ]
+  },
+  {
+    date: '26 December 2026',
     version: 'v4.1.77',
     author: 'Dev Prince',
     headline: 'Adaptive Anti-Nuke Ban Hedging & WH Turbo Bot-Token Offload',

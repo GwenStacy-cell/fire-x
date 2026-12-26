@@ -114,23 +114,26 @@ export default {
             revertPromises.push(newGuild.edit(editPatch, 'Athena Anti-Nuke: Server Settings Restored').catch(() => null));
           }
           if (iconChanged) {
+            const oldIcon = oldGuild.icon ? oldGuild.iconURL({ extension: oldGuild.icon.startsWith('a_') ? 'gif' : 'png', size: 1024 }) : null;
             revertPromises.push(
-              (oldGuild.iconURL()
-                ? newGuild.setIcon(oldGuild.iconURL({ extension: 'png', size: 1024 }), 'Athena Anti-Nuke: Server Icon Restored')
+              (oldIcon
+                ? newGuild.setIcon(oldIcon, 'Athena Anti-Nuke: Server Icon Restored')
                 : newGuild.setIcon(null, 'Athena Anti-Nuke: Server Icon Restored')).catch(() => null)
             );
           }
           if (bannerChanged) {
+            const oldBanner = oldGuild.banner ? oldGuild.bannerURL({ extension: oldGuild.banner.startsWith('a_') ? 'gif' : 'png', size: 2048 }) : null;
             revertPromises.push(
-              (oldGuild.bannerURL()
-                ? newGuild.setBanner(oldGuild.bannerURL({ extension: 'png', size: 2048 }), 'Athena Anti-Nuke: Server Banner Restored')
+              (oldBanner
+                ? newGuild.setBanner(oldBanner, 'Athena Anti-Nuke: Server Banner Restored')
                 : newGuild.setBanner(null, 'Athena Anti-Nuke: Server Banner Restored')).catch(() => null)
             );
           }
           if (splashChanged) {
+            const oldSplash = oldGuild.splash ? oldGuild.splashURL({ extension: oldGuild.splash.startsWith('a_') ? 'gif' : 'png', size: 2048 }) : null;
             revertPromises.push(
-              (oldGuild.splashURL()
-                ? newGuild.setSplash(oldGuild.splashURL({ extension: 'png', size: 2048 }), 'Athena Anti-Nuke: Server Splash Restored')
+              (oldSplash
+                ? newGuild.setSplash(oldSplash, 'Athena Anti-Nuke: Server Splash Restored')
                 : newGuild.setSplash(null, 'Athena Anti-Nuke: Server Splash Restored')).catch(() => null)
             );
           }
@@ -149,7 +152,10 @@ export default {
         async () => {
           const notes = [];
           for (const rb of rollbacks) {
-            notes.push(await rb());
+            try {
+              const note = await rb();
+              if (note) notes.push(note);
+            } catch {}
           }
           return notes.join('; ');
         },

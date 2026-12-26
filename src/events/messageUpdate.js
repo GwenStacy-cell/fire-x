@@ -21,7 +21,7 @@ export default {
     // ==========================================
     // SERVER LOGS: Message Edit
     // ==========================================
-    if (oldMessage.content !== newMessage.content && isServerLogModuleEnabled(newMessage.guild.id, 'msgEdits')) {
+    if (!oldMessage.partial && oldMessage.content !== newMessage.content && isServerLogModuleEnabled(newMessage.guild.id, 'msgEdits')) {
       const oldContent = oldMessage.content
         ? (oldMessage.content.length > 900 ? oldMessage.content.substring(0, 897) + '...' : oldMessage.content)
         : (oldMessage.partial ? '*Uncached before bot restart / cache sweep*' : 'No old content');
@@ -75,7 +75,10 @@ export default {
              const scamEmbed = new EmbedBuilder()
                .setColor('#ff0000') // Pure red
                .setDescription(`<a:emoji_35:1533024049926639699> <@${newMessage.author.id}>, your image was flagged as a scam and removed.`);
-             await newMessage.channel.send({ embeds: [scamEmbed] }).then(m => setTimeout(() => m.delete().catch(()=>null), 5000));
+             await newMessage.channel.send({ embeds: [scamEmbed] }).then(m => {
+               const t = setTimeout(() => m.delete().catch(() => null), 5000);
+               t.unref?.();
+             }).catch(() => null);
              
              // 2. Security Channel Log
              const logEmbed = new EmbedBuilder()
@@ -111,7 +114,7 @@ export default {
                // Ignore if owner can't be DMed
              }
            }
-         });
+         }).catch(() => null);
       }
     }
   }

@@ -932,7 +932,7 @@ export async function handleWelcomeManagerModal(interaction) {
   }
 
   setConfig(guildId, cfg);
-  await syncWelcomeLeaveToMongoNow(db, guildId).catch(() => false);
+  syncWelcomeLeaveToMongoNow(db, guildId).catch(() => false);
 
   if (interaction.deferred) {
     await interaction.editReply(getManagerPanel(guildId, typeStr, interaction.guild));

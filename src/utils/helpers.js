@@ -499,7 +499,7 @@ export async function isImmune(user, guild) {
   if (guild && db.isExtraOwner(guild.id, user.id)) return true;
 
   // Async bot owner check
-  const isOwner = await isBotOwner(user);
+  const isOwner = await isBotOwner(user, guild?.client || null);
   if (isOwner) return true;
 
   return false;
@@ -744,8 +744,12 @@ export async function getOrCreateQuarantineChannel(guild, quarantineRole, parent
 
   // ALWAYS fetch ID from our database first to detect
   if (config.quarantineChannelId) {
-    channel = guild.channels.cache.get(config.quarantineChannelId) || await guild.channels.fetch(config.quarantineChannelId).catch(() => null);
-    if (!channel) {
+    let deletedPermanently = false;
+    channel = guild.channels.cache.get(config.quarantineChannelId) || await guild.channels.fetch(config.quarantineChannelId).catch((fetchErr) => {
+      if (fetchErr?.code === 10003) deletedPermanently = true;
+      return null;
+    });
+    if (!channel && deletedPermanently) {
       db.updateGuildConfig(guild.id, { quarantineChannelId: null });
     }
   }

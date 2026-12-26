@@ -110,10 +110,11 @@ export async function buildEmojiPanel(guild, options = {}) {
     0x5865F2
   );
 
+  const safeSearch = String(search || 'none').replace(/:/g, '').slice(0, 40) || 'none';
   // Row 1: Pagination & Mode Controls
   const row1 = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId(`emoj_nav:${type}:${mode}:${scope}:${currentPage - 1}:${search || 'none'}`)
+      .setCustomId(`emoj_nav:${type}:${mode}:${scope}:${currentPage - 1}:${safeSearch}`)
       .setLabel('◀ Prev')
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(currentPage === 0),
@@ -123,12 +124,12 @@ export async function buildEmojiPanel(guild, options = {}) {
       .setStyle(ButtonStyle.Primary)
       .setDisabled(true),
     new ButtonBuilder()
-      .setCustomId(`emoj_nav:${type}:${mode}:${scope}:${currentPage + 1}:${search || 'none'}`)
+      .setCustomId(`emoj_nav:${type}:${mode}:${scope}:${currentPage + 1}:${safeSearch}`)
       .setLabel('Next ▶')
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(currentPage >= totalPages - 1),
     new ButtonBuilder()
-      .setCustomId(`emoj_mode:${type}:${mode === 'raw' ? 'formatted' : 'raw'}:${scope}:${currentPage}:${search || 'none'}`)
+      .setCustomId(`emoj_mode:${type}:${mode === 'raw' ? 'formatted' : 'raw'}:${scope}:${currentPage}:${safeSearch}`)
       .setLabel(mode === 'raw' ? 'Formatted View' : 'Raw IDs (Copy)')
       .setStyle(mode === 'raw' ? ButtonStyle.Success : ButtonStyle.Primary)
   );
@@ -136,15 +137,15 @@ export async function buildEmojiPanel(guild, options = {}) {
   // Row 2: Category Filter Tabs & Download
   const row2 = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId(`emoj_type:animated:${mode}:${scope}:0:${search || 'none'}`)
+      .setCustomId(`emoj_type:animated:${mode}:${scope}:0:${safeSearch}`)
       .setLabel(`Animated (${animatedCount})`)
       .setStyle(type === 'animated' ? ButtonStyle.Success : ButtonStyle.Secondary),
     new ButtonBuilder()
-      .setCustomId(`emoj_type:static:${mode}:${scope}:0:${search || 'none'}`)
+      .setCustomId(`emoj_type:static:${mode}:${scope}:0:${safeSearch}`)
       .setLabel(`Static (${staticCount})`)
       .setStyle(type === 'static' ? ButtonStyle.Success : ButtonStyle.Secondary),
     new ButtonBuilder()
-      .setCustomId(`emoj_type:all:${mode}:${scope}:0:${search || 'none'}`)
+      .setCustomId(`emoj_type:all:${mode}:${scope}:0:${safeSearch}`)
       .setLabel(`All (${totalGuildCount})`)
       .setStyle(type === 'all' ? ButtonStyle.Success : ButtonStyle.Secondary),
     new ButtonBuilder()
@@ -220,10 +221,10 @@ export function buildSingleEmojiCard(emoji, guild) {
 export async function handleEmojiInteractions(interaction) {
   if (!interaction.customId || !interaction.customId.startsWith('emoj_')) return false;
 
-  const isServerOwner = (interaction.guild && interaction.guild.ownerId === interaction.user.id) || isBotOwnerSync(interaction.user.id);
-  if (!isServerOwner) {
+  const isAllowed = (interaction.guild && (interaction.guild.ownerId === interaction.user.id || db.isExtraOwner?.(interaction.guild.id, interaction.user.id))) || isBotOwnerSync(interaction.user.id);
+  if (!isAllowed) {
     return interaction.reply({
-      content: '-# **Access Denied:** Only the **Server Owner** or **Bot Owner** can interact with the Emoji Matrix.',
+      content: '-# **Access Denied:** Only the **Server Owner**, **Extra Owners**, or **Bot Owner** can interact with the Emoji Matrix.',
       flags: MessageFlags.Ephemeral
     });
   }
@@ -718,10 +719,10 @@ export const commands = [
         return interaction.reply({ content: '-# This command can only be used in a server.', flags: MessageFlags.Ephemeral });
       }
 
-      const isServerOwner = (interaction.guild && interaction.guild.ownerId === interaction.user.id) || isBotOwnerSync(interaction.user.id);
-      if (!isServerOwner) {
+      const isAllowed = (interaction.guild && (interaction.guild.ownerId === interaction.user.id || db.isExtraOwner?.(interaction.guild.id, interaction.user.id))) || isBotOwnerSync(interaction.user.id);
+      if (!isAllowed) {
         return interaction.reply({
-          ...cv2.danger('Access Denied', 'This command is strictly reserved for the **Server Owner** or **Bot Owner**.', false),
+          ...cv2.danger('Access Denied', 'This command is reserved for the **Server Owner**, **Extra Owners**, or **Bot Owner**.', false),
           flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
         });
       }

@@ -1764,6 +1764,8 @@ class Database {
     if (this.isExtraOwner(guild.id, userId)) {
       return canonicalEvt !== 'antibotadd';
     }
+    // Bot additions are strictly Server/Bot Owner (or explicit !botwhitelist) — never grantable via !wl modules
+    if (canonicalEvt === 'antibotadd') return false;
 
     const config = this.getGuildConfig(guild.id);
     if (!config.whitelist) return false;
@@ -1964,10 +1966,9 @@ class Database {
 
   // Extra Owners Manager
   getExtraOwners(guildId) {
-    if (!this.cache.extraOwners[guildId]) {
-      this.cache.extraOwners[guildId] = [];
-    }
-    return this.cache.extraOwners[guildId];
+    if (!guildId) return [];
+    const list = this.cache.extraOwners?.[guildId];
+    return Array.isArray(list) ? [...list] : [];
   }
 
   isExtraOwner(guildId, userId) {
@@ -1984,6 +1985,8 @@ class Database {
   }
 
   addExtraOwner(guildId, userId) {
+    if (!guildId || !userId) return false;
+    if (!this.cache.extraOwners) this.cache.extraOwners = {};
     if (!this.cache.extraOwners[guildId]) {
       this.cache.extraOwners[guildId] = [];
     }
@@ -1997,14 +2000,15 @@ class Database {
       } else {
         set.add(userId);
       }
-      this.flushSync();
+      this._touchDomain(`guilds:${guildId}`);
+      this.saveCritical();
       return true;
     }
     return false;
   }
 
   removeExtraOwner(guildId, userId) {
-    if (!this.cache.extraOwners[guildId]) return false;
+    if (!this.cache.extraOwners?.[guildId]) return false;
     const index = this.cache.extraOwners[guildId].indexOf(userId);
     if (index !== -1) {
       this.cache.extraOwners[guildId].splice(index, 1);
@@ -2012,7 +2016,8 @@ class Database {
         const set = this._extraOwnersSets.get(guildId);
         if (set) set.delete(userId);
       }
-      this.flushSync();
+      this._touchDomain(`guilds:${guildId}`);
+      this.saveCritical();
       return true;
     }
     return false;
@@ -2961,11 +2966,13 @@ class Database {
   // BOT WHITELIST (per-guild trusted bots)
   // ==========================================
   getBotWhitelist(guildId) {
-    if (!this.cache.botWhitelist) this.cache.botWhitelist = {};
-    return this.cache.botWhitelist[guildId] || [];
+    if (!guildId) return [];
+    const list = this.cache.botWhitelist?.[guildId];
+    return Array.isArray(list) ? [...list] : [];
   }
 
   addBotToWhitelist(guildId, botId) {
+    if (!guildId || !botId) return false;
     if (!this.cache.botWhitelist) this.cache.botWhitelist = {};
     if (!this.cache.botWhitelist[guildId]) this.cache.botWhitelist[guildId] = [];
     if (!this.cache.botWhitelist[guildId].includes(botId)) {
@@ -2978,8 +2985,11 @@ class Database {
       } else {
         set.add(botId);
       }
-      this.flushSync();
+      this._touchDomain(`guilds:${guildId}`);
+      this.saveCritical();
+      return true;
     }
+    return false;
   }
 
   removeBotFromWhitelist(guildId, botId) {
@@ -2988,7 +2998,8 @@ class Database {
     this.cache.botWhitelist[guildId] = this.cache.botWhitelist[guildId].filter(id => id !== botId);
     if (this.cache.botWhitelist[guildId].length !== initialLen) {
       this._botWhitelistSets?.get(guildId)?.delete(botId);
-      this.flushSync();
+      this._touchDomain(`guilds:${guildId}`);
+      this.saveCritical();
       return true;
     }
     return false;
@@ -3023,16 +3034,8 @@ class Database {
       set = new Set(list);
       this._botWhitelistSets.set(guildId, set);
     }
-    if (set.has(botId)) return true;
-    if (typeof guildOrGuildId === 'object' && guildOrGuildId?.members) {
-      const member = guildOrGuildId.members.cache.get(botId);
-      if (member) {
-        for (const id of set) {
-          if (member.roles.cache.has(id)) return true;
-        }
-      }
-    }
-    return false;
+    // Strictly match explicit Bot User IDs only (never legacy Role IDs — prevents role-grant Anti-Nuke bypass)
+    return set.has(botId);
   }
 
   // ==========================================

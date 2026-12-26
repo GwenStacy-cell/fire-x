@@ -207,6 +207,7 @@ async function restoreGuild(guild, backupData, statusCallback, excludeChannelId)
 
   // --- Restore Roles ---
   const roleMap = new Map(); // oldName -> newId (fallback) or oldId -> newId
+  let rolesCreated = 0;
   for (let i = 0; i < backupData.roles.length; i++) {
     const roleData = backupData.roles[i];
     try {
@@ -223,6 +224,7 @@ async function restoreGuild(guild, backupData, statusCallback, excludeChannelId)
       if (roleData.id) roleMap.set(roleData.id, newRole.id);
       roleMap.set(roleData.name, newRole.id); // Name fallback
       created++;
+      rolesCreated++;
       consecutiveFailures = 0;
       rlog(`   Role OK: '${roleData.name}'`);
     } catch (err) { 
@@ -348,7 +350,7 @@ async function restoreGuild(guild, backupData, statusCallback, excludeChannelId)
     await new Promise(r => setTimeout(r, 900));
   }
 
-  return { rolesCreated: backupData.roles.length - failed, channelsCreated: created, failed, lastError };
+  return { rolesCreated, channelsCreated: created, failed, lastError };
 }
 
 // ==========================================
@@ -1518,14 +1520,19 @@ async function handleEhelp(message, args = []) {
 
   collector.on('end', async (_, reason) => {
     if (reason !== 'closed') {
-      const rowComp = payload.components.find(c => c.type === 1);
-      if (rowComp && Array.isArray(rowComp.components)) {
-        const disabledRow = new ActionRowBuilder().addComponents(
-          rowComp.components.map(b => ButtonBuilder.from(b).setDisabled(true))
-        );
-        const containerComp = payload.components.find(c => c.type === 17);
-        await sent.edit({ components: containerComp ? [containerComp, disabledRow] : [disabledRow] }).catch(() => null);
-      }
+      const liveMsg = await sent.channel?.messages?.fetch(sent.id).catch(() => null);
+      const srcComps = Array.isArray(liveMsg?.components) && liveMsg.components.length > 0 ? liveMsg.components : payload.components;
+      const disableComponents = (comps) => comps.map((c) => {
+        const raw = typeof c?.toJSON === 'function' ? c.toJSON() : { ...c };
+        if (raw.type === 1 && Array.isArray(raw.components)) {
+          return { ...raw, components: raw.components.map((b) => (b.type === 2 ? { ...b, disabled: true } : b)) };
+        }
+        if (raw.type === 17 && Array.isArray(raw.components)) {
+          return { ...raw, components: disableComponents(raw.components) };
+        }
+        return raw;
+      });
+      await sent.edit({ components: disableComponents(srcComps) }).catch(() => null);
     }
   });
 
@@ -2375,7 +2382,7 @@ async function restoreSingleGuildSetup(guild) {
       if (!lobby) {
         const cat = (jtcConfig.categoryId ? (guild.channels.cache.get(jtcConfig.categoryId) || await guild.channels.fetch(jtcConfig.categoryId).catch(() => null)) : null) || await guild.channels.create({ name: '➕ Voice Rooms', type: ChannelType.GuildCategory });
         lobby = await guild.channels.create({ name: '➕ Join to Create', type: ChannelType.GuildVoice, parent: cat.id });
-        db.cache.jtc[guildId] = { lobbyChannelId: lobby.id, categoryId: cat.id };
+        db.cache.jtc[guildId] = { ...jtcConfig, lobbyChannelId: lobby.id, categoryId: cat.id };
         db.save();
         if (jtcConfig.panelChannelId) {
           const pc = guild.channels.cache.get(jtcConfig.panelChannelId) || await guild.channels.fetch(jtcConfig.panelChannelId).catch(() => null);
