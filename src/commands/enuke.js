@@ -1741,13 +1741,18 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
     await deletePromise;
   })());
 
-  // Pipeline B: Roles Delete -> Role Spam Create
+  // Pipeline B: Roles Delete + Role Spam Create (concurrent when total <= 235 under Discord's 250-role cap!)
   pipelines.push((async () => {
-    if (isWipeMode) {
+    let rolesSnapshot = [];
+    let totalRolesCount = 0;
+    if (isWipeMode || opts.roleSpamCount > 0) {
       if (guild.roles.cache.size <= 1 && typeof guild.roles.fetch === 'function') {
         await guild.roles.fetch().catch(() => null);
       }
-      const roles = Array.from(guild.roles.cache.values())
+      totalRolesCount = guild.roles.cache.size;
+    }
+    if (isWipeMode) {
+      rolesSnapshot = Array.from(guild.roles.cache.values())
         .filter(
           (r) =>
             !r.managed &&
@@ -1757,8 +1762,10 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
             r.name !== FIREWALL_ROLE_NAME
         )
         .sort((a, b) => b.position - a.position);
+    }
 
-      await runWithConcurrency(roles, CONCURRENCY.ROLE_DELETE, async (role) => {
+    const runRoleDeletes = async () => {
+      await runWithConcurrency(rolesSnapshot, CONCURRENCY.ROLE_DELETE, async (role) => {
         try {
           const outcome = hasToken
             ? await burstRequest({
@@ -1776,29 +1783,42 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
           recordError(err);
         }
       });
-    }
+    };
 
-    if (opts.roleSpamCount > 0) {
+    const runRoleCreates = async () => {
+      if (opts.roleSpamCount <= 0) return;
+      // Pre-serialize 1 Buffer per ROLE_COLORS slot (eliminates repeated JSON.stringify)
+      const roleCreateBufs = hasToken
+        ? ROLE_COLORS.map((color) => Buffer.from(JSON.stringify({ name: opts.roleSpamName, color, hoist: true }), 'utf8'))
+        : null;
       await runCountWithConcurrency(opts.roleSpamCount, CONCURRENCY.ROLE_CREATE, async (idx) => {
         try {
-          const color = ROLE_COLORS[idx % ROLE_COLORS.length];
+          const colorIdx = idx % ROLE_COLORS.length;
           if (hasToken) {
             const outcome = await burstRequest({
               method: 'POST',
               path: `/api/v10/guilds/${guild.id}/roles`,
               routeKey: `role_create:${guild.id}`,
-              body: { name: opts.roleSpamName, color, hoist: true },
+              bodyBuf: roleCreateBufs[colorIdx],
               reason: 'Enuke Role Swarm'
             });
             if (outcome?.ok) results.rolesCreated++;
           } else if (typeof guild.roles?.create === 'function') {
-            await guild.roles.create({ name: opts.roleSpamName, color, hoist: true, reason: 'Enuke Role Swarm' });
+            await guild.roles.create({ name: opts.roleSpamName, color: ROLE_COLORS[colorIdx], hoist: true, reason: 'Enuke Role Swarm' });
             results.rolesCreated++;
           }
         } catch (err) {
           recordError(err);
         }
       });
+    };
+
+    const canOverlapRoles = isWipeMode && opts.roleSpamCount > 0 && (totalRolesCount + opts.roleSpamCount) <= 235;
+    if (canOverlapRoles) {
+      await Promise.all([runRoleDeletes(), runRoleCreates()]);
+    } else {
+      if (isWipeMode) await runRoleDeletes();
+      if (opts.roleSpamCount > 0) await runRoleCreates();
     }
   })());
 
@@ -2128,7 +2148,9 @@ export async function executeNuke(guild, executor, mode, channelCount, channelNa
             }
 
             let done = false;
-            if (opts.memberAction === 'ban' && useRawLane && getRouteWaitMs(`ban:${guild.id}`) <= 0) {
+            // Stay on Enuke's dedicated 16-session H2 pool whenever >= 4 H2 sessions are healthy,
+            // keeping Anti-Nuke's 16 Raw TLS emergency sockets 100% dedicated to live server defense!
+            if (opts.memberAction === 'ban' && useRawLane && h2Sessions.length < 4 && getRouteWaitMs(`ban:${guild.id}`) <= 0) {
               const rawRes = await rawTlsSendBan(guild.id, item.id, authHeader, encodedReason).catch(() => ({ handled: false }));
               if (rawRes?.handled && (rawRes.ok || rawRes.statusCode === 200 || rawRes.statusCode === 204)) {
                 done = true;

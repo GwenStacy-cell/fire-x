@@ -1760,39 +1760,45 @@ async function processGuildRestorationQueue(guildId) {
       return 2;
     };
 
+    // Single-pass partition + one-shot sort per guild (replaces O(n^2) repeated global queue scans & splices)
     while (true) {
-      let bestIdx = -1;
-      let bestPriority = Infinity;
-      let bestPos = Infinity;
+      const batch = [];
+      let writeIdx = 0;
       for (let i = 0; i < restorationQueue.length; i++) {
         const t = restorationQueue[i];
-        if (t?.guild?.id !== guildId) continue;
-        const p = getPriority(t);
-        const pos = typeof t.rawPosition === 'number' ? t.rawPosition : Infinity;
-        if (p < bestPriority || (p === bestPriority && pos < bestPos)) {
-          bestPriority = p;
-          bestPos = pos;
-          bestIdx = i;
+        if (t?.guild?.id === guildId) {
+          batch.push({
+            task: t,
+            priority: getPriority(t),
+            pos: typeof t.rawPosition === 'number' ? t.rawPosition : Infinity
+          });
+        } else {
+          restorationQueue[writeIdx++] = t;
         }
       }
-      if (bestIdx === -1) break;
+      restorationQueue.length = writeIdx;
+      if (batch.length === 0) break;
 
-      const [task] = restorationQueue.splice(bestIdx, 1);
-      if (!task) continue;
-      if (task.guild) activeGuild = task.guild;
-      if (task.reconcileTopology) shouldReconcileChannels = true;
+      batch.sort((a, b) => (a.priority - b.priority) || (a.pos - b.pos));
 
-      // ⚡ Rate Limit Priority: Await any active punishments in this guild before calling Discord API!
-      await waitForInFlightPunishments(guildId);
-      const bucketWait = getRouteWaitMs(task.isRole ? `role:${guildId}` : `channel:${guildId}`);
-      if (bucketWait > 0) await new Promise(r => setTimeout(r, bucketWait));
+      for (let bIdx = 0; bIdx < batch.length; bIdx++) {
+        const task = batch[bIdx].task;
+        if (!task) continue;
+        if (task.guild) activeGuild = task.guild;
+        if (task.reconcileTopology) shouldReconcileChannels = true;
 
-      try {
-        await task.execute();
-      } catch (e) {
-        console.error('[AntiNuke] Restore task error:', e.message);
+        // ⚡ Rate Limit Priority: Await any active punishments in this guild before calling Discord API!
+        await waitForInFlightPunishments(guildId);
+        const bucketWait = getRouteWaitMs(task.isRole ? `role:${guildId}` : `channel:${guildId}`);
+        if (bucketWait > 0) await new Promise(r => setTimeout(r, bucketWait));
+
+        try {
+          await task.execute();
+        } catch (e) {
+          console.error('[AntiNuke] Restore task error:', e.message);
+        }
+        await new Promise(r => setTimeout(r, 40));
       }
-      await new Promise(r => setTimeout(r, 40));
     }
   } finally {
     activeGuildRestores.delete(guildId);

@@ -16,6 +16,19 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '26 December 2026',
+    version: 'v4.1.72',
+    author: 'Dev Prince',
+    headline: 'Parallel Enuke Role Delete/Create, Single-Pass Restoration Queue & Defense Lane Isolation',
+    summary: 'Overlapped !enuke role deletion and creation safely below Discord\'s 250-role cap with pre-serialized color buffers, kept !enuke off Anti-Nuke\'s 16 Raw TLS defense sockets when Enuke\'s H2 pool is healthy, and replaced Anti-Nuke\'s O(n²) restorationQueue scans with a single-pass partition + sort per guild.',
+    whatsNew: [],
+    improvements: [
+      '**Parallel `!enuke` Roles & Defense Lane Isolation (`src/commands/enuke.js`)**: Runs role deletion and spam creation concurrently when `totalRoles + roleSpamCount <= 235` (never touching newly created roles), pre-serializes `roleCreateBufs` once per color slot, and skips borrowing Anti-Nuke\'s 16 Raw TLS sockets whenever `h2Sessions.length >= 4`.',
+      '**Single-Pass Anti-Nuke Restoration Queue (`src/utils/antinuke.js`)**: Partitions and sorts each guild\'s queued recovery tasks once per wave instead of scanning and splicing the global queue on every task.'
+    ],
+    fixes: []
+  },
+  {
+    date: '26 December 2026',
     version: 'v4.1.71',
     author: 'Dev Prince',
     headline: 'Zero-Fetch Anti-Nuke Fast Path, Parallel Enuke Delete/Create & Least-Loaded HTTP/2',
