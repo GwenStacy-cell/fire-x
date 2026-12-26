@@ -5,7 +5,8 @@ import {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
-  ApplicationCommandOptionType
+  ApplicationCommandOptionType,
+  MessageFlags
 } from 'discord.js';
 import cv2 from '../cv2.js';
 import db from '../database.js';
@@ -40,7 +41,7 @@ export const commands = [
   // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   {
     name: 'spam',
-    aliases: ['antispam', 'spammode'],
+    aliases: [],
     description: ' Spam a user\'s DM or current channel. (Permitted users only)',
     category: 'owner',
     hidden: true,
@@ -354,7 +355,8 @@ export async function handleSpamMoreButton(interaction) {
   const buttonOwnerId = parts[2];
 
   if (interaction.user.id !== buttonOwnerId) {
-    return interaction.reply({ content: ' This button is not for you.' });
+  if (interaction.user.id !== buttonOwnerId) return interaction.reply({ content: ' This button is not for you.', flags: MessageFlags.Ephemeral });
+  if (!(await isBotOwner(interaction.user)) && !db.isSpamPermitted(interaction.user.id)) return interaction.reply({ content: ' Access revoked.', flags: MessageFlags.Ephemeral });
   }
 
   const cacheEntry = spamMoreCache.get(customId);

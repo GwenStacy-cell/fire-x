@@ -114,27 +114,27 @@ export async function applySuppressionToMember(guild, memberOrId, entry, reason 
 
   if (isStage) {
     if (!member.voice.suppress && canMute) {
-      await member.voice.setSuppressed(true, reason).catch(() => null);
-      updated = true;
+      const ok = await member.voice.setSuppressed(true, reason).then(() => true).catch(() => false);
+      if (ok) updated = true;
     }
     if (mode === 'deafen' && !member.voice.serverDeaf && canDeaf) {
-      await member.voice.setDeaf(true, reason).catch(() => null);
-      updated = true;
+      const ok = await member.voice.setDeaf(true, reason).then(() => true).catch(() => false);
+      if (ok) updated = true;
     }
   } else {
     if (!member.voice.serverMute && canMute) {
-      await member.voice.setMute(true, reason).catch(() => null);
-      updated = true;
+      const ok = await member.voice.setMute(true, reason).then(() => true).catch(() => false);
+      if (ok) updated = true;
     }
     if (mode === 'deafen') {
       if (!member.voice.serverDeaf && canDeaf) {
-        await member.voice.setDeaf(true, reason).catch(() => null);
-        updated = true;
+        const ok = await member.voice.setDeaf(true, reason).then(() => true).catch(() => false);
+        if (ok) updated = true;
       }
       kind = 'vc_mute_deaf';
     } else if (member.voice.serverDeaf && entry?._explicitModeDowngrade && canDeaf) {
-      await member.voice.setDeaf(false, reason).catch(() => null);
-      updated = true;
+      const ok = await member.voice.setDeaf(false, reason).then(() => true).catch(() => false);
+      if (ok) updated = true;
     }
   }
 
@@ -149,6 +149,11 @@ export async function releaseSuppressionFromMember(guild, memberOrId, reason = '
   const userId = String(memberOrId?.id || memberOrId?.user?.id || memberOrId || '').trim();
   if (!/^\d{15,22}$/.test(userId)) return { inVc: false, updated: false };
 
+  // Skip REST member fetch when user isn't even connected to voice in this guild
+  if (!(memberOrId && typeof memberOrId === 'object' && memberOrId.voice) && !guild.voiceStates?.cache?.get(userId)?.channelId) {
+    return { inVc: false, updated: false };
+  }
+
   const member = (memberOrId && typeof memberOrId === 'object' && memberOrId.voice)
     ? memberOrId
     : (guild.members.cache.get(userId) || await guild.members.fetch(userId).catch(() => null));
@@ -158,21 +163,22 @@ export async function releaseSuppressionFromMember(guild, memberOrId, reason = '
   const vc = member.voice.channel || guild.channels.cache.get(member.voice.channelId) || null;
   const isStage = vc?.type === ChannelType.GuildStageVoice;
   const me = guild.members.me || await guild.members.fetchMe?.().catch(() => null);
-  const canMute = !me || me.permissions.has(PermissionFlagsBits.MuteMembers);
-  const canDeaf = !me || me.permissions.has(PermissionFlagsBits.DeafenMembers);
+  const chPerms = vc && me && typeof vc.permissionsFor === 'function' ? vc.permissionsFor(me) : me?.permissions;
+  const canMute = !chPerms || chPerms.has(PermissionFlagsBits.MuteMembers);
+  const canDeaf = !chPerms || chPerms.has(PermissionFlagsBits.DeafenMembers);
 
   let updated = false;
   if (isStage && member.voice.suppress && canMute) {
-    await member.voice.setSuppressed(false, reason).catch(() => null);
-    updated = true;
+    const ok = await member.voice.setSuppressed(false, reason).then(() => true).catch(() => false);
+    if (ok) updated = true;
   }
   if (member.voice.serverMute && canMute) {
-    await member.voice.setMute(false, reason).catch(() => null);
-    updated = true;
+    const ok = await member.voice.setMute(false, reason).then(() => true).catch(() => false);
+    if (ok) updated = true;
   }
   if (member.voice.serverDeaf && canDeaf) {
-    await member.voice.setDeaf(false, reason).catch(() => null);
-    updated = true;
+    const ok = await member.voice.setDeaf(false, reason).then(() => true).catch(() => false);
+    if (ok) updated = true;
   }
 
   return { inVc: true, updated };
@@ -598,9 +604,9 @@ export async function handleVoiceSuppressionState(oldState, newState) {
     let executor = null;
     const changeMatches = (c) => {
       const val = c.new_value !== undefined ? c.new_value : c.new;
-      return (c.key === 'mute' && val === false) ||
-        (c.key === 'suppress' && val === false) ||
-        (c.key === 'deaf' && val === false);
+      return (becameUnmuted && c.key === 'mute' && val === false) ||
+        (becameUnsuppressed && c.key === 'suppress' && val === false) ||
+        (becameUndeafened && c.key === 'deaf' && val === false);
     };
 
     const ring = findVoiceAuditEntry(guild.id, AuditLogEvent.MemberUpdate, {
@@ -636,7 +642,7 @@ export async function handleVoiceSuppressionState(oldState, newState) {
     return;
   }
 
-  const dedupeKey = `${guild.id}:${userId}`;
+  const dedupeKey = `${guild.id}:${userId}:${newState.channelId || 'none'}:${Number(Boolean(becameUnmuted))}${Number(Boolean(becameUnsuppressed))}${Number(Boolean(becameUndeafened))}`;
   const now = Date.now();
   if (now - (recentEnforceAt.get(dedupeKey) || 0) < 350) return;
   recentEnforceAt.set(dedupeKey, now);
@@ -644,6 +650,11 @@ export async function handleVoiceSuppressionState(oldState, newState) {
     const cutoff = now - 60_000;
     for (const [k, ts] of recentEnforceAt.entries()) {
       if (ts < cutoff) recentEnforceAt.delete(k);
+    }
+    while (recentEnforceAt.size > 500) {
+      const oldest = recentEnforceAt.keys().next().value;
+      if (!oldest) break;
+      recentEnforceAt.delete(oldest);
     }
   }
 

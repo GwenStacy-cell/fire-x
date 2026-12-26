@@ -43,7 +43,8 @@ export async function optimizeEmojiBuffer(buffer, isAnimated = false) {
               try { proc.kill(); } catch {}
               reject(new Error('ffmpeg timeout'));
             }, 6000);
-            const proc = spawn(ffmpegPath, ['-y', '-i', inPath, '-vf', vf, outPath]);
+            timer.unref?.();
+            const proc = spawn(ffmpegPath, ['-y', '-i', inPath, '-vf', vf, outPath], { stdio: 'ignore' });
             proc.on('close', code => {
               clearTimeout(timer);
               code === 0 ? resolve() : reject(new Error('exit ' + code));
@@ -111,14 +112,19 @@ function findHelpModule(cmdName) {
 }
 
 function buildCommandInspectionContainer(targetCmd, usageText, aliasesText, permsText, descContent, catStr) {
-  const display1 = new TextDisplayBuilder().setContent(
-    `# ${NINJA_BULLET} Command Name: \`${targetCmd.name}\` ${NINJA_BULLET_RTL}\n\n` +
-    `> -# **__Command usage:__** \`${usageText}\`\n\n` +
-    `> -# **__Aliases:__** ${aliasesText}\n\n` +
-    `> -# **__Command Permissions:__** \`${permsText}\``
-  );
-  const display2 = new TextDisplayBuilder().setContent(`> -# **__Command Explain : What Is The Purpose of that command:__**\n\n> -# ${descContent}`);
-  const display3 = new TextDisplayBuilder().setContent(`-# **__Category:__** ${catStr}`);
+  const safeDesc = String(descContent || '').length > 3200
+    ? `${String(descContent).slice(0, 3197)}...`
+    : String(descContent || '');
+  const display1 = {
+    type: 10,
+    content:
+      `# ${NINJA_BULLET} Command Name: \`${targetCmd.name}\` ${NINJA_BULLET_RTL}\n\n` +
+      `> -# **__Command usage:__** \`${usageText}\`\n\n` +
+      `> -# **__Aliases:__** ${aliasesText}\n\n` +
+      `> -# **__Command Permissions:__** \`${permsText}\``
+  };
+  const display2 = { type: 10, content: `> -# **__Command Explain : What Is The Purpose of that command:__**\n\n> -# ${safeDesc}` };
+  const display3 = { type: 10, content: `-# **__Category:__** ${catStr}` };
 
   const actionRow = {
     type: 1,
@@ -128,7 +134,7 @@ function buildCommandInspectionContainer(targetCmd, usageText, aliasesText, perm
     ]
   };
 
-  return {
+  return cv2.sanitizeCV2Payload({
     type: 17,
     components: [
       display1,
@@ -139,7 +145,7 @@ function buildCommandInspectionContainer(targetCmd, usageText, aliasesText, perm
       { type: 14, divider: true },
       actionRow
     ]
-  };
+  });
 }
 
 function getTagDragHelpOverride(cmdName, prefix) {
@@ -2899,18 +2905,13 @@ export const commands = [
         const vc = message.guild.channels.cache.get(targetId) || await message.guild.channels.fetch(targetId).catch(() => null);
         if (vc && vc.isVoiceBased()) voiceChannel = vc;
       } else {
-        // Auto-detect each extracted ID
+        // Auto-detect each extracted ID (resolve BOTH text & voice channels cleanly!)
         for (const rawId of idMatches) {
-          if (!channel && !voiceChannel) {
-            const ch = message.guild.channels.cache.get(rawId) || await message.guild.channels.fetch(rawId).catch(() => null);
-            if (ch) {
-              if (ch.isVoiceBased()) {
-                voiceChannel = ch;
-              } else if (ch.isTextBased()) {
-                channel = ch;
-              }
-              continue;
-            }
+          const ch = message.guild.channels.cache.get(rawId) || await message.guild.channels.fetch(rawId).catch(() => null);
+          if (ch) {
+            if (ch.isVoiceBased() && !voiceChannel) voiceChannel = ch;
+            else if (ch.isTextBased() && !channel) channel = ch;
+            continue;
           }
           if (!role) {
             const r = message.guild.roles.cache.get(rawId) || await message.guild.roles.fetch(rawId).catch(() => null);
@@ -3237,13 +3238,18 @@ export const commands = [
         }
 
         try {
-          let response = await fetch(item.url);
+          const parsedUrl = new URL(item.url);
+          if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') throw new Error('Invalid image URL protocol');
+          let response = await fetch(item.url, { signal: AbortSignal.timeout(8000) });
           if (!response.ok && item.fallbackUrl && item.fallbackUrl !== item.url) {
-            response = await fetch(item.fallbackUrl);
+            response = await fetch(item.fallbackUrl, { signal: AbortSignal.timeout(8000) });
           }
           if (!response.ok) throw new Error(`Download failed (HTTP ${response.status})`);
+          const cl = Number(response.headers.get('content-length') || 0);
+          if (cl > 6 * 1024 * 1024) throw new Error('source file exceeds 6MB limit');
 
           const arrayBuffer = await response.arrayBuffer();
+          if (arrayBuffer.byteLength > 6 * 1024 * 1024) throw new Error('source file exceeds 6MB limit');
           let buffer = Buffer.from(arrayBuffer);
           const isGif = buffer.slice(0, 3).toString('ascii') === 'GIF' || item.url.toLowerCase().includes('.gif');
 
@@ -3265,11 +3271,11 @@ export const commands = [
           });
           added.push(created.toString());
         } catch (err) {
-          const reason = err.message?.includes('30008')
+          const reason = err?.code === 30008 || err.message?.includes('30008')
             ? 'server emoji slots are full'
-            : err.message?.includes('50013')
+            : err?.code === 50013 || err.message?.includes('50013')
             ? 'missing Manage Expressions permission'
-            : err.message?.includes('256')
+            : (err?.code === 50035 && /256/.test(err.message || '')) || err.message?.includes('256')
             ? 'file exceeds Discord 256KB emoji limit'
             : err.message || 'unknown error';
           failed.push(`\`${name}\` - ${reason}`);

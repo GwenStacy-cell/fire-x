@@ -323,6 +323,8 @@ export const commands = [
         }
         const nextFooter = footerText.toLowerCase() === 'clear' ? null : footerText;
         db.setStickyFooter(message.guild.id, message.channel.id, nextFooter);
+        db.flushSync?.();
+        await syncStickyToMongoNow(db, message.guild.id).catch(() => null);
         return message.reply(cv2.success(
           'Footer Updated',
           nextFooter

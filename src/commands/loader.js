@@ -298,10 +298,17 @@ function registerCommandInMap(cmd) {
   else allCommands.push(cmd);
 }
 
+// Register primary command names FIRST so aliases never silently overwrite another command's exact name
+const primaryCommandNames = new Set();
 for (const cmd of allCommands) {
+  if (!cmd?.name) continue;
   commandMap.set(cmd.name, cmd);
-  if (cmd.aliases) {
-    for (const alias of cmd.aliases) {
+  primaryCommandNames.add(cmd.name);
+}
+for (const cmd of allCommands) {
+  if (!Array.isArray(cmd?.aliases)) continue;
+  for (const alias of cmd.aliases) {
+    if (!primaryCommandNames.has(alias)) {
       commandMap.set(alias, cmd);
     }
   }

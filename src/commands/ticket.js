@@ -439,12 +439,12 @@ export async function executeTicketClose(guild, channel, closerMemberOrUser, rep
   if (config.closeTicketRoleIds && config.closeTicketRoleIds.length > 0) {
     const hasCloseRole = closerMember?.roles?.cache?.some(r => config.closeTicketRoleIds.includes(r.id));
     if (!hasCloseRole && !isGuildOwner && !isOwnerSync && !isAdmin) {
-      return replyFn(cv2.danger('Permission Denied | <a:04_cross_circle:1565665642084827206>', 'You do not hold the required authorization role to close support tickets.'));
+      return replyFn(cv2.danger('Permission Denied | <a:04_cross_circle:1565665644806934639>', 'You do not hold the required authorization role to close support tickets.'));
     }
   } else {
     // If no specific closing roles configured, allow Staff, Admins, Guild Owner, Bot Owner, or the Ticket Opener
     if (!isGuildOwner && !isOwnerSync && !isAdmin && !isStaff && !isTicketOpener) {
-      return replyFn(cv2.danger('Permission Denied | <a:04_cross_circle:1565665642084827206>', 'You do not have permission to close this ticket.'));
+      return replyFn(cv2.danger('Permission Denied | <a:04_cross_circle:1565665644806934639>', 'You do not have permission to close this ticket.'));
     }
   }
 
@@ -473,8 +473,17 @@ export async function executeTicketClose(guild, channel, closerMemberOrUser, rep
     }).catch(() => null);
   }
 
+  // Mark ticket closed in DB immediately so a restart during the 5s cleanup delay never orphans it
+  if (db.closeTicket) {
+    db.closeTicket(guild.id, ticketId, {
+      closedBy: closerId,
+      messageCount: exportResult?.messageCount || 0,
+      duration: exportResult?.durationStr || 'Unknown'
+    });
+  }
+
   // Graceful 5-second delay for Discord file transfers to finish cleanly
-  setTimeout(async () => {
+  const closeTimer = setTimeout(async () => {
     // Voice channel cleanup
     let voiceChannel = null;
     if (tData.voiceId) {
@@ -490,16 +499,8 @@ export async function executeTicketClose(guild, channel, closerMemberOrUser, rep
 
     // Text channel cleanup
     await channel.delete('Ticket resolved and closed').catch(() => null);
-
-    // Database closure and archival
-    if (db.closeTicket) {
-      db.closeTicket(guild.id, ticketId, {
-        closedBy: closerId,
-        messageCount: exportResult?.messageCount || 0,
-        duration: exportResult?.durationStr || 'Unknown'
-      });
-    }
   }, 5000);
+  closeTimer.unref?.();
 }
 
 /**
@@ -636,6 +637,15 @@ export async function executeTicketLockToggle(guild, channel, member, shouldLock
   }
 }
 
+function hasTicketStaffAccess(guild, memberOrUser, config) {
+  const uid = memberOrUser?.id || memberOrUser?.user?.id;
+  if (!uid || !guild) return false;
+  if (uid === guild.ownerId || isBotOwnerSync(uid) || db.isExtraOwner?.(guild.id, uid)) return true;
+  if (memberOrUser?.permissions?.has?.(PermissionFlagsBits.Administrator)) return true;
+  if (Array.isArray(config?.staffRoleIds) && memberOrUser?.roles?.cache?.some?.(r => config.staffRoleIds.includes(r.id))) return true;
+  return false;
+}
+
 /**
  * Add a member to the active ticket channel.
  */
@@ -643,6 +653,10 @@ export async function executeTicketAddUser(guild, channel, executor, targetMembe
   const ticketInfo = getTicketData(guild, channel);
   if (!ticketInfo) {
     return replyFn(cv2.warn('Invalid Channel | <a:exclamation_outline1:1565666739356827759>', 'This command can only be executed inside an active ticket channel.'));
+  }
+  const ticketCfg = db.getTicketConfig(guild.id);
+  if (!hasTicketStaffAccess(guild, executor, ticketCfg)) {
+    return replyFn(cv2.danger('Permission Denied | <a:04_cross_circle:1565665644806934639>', 'Only **Ticket Staff**, **Admins**, **Extra Owners**, or the **Server Owner** can add members to a ticket.'));
   }
 
   await channel.permissionOverwrites.edit(targetMember.id, {
@@ -673,6 +687,10 @@ export async function executeTicketRemoveUser(guild, channel, executor, targetMe
   const ticketInfo = getTicketData(guild, channel);
   if (!ticketInfo) {
     return replyFn(cv2.warn('Invalid Channel | <a:exclamation_outline1:1565666739356827759>', 'This command can only be executed inside an active ticket channel.'));
+  }
+  const ticketCfg = db.getTicketConfig(guild.id);
+  if (!hasTicketStaffAccess(guild, executor, ticketCfg)) {
+    return replyFn(cv2.danger('Permission Denied | <a:04_cross_circle:1565665644806934639>', 'Only **Ticket Staff**, **Admins**, **Extra Owners**, or the **Server Owner** can remove members from a ticket.'));
   }
 
   const { ticketId, data: tData } = ticketInfo;
@@ -1067,11 +1085,14 @@ export async function handleTicketButtons(interaction) {
 
   // TICKET INFO
   if (customId === 'ticket_info') {
-    return executeTicketInfo(guild, interaction.channel, member, (p) => interaction.reply({ ...p, flags: 64 }));
+    return executeTicketInfo(guild, interaction.channel, member, (p) => interaction.reply({ ...p, flags: (p.flags || 32768) | 64 }));
   }
 
   // ADD USER MODAL
   if (customId === 'ticket_add_user') {
+    if (!hasTicketStaffAccess(guild, member, db.getTicketConfig(guild.id))) {
+      return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Only **Ticket Staff**, **Admins**, or **Owners** can add users to a ticket.', flags: 64 });
+    }
     const modal = new ModalBuilder()
       .setCustomId('ticket_modal_adduser')
       .setTitle('Add Member to Ticket');
@@ -1089,6 +1110,9 @@ export async function handleTicketButtons(interaction) {
 
   // REMOVE USER MODAL
   if (customId === 'ticket_rem_user') {
+    if (!hasTicketStaffAccess(guild, member, db.getTicketConfig(guild.id))) {
+      return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Only **Ticket Staff**, **Admins**, or **Owners** can remove users from a ticket.', flags: 64 });
+    }
     const modal = new ModalBuilder()
       .setCustomId('ticket_modal_remuser')
       .setTitle('Remove Member from Ticket');
@@ -1106,6 +1130,9 @@ export async function handleTicketButtons(interaction) {
 
   // ADD ROLE MODAL
   if (customId === 'ticket_add_role') {
+    if (!hasTicketStaffAccess(guild, member, db.getTicketConfig(guild.id))) {
+      return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Only **Ticket Staff**, **Admins**, or **Owners** can add roles to a ticket.', flags: 64 });
+    }
     const modal = new ModalBuilder()
       .setCustomId('ticket_modal_addrole')
       .setTitle('Add Role to Ticket');
@@ -1205,6 +1232,9 @@ export async function handleTicketModals(interaction) {
 
   // Add Role Modal
   if (customId === 'ticket_modal_addrole') {
+    if (!hasTicketStaffAccess(guild, member, db.getTicketConfig(guild.id))) {
+      return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Only **Ticket Staff**, **Admins**, or **Owners** can add roles to a ticket.', flags: 64 });
+    }
     const rawInput = fields.getTextInputValue('role_id').replace(/[<@&>]/g, '').trim();
     const targetRole = guild.roles.cache.get(rawInput) || (await guild.roles.fetch(rawInput).catch(() => null));
     if (!targetRole) {
@@ -1233,7 +1263,9 @@ export async function handleTicketModals(interaction) {
 
   // Reason Modal Submission
   if (customId.startsWith('ticket_modal_submit_')) {
-    const reason = decodeURIComponent(customId.replace('ticket_modal_submit_', ''));
+    const rawReason = customId.replace('ticket_modal_submit_', '');
+    let reason = rawReason;
+    try { reason = decodeURIComponent(rawReason); } catch {}
 
     await interaction.reply({ content: '-# <a:loading:1542155051286396938> **Creating your secure text & voice ticket channels...**', flags: 64 }).catch(() => null);
 

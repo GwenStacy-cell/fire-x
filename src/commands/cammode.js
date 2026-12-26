@@ -103,11 +103,16 @@ export function clearCamModeTimersForChannel(guildId, channelId = null) {
   }
 }
 
-async function resolveGuildChannelById(guild, channelId) {
+async function resolveGuildChannelById(guild, channelId, meta = null) {
   if (!guild || !channelId) return null;
   const cid = String(channelId).replace(/[<#>]/g, '').trim();
   if (!/^\d{15,22}$/.test(cid)) return null;
-  return guild.channels.cache.get(cid) || await guild.channels.fetch(cid).catch(() => null);
+  const cached = guild.channels.cache.get(cid);
+  if (cached) return cached;
+  return await guild.channels.fetch(cid).catch((err) => {
+    if (meta && (err?.code === 10003 || err?.status === 404)) meta.deleted = true;
+    return null;
+  });
 }
 
 async function sendCamModeNotice(channel, guild, member, text) {
@@ -341,8 +346,8 @@ export async function enforceAllCamModeVcs(client) {
 }
 
 async function persistCamModeConfig(guildId) {
-  if (typeof db.flushSync === 'function') db.flushSync();
-  await syncGuildConfigToMongoNow(db, guildId).catch(() => null);
+  if (typeof db.saveCritical === 'function') db.saveCritical();
+  syncGuildConfigToMongoNow(db, guildId).catch(() => null);
 }
 
 async function pruneMissingCamModeVcs(guild) {
@@ -351,10 +356,12 @@ async function pruneMissingCamModeVcs(guild) {
   const staleIds = [];
 
   for (const cid of configured) {
-    const ch = await resolveGuildChannelById(guild, cid);
+    const meta = { deleted: false };
+    const ch = await resolveGuildChannelById(guild, cid, meta);
     if (ch && ch.isVoiceBased?.()) {
       resolvedChannels.push(ch);
-    } else {
+    } else if (meta.deleted || (ch && !ch.isVoiceBased?.())) {
+      // Only prune on explicit Discord 10003/404 or non-voice channel — never transient API errors!
       staleIds.push(cid);
     }
   }
@@ -455,7 +462,7 @@ export async function buildCamModePanel(guild, currentVc = null, notice = null) 
     ]
   };
 
-  return { components: [container], flags: MessageFlags.IsComponentsV2 };
+  return cv2.sanitizeCV2Payload({ components: [container], flags: MessageFlags.IsComponentsV2 });
 }
 
 async function applyCamModeAction(guild, member, action, rawChannel = null) {
@@ -556,10 +563,11 @@ export async function handleCamModeInteraction(interaction) {
   const currentVc = interaction.member?.voice?.channel || null;
 
   if (cid === 'cammode_disable_all') {
+    await interaction.deferUpdate().catch(() => null);
     db.disableCamModeVc(guild.id, 'all');
     clearCamModeTimersForChannel(guild.id, null);
     await persistCamModeConfig(guild.id);
-    return interaction.update(await buildCamModePanel(guild, currentVc, 'Cam-Mode disabled across all voice channels.'));
+    return interaction.editReply(await buildCamModePanel(guild, currentVc, 'Cam-Mode disabled across all voice channels.')).catch(() => null);
   }
 
   let targetVcId = null;
@@ -570,27 +578,29 @@ export async function handleCamModeInteraction(interaction) {
   }
 
   if (targetVcId) {
+    await interaction.deferUpdate().catch(() => null);
     const ch = await resolveGuildChannelById(guild, targetVcId);
     if (!ch || !ch.isVoiceBased?.()) {
-      return interaction.update(await buildCamModePanel(guild, currentVc, 'Selected voice channel no longer exists.'));
+      return interaction.editReply(await buildCamModePanel(guild, currentVc, 'Selected voice channel no longer exists.')).catch(() => null);
     }
 
     if (db.isCamModeVc(guild.id, ch.id)) {
       db.disableCamModeVc(guild.id, ch.id);
       clearCamModeTimersForChannel(guild.id, ch.id);
       await persistCamModeConfig(guild.id);
-      return interaction.update(await buildCamModePanel(guild, currentVc, `Cam-Mode turned OFF in ${formatChannelLink(ch, guild)}.`));
+      return interaction.editReply(await buildCamModePanel(guild, currentVc, `Cam-Mode turned OFF in ${formatChannelLink(ch, guild)}.`)).catch(() => null);
     }
 
     const me = guild.members?.me || await guild.members?.fetchMe?.().catch(() => null);
-    if (!me?.permissions?.has(PermissionFlagsBits.MoveMembers)) {
-      return interaction.update(await buildCamModePanel(guild, currentVc, 'Missing Move Members permission to enforce Cam-Mode.'));
+    const chPerms = ch.permissionsFor ? ch.permissionsFor(me) : me?.permissions;
+    if (!chPerms?.has(PermissionFlagsBits.MoveMembers)) {
+      return interaction.editReply(await buildCamModePanel(guild, currentVc, 'Missing Move Members permission to enforce Cam-Mode.')).catch(() => null);
     }
 
     db.enableCamModeVc(guild.id, ch.id);
     await persistCamModeConfig(guild.id);
     await enforceCamModeOnChannel(guild, ch);
-    return interaction.update(await buildCamModePanel(guild, currentVc, `Cam-Mode turned ON in ${formatChannelLink(ch, guild)}.`));
+    return interaction.editReply(await buildCamModePanel(guild, currentVc, `Cam-Mode turned ON in ${formatChannelLink(ch, guild)}.`)).catch(() => null);
   }
 
   return false;

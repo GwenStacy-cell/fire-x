@@ -9,6 +9,7 @@ import db from '../database.js';
 // Holds the interval reference so it can be cleared by /vcdragstop
 // ============================================================
 const activeDrags = new Map();
+const startingDrags = new Set(); // Concurrency lock to prevent duplicate setInterval timers on concurrent triggers
 
 // Live cache of Discord primaryGuild (Server Tag) state updated in 0ms by userUpdate
 const primaryGuildCache = new Map();
@@ -58,6 +59,10 @@ export function updateUserPrimaryGuildCache(user) {
   if (!user?.id) return null;
   const normalized = normalizePrimaryGuild(user);
   const entry = { ...normalized, fetchedAt: Date.now() };
+  if (primaryGuildCache.size >= 5000 && !primaryGuildCache.has(user.id)) {
+    const oldest = primaryGuildCache.keys().next().value;
+    if (oldest) primaryGuildCache.delete(oldest);
+  }
   primaryGuildCache.set(user.id, entry);
   return entry;
 }
@@ -266,7 +271,7 @@ export const commands = [
     },
     async executeSlash(interaction) {
       if (!(await isAuthorized(interaction.user, interaction.guild))) {
-        return interaction.reply(cv2.danger('Permission Denied', `${interaction.user} Only the **Bot Owner**, **Server Owner**, and **Extra Owners** can use mass commands.`));
+        return interaction.reply(cv2.danger('Permission Denied', `${formatUserLink(interaction.user, interaction.guild)} Only the **Bot Owner**, **Server Owner**, and **Extra Owners** can use mass commands.`));
       }
 
       let targetVc = interaction.options.getChannel('channel') || interaction.member.voice.channel;
@@ -275,8 +280,9 @@ export const commands = [
         return interaction.reply(cv2.warn('Channel Not Found', 'Please specify a valid voice channel, or join one first.'));
       }
 
-      const result = await handleMassDisconnect(targetVc, interaction.member);
-      await interaction.reply(result);
+      await interaction.deferReply().catch(() => null);
+      const result = await handleMassDisconnect(targetVc, interaction.member, interaction);
+      await interaction.editReply(result).catch(() => null);
     }
   },
 
@@ -333,7 +339,7 @@ export const commands = [
     },
     async executeSlash(interaction) {
       if (!(await isAuthorized(interaction.user, interaction.guild))) {
-        return interaction.reply(cv2.danger('Permission Denied', `${interaction.user} Only the **Bot Owner**, **Server Owner**, and **Extra Owners** can use mass commands.`));
+        return interaction.reply(cv2.danger('Permission Denied', `${formatUserLink(interaction.user, interaction.guild)} Only the **Bot Owner**, **Server Owner**, and **Extra Owners** can use mass commands.`));
       }
 
       const destVc = interaction.options.getChannel('destination');
@@ -344,8 +350,9 @@ export const commands = [
       if (sourceVc.type !== ChannelType.GuildVoice && sourceVc.type !== ChannelType.GuildStageVoice) return interaction.reply(cv2.warn('Invalid Source', 'Source must be a voice channel.'));
       if (destVc.type !== ChannelType.GuildVoice && destVc.type !== ChannelType.GuildStageVoice) return interaction.reply(cv2.warn('Invalid Destination', 'Destination must be a voice channel.'));
 
-      const result = await handleMassMove(sourceVc, destVc, interaction.member);
-      await interaction.reply(result);
+      await interaction.deferReply().catch(() => null);
+      const result = await handleMassMove(sourceVc, destVc, interaction.member, interaction);
+      await interaction.editReply(result).catch(() => null);
     }
   },
 
@@ -463,8 +470,8 @@ export const commands = [
         return message.reply(handleTagDragClear(message.guild));
       }
       if (
-        /^<@!?\d{17,20}>$/.test(args[0] || '') ||
-        /^\d{17,20}$/.test(args[0] || '') ||
+        /^<@!?\d{15,22}>$/.test(args[0] || '') ||
+        /^\d{15,22}$/.test(args[0] || '') ||
         /(?:discord\.gg|discord(?:app)?\.com\/invite)\//i.test(args[0] || '')
       ) {
         const intervalSec = parseInt(args[1], 10) || 2;
@@ -483,13 +490,15 @@ export const commands = [
 
       const sub = interaction.options.getSubcommand();
       if (sub === 'add') {
+        await interaction.deferReply().catch(() => null);
         const targetInput = interaction.options.getString('target');
         const intervalSec = interaction.options.getInteger('interval') || 2;
-        return interaction.reply(await handleTagDragAdd(interaction.guild, interaction.member, targetInput, intervalSec));
+        return interaction.editReply(await handleTagDragAdd(interaction.guild, interaction.member, targetInput, intervalSec)).catch(() => null);
       }
       if (sub === 'remove') {
+        await interaction.deferReply().catch(() => null);
         const targetInput = interaction.options.getString('target');
-        return interaction.reply(await handleTagDragRemove(interaction.guild, targetInput));
+        return interaction.editReply(await handleTagDragRemove(interaction.guild, targetInput)).catch(() => null);
       }
       if (sub === 'stop') {
         const target = interaction.options.getMember('user');
@@ -497,12 +506,14 @@ export const commands = [
         return interaction.reply(handleTagDragStopUser(interaction.guild, interaction.member, target));
       }
       if (sub === 'resume') {
+        await interaction.deferReply().catch(() => null);
         const target = interaction.options.getMember('user');
-        return interaction.reply(await handleTagDragResume(interaction.guild, interaction.member, target || 'all'));
+        return interaction.editReply(await handleTagDragResume(interaction.guild, interaction.member, target || 'all')).catch(() => null);
       }
       if (sub === 'toggle') {
+        await interaction.deferReply().catch(() => null);
         const targetInput = interaction.options.getString('target');
-        return interaction.reply(await handleTagDragToggle(interaction.guild, targetInput));
+        return interaction.editReply(await handleTagDragToggle(interaction.guild, targetInput)).catch(() => null);
       }
       if (sub === 'clear') {
         return interaction.reply(handleTagDragClear(interaction.guild));
@@ -571,8 +582,9 @@ export const commands = [
       if (!isExtraOwnerOrHigher(interaction.user.id, interaction.guild)) {
         return interaction.reply(cv2.danger(`Unauthorized | ${WRONG_EMOJI}`, `Only Extra Owners or higher can resume Server Tag VC Drag.`));
       }
+      await interaction.deferReply().catch(() => null);
       const target = interaction.options.getMember('user');
-      return interaction.reply(await handleTagDragResume(interaction.guild, interaction.member, target || 'all'));
+      return interaction.editReply(await handleTagDragResume(interaction.guild, interaction.member, target || 'all')).catch(() => null);
     }
   }
 ];
@@ -585,7 +597,7 @@ async function resolveGuildMemberArg(guild, rawArg, fallbackMentionMember = null
   if (fallbackMentionMember) return fallbackMentionMember;
   if (!guild || !rawArg) return null;
   const cleanedId = String(rawArg).replace(/[<@!>]/g, '').trim();
-  if (/^\d{17,20}$/.test(cleanedId)) {
+  if (/^\d{15,22}$/.test(cleanedId)) {
     return guild.members.cache.get(cleanedId) || await guild.members.fetch(cleanedId).catch(() => null);
   }
   const lower = String(rawArg).toLowerCase().trim();
@@ -630,7 +642,7 @@ async function resolveTargetTagSpec(guild, rawInput, mentionedUser = null) {
   }
 
   // 3. Mention syntax <@123> or Snowflake ID (check user first, then guild ID)
-  const idMatch = input.match(/^<@!?(\d{17,20})>$/) || input.match(/^(\d{17,20})$/);
+  const idMatch = input.match(/^<@!?(\d{15,22})>$/) || input.match(/^(\d{15,22})$/);
   if (idMatch) {
     const snowflake = idMatch[1];
     const isExplicitMention = input.startsWith('<@');
@@ -674,7 +686,10 @@ function formatTagRuleLabel(rule) {
 async function handleVcDrag(guild, moderator, target, intervalSec, options = {}) {
   // — Permission & safety checks ——————————————————————————
 
-  // Bot owner & extra owners are immune
+  // Bot owner, Server Owner, Athena itself & extra owners are immune
+  if (target.id === guild.client?.user?.id || target.id === guild.ownerId) {
+    return cv2.danger('Untouchable', `${formatUserLink(target, guild)} is protected by Athena Prime and cannot be dragged.`);
+  }
   if (!isBotOwnerSync(moderator.id) && (isBotOwnerSync(target.id) || isExtraOwner(guild.id, target.id))) {
     return cv2.danger('Untouchable', `${formatUserLink(target, guild)} is protected by Athena Prime and cannot be dragged.`);
   }
@@ -698,7 +713,11 @@ async function handleVcDrag(guild, moderator, target, intervalSec, options = {})
 
   const sessionKey = `${guild.id}:${target.id}`;
   const isTagMode = options.source === 'server_tag';
+  const safeIntervalSec = Math.max(1, Math.min(60, Number.parseInt(intervalSec, 10) || 2));
 
+  if (startingDrags.has(sessionKey)) {
+    return isTagMode ? null : cv2.info('Drag Starting', `A drag session for ${formatUserLink(target, guild)} is already starting.`);
+  }
   const existingSession = activeDrags.get(sessionKey);
   if (existingSession) {
     if (isTagMode) {
@@ -747,7 +766,7 @@ async function handleVcDrag(guild, moderator, target, intervalSec, options = {})
   }
 
   let index = 0;
-  const intervalMs = Math.max(1, intervalSec) * 1000;
+  const intervalMs = safeIntervalSec * 1000;
   let wasInVc = !!target.voice?.channelId;
   const sessionMeta = {
     source: options.source || 'manual',
@@ -835,11 +854,24 @@ async function handleVcDrag(guild, moderator, target, intervalSec, options = {})
     }
   };
 
-  // Kick off immediately (`0ms` wait) then repeat every intervalMs
-  await drag();
-  // Do not persist timer if initial tick already detected tag mismatch/pause
-  if (isTagMode && db.isTagDragUserPaused(guild.id, target.id)) {
-    return null;
+  // Kick off immediately (`0ms` wait) guarded against concurrent duplicate-timer races
+  let abortedOnInit = false;
+  startingDrags.add(sessionKey);
+  try {
+    await drag();
+    if (isTagMode && db.isTagDragUserPaused(guild.id, target.id)) {
+      abortedOnInit = true;
+    }
+  } finally {
+    startingDrags.delete(sessionKey);
+  }
+  if (abortedOnInit) return null;
+
+  // Replace any session started mid-await safely (zero leaked intervals)
+  const raceExisting = activeDrags.get(sessionKey);
+  if (raceExisting) {
+    clearInterval(raceExisting.timer);
+    activeDrags.delete(sessionKey);
   }
 
   const timer = setInterval(drag, intervalMs);
@@ -851,7 +883,7 @@ async function handleVcDrag(guild, moderator, target, intervalSec, options = {})
     targetId: target.id,
     targetTag: target.user?.tag || target.displayName || target.id,
     startedAt: Date.now(),
-    intervalSec,
+    intervalSec: safeIntervalSec,
     source: sessionMeta.source,
     ruleId: sessionMeta.ruleId,
     matchedRuleLabel: options.matchedRuleLabel || null
@@ -862,7 +894,7 @@ async function handleVcDrag(guild, moderator, target, intervalSec, options = {})
     initiatorId: moderator.id,
     targetTag: target.user?.tag || target.id,
     startedAt: Date.now(),
-    intervalSec,
+    intervalSec: safeIntervalSec,
     source: sessionMeta.source,
     ruleId: sessionMeta.ruleId,
     matchedRuleLabel: options.matchedRuleLabel || null
@@ -872,10 +904,10 @@ async function handleVcDrag(guild, moderator, target, intervalSec, options = {})
 
   return cv2.danger(
       'VC Drag Activated',
-      `${formatUserLink(target, guild)} is now being dragged across voice channels every **${intervalSec}s**.\n\nUse \`/vcdragstop\` or \`!vcdragstop\` to stop.`,
+      `${formatUserLink(target, guild)} is now being dragged across voice channels every **${safeIntervalSec}s**.\n\nUse \`/vcdragstop\` or \`!vcdragstop\` to stop.`,
       [
         { name: 'Target', value: `${formatUserLink(target, guild)} (\`${target.id}\`)`, inline: true },
-        { name: 'Interval', value: `${intervalSec} second(s)`, inline: true },
+        { name: 'Interval', value: `${safeIntervalSec} second(s)`, inline: true },
         { name: 'Voice Channels', value: `${vcList.length} channels in rotation`, inline: true }
       ]
     );
@@ -887,11 +919,12 @@ function handleVcDragStop(guild, moderator, target) {
   const hadSession = activeDrags.get(sessionKey);
   const stoppedSession = stopActiveDragSession(guild.id, target.id);
 
-  // Also pause any Server Tag auto-drag for this user so Extra Owner stop stays enforced until resumed
+  // Pause Server Tag auto-drag ONLY if this was a tag-drag session or user actually matches a watched tag rule
   const tagCfg = db.getTagDragConfig(guild.id);
   const hasWatchedTags = tagCfg.rules.some((r) => r.enabled);
-  const isTagMatched = stoppedSession?.source === 'server_tag' || hasWatchedTags;
-  if (hasWatchedTags) {
+  const cachedPg = primaryGuildCache.get(target.id) || normalizePrimaryGuild(target.user);
+  const isTagMatched = stoppedSession?.source === 'server_tag' || Boolean(hasWatchedTags && findMatchingTagDragRule(guild.id, cachedPg));
+  if (isTagMatched && hasWatchedTags) {
     db.pauseTagDragUser(guild.id, target.id, moderator.id, 'Manually stopped via !vcdragstop');
   }
 
@@ -911,7 +944,7 @@ function handleVcDragStop(guild, moderator, target) {
 
   const session = stoppedSession || hadSession;
   const durationSec = Math.round((Date.now() - session.startedAt) / 1000);
-  const pauseNote = session.source === 'server_tag' || hasWatchedTags
+  const pauseNote = isTagMatched && hasWatchedTags
     ? `\n-# ${BULLET_EMOJI} **Override Active:** Auto tag-drag is paused until an Extra Owner runs \`!tagdrag resume\`.`
     : '';
 
@@ -999,17 +1032,16 @@ export async function evaluateTagDragOnUserUpdate(client, oldUser, newUser) {
 }
 
 async function sweepVoiceMembersForTagDrag(guild) {
-  let triggered = 0;
   if (!guild?.channels?.cache) return 0;
 
   const seenMemberIds = new Set();
+  const candidates = [];
   for (const ch of guild.channels.cache.values()) {
     if (!ch || typeof ch.isVoiceBased !== 'function' || !ch.isVoiceBased()) continue;
     for (const member of ch.members?.values?.() || []) {
       if (!member?.id || seenMemberIds.has(member.id)) continue;
       seenMemberIds.add(member.id);
-      const started = await evaluateTagDragForMember(member, { forceRefresh: true }).catch(() => false);
-      if (started) triggered++;
+      candidates.push(member);
     }
   }
 
@@ -1019,12 +1051,20 @@ async function sweepVoiceMembersForTagDrag(guild) {
       if (!vs?.channelId || !vs.id || seenMemberIds.has(vs.id)) continue;
       seenMemberIds.add(vs.id);
       const member = vs.member || guild.members?.cache?.get?.(vs.id) || await guild.members?.fetch?.(vs.id).catch(() => null);
-      if (!member) continue;
-      const started = await evaluateTagDragForMember(member, { forceRefresh: true }).catch(() => false);
-      if (started) triggered++;
+      if (member) candidates.push(member);
     }
   }
 
+  let triggered = 0;
+  let cursor = 0;
+  const workerCount = Math.min(5, candidates.length);
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (cursor < candidates.length) {
+      const m = candidates[cursor++];
+      const started = await evaluateTagDragForMember(m, { forceRefresh: true }).catch(() => false);
+      if (started) triggered++;
+    }
+  }));
   return triggered;
 }
 
@@ -1243,7 +1283,7 @@ export async function restoreActiveVcDrags(client) {
         }
         const initiator = await guild.members.fetch(dragInfo.initiatorId).catch(() => null);
         const moderator = initiator || { id: dragInfo.initiatorId, user: { tag: 'Owner' } };
-        await handleVcDrag(guild, moderator, target, dragInfo.intervalSec || 2);
+        await handleVcDrag(guild, moderator, target, dragInfo.intervalSec || 2, { silent: true });
         resumed++;
       }
     }
@@ -1322,33 +1362,36 @@ function handleVcDragList(guild, options = {}) {
 async function handleMassDisconnect(targetVc, moderator, interaction = null) {
   let count = 0;
   let skipped = 0;
-  const promises = [];
+  const targets = [];
   targetVc.members.forEach(member => {
-    if (member.id === moderator.id) return; // Command executor is immune
-    if (isBotOwnerSync(member.id)) return; // Bot owner immune
-    if (isExtraOwner(targetVc.guild.id, member.id)) return; // Extra owners immune
-    
-    // Skip move-protected users
+    if (member.id === moderator.id || member.id === targetVc.guild.ownerId || member.id === targetVc.guild.client?.user?.id) return;
+    if (isBotOwnerSync(member.id)) return;
+    if (isExtraOwner(targetVc.guild.id, member.id)) return;
     if (db.isMoveProtected(targetVc.guild.id, member.id)) {
       skipped++;
       return;
     }
-
-    promises.push(
-      member.voice.disconnect()
-        .then(() => {
-          count++;
-          if (interaction && count % 15 === 0) {
-            interaction.editReply(cv2.info('Mass Disconnect', `Disconnecting in progress...\n\n Disconnected: **${count}**\n Skipped (Protected): **${skipped}**`)).catch(() => null);
-          }
-        })
-        .catch(() => null)
-    );
+    targets.push(member);
   });
 
-  await Promise.all(promises);
-  let msg = `Successfully disconnected **${count}** users from ${targetVc}.`;
-  if (skipped > 0) msg += `\n\n>  **${skipped}** users were skipped due to active **Move Protection**.`;
+  // Bounded concurrency (5) prevents Discord 429 burst storms on large voice channels
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(5, targets.length) }, async () => {
+    while (cursor < targets.length) {
+      const member = targets[cursor++];
+      await member.voice.disconnect()
+        .then(() => {
+          count++;
+          if (interaction && count % 10 === 0) {
+            interaction.editReply(cv2.info('Mass Disconnect', `Disconnecting in progress...\n\nDisconnected: **${count}/${targets.length}**\nSkipped (Protected): **${skipped}**`)).catch(() => null);
+          }
+        })
+        .catch(() => null);
+    }
+  });
+  await Promise.all(workers);
+  let msg = `Successfully disconnected **${count}** users from ${formatChannelLink(targetVc, targetVc.guild)}.`;
+  if (skipped > 0) msg += `\n\n> **${skipped}** users were skipped due to active **Move Protection**.`;
   return cv2.success('Mass Disconnect', msg);
 }
 
@@ -1360,28 +1403,34 @@ async function handleMassMove(sourceVc, destVc, moderator, interaction = null) {
 
   let count = 0;
   let skipped = 0;
-  const promises = [];
+  const targets = [];
   sourceVc.members.forEach(member => {
-    // Skip move-protected users
+    if (member.id === moderator.id || member.id === sourceVc.guild.ownerId || member.id === sourceVc.guild.client?.user?.id) return;
+    if (isBotOwnerSync(member.id)) return;
+    if (isExtraOwner(sourceVc.guild.id, member.id)) return;
     if (db.isMoveProtected(sourceVc.guild.id, member.id)) {
       skipped++;
       return;
     }
-
-    promises.push(
-      member.voice.setChannel(destVc)
-        .then(() => {
-          count++;
-          if (interaction && count % 15 === 0) {
-            interaction.editReply(cv2.info('Mass Move', `Moving in progress...\n\n Moved: **${count}**\n Skipped (Protected): **${skipped}**`)).catch(() => null);
-          }
-        })
-        .catch(() => null)
-    );
+    targets.push(member);
   });
 
-  await Promise.all(promises);
-  let msg = `Successfully moved **${count}** users from ${sourceVc} to ${destVc}.`;
-  if (skipped > 0) msg += `\n\n>  **${skipped}** users were skipped due to active **Move Protection**.`;
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(5, targets.length) }, async () => {
+    while (cursor < targets.length) {
+      const member = targets[cursor++];
+      await member.voice.setChannel(destVc)
+        .then(() => {
+          count++;
+          if (interaction && count % 10 === 0) {
+            interaction.editReply(cv2.info('Mass Move', `Moving in progress...\n\nMoved: **${count}/${targets.length}**\nSkipped (Protected): **${skipped}**`)).catch(() => null);
+          }
+        })
+        .catch(() => null);
+    }
+  });
+  await Promise.all(workers);
+  let msg = `Successfully moved **${count}** users from ${formatChannelLink(sourceVc, sourceVc.guild)} to ${formatChannelLink(destVc, destVc.guild)}.`;
+  if (skipped > 0) msg += `\n\n> **${skipped}** users were skipped due to active **Move Protection**.`;
   return cv2.success('Mass Move', msg);
 }

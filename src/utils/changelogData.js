@@ -16,6 +16,24 @@ import { sanitizeCV2Payload } from '../cv2.js';
 export const CHANGELOG_ENTRIES = [
   {
     date: '26 December 2026',
+    version: 'v4.1.79',
+    author: 'Dev Prince',
+    headline: 'VCDrag, TagDrag, Ticket, AutoReact, RoleManager, Spam, Emoji & JTC Hardening Sweep',
+    summary: 'Fixed critical authorization holes in autoreact and ticket controls, wired emojistealer_select, removed the dangerous antispam/spammode alias hijack on spam.js, fixed slash mass-role crashes, hardened archive extraction and steal fetches, prevented duplicate VCDrag timers & 429 bursts, and fixed VoiceSuppress/CamMode/JTC/Utility/Sticky/Loader bugs.',
+    whatsNew: [
+      '**Wired Emoji Stealer (`src/commands/emojistealer.js`, `src/events/interactionCreate.js`)**: Implemented `handleEmojiStealerInteraction` with ownership verification, `ManageGuildExpressions` check, cold-cache fetch, duplicate skipping, slot-limit stop (`30008`), and rate-limit pacing.'
+    ],
+    improvements: [
+      '**`vcdrag` / `tagdrag` / `massdc` / `massmove` (`src/commands/vcdrag.js`)**: Added `startingDrags` concurrency lock (stops duplicate `setInterval` timers), protected Server Owner & Athena from dragging/massmove, clamped interval to `1–60s`, fixed `vcdragstop` wrongly pausing non-tagged users, bounded concurrency (`5`) in `sweepVoiceMembersForTagDrag`/`massdc`/`massmove`, added `deferReply()` to slash commands, capped `primaryGuildCache` at `5000`, passed `{ silent: true }` on restart restore, upgraded snowflake regex to `15–22` digits, and used `formatChannelLink`/`formatUserLink`.',
+      '**Loader Name Protection (`src/commands/loader.js`)**: Registers exact command names before aliases so aliases never silently overwrite another command\'s primary name.'
+    ],
+    fixes: [
+      '**Critical Security & Crashes (`src/commands/autoreact.js`, `src/commands/ticket.js`, `src/commands/spam.js`, `src/commands/rolemanager.js`)**: Added owner/Extra Owner auth checks to all `autoreact` menu/button/modal handlers; enforced `hasTicketStaffAccess` on ticket add/remove user/role buttons & modals, fixed `ticket_info` overwriting `IsComponentsV2`, safe `decodeURIComponent`, `.unref()` + DB-close-before-delete on tickets, and fixed cross-circle emoji ID; removed `antispam`/`spammode` aliases from `spam.js`, re-checked live clearance on `Send 5 More`, stopped swallowing `50007` DMs, and added `.unref()` + `MessageFlags.Ephemeral`; fixed `rolemanager` slash `handleMassRole` (`withResponse` crash → `editReply`), `striproles` duplicate reply & missing `options`, `editrole` hierarchy checks, `rm_btn_close` auth, `@everyone` mutation guard, and DB `quarantineRoleId` lookup.',
+      '**Voice, JTC, Emojis, Utility & Sticky (`src/commands/voicesuppress.js`, `src/commands/cammode.js`, `src/commands/jtc.js`, `src/commands/emojis.js`, `src/commands/utility.js`, `src/commands/sticky.js`)**: Fixed `voicesuppress` false `updated = true`, channel-level perms, scoped audit transition matching, dedupe key, and voice-state cache check; stopped `cammode` pruning VCs on transient errors, added `deferUpdate()` + `cv2.sanitizeCV2Payload`, and switched `flushSync()` → `saveCritical()`; fixed `jtcRoomTimingLastPush` leak, `cleanupJtcRoomIfEmpty` DB deletion on failed delete, `wipeTieredSuite` scoping, and `wipeStandardJtc` linked text cleanup; switched `emojis.js` archive extraction to shell-free `execFile` with `mkdtemp`, zip-slip/zip-bomb caps, `res.ok`, and wired `!emojis` `search` queries; fixed `utility.js` `steal` timeouts/6MB caps/`err.code`, `optimizeEmojiBuffer` `stdio: ignore` + `.unref()`, `!setup` text+voice multi-ID parsing, and `help` `roleplay` CV2 4000-char limit + `sanitizeCV2Payload`; synced `!sticky footer` to disk and Mongo.'
+    ]
+  },
+  {
+    date: '26 December 2026',
     version: 'v4.1.78',
     author: 'Dev Prince',
     headline: 'Bot-Wide Bug Sweep: !wl, !extraowner, !scanserver, Backup, Mod, Events & Speed Fixes',

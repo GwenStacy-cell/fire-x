@@ -349,6 +349,19 @@ export default {
       }
     }
 
+    if (interaction.isStringSelectMenu() && interaction.customId === 'emojistealer_select') {
+      try {
+        const { handleEmojiStealerInteraction } = await import('../commands/emojistealer.js');
+        return await handleEmojiStealerInteraction(interaction);
+      } catch (e) {
+        console.error('[InteractionCreate] EmojiStealer error:', e);
+        if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
+          await interaction.reply({ content: `-# <a:04_cross_circle:1565665644806934639> Transfer failed: ${e.message}`, flags: MessageFlags.Ephemeral }).catch(() => null);
+        }
+        return;
+      }
+    }
+
     // ==========================================
     // DEFENSE MATRIX: LOCKDOWN & EMERGENCY BUTTONS
     // ==========================================

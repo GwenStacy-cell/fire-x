@@ -17,9 +17,9 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import util from 'util';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 
-const execPromise = util.promisify(exec);
+const execFilePromise = util.promisify(execFile);
 
 const TICK = TICK_EMOJI;
 const STATUS = UPTIME_EMOJI;
@@ -490,53 +490,73 @@ export async function handleEmojiBatchImport(message, args = []) {
         }
       }
 
-      // Case 2: ZIP / EXE / 7Z / RAR / Archive
+      // Case 2: ZIP / EXE / 7Z / RAR / Archive (safe execFile, unique tmpdir, bounded size & file count)
       else if (['.zip', '.exe', '.7z', '.rar', '.tar', '.gz'].some(ext => fileName.endsWith(ext))) {
-        const res = await fetch(attachment.url);
+        if (attachment.size && attachment.size > 25 * 1024 * 1024) continue;
+        const res = await fetch(attachment.url, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+        if (!res || !res.ok) continue;
         const fileBuf = Buffer.from(await res.arrayBuffer());
+        if (fileBuf.length === 0 || fileBuf.length > 25 * 1024 * 1024) continue;
         const fileExt = path.extname(fileName) || '.zip';
-        const tempArchive = path.join(os.tmpdir(), `emjs_${Date.now()}${fileExt}`);
-        const extractDir = path.join(os.tmpdir(), `emjs_extracted_${Date.now()}`);
+        const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'emjs_'));
+        const tempArchive = path.join(workDir, `archive${fileExt}`);
+        const extractDir = path.join(workDir, 'out');
         fs.writeFileSync(tempArchive, fileBuf);
         fs.mkdirSync(extractDir, { recursive: true });
-        tempDirsToClean.push(tempArchive, extractDir);
+        tempDirsToClean.push(workDir);
+        const countBefore = itemsToUpload.length;
 
-        // Try extracting via 7z first (handles .exe SFX, .zip, .rar, .7z)
+        // Safe shell-free extraction with 15s timeout
         try {
-          await execPromise(`7z x "${tempArchive}" -o"${extractDir}" -y`);
+          await execFilePromise('7z', ['x', tempArchive, `-o${extractDir}`, '-y'], { timeout: 15_000, windowsHide: true });
         } catch {
           try {
-            await execPromise(`tar -xf "${tempArchive}" -C "${extractDir}"`);
+            await execFilePromise('tar', ['-xf', tempArchive, '-C', extractDir], { timeout: 15_000, windowsHide: true });
           } catch {
-            if (fileExt === '.zip') {
+            if (fileExt === '.zip' && process.platform === 'win32') {
               try {
-                await execPromise(`powershell -command "Expand-Archive -Path '${tempArchive}' -DestinationPath '${extractDir}' -Force"`);
+                const safeSrc = tempArchive.replace(/'/g, "''");
+                const safeDst = extractDir.replace(/'/g, "''");
+                await execFilePromise('powershell', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${safeSrc}' -DestinationPath '${safeDst}' -Force`], { timeout: 15_000, windowsHide: true });
               } catch {}
             }
           }
         }
 
-        // Recursively find images
+        const resolvedRoot = path.resolve(extractDir);
+        let extractedFiles = 0;
+        let extractedBytes = 0;
+        const MAX_ARCHIVE_FILES = 100;
+        const MAX_ARCHIVE_BYTES = 32 * 1024 * 1024;
+        // Recursively find images with zip-slip & zip-bomb caps
         function walkDir(dir) {
+          if (extractedFiles >= MAX_ARCHIVE_FILES || extractedBytes >= MAX_ARCHIVE_BYTES) return;
           const files = fs.readdirSync(dir, { withFileTypes: true });
           for (const f of files) {
-            const full = path.join(dir, f.name);
+            if (extractedFiles >= MAX_ARCHIVE_FILES || extractedBytes >= MAX_ARCHIVE_BYTES) break;
+            const full = path.resolve(dir, f.name);
+            if (!full.startsWith(resolvedRoot + path.sep)) continue;
             if (f.isDirectory()) {
               walkDir(full);
             } else if (f.isFile()) {
               const ext = path.extname(f.name).toLowerCase();
               if (['.png', '.gif', '.jpg', '.jpeg', '.webp'].includes(ext)) {
+                const stat = fs.statSync(full);
+                if (stat.size <= 0 || stat.size > 10 * 1024 * 1024) continue;
+                extractedFiles++;
+                extractedBytes += stat.size;
                 const baseName = path.basename(f.name, ext);
                 const buf = fs.readFileSync(full);
-                itemsToUpload.push({ name: baseName, buffer: buf, isAnimated: ext === '.gif' });
+                const isAnim = buf.subarray(0, 3).toString('ascii') === 'GIF' || ext === '.gif';
+                itemsToUpload.push({ name: baseName, buffer: buf, isAnimated: isAnim });
               }
             }
           }
         }
         walkDir(extractDir);
 
-        // If directory extraction yielded no images (e.g. standalone PE executable or raw packed .exe), carve from buffer
-        if (itemsToUpload.length === 0) {
+        // If directory extraction yielded no images for THIS attachment, carve from buffer
+        if (itemsToUpload.length === countBefore) {
           const carved = carveImagesFromBuffer(fileBuf);
           if (carved.length > 0) {
             itemsToUpload.push(...carved);
@@ -701,14 +721,17 @@ export const commands = [
       let type = 'animated';
       let mode = 'formatted';
       let scope = 'guild';
-      let search = '';
+      const lowerArgs = args.map((a) => String(a || '').toLowerCase().trim());
 
-      if (q === 'static') type = 'static';
-      else if (q === 'all') type = 'all';
-      else if (q === 'animated') type = 'animated';
+      if (lowerArgs.includes('static')) type = 'static';
+      else if (lowerArgs.includes('all')) type = 'all';
+      else if (lowerArgs.includes('animated')) type = 'animated';
 
-      if (args.includes('raw') || q === 'raw') mode = 'raw';
-      if (args.includes('global') || args.includes('bot') || q === 'global' || q === 'bot') scope = 'global';
+      if (lowerArgs.includes('raw')) mode = 'raw';
+      if (lowerArgs.includes('global') || lowerArgs.includes('bot')) scope = 'global';
+
+      const reservedFlags = new Set(['animated', 'static', 'all', 'raw', 'global', 'bot']);
+      const search = args.filter((a) => !reservedFlags.has(String(a || '').toLowerCase().trim())).join(' ').trim();
 
       const payload = await buildEmojiPanel(message.guild, { type, mode, scope, page: 0, search });
       return message.reply(payload);

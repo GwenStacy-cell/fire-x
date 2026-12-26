@@ -1,7 +1,14 @@
 import cv2 from '../cv2.js';
-﻿import { MessageFlags, ActionRowBuilder, ChannelSelectMenuBuilder, ChannelType, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
+import { MessageFlags, ActionRowBuilder, ChannelSelectMenuBuilder, ChannelType, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 import db from '../database.js';
 import { getRandomHeadingGlyph, BULLET_EMOJI, TICK_EMOJI } from '../utils/emojis.js';
+import { isExtraOwner, isBotOwnerSync, formatChannelLink } from '../utils/helpers.js';
+
+function isAutoReactAuthorized(interaction) {
+  const g = interaction.guild;
+  if (!g) return false;
+  return g.ownerId === interaction.user.id || isBotOwnerSync(interaction.user.id) || isExtraOwner(g.id, interaction.user.id);
+}
 
 const TICK = '<a:black_dot:1544740123403620422>';
 const ARROW = '<a:z_arrow_pink1:1523082728004653138>';
@@ -16,8 +23,8 @@ export function getAutoReactPanel(guildId, client) {
     rulesText = `-# **${ARROW} No active auto-react channels.**`;
   } else {
     for (const cid of channelIds) {
-      if (reacts[cid].length === 0) continue;
-      rulesText += `-# **${BULLET_EMOJI} <#${cid}>**  ${ARROW}  **${reacts[cid].join(' ')}**\n`;
+      if (!Array.isArray(reacts[cid]) || reacts[cid].length === 0) continue;
+      rulesText += `-# **${BULLET_EMOJI} ${formatChannelLink(cid, client?.guilds?.cache?.get(guildId) || guildId)}**  ${ARROW}  **${reacts[cid].join(' ')}**\n`;
     }
     if (!rulesText) rulesText = `-# **${ARROW} No active auto-react channels.**`;
   }
@@ -83,13 +90,16 @@ export function getAutoReactPanel(guildId, client) {
 }
 
 export async function handleAutoReactMenu(interaction) {
+  if (!isAutoReactAuthorized(interaction)) {
+    return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Only the **Server Owner**, **Extra Owners**, or **Bot Owner** can configure Auto-React.', flags: MessageFlags.Ephemeral });
+  }
   if (interaction.customId === 'autoreact_channel') {
     const cid = interaction.values[0];
     const modal = new ModalBuilder().setCustomId(`autoreact_modal_${cid}`).setTitle('Manage Channel Reactions');
     
-    const config = db.getGuildConfig(interaction.guild.id);
+    const config = db.getGuildConfig(interaction.guild.id) || {};
     const reacts = config.autoReacts || {};
-    const current = reacts[cid] ? reacts[cid].join(' ') : '';
+    const current = Array.isArray(reacts[cid]) ? reacts[cid].join(' ') : '';
 
     modal.addComponents(
       new ActionRowBuilder().addComponents(
@@ -108,6 +118,9 @@ export async function handleAutoReactMenu(interaction) {
 }
 
 export async function handleAutoReactButton(interaction) {
+  if (!isAutoReactAuthorized(interaction)) {
+    return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Only the **Server Owner**, **Extra Owners**, or **Bot Owner** can configure Auto-React.', flags: MessageFlags.Ephemeral });
+  }
   if (interaction.customId === 'autoreact_close') {
     return interaction.message.delete().catch(() => null);
   }
@@ -118,13 +131,20 @@ export async function handleAutoReactButton(interaction) {
 }
 
 export async function handleAutoReactModal(interaction) {
+  if (!isAutoReactAuthorized(interaction)) {
+    return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Only the **Server Owner**, **Extra Owners**, or **Bot Owner** can configure Auto-React.', flags: MessageFlags.Ephemeral });
+  }
   const cid = interaction.customId.replace('autoreact_modal_', '');
+  const ch = interaction.guild.channels.cache.get(cid) || await interaction.guild.channels.fetch(cid).catch(() => null);
+  if (!ch || !ch.isTextBased?.()) {
+    return interaction.reply({ content: '-# <a:04_cross_circle:1565665644806934639> Selected channel is invalid or no longer exists.', flags: MessageFlags.Ephemeral });
+  }
   const emojiStr = interaction.fields.getTextInputValue('emojis') || '';
   
   // Extract all emojis without mangling them so they display correctly in the UI
   const rawEmojis = emojiStr.split(/\s+/).filter(e => e.length > 0);
 
-  const config = db.getGuildConfig(interaction.guild.id);
+  const config = db.getGuildConfig(interaction.guild.id) || {};
   const reacts = config.autoReacts || {};
   
   if (rawEmojis.length === 0) {

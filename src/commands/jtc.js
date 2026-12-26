@@ -551,10 +551,17 @@ export async function cleanupJtcRoomIfEmpty(guild, channelId, options = {}) {
     }
 
     markRestorationQueued(leftChannel.id);
-    await leftChannel.delete(options.reason || 'JTC: All members left, auto-cleanup').catch((err) => {
-      console.warn(`[JTC] Failed to delete empty room ${leftChannel.id} (${leftChannel.name}):`, err?.message || err);
-    });
+    let deleteOk = false;
+    let permanentlyMissing = false;
+    await leftChannel.delete(options.reason || 'JTC: All members left, auto-cleanup')
+      .then(() => { deleteOk = true; })
+      .catch((err) => {
+        if (err?.code === 10003) permanentlyMissing = true;
+        else console.warn(`[JTC] Failed to delete empty room ${leftChannel.id} (${leftChannel.name}):`, err?.message || err);
+      });
 
+    if (!deleteOk && !permanentlyMissing) return false;
+    jtcRoomTimingLastPush.delete(leftChannel.id);
     db.removeJtcChannel(leftChannel.id);
     return true;
   } finally {
@@ -1554,18 +1561,24 @@ async function wipeTieredSuite(guild) {
     if (iface) await iface.delete('Athena: Purging Tiered JTC Interface Channel').catch(() => null);
   }
 
-  // 3. Purge any active temporary channels created under the category
+  // 3. Purge any active temporary channels created under the tiered category (never touch standard JTC rooms!)
   const allJtc = db.getAllJtcChannels().filter(c => c.guildId === guild.id);
   for (const record of allJtc) {
-    markRestorationQueued(record.channelId);
     const ch = guild.channels.cache.get(record.channelId) || await guild.channels.fetch(record.channelId).catch(() => null);
+    if (!ch && record.tier) {
+      jtcRoomTimingLastPush.delete(record.channelId);
+      db.removeJtcChannel(record.channelId);
+      continue;
+    }
     if (ch && (ch.parentId === tieredCfg.categoryId || record.tier)) {
+      markRestorationQueued(record.channelId);
       if (record.textChannelId) {
         markRestorationQueued(record.textChannelId);
         const textCh = guild.channels.cache.get(record.textChannelId) || await guild.channels.fetch(record.textChannelId).catch(() => null);
         if (textCh) await textCh.delete('Athena: Purging Tiered JTC Temp Text').catch(() => null);
       }
       await ch.delete('Athena: Purging Tiered JTC Temp Channel').catch(() => null);
+      jtcRoomTimingLastPush.delete(record.channelId);
       db.removeJtcChannel(record.channelId);
     }
   }
@@ -1600,12 +1613,18 @@ async function wipeStandardJtc(guild, standardCfg) {
       purgeBotOnly: true,
       reason: 'Athena: Purging Standard JTC temp room on disable'
     }).catch(() => null);
-    // Force delete even if members remain when explicitly disabling Standard JTC
+    // Force delete even if members remain when explicitly disabling Standard JTC (clean linked text room too)
+    if (rec.textChannelId) {
+      markRestorationQueued(rec.textChannelId);
+      const tCh = guild.channels.cache.get(rec.textChannelId) || await guild.channels.fetch(rec.textChannelId).catch(() => null);
+      if (tCh) await tCh.delete('Athena: Standard JTC disabled').catch(() => null);
+    }
     const rem = guild.channels.cache.get(rec.channelId) || await guild.channels.fetch(rec.channelId).catch(() => null);
     if (rem) {
       markRestorationQueued(rem.id);
       await rem.delete('Athena: Standard JTC disabled').catch(() => null);
     }
+    jtcRoomTimingLastPush.delete(rec.channelId);
     db.removeJtcChannel(rec.channelId);
   }
 

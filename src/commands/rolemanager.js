@@ -230,6 +230,9 @@ export async function handleRoleManagerInteraction(interaction) {
 
   // Close Button
   if (interaction.isButton() && interaction.customId === 'rm_btn_close') {
+    if (!(await isAuthorized(interaction.user, guild))) {
+      return interaction.reply({ content: `Access Denied | ${WRONG_EMOJI}\nYou lack authorization to close this panel.`, flags: MessageFlags.Ephemeral });
+    }
     return interaction.message.delete().catch(() => null);
   }
 
@@ -260,9 +263,12 @@ export async function handleRoleManagerInteraction(interaction) {
       });
     }
 
-    // Check hierarchy for modifications
+    // Check hierarchy for modifications (block @everyone on all mutations!)
     const botHighest = guild.members.me?.roles.highest.position ?? 0;
     const userHighest = interaction.member?.roles.highest.position ?? 0;
+    if (role.id === guild.id) {
+      return interaction.reply({ content: `Action Blocked | ${WRONG_EMOJI}\nCannot modify the \`@everyone\` role from this panel.`, flags: MessageFlags.Ephemeral });
+    }
     if (role.position >= botHighest) {
       return interaction.reply({ content: `Hierarchy Error | ${WRONG_EMOJI}\nMy highest role must be above ${role.name} to modify it.`, flags: MessageFlags.Ephemeral });
     }
@@ -542,13 +548,16 @@ async function handleMassRole(context, role, action) {
   const actionName = action === 'add' ? 'Add' : action === 'remove' ? 'Remove' : action === 'strip' ? 'Strip' : 'Restore';
   
   const initialReply = cv2.success(`Mass ${actionName} Started`, `Processing \`${role.name}\`...`);
-  let statusMessage;
+  let statusMessage = null;
   if (isSlash) {
-    statusMessage = await context.reply({ ...initialReply, withResponse: true });
-    
+    await context.reply(initialReply);
   } else {
     statusMessage = await context.reply(initialReply);
   }
+  const updateStatus = async (payload) => {
+    if (isSlash) return context.editReply(payload).catch(() => null);
+    return statusMessage?.edit?.(payload).catch(() => null);
+  };
 
   try {
     const members = await guild.members.fetch();
@@ -567,14 +576,15 @@ async function handleMassRole(context, role, action) {
     } else if (action === 'restore') {
       const savedIds = db.getMassRole(guild.id, role.id) || [];
       if (savedIds.length === 0) {
-        return statusMessage.edit(cv2.warn('No Backup', `No backup found for \`${role.name}\`. Nothing to restore.`)).catch(() => null);
+        return updateStatus(cv2.warn('No Backup', `No backup found for \`${role.name}\`. Nothing to restore.`));
       }
-      targets = members.filter(m => savedIds.includes(m.id) && !m.roles.cache.has(role.id));
+      const savedSet = new Set(savedIds);
+      targets = members.filter(m => savedSet.has(m.id) && !m.roles.cache.has(role.id));
     }
     
     if (targets.size === 0) {
       const finishEmbed = cv2.success(`Mass ${actionName} Completed`, `Nobody needed the role changed!`);
-      return statusMessage.edit(finishEmbed).catch(() => null);
+      return updateStatus(finishEmbed);
     }
     
     const targetArray = Array.from(targets.values());
@@ -596,11 +606,11 @@ async function handleMassRole(context, role, action) {
       `Mass ${actionName} Completed`, 
       `Successfully processed ${action === 'add' || action === 'restore' ? 'addition' : 'removal'} for **${successCount}** members.\nFailed: **${failCount}**`
     );
-    await statusMessage.edit(finishEmbed).catch(() => null);
+    await updateStatus(finishEmbed);
   } catch (err) {
     console.error(err);
     const errEmbed = cv2.danger('Execution Error', 'Something went wrong during mass role assignment.');
-    await statusMessage.edit(errEmbed).catch(() => null);
+    await updateStatus(errEmbed);
   }
 }
 
@@ -724,7 +734,8 @@ export const commands = [
       // BEFORE applying new roles so quarantine isolation sentinels do not strip the role during assignment
       db.removeExploitTaint(message.guild.id, target.id);
       db.removeQuarantine(message.guild.id, target.id);
-      const qRolePre = message.guild.roles.cache.find(r => r.name.toLowerCase() === 'quarantined');
+      const qRoleIdPre = db.getGuildConfig(message.guild.id)?.quarantineRoleId;
+      const qRolePre = qRoleIdPre ? (message.guild.roles.cache.get(qRoleIdPre) || await message.guild.roles.fetch(qRoleIdPre).catch(() => null)) : null;
       if (qRolePre && target.roles.cache.has(qRolePre.id)) {
         await target.roles.remove(qRolePre, 'Quarantine role cleared via authorized role grant').catch(() => null);
       }
@@ -948,6 +959,9 @@ export const commands = [
     description: 'Removes ALL roles from a user (except @everyone and managed roles).',
     category: 'moderation',
     permissions: [PermissionFlagsBits.ManageRoles],
+    options: [
+      { name: 'user', description: 'The member to strip roles from', type: 6, required: true }
+    ],
     async executePrefix(message) {
       if (!(await isAuthorized(message.author, message.guild))) return;
       
@@ -980,7 +994,6 @@ export const commands = [
       }
       
       await message.reply(cv2.success('Roles Stripped', `Successfully stripped **${count}** roles from ${target}. Failed to remove **${failedCount}** roles (hierarchy/permissions).`));
-      await message.reply(cv2.success('Roles Stripped', `Successfully stripped **${count}** roles from ${target}. Failed to remove **${failedCount}** roles (hierarchy/permissions).`));
     },
     async executeSlash(interaction) {
       if (!(await isAuthorized(interaction.user, interaction.guild))) {
@@ -988,6 +1001,9 @@ export const commands = [
       }
       
       const targetUser = interaction.options.getUser('user');
+      if (!targetUser) {
+        return interaction.reply(cv2.warn('Command Error', 'Please specify a valid user.'));
+      }
       const target = await interaction.guild.members.fetch(targetUser.id).catch(() => null);
       
       if (!target) {
@@ -1172,6 +1188,17 @@ export const commands = [
 
       const property = args[1]?.toLowerCase();
       const value = args.slice(2).join(' ');
+      const botHighest = message.guild.members.me?.roles?.highest?.position ?? 0;
+      const userHighest = message.member?.roles?.highest?.position ?? 0;
+      if (role.id === message.guild.id || role.managed) {
+        return message.reply(cv2.danger('Action Blocked', 'Cannot modify `@everyone` or managed integration roles.'));
+      }
+      if (role.position >= botHighest) {
+        return message.reply(cv2.danger('Hierarchy Error', `My highest role must be above **${role.name}** to edit it.`));
+      }
+      if (!isBotOwnerSync(message.author.id) && message.guild.ownerId !== message.author.id && role.position >= userHighest) {
+        return message.reply(cv2.danger('Hierarchy Error', `Your highest role must be above **${role.name}** to edit it.`));
+      }
 
       // Backwards compat: !rolecolor @role #hex
       const isLegacyColorCall = !property || property.startsWith('#') || /^[0-9A-Fa-f]{6}$/.test(property);
